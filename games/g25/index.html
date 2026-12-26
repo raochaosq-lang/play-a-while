@@ -344,7 +344,53 @@ svg {
 .dog-touch:focus-visible polygon { stroke: #6f805d; stroke-width: 2; stroke-dasharray: 4 4; }
 .dog-touch.pointer-focus:focus-visible polygon { stroke: none; }
 
-</style></head>
+</style><style data-arcade-gestures>
+  /* Suppress double-tap zoom, keeping each game's more specific touch rules. */
+  * { touch-action: manipulation }
+  /* At enlarged scale, let a new pinch start even on the drawing surface. */
+  html[data-arcade-zoom] * { touch-action: manipulation !important }
+  #arcade-zoom-hint {
+    position: fixed; inset: 0 auto auto 0; z-index: 2147483647;
+    pointer-events: none; user-select: none; transform-origin: 0 0;
+    width: max-content; padding: 8px 14px; border-radius: 22px;
+    background: rgba(21, 34, 58, .92); color: white;
+    font: 500 14px/1.5 system-ui, sans-serif; letter-spacing: normal;
+  }
+</style>
+<script>
+(() => {
+  const view = window.visualViewport;
+  if (!view) return;
+  const root = document.documentElement;
+  const hint = document.createElement('div');
+  hint.id = 'arcade-zoom-hint';
+  hint.textContent = '双指向内捏合，缩回原大小';
+  let hide;
+  function position() {
+    if (!hint.isConnected) return;
+    const x = view.offsetLeft + view.width / 2;
+    const y = view.offsetTop + 16 / view.scale;
+    hint.style.transform = `translate(${x}px,${y}px) scale(${1/view.scale}) translateX(-50%)`;
+  }
+  function sync() {
+    if (!document.body) return;
+    const enlarged = view.scale > 1.01;
+    if (root.hasAttribute('data-arcade-zoom') !== enlarged) {
+      root.toggleAttribute('data-arcade-zoom', enlarged);
+      clearTimeout(hide);
+      if (enlarged) {
+        document.body.append(hint);
+        hide = setTimeout(() => hint.remove(), 3600);
+      } else hint.remove();
+    }
+    position();
+  }
+  view.addEventListener('resize', sync);
+  view.addEventListener('scroll', position);
+  window.addEventListener('pageshow', sync);
+})();
+</script>
+</head>
 <body><main class="nook"><header><div class="wordmark"><span class="mark" aria-hidden="true">❋</span><div><h1>柴犬午睡小窝</h1><p>A LITTLE AFTERNOON</p></div></div><span class="afternoon">日光正好<span aria-hidden="true"> · </span>不急不忙</span></header>
 <section id="room" class="room" aria-label="午后的小房间"><canvas id="scene" aria-label="一只赤茶色柴犬和三件柔软织物。使用下面的可聚焦物件移动靠垫。"></canvas><div id="items" class="items"></div><p id="hint" class="hint">把靠垫挪一挪。</p><div id="notice" class="notice" role="status" aria-live="polite"></div></section>
 <footer><span class="quiet"><i></i>一起虚度一会儿</span><nav aria-label="小窝控制"><button id="sound" aria-label="开启声音" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4V5ZM16 9l5 6m0-6-5 6"/></svg><span>声音关</span></button><button id="undo" disabled><svg viewBox="0 0 24 24"><path d="m8 4-5 5 5 5M3 9h10a7 7 0 0 1 0 14" transform="translate(1 -2)"/></svg><span>撤销</span></button><button id="reset"><svg viewBox="0 0 24 24"><path d="M4 10a8 8 0 1 1 1 8M4 4v6h6"/></svg><span>恢复布局</span></button><button id="save"><svg viewBox="0 0 24 24"><path d="M4 7h4l2-3h4l2 3h4v13H4Z"/><circle cx="12" cy="13" r="3"/></svg><span>保存此刻</span></button></nav></footer><p id="keyboard-help" class="sr-only">Tab 选择物件，方向键挪动，Enter 放下，Escape 取消。柴犬占用时会先让开，选好位置可提前按 Enter 放下。</p></main>

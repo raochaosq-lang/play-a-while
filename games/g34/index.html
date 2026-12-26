@@ -132,6 +132,52 @@ h1 svg { width: 23px; height: 23px; stroke: #6e827a; stroke-width: 1.4; stroke-l
 .rocker-edge { position: absolute; z-index: 1; bottom: 1px; left: 7%; right: 7%; height: calc(2px + (1 - var(--pose)) * 1.2px); border-radius: 0 0 8px 8px; background: linear-gradient(#3f5645,#203d2b); box-shadow: inset 0 1px #869a7552; opacity: .8; }
 
 </style>
+<style data-arcade-gestures>
+  /* Suppress double-tap zoom, keeping each game's more specific touch rules. */
+  * { touch-action: manipulation }
+  /* At enlarged scale, let a new pinch start even on the drawing surface. */
+  html[data-arcade-zoom] * { touch-action: manipulation !important }
+  #arcade-zoom-hint {
+    position: fixed; inset: 0 auto auto 0; z-index: 2147483647;
+    pointer-events: none; user-select: none; transform-origin: 0 0;
+    width: max-content; padding: 8px 14px; border-radius: 22px;
+    background: rgba(21, 34, 58, .92); color: white;
+    font: 500 14px/1.5 system-ui, sans-serif; letter-spacing: normal;
+  }
+</style>
+<script>
+(() => {
+  const view = window.visualViewport;
+  if (!view) return;
+  const root = document.documentElement;
+  const hint = document.createElement('div');
+  hint.id = 'arcade-zoom-hint';
+  hint.textContent = '双指向内捏合，缩回原大小';
+  let hide;
+  function position() {
+    if (!hint.isConnected) return;
+    const x = view.offsetLeft + view.width / 2;
+    const y = view.offsetTop + 16 / view.scale;
+    hint.style.transform = `translate(${x}px,${y}px) scale(${1/view.scale}) translateX(-50%)`;
+  }
+  function sync() {
+    if (!document.body) return;
+    const enlarged = view.scale > 1.01;
+    if (root.hasAttribute('data-arcade-zoom') !== enlarged) {
+      root.toggleAttribute('data-arcade-zoom', enlarged);
+      clearTimeout(hide);
+      if (enlarged) {
+        document.body.append(hint);
+        hide = setTimeout(() => hint.remove(), 3600);
+      } else hint.remove();
+    }
+    position();
+  }
+  view.addEventListener('resize', sync);
+  view.addEventListener('scroll', position);
+  window.addEventListener('pageshow', sync);
+})();
+</script>
 </head>
 <body>
   <header class="page-header">
