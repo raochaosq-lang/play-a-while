@@ -1,0 +1,913 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f4f1ee">
+  <meta name="description" content="按住，揉一揉。一点可以握在手心的柔软。">
+  <title>揉揉软团</title>
+  <style>
+:root { color-scheme: light; --ink:#625650; --muted:#847973; --focus:#a96750; --paper:#f4f1ee; }
+* { box-sizing:border-box; }
+html,body { margin:0; min-width:280px; min-height:100%; }
+body { background:var(--paper); color:var(--ink); font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif; -webkit-tap-highlight-color:transparent; }
+body::before { content:""; position:fixed; inset:0; pointer-events:none; background:radial-gradient(ellipse at 48% 42%,#fffcf7 0%,#f7f4ef 37%,#eeebe8 100%); z-index:-1; }
+.room { height:100svh; min-height:390px; display:grid; grid-template-rows:116px minmax(0,1fr) 122px; overflow:hidden; }
+header { display:flex; justify-content:center; align-items:center; padding-top:12px; }
+h1 { display:flex; align-items:center; gap:10px; font:500 22px/1.3 "Songti SC","STSong","Noto Serif CJK SC",serif; letter-spacing:.18em; margin:0; color:#74635a; }
+.title-dot { width:6px; height:6px; border-radius:50%; background:#d69d85; margin-left:0; box-shadow:0 0 0 4px #d69d850d; }
+.play-space { position:relative; min-height:0; display:flex; align-items:center; justify-content:center; }
+#surface { position:relative; width:min(790px,100%); height:min(620px,100%); touch-action:none; user-select:none; -webkit-user-select:none; outline:none; cursor:default; border-radius:48%; }
+#surface.is-over { cursor:grab; }
+#surface.is-held { cursor:grabbing; }
+#surface:focus-visible:not([data-pointer-focus]) { outline:2px solid #aa78636b; outline-offset:-20px; }
+canvas { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
+canvas[hidden] { display:none; }
+#hint { position:absolute; left:0; right:0; text-align:center; color:#8c7970; font-size:14px; letter-spacing:.12em; margin:0; pointer-events:none; transition:opacity 800ms ease,transform 800ms ease; }
+#hint.dismissed { opacity:0; transform:translateY(5px); }
+.keyboard-tip { position:absolute; bottom:8px; margin:0; font-size:12px; color:#796b63; opacity:0; pointer-events:none; }
+.play-space:has(#surface:focus-visible:not([data-pointer-focus])) .keyboard-tip { opacity:1; }
+.play-space:has(#surface:focus-visible:not([data-pointer-focus])) #hint { opacity:0; }
+footer { display:flex; flex-direction:column; align-items:center; padding:21px 16px max(12px,env(safe-area-inset-bottom)); }
+.controls { display:flex; align-items:center; gap:8px; padding:6px 10px; border:1px solid #fffdfae6; border-radius:36px; background:#fffdfaab; box-shadow:0 3px 16px #68524105,0 1px 2px #68524104; }
+button { appearance:none; -webkit-appearance:none; border:0; background:transparent; color:#72655e; font:inherit; white-space:nowrap; cursor:pointer; border-radius:24px; min-height:44px; min-width:44px; display:inline-flex; align-items:center; justify-content:center; gap:7px; padding:0 12px; transition:background 160ms,transform 160ms,color 160ms; }
+button:hover { background:#e8dfd55c; color:#5e4f47; }
+button:active { transform:scale(.95); background:#e7d9ce80; }
+button:focus-visible { outline:2px solid var(--focus); outline-offset:2px; }
+button svg { width:19px; height:19px; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; }
+.sound-control { min-width:100px; }
+.sound-wave { display:none; }
+[aria-pressed="true"] .sound-wave { display:initial; }
+[aria-pressed="true"] .sound-muted { display:none; }
+.divider { height:18px; width:1px; background:#ded4cb80; margin:0 2px; }
+.colors { display:flex; gap:0; }
+.color { padding:0; }
+.color span { width:20px; height:20px; display:block; border-radius:50%; box-shadow:inset 0 1px 2px #ffffffbd,inset 0 -1px 2px #72534212; position:relative; }
+.color.peach span { background:linear-gradient(150deg,#f5c6ae,#df9b83); }
+.color.blue span { background:linear-gradient(150deg,#c2dce4,#8eb9c9); }
+.color[aria-pressed="true"] span::after { content:""; position:absolute; inset:-5px; border:1px solid #9f87757a; border-radius:50%; }
+.status { min-height:18px; color:#87766c; margin:8px 0 0; font-size:12px; }
+.sr-only { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
+@media(max-width:600px) { .room { grid-template-rows:100px minmax(0,1fr) 126px; } header { padding-top:env(safe-area-inset-top); } h1 { font-size:20px; } #surface { width:100%; height:min(530px,100%); border-radius:35%; } #hint { bottom:15px; font-size:13px; } footer { padding-top:15px; } .controls { gap:3px; padding:6px 7px; } button { font-size:13px; } .divider { margin:0 1px; } }
+@media(max-width:360px) { footer { padding-inline:6px; } .controls { gap:2px; padding-inline:5px; } .sound-control { min-width:90px; padding-inline:8px; } #reset { padding-inline:8px; } }
+@media(max-height:520px) and (orientation:landscape) { .room { min-height:280px; grid-template-rows:52px minmax(0,1fr) 76px; } header { padding:0; } h1 { font-size:18px; } #surface { width: min(600px,78%); } #hint { bottom:0; font-size:12px; } footer { padding:5px 12px; } .status { margin:2px; min-height:14px; font-size:11px; } .controls { padding:2px 7px; } }
+@media(prefers-reduced-motion:reduce) { *,*::before,*::after { transition-duration:0.01ms !important; } }
+
+</style>
+</head>
+<body>
+  <main class="room">
+    <header><h1>揉揉软团<span class="title-dot" aria-hidden="true"></span></h1></header>
+    <div class="play-space">
+      <div id="surface" tabindex="0" role="application" aria-label="软团。按住拖动；键盘按住空格轻压，方向键拉伸，松开恢复。" aria-describedby="keyboard-help">
+        <canvas id="shadow" aria-hidden="true"></canvas>
+        <canvas id="gel" aria-hidden="true"></canvas>
+        <canvas id="fallback" aria-hidden="true" hidden></canvas>
+      </div>
+      <p id="hint">按住，揉一揉。</p>
+      <span id="keyboard-help" class="sr-only">按住 Space 轻压，同时使用方向键拉伸。松开按键或离开此区域后恢复。</span>
+      <p class="keyboard-tip" aria-hidden="true">空格轻压 · 方向键拉伸</p>
+    </div>
+    <footer>
+      <div class="controls" role="group" aria-label="软团控制">
+        <button id="sound" class="sound-control" type="button" aria-pressed="false" aria-label="开启声音">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4V5Z"/><path class="sound-wave" d="M15 8c2 2 2 6 0 8m3-11c4 4 4 10 0 14"/><path class="sound-muted" d="m16 9 5 6m0-6-5 6"/></svg><span id="sound-label">声音关</span>
+        </button>
+        <span class="divider" aria-hidden="true"></span>
+        <div class="colors" role="group" aria-label="软团颜色">
+          <button type="button" class="color peach" data-color="0" aria-label="蜜桃色" aria-pressed="true"><span></span></button>
+          <button type="button" class="color blue" data-color="1" aria-label="奶蓝色" aria-pressed="false"><span></span></button>
+        </div>
+        <span class="divider" aria-hidden="true"></span>
+        <button id="reset" type="button" aria-label="重新揉圆，保留颜色和声音选择" title="重新揉圆"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 8a8 8 0 1 1-1 7M5 3v5h5"/></svg><span>揉圆</span></button>
+      </div>
+      <p id="status" class="status" role="status" aria-live="polite"></p>
+    </footer>
+  </main>
+  <script>
+/* Bounded shape matching. All geometry is rebuilt from its rest shape, never accumulated. */
+(function(root) {
+  'use strict';
+  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+  const EMPTY=[];
+  const HOLD_SQUEEZE_FREQUENCY=11;
+  class SoftBody {
+    constructor() {
+      this.x=0; this.y=0; this.press=0; this.vx=0; this.vy=0; this.vp=0;
+      this.tx=0; this.ty=0; this.held=false; this.ax=0; this.ay=0; this.targetAx=0; this.targetAy=0;
+      this.bulkX=0;this.bulkY=0;this.bulkVX=0;this.bulkVY=0;
+      this.holdTime=0;this.squeeze=0;this.squeezeV=0;this.holdSqueeze=0;this.holdDepth=.54;
+      this.twist=0;this.twistV=0;this.twistTarget=0;
+      this.recoil=0;this.recoilV=0;this.gentleRelease=false;
+      this.motionCharge=0;this.releaseFeel=0;this.strokeX=0;this.strokeY=0;
+      this.dents=Array.from({length:6},()=>({x:0,y:0,amount:0,velocity:0,held:false,tail:0,width:.075,stretchX:0,stretchY:0,flowX:0,flowY:0}));
+      this.waves=Array.from({length:2},()=>({x:0,y:0,age:1,strength:0}));
+      this.contact=-1;this.clearing=false;
+      this.gripX=0;this.gripY=0;this.gripStartX=0;this.gripStartY=0;this.gripDeltaX=0;this.gripDeltaY=0;
+      this.pinX=0;this.pinY=0;this.pinCenterX=0;this.pinCenterY=0;this.pinned=false;
+      this.releasedPins=Array.from({length:6},()=>({x:0,y:0,dx:0,dy:0}));
+      this.pinScratch=[0,0,0];
+      this.pointerX=0;this.pointerY=0;this.pointerDistance=0;this.returnDistance=0;this.returnPull=0;this.returning=false;
+      this.reduced=false; this.recoveries=0;
+    }
+    grab(x,y) {
+      const grabbed=this.deform(x,y,0,[0,0,0]);
+      if(this.held)this.release(false);
+      this.targetAx=clamp(x,-1.05,1.05);this.targetAy=clamp(y,-.91,.91);
+      // Regrabbing a moving body must not teleport the remaining deformation field.
+      if(this.energy()<.00012){this.ax=this.targetAx;this.ay=this.targetAy;}
+      this.held=true;this.tx=0;this.ty=0;
+      this.pointerX=this.pointerY=this.pointerDistance=this.returnDistance=this.returnPull=0;this.returning=false;
+      this.clearing=false;this.holdTime=0;this.gentleRelease=false;
+      this.motionCharge=0;this.releaseFeel=0;this.strokeX=this.strokeY=0;
+      // New contacts respond immediately; old dimples stay in material coordinates.
+      let index=this.dents.findIndex(d=>Math.hypot(d.x-x,d.y-y)<.015);
+      if(index<0)index=this.dents.reduce((best,d,i)=>d.amount<this.dents[best].amount?i:best,0);
+      const dent=this.dents[index];
+      if(dent.amount===0){dent.width=.075;dent.stretchX=dent.stretchY=dent.flowX=dent.flowY=0;}
+      if(Math.hypot(dent.x-x,dent.y-y)>.015){dent.amount=0;dent.velocity=0;dent.width=.075;dent.stretchX=dent.stretchY=dent.flowX=dent.flowY=0;}
+      dent.x=this.targetAx;dent.y=this.targetAy;dent.held=true;dent.tail=0;
+      // Catch the remaining compression instead of restarting a deep pocket
+      // as a shallow tap. Fresh contacts retain their immediate small press.
+      this.motionCharge=.12*(1-clamp(dent.amount/.92,0,1));
+      this.holdDepth=clamp(dent.amount/(1-.12*this.motionCharge),.54,.92);
+      this.holdSqueeze=this.squeeze;this.squeezeV=Math.max(0,this.squeezeV);
+      dent.velocity=Math.max(dent.velocity,3.6*(1-clamp(dent.amount/.54,0,1)));this.contact=index;
+      this.vp=Math.max(this.vp,1.6*(1-clamp(this.press,0,1)));
+      this.gripX=this.targetAx;this.gripY=this.targetAy;
+      this.gripStartX=grabbed[0];this.gripStartY=grabbed[1];this.gripDeltaX=this.gripDeltaY=0;
+      this.pinned=true;this.refreshPin();
+    }
+    drag(x,y,limit=.98) {
+      const d=Math.hypot(x,y);limit=clamp(limit,.1,.98);
+      // Direct manipulation for short strokes; resistance starts only near the boundary.
+      const knee=limit*.60;
+      const distance=d<=knee?d:knee+(limit-knee)*Math.tanh((d-knee)/(limit-knee));
+      const scale=d>1e-8?distance/d:1;
+      const nextX=x*scale,nextY=y*scale;
+      this.setDrag(nextX,nextY);
+    }
+    dragPointer(x,y,limit=.98) {
+      limit=clamp(limit,.1,.98);
+      const raw=Math.hypot(x,y);
+      let previous=this.pointerDistance,before=Math.hypot(this.tx,this.ty),distance;
+      // The heading always belongs to the original touch. Passing through the
+      // origin starts a fresh pull instead of carrying resistance to the other side.
+      if(this.pointerX*x+this.pointerY*y<0){previous=0;before=0;this.returning=false;}
+      if(raw<previous-1e-8&&!this.returning){this.returnDistance=previous;this.returnPull=before;this.returning=true;}
+      if(raw<1e-8){distance=0;this.returning=false;}
+      else if(this.returning&&raw<=this.returnDistance){
+        const pull=Math.min(limit,this.returnPull),direct=pull*.55;
+        // Both ends respond to the hand: unload at the far turning point,
+        // then regain direct fine movement near the original touch. A single
+        // power curve made small rubs almost inert after an ordinary long pull.
+        // Retrace this same monotone curve on reversals to avoid a ratchet.
+        if(raw<=direct)distance=raw;
+        else {
+          const span=this.returnDistance-direct,range=pull-direct;
+          const t=clamp((raw-direct)/Math.max(.000001,span),0,1);
+          const ratio=span/Math.max(.000001,range);
+          // With little room to stretch, reserving most travel for the far
+          // shoulder leaves ordinary near-hand rubs almost motionless. Share
+          // more travel with this end while keeping both endpoints responsive.
+          const room=clamp((this.returnPull-.28)/.07,0,1),blend=room*room*(3-2*room);
+          // Keep an unresisted short return one-to-one: neither end may need
+          // an exponent below two, or clamping it would amplify small motion.
+          const upper=Math.max(1-ratio*.5,Math.min(clamp(ratio*.5,.5,.7),.32+.38*blend)),lower=1-upper;
+          const nearPower=clamp(ratio/lower,2,1024),farPower=clamp(ratio/upper,2,1024);
+          distance=direct+range*(lower*(1-Math.pow(1-t,nearPower))+upper*Math.pow(t,farPower));
+        }
+      } else if(raw>previous+1e-8){
+        if(this.returning){previous=this.returnDistance;before=Math.min(limit,this.returnPull);}
+        this.returning=false;
+        const candidate=before+raw-previous,knee=limit*.60,range=limit-knee;
+        if(candidate<=knee)distance=candidate;
+        else {const start=Math.min(limit,Math.max(before,knee));distance=limit-(limit-start)*Math.exp(-(candidate-start)/range);}
+      } else distance=Math.min(before,limit);
+      this.pointerX=x;this.pointerY=y;this.pointerDistance=raw;
+      const scale=raw>1e-8?Math.min(limit,distance)/raw:0;
+      this.setDrag(x*scale,y*scale);
+    }
+    turnFor(nextX,nextY) {
+      const before=Math.hypot(this.tx,this.ty),after=Math.hypot(nextX,nextY);
+      const radius=Math.min(before,after);if(radius<=.05)return 0;
+      // A tiny circle should not suddenly switch on a full twist. Let the
+      // amount grow smoothly with the hand's excursion; the pocket still
+      // responds to smaller strokes through its local compression.
+      const blend=clamp((radius-.05)/.23,0,1),weight=blend*blend*(3-2*blend);
+      // Use the signed tangential part of the actual stroke. An atan2 half
+      // turn invents a twist when a straight reversal skips over the origin.
+      // Small circular steps keep their direction; collinear reversals do not spin.
+      return clamp((this.tx*nextY-this.ty*nextX)/(before*after),-.35,.35)*.95*weight;
+    }
+    setDrag(nextX,nextY) {
+      // Signed, short-lived material motion. It turns a small circular rub into
+      // a travelling compression beside the finger, without moving its anchor.
+      this.strokeX+=(nextX-this.tx)*6;this.strokeY+=(nextY-this.ty)*6;
+      const strokeLength=Math.hypot(this.strokeX,this.strokeY);
+      if(strokeLength>.55){this.strokeX*=.55/strokeLength;this.strokeY*=.55/strokeLength;}
+      // Recent real displacement stores a little elastic response. It decays
+      // quickly at rest, so a paused hand naturally settles into a softer release.
+      this.motionCharge=clamp(this.motionCharge+Math.hypot(nextX-this.tx,nextY-this.ty)*3,0,1);
+      this.twistTarget=clamp(this.twistTarget+this.turnFor(nextX,nextY),-.34,.34);
+      this.tx=nextX;this.ty=nextY;
+      this.gripDeltaX=nextX;this.gripDeltaY=nextY;
+      // A move and pointerup can arrive between two rendered frames.
+      this.refreshPin();
+    }
+    release(feedback=true) {
+      if(this.pinned){
+        const pin=this.releasedPins.shift();
+        pin.x=this.pinCenterX;pin.y=this.pinCenterY;pin.dx=this.pinX;pin.dy=this.pinY;
+        this.releasedPins.push(pin);this.pinX=this.pinY=0;this.pinned=false;
+      }
+      if(this.held && this.contact>=0) {
+        this.gentleRelease=!feedback;
+        this.releaseFeel=feedback&&!this.reduced?clamp(this.motionCharge,0,1):0;
+        if(feedback&&!this.reduced) {
+          const stretch=Math.max(Math.hypot(this.x,this.y),Math.hypot(this.gripDeltaX,this.gripDeltaY));
+          const strength=clamp(this.squeeze*.85+stretch*.7+Math.hypot(this.vx,this.vy)*.04,0,1);
+          this.recoilV=clamp(this.recoilV-(.55+.95*this.releaseFeel)*strength,-1.8,1.8);
+        }
+        const dent=this.dents[this.contact];dent.held=false;
+        // A quick tap completes a small press even if the pointer is already up.
+        dent.tail=feedback && dent.amount<.42 ? .075 : 0;
+        if(feedback && !this.reduced) {
+          const wave=this.waves.reduce((old,w)=>w.age>old.age?w:old,this.waves[0]);
+          wave.x=dent.x;wave.y=dent.y;wave.age=0;
+          wave.strength=.016+.016*Math.min(1,dent.amount+Math.hypot(this.x,this.y)*.3);
+        }
+      }
+      this.contact=-1;this.held=false;this.tx=0;this.ty=0;this.twistTarget=0;this.motionCharge=0;this.strokeX=this.strokeY=0;this.holdSqueeze=0;this.holdDepth=.54;
+    }
+    reset() {
+      this.release(false);this.clearing=true;
+      this.vx*=.2;this.vy*=.2;this.vp*=.2;this.bulkVX*=.2;this.bulkVY*=.2;
+      this.squeezeV*=.2;this.twistV*=.2;this.recoilV=0;this.releaseFeel=0;
+      for(const dent of this.dents){dent.held=false;dent.tail=0;dent.velocity*=.2;}
+      for(const wave of this.waves)wave.strength=0;
+    }
+    maxSqueezeFor(level) {
+      // Future held targets lie between the remaining captured compression
+      // and the steady level. Include the critically damped spring's momentum
+      // peak so a regrip cannot spread beyond the renderer's reserved space.
+      const pending=level+(this.holdSqueeze-level)*Math.exp(-this.holdTime*2.8);
+      const ceiling=Math.max(this.squeeze,level,pending),speed=Math.max(0,this.squeezeV);
+      const slope=speed+HOLD_SQUEEZE_FREQUENCY*(this.squeeze-ceiling);
+      const overshoot=slope>0?slope/HOLD_SQUEEZE_FREQUENCY*Math.exp(-speed/slope):0;
+      return Math.min(1.06,(ceiling+overshoot)*1.03);
+    }
+    step(elapsed) {
+      const finite=[this.x,this.y,this.press,this.vx,this.vy,this.vp,this.tx,this.ty,this.ax,this.ay,this.targetAx,this.targetAy,this.bulkX,this.bulkY,this.bulkVX,this.bulkVY,this.holdTime,this.squeeze,this.squeezeV,this.holdSqueeze,this.holdDepth,this.twist,this.twistV,this.twistTarget,this.recoil,this.recoilV,this.motionCharge,this.releaseFeel,this.strokeX,this.strokeY].every(Number.isFinite);
+      const finiteDetails=this.dents.every(d=>[d.x,d.y,d.amount,d.velocity,d.tail,d.width,d.stretchX,d.stretchY,d.flowX,d.flowY].every(Number.isFinite))&&this.waves.every(w=>[w.x,w.y,w.age,w.strength].every(Number.isFinite))&&this.releasedPins.every(p=>[p.x,p.y,p.dx,p.dy].every(Number.isFinite))&&[this.gripX,this.gripY,this.gripStartX,this.gripStartY,this.gripDeltaX,this.gripDeltaY,this.pinX,this.pinY,this.pinCenterX,this.pinCenterY,this.pointerX,this.pointerY,this.pointerDistance,this.returnDistance,this.returnPull].every(Number.isFinite);
+      if (!finite||!finiteDetails) {
+        this.x=this.y=this.press=this.vx=this.vy=this.vp=this.tx=this.ty=this.ax=this.ay=this.targetAx=this.targetAy=0;
+        this.bulkX=this.bulkY=this.bulkVX=this.bulkVY=0;this.contact=-1;
+        this.holdTime=this.squeeze=this.squeezeV=this.twist=this.twistV=this.twistTarget=this.recoil=this.recoilV=0;
+        this.motionCharge=this.releaseFeel=this.strokeX=this.strokeY=this.holdSqueeze=0;this.holdDepth=.54;
+        for(const d of this.dents){d.x=d.y=d.amount=d.velocity=d.tail=d.stretchX=d.stretchY=d.flowX=d.flowY=0;d.width=.075;d.held=false;}
+        for(const w of this.waves){w.x=w.y=w.strength=0;w.age=1;}
+        this.gripX=this.gripY=this.gripStartX=this.gripStartY=this.gripDeltaX=this.gripDeltaY=this.pinX=this.pinY=this.pinCenterX=this.pinCenterY=0;
+        this.pointerX=this.pointerY=this.pointerDistance=this.returnDistance=this.returnPull=0;this.returning=false;
+        this.pinned=false;for(const pin of this.releasedPins)pin.x=pin.y=pin.dx=pin.dy=0;
+        this.held=false; this.recoveries++; return;
+      }
+      const time=clamp(Number.isFinite(elapsed)?elapsed:0,0,.05);
+      const count=Math.max(1,Math.ceil(time/(1/120))),dt=time/count;
+      const frequency=this.held?27:15;
+      const damping=this.held?.91:(this.reduced||this.gentleRelease?1.06:.98-.24*this.releaseFeel);
+      for(let i=0;i<count;i++) {
+        this.motionCharge*=Math.exp(-dt*6);
+        const relax=Math.exp(-dt*12);this.strokeX*=relax;this.strokeY*=relax;
+        if(Math.hypot(this.strokeX,this.strokeY)<.00002)this.strokeX=this.strokeY=0;
+        this.holdTime=this.held?Math.min(3,this.holdTime+dt):0;
+        const contactDepth=1-clamp(Math.hypot(this.targetAx,this.targetAy/.86)*.65,0,.65);
+        // Moving material rolls a little fuller; a resting hand can press it flat.
+        const roll=1-.34*Math.min(1,Math.hypot(this.strokeX,this.strokeY)/.55);
+        const squeezeLevel=contactDepth*roll/(1+Math.hypot(this.tx,this.ty)*1.7);
+        const squeezeTarget=this.held?squeezeLevel+(this.holdSqueeze-squeezeLevel)*Math.exp(-this.holdTime*2.8):0;
+        const sf=this.held?HOLD_SQUEEZE_FREQUENCY:16;
+        this.squeezeV=clamp(this.squeezeV+(sf*sf*(squeezeTarget-this.squeeze)-2*sf*this.squeezeV)*dt,-3,3);
+        this.squeeze=clamp(this.squeeze+this.squeezeV*dt,0,1.06);
+        // Angular strokes feed a bounded torque; it relaxes even while held.
+        // Repeated circles keep responding instead of retaining a saturated twist.
+        this.twistTarget*=Math.exp(-dt*3.5);
+        if(Math.abs(this.twistTarget)<.00003)this.twistTarget=0;
+        this.twistV=clamp(this.twistV+(196*(this.twistTarget-this.twist)-28*(this.reduced?1.1:.9)*this.twistV)*dt,-3,3);
+        this.twist=clamp(this.twist+this.twistV*dt,-.36,.36);
+        const reboundDamping=this.reduced||this.gentleRelease||this.clearing?1.1:.94-.20*this.releaseFeel;
+        this.recoilV=clamp(this.recoilV+(-100*this.recoil-20*reboundDamping*this.recoilV)*dt,-2,2);
+        this.recoil=clamp(this.recoil+this.recoilV*dt,-.085,.065);
+        const follow=1-Math.exp(-dt*22);
+        this.ax+=(this.targetAx-this.ax)*follow;this.ay+=(this.targetAy-this.ay)*follow;
+        this.vx=clamp(this.vx+(frequency*frequency*(this.tx-this.x)-2*damping*frequency*this.vx)*dt,-7,7);
+        this.vy=clamp(this.vy+(frequency*frequency*(this.ty-this.y)-2*damping*frequency*this.vy)*dt,-7,7);
+        this.x+=this.vx*dt; this.y+=this.vy*dt;
+        const bulkDamping=this.reduced?1.1:.87;
+        this.bulkVX=clamp(this.bulkVX+(196*(this.x-this.bulkX)-28*bulkDamping*this.bulkVX)*dt,-5,5);
+        this.bulkVY=clamp(this.bulkVY+(196*(this.y-this.bulkY)-28*bulkDamping*this.bulkVY)*dt,-5,5);
+        this.bulkX+=this.bulkVX*dt;this.bulkY+=this.bulkVY*dt;
+        const lag=Math.hypot(this.bulkX-this.x,this.bulkY-this.y);
+        if(lag>.18){this.bulkX=this.x+(this.bulkX-this.x)*.18/lag;this.bulkY=this.y+(this.bulkY-this.y)*.18/lag;}
+        const pf=this.held?24:17,pd=this.held?1:(this.reduced?1.08:.78);
+        this.vp=clamp(this.vp+(pf*pf*((this.held?1:0)-this.press)-2*pd*pf*this.vp)*dt,-9,9);
+        this.press+=this.vp*dt;
+        for(const dent of this.dents) {
+          if(!dent.held&&dent.amount===0&&dent.velocity===0)continue;
+          dent.tail=Math.max(0,dent.tail-dt);
+          // A small initial dimple grows into a wider press. Pulling shallows and
+          // elongates the pocket, keeping the stretched body plump rather than hollow.
+          const pull=Math.min(1,Math.hypot(this.tx,this.ty));
+          const target=dent.held?(this.holdDepth+(.92-this.holdDepth)*(1-Math.exp(-this.holdTime*2.3)))*(1-.28*pull)*(1-.12*this.motionCharge):(dent.tail>0?.40:0);
+          const f=target>0?24:(this.clearing||this.reduced?14:8.5);
+          dent.velocity=clamp(dent.velocity+(f*f*(target-dent.amount)-2*f*dent.velocity)*dt,-7,7);
+          dent.amount=clamp(dent.amount+dent.velocity*dt,0,1.06);
+          if(dent.held){
+            const follow=1-Math.exp(-dt*12);
+            dent.width+=(.075+this.squeeze*.05-dent.width)*follow;
+            dent.stretchX+=(this.x-dent.stretchX)*follow;dent.stretchY+=(this.y-dent.stretchY)*follow;
+          }
+          const flowFollow=1-Math.exp(-dt*(dent.held?24:12));
+          dent.flowX+=((dent.held?this.strokeX:0)-dent.flowX)*flowFollow;
+          dent.flowY+=((dent.held?this.strokeY:0)-dent.flowY)*flowFollow;
+          if(Math.hypot(dent.flowX,dent.flowY)<.00002)dent.flowX=dent.flowY=0;
+          if(!dent.held&&dent.tail===0&&dent.amount<.0015&&Math.abs(dent.velocity)<.015)dent.amount=dent.velocity=dent.flowX=dent.flowY=0;
+        }
+        for(const wave of this.waves){wave.age+=dt;if(wave.age>.85||this.reduced)wave.strength=0;}
+        for(const pin of this.releasedPins){
+          const fade=Math.exp(-dt*(this.clearing?22:14));pin.dx*=fade;pin.dy*=fade;
+          if(Math.hypot(pin.dx,pin.dy)<.00008)pin.dx=pin.dy=0;
+        }
+      }
+      const length=Math.hypot(this.x,this.y);
+      if(length>1.08) { this.x*=1.08/length; this.y*=1.08/length; this.vx*=.6; this.vy*=.6; }
+      this.press=clamp(this.press,-.055,1.06);
+      if(!this.held && this.motionEnergy()<.00012) {
+        this.x=this.y=this.press=this.vx=this.vy=this.vp=this.bulkX=this.bulkY=this.bulkVX=this.bulkVY=0;
+        this.squeeze=this.squeezeV=this.twist=this.twistV=this.recoil=this.recoilV=0;
+      }
+      this.refreshPin();
+    }
+    motionEnergy() {return this.x*this.x+this.y*this.y+this.press*this.press+this.bulkX*this.bulkX+this.bulkY*this.bulkY+this.squeeze*this.squeeze+this.twist*this.twist+this.recoil*this.recoil+(this.vx*this.vx+this.vy*this.vy+this.vp*this.vp+this.bulkVX*this.bulkVX+this.bulkVY*this.bulkVY+this.squeezeV*this.squeezeV+this.twistV*this.twistV+this.recoilV*this.recoilV)*.006;}
+    energy() { return this.motionEnergy()+this.dents.reduce((sum,d)=>sum+d.amount*d.amount+d.velocity*d.velocity*.002,0)+this.waves.reduce((sum,w)=>sum+w.strength*w.strength,0)+this.releasedPins.reduce((sum,p)=>sum+p.dx*p.dx+p.dy*p.dy,0); }
+    active() { return this.held||this.energy()>0; }
+    needsFrame() {
+      if(!this.held)return this.energy()>0;
+      if(this.holdTime<3||this.waves.some(w=>w.strength>0)||this.releasedPins.some(p=>p.dx||p.dy))return true;
+      const error=Math.abs(this.x-this.tx)+Math.abs(this.y-this.ty)+Math.abs(this.ax-this.targetAx)+Math.abs(this.ay-this.targetAy)+Math.abs(this.press-1)+Math.abs(this.twist-this.twistTarget);
+      const speed=Math.abs(this.vx)+Math.abs(this.vy)+Math.abs(this.vp)+Math.abs(this.bulkVX)+Math.abs(this.bulkVY)+Math.abs(this.squeezeV)+Math.abs(this.twistV)+Math.abs(this.recoilV);
+      return error>.0001||speed>.0002||Math.hypot(this.strokeX,this.strokeY)>.00002||this.dents.some(d=>Math.abs(d.velocity)>.0002||Math.hypot(d.flowX,d.flowY)>.00002||(!d.held&&d.amount>0));
+    }
+    applyReleasedPins(out) {
+      for(const pin of this.releasedPins||EMPTY){
+        if(!pin.dx&&!pin.dy)continue;
+        const weight=Math.exp(-.5*((out[0]-pin.x)**2+(out[1]-pin.y)**2));
+        out[0]+=pin.dx*weight;out[1]+=pin.dy*weight;
+      }
+      return out;
+    }
+    refreshPin() {
+      if(!this.pinned)return;
+      const point=this.deformBase(this.gripX,this.gripY,0,this.pinScratch);
+      this.applyReleasedPins(point);
+      this.pinCenterX=point[0];this.pinCenterY=point[1];
+      const dx=this.gripStartX+this.gripDeltaX-point[0],dy=this.gripStartY+this.gripDeltaY-point[1];
+      const scale=Math.min(1,1.35/Math.max(.0001,Math.hypot(dx,dy)));
+      this.pinX=dx*scale;this.pinY=dy*scale;
+    }
+    deform(x,y,z,out) {
+      this.deformBase(x,y,z,out);this.applyReleasedPins(out);
+      if(this.pinned){
+        // This bounded Gaussian has |displacement| * max(|gradient|) < 1.
+        // It preserves orientation while keeping the held material point under the pointer.
+        const weight=Math.exp(-.5*((out[0]-this.pinCenterX)**2+(out[1]-this.pinCenterY)**2));
+        out[0]+=this.pinX*weight;out[1]+=this.pinY*weight;
+      }
+      return out;
+    }
+    // A broad, bounded displacement has a positive in-plane Jacobian throughout.
+    deformBase(x,y,z,out) {
+      const coreX=this.x*.4+(this.bulkX??this.x)*.6,coreY=this.y*.4+(this.bulkY??this.y)*.6;
+      const length=Math.hypot(coreX,coreY),ux=length>1e-8?coreX/length:0,uy=length>1e-8?coreY/length:0;
+      const stretch=1+.23*length, squash=1/Math.sqrt(stretch),along=x*ux+y*uy;
+      const d2=(x-this.ax)**2+(y-this.ay)**2, influence=Math.exp(-d2*1.28);
+      const front=clamp((z+.13)/.78,0,1),p=this.press;
+      const bulge=p*.095*Math.exp(-d2*2.7);
+      const edgeDent=p*.12*clamp((Math.hypot(this.ax,this.ay/ .86)-.4)/.6,0,1)*Math.exp(-d2/.15);
+      out[0]=(x*squash+ux*along*(stretch-squash))*(1+.024*p)+coreX*.11+this.x*.72*influence+(x-this.ax)*bulge-this.ax*edgeDent;
+      out[1]=(y*squash+uy*along*(stretch-squash))*(1+.017*p)+coreY*.11+this.y*.72*influence+(y-this.ay)*bulge-this.ay*edgeDent;
+      const squeeze=this.squeeze||0,recoil=this.recoil||0,twist=this.twist||0;
+      const widthScale=1+.16*squeeze+.55*recoil,heightScale=1-.15*squeeze-1.2*recoil;
+      if(squeeze||recoil||twist) {
+        const grabAlong=this.ax*ux+this.ay*uy;
+        const grabEdge=p*.12*clamp((Math.hypot(this.ax,this.ay/.86)-.4)/.6,0,1);
+        const gx=(this.ax*squash+ux*grabAlong*(stretch-squash))*(1+.024*p)+coreX*.11+this.x*.72-this.ax*grabEdge;
+        const gy=(this.ay*squash+uy*grabAlong*(stretch-squash))*(1+.017*p)+coreY*.11+this.y*.72-this.ay*grabEdge;
+        const dx=out[0]-gx,dy=out[1]-gy,distance=dx*dx+dy*dy;
+        // A radius-dependent rotation preserves in-plane area and fixes the grab point.
+        const angle=twist*Math.exp(-distance*1.25),cos=Math.cos(angle),sin=Math.sin(angle);
+        const turnedX=gx+dx*cos-dy*sin,turnedY=gy+dx*sin+dy*cos;
+        const pin=Math.exp(-distance*2.0);
+        out[0]=turnedX*widthScale+gx*(1-widthScale)*pin;
+        out[1]=.74+(turnedY-.74)*heightScale+(gy-.74)*(1-heightScale)*pin;
+      }
+      let dents=0,ridge=0,ripple=0,fold=0;
+      for(const dent of this.dents||EMPTY) {
+        if(dent.amount<.001)continue;
+        const dx=x-dent.x,dy=y-dent.y,pull=Math.hypot(dent.stretchX||0,dent.stretchY||0);
+        const along=pull>.0001?(dx*dent.stretchX+dy*dent.stretchY)/pull:0;
+        const distance=(dx*dx+dy*dy-.45*Math.min(1,pull)*along*along)/dent.width;
+        const pocket=dent.amount*Math.exp(-distance);
+        dents+=pocket;ridge+=pocket*distance*.065;
+        // The leading side rises as the trailing side yields. The signed lobe
+        // is zero at the touch point and fades with the same material pocket.
+        if(dent.flowX||dent.flowY)fold+=.42*dent.amount*((dent.flowX||0)*dx+(dent.flowY||0)*dy)/Math.sqrt(dent.width)*Math.exp(-distance*.65);
+      }
+      for(const wave of this.waves||EMPTY) {
+        if(wave.strength===0)continue;
+        const distance=Math.hypot(x-wave.x,y-wave.y),travel=.12+wave.age*1.75;
+        const phase=(distance-travel)/.16;
+        ripple+=wave.strength*Math.exp(-phase*phase)*Math.cos(phase*1.4)*(1-wave.age/.85)**2;
+      }
+      // The saturated depth cannot break through the back of the object, even at repeated contacts.
+      out[2]=(z/Math.sqrt(stretch)*(1-.035*p)+(-.34*Math.tanh(dents*1.2)+Math.min(.035,ridge)+ripple+.08*Math.tanh(fold/.08))*front)/(widthScale*heightScale);
+      return out;
+    }
+  }
+  root.SoftBody=SoftBody;
+  if(typeof module!=='undefined') module.exports={SoftBody};
+})(typeof window!=='undefined'?window:globalThis);
+
+</script>
+  <script>
+(function(root) {
+  'use strict';
+  const TAU=Math.PI*2;
+  const vertexSource=`
+    attribute vec3 position; attribute vec3 normal; attribute vec3 original;
+    uniform vec2 viewport; uniform vec2 center; uniform float radius;
+    varying vec3 vNormal; varying vec3 vOriginal; varying vec3 vPosition;
+    void main() {
+      vec2 screen=center+position.xy*radius;
+      gl_Position=vec4(screen.x/viewport.x*2.0-1.0,1.0-screen.y/viewport.y*2.0,-position.z*.55,1.0);
+      vNormal=normal; vOriginal=original; vPosition=position;
+    }`;
+  const fragmentSource=`
+    precision mediump float;
+    varying vec3 vNormal; varying vec3 vOriginal; varying vec3 vPosition;
+    uniform float palette;
+    void main() {
+      vec3 n=normalize(vNormal);
+      vec3 light=normalize(vec3(-.48,-.65,1.0));
+      float lambert=dot(n,light),facing=max(n.z,0.0);
+      float edge=pow(1.0-facing,2.8);
+      float compression=max(0.0,vOriginal.z-vPosition.z);
+      vec3 tint=mix(vec3(.99,.62,.55),vec3(.43,.72,.82),palette);
+      vec3 milk=mix(vec3(1.0,.91,.80),vec3(.86,.96,.97),palette);
+      vec3 deep=mix(vec3(.68,.27,.28),vec3(.16,.40,.54),palette);
+      float thickness=smoothstep(-.02,.68,vOriginal.z);
+      float wrap=clamp((lambert+.38)/1.38,0.0,1.0);
+      vec3 color=mix(deep,tint,.16+.76*wrap);
+      // A soft interior seen through the curved surface, in material coordinates.
+      vec2 interior=vOriginal.xy+n.xy*vOriginal.z*.23;
+      vec2 cream=(interior-vec2(-.22,-.20))/vec2(.68,.53);
+      float core=exp(-dot(cream,cream)*1.3);
+      vec2 lightwell=(interior-vec2(.28,.32))/vec2(.56,.30);
+      float caustic=exp(-dot(lightwell,lightwell)*1.4);
+      color=mix(color,milk,.10+.20*wrap+.10*core);
+      // A cloudy inner fold belongs to the material, so kneading carries it with
+      // the mesh. No animated texture or free-floating decoration is involved.
+      vec2 fold=interior-vec2(-.12,-.06);
+      fold.x+=.23*sin(fold.y*3.1);
+      vec2 inner=fold/vec2(.38,.63);
+      float milkFold=exp(-dot(inner,inner)*1.5);
+      float softLayer=exp(-pow((fold.x+.29)/.15,2.0)-pow((fold.y-.20)/.61,2.0));
+      color=mix(color,milk,(milkFold*.57+softLayer*.19)*smoothstep(.02,.42,vOriginal.z));
+      color+=caustic*vec3(.028,.025,.011)*(1.0-palette*.3);
+      float thinRim=pow(1.0-thickness,2.0);
+      color=mix(color,milk,edge*.64+thinRim*.13);
+      float transmitted=pow(max(dot(n,normalize(vec3(.6,.72,.3))),0.0),4.0);
+      color=mix(color,milk,transmitted*.31);
+      // Rounded studio reflection: a soft body with a smaller, clearer wet-surface highlight.
+      vec3 reflection=reflect(vec3(0.0,0.0,-1.0),n);
+      vec2 box=reflection.xy-vec2(-.47,-.69);
+      box=mat2(.96,-.28,.28,.96)*box;
+      vec2 rounded=abs(box)-vec2(.24,.05);
+      float boxDistance=length(max(rounded,0.0))+min(max(rounded.x,rounded.y),0.0)-.045;
+      float windowLight=(1.0-smoothstep(-.025,.095+compression*.24,boxDistance))*smoothstep(-.2,.15,reflection.z);
+      vec2 halo=box/vec2(.52,.25);
+      float broad=exp(-dot(halo,halo)*1.3)*smoothstep(0.0,.45,facing);
+      color=mix(color,vec3(1.0,.985,.953),broad*.29+windowLight*.43/(1.0+compression*2.0));
+      vec2 glint=(reflection.xy-vec2(-.15,-.79))/vec2(.09,.035);
+      color=mix(color,vec3(1.0,.995,.976),exp(-dot(glint,glint)*1.5)*.33);
+      float side=exp(-pow((n.x-.81)/.085,2.0)-pow((n.y+.14)/.42,2.0));
+      color=mix(color,milk,side*.40);
+      float underglow=exp(-pow((n.y-.86)/.065,2.0)-pow((n.x-.2)/.66,2.0));
+      color=mix(color,milk,underglow*.34);
+      color=mix(color,deep,max(0.0,compression-.025)*.50);
+      // Compressed pockets admit less diffuse light, including on the side
+      // facing away from the studio reflection. Keep the recess legible there.
+      float cavity=smoothstep(.035,.24,compression)*(1.0-.70*wrap);
+      color=mix(color,deep,cavity*.14);
+      // Light entering a pressed pocket follows the changed surface slope.
+      vec3 restNormal=normalize(vec3(vOriginal.x,vOriginal.y/ .74,vOriginal.z/ .4624));
+      float pocket=dot(n-restNormal,normalize(vec3(-.60,-.77,.25)))*smoothstep(.025,.15,compression);
+      color=mix(color,deep,max(-pocket,0.0)*.40);
+      color=mix(color,milk,max(pocket,0.0)*.30);
+      // Bounded arithmetic also works with mobile mediump fragment precision.
+      vec2 noiseCell=fract(gl_FragCoord.xy*vec2(.06711056,.00583715));
+      float grain=fract(52.9829189*fract(noiseCell.x+noiseCell.y))-.5;
+      color+=grain*.0025;
+      gl_FragColor=vec4(clamp(color,0.0,1.0),1.0);
+    }`;
+  function rest(x,y,z) {
+    const theta=Math.atan2(y,x),ripple=1+.018*Math.cos(theta*3+.6)+.01*Math.sin(theta*5-.5);
+    return [x*ripple*(1+.07*y),y*.86*ripple+(y>0?-.13*y*y*y:0),z*.68];
+  }
+  class GelRenderer {
+    constructor(canvas,fallback,shadow,body,onRestore) {
+      this.canvas=canvas;this.fallback=fallback;this.shadow=shadow;this.body=body;
+      this.fctx=fallback.getContext('2d');this.sctx=shadow.getContext('2d');
+      this.w=1;this.h=1;this.radius=1;this.cx=0;this.cy=0;this.palette=0;this.gpu=false;
+      this.tmp=[0,0,0];this.probe=Object.assign(Object.create(SoftBody.prototype),{x:0,y:0,ax:0,ay:0,press:1.06,pinScratch:[0,0,0],pinned:true});this.outline=[];
+      for(let i=0;i<72;i++){const a=i/72*TAU;this.outline.push(rest(Math.cos(a),Math.sin(a),0));}
+      this.makeMesh();
+      try { this.gl=canvas.getContext('webgl',{alpha:true,antialias:true,premultipliedAlpha:true,powerPreference:'low-power'}); if(this.gl) this.initGL(); } catch(_) { this.useFallback(); }
+      if(!this.gpu) this.useFallback();
+      canvas.addEventListener('webglcontextlost',event=>{ event.preventDefault();this.useFallback();onRestore(); });
+      canvas.addEventListener('webglcontextrestored',()=>{ try {this.initGL();} catch(_) {this.useFallback();} onRestore(); });
+    }
+    makeMesh() {
+      const rows=44,cols=72,base=[],indices=[];
+      for(let i=0;i<=rows;i++) {
+        const phi=i/rows*Math.PI;
+        for(let j=0;j<=cols;j++) {
+          const theta=j/cols*TAU;
+          base.push(...rest(Math.sin(phi)*Math.cos(theta),Math.sin(phi)*Math.sin(theta),Math.cos(phi)));
+        }
+      }
+      for(let i=0;i<rows;i++) for(let j=0;j<cols;j++) {
+        const a=i*(cols+1)+j,b=a+cols+1;
+        indices.push(a,b,a+1,a+1,b,b+1);
+      }
+      this.rows=rows;this.cols=cols;this.base=new Float32Array(base);this.positions=new Float32Array(base.length);this.normals=new Float32Array(base.length);this.indices=new Uint16Array(indices);
+    }
+    initGL() {
+      const gl=this.gl;
+      function shader(type,source) { const s=gl.createShader(type);gl.shaderSource(s,source);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS)){gl.deleteShader(s);throw new Error('shader');}return s; }
+      const vs=shader(gl.VERTEX_SHADER,vertexSource),fs=shader(gl.FRAGMENT_SHADER,fragmentSource),program=gl.createProgram();
+      gl.attachShader(program,vs);gl.attachShader(program,fs);gl.linkProgram(program);gl.deleteShader(vs);gl.deleteShader(fs);
+      if(!gl.getProgramParameter(program,gl.LINK_STATUS)) throw new Error('program');
+      this.program=program;gl.useProgram(program);this.buffers={};
+      for(const [name,data] of [['position',this.positions],['normal',this.normals],['original',this.base]]) {
+        const buffer=gl.createBuffer();this.buffers[name]=buffer;gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,data,name==='original'?gl.STATIC_DRAW:gl.DYNAMIC_DRAW);
+        const location=gl.getAttribLocation(program,name);gl.enableVertexAttribArray(location);gl.vertexAttribPointer(location,3,gl.FLOAT,false,0,0);
+      }
+      this.indexBuffer=gl.createBuffer();gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,this.indexBuffer);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,this.indices,gl.STATIC_DRAW);
+      this.uniforms={};for(const key of ['viewport','center','radius','palette']) this.uniforms[key]=gl.getUniformLocation(program,key);
+      gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.clearColor(0,0,0,0);
+      this.gpu=true;this.canvas.hidden=false;this.fallback.hidden=true;
+    }
+    useFallback() { this.gpu=false;this.canvas.hidden=true;this.fallback.hidden=false; }
+    resize(w,h,dpr) {
+      this.w=w;this.h=h;this.dpr=Math.min(2,dpr||1);
+      this.radius=Math.min(w*(w<600?.32:.265),h*.32,208);
+      this.cx=w*.5;this.cy=h*.46;
+      for(const canvas of [this.canvas,this.fallback,this.shadow]) { canvas.width=Math.max(1,Math.round(w*this.dpr));canvas.height=Math.max(1,Math.round(h*this.dpr)); }
+      if(this.gl&&!this.gl.isContextLost())this.gl.viewport(0,0,this.canvas.width,this.canvas.height);
+    }
+    point(clientX,clientY,rect) {return {x:((clientX-rect.left)*this.w/rect.width-this.cx)/this.radius,y:((clientY-rect.top)*this.h/rect.height-this.cy)/this.radius};}
+    dragLimit(dx,dy) {
+      // Saturate sooner near a phone's edge, without reducing the resting object.
+      const length=Math.hypot(dx,dy);if(length<.001)return .98;
+      const ux=dx/length,uy=dy/length,probe=this.probe,tmp=this.tmp;
+      probe.ax=this.body.targetAx;probe.ay=this.body.targetAy;
+      probe.gripX=this.body.gripX;probe.gripY=this.body.gripY;
+      probe.gripStartX=this.body.gripStartX;probe.gripStartY=this.body.gripStartY;
+      probe.releasedPins=this.body.releasedPins;
+      const left=(16-this.cx)/this.radius,right=(this.w-16-this.cx)/this.radius;
+      const top=(16-this.cy)/this.radius,bottom=(this.h-16-this.cy)/this.radius;
+      const contactDepth=1-Math.min(.65,Math.hypot(probe.ax,probe.ay/.86)*.65);
+      const fits=amount=>{
+        probe.x=ux*amount;probe.y=uy*amount;probe.gripDeltaX=probe.x;probe.gripDeltaY=probe.y;
+        // A held stretch relaxes the spread. Pair only reachable compression
+        // with this amount, while retaining the current transient spread.
+        const steadySqueeze=contactDepth/(1+amount*1.7);
+        const maxSqueeze=this.body.maxSqueezeFor(steadySqueeze);
+        const nextTwist=Math.max(-.34,Math.min(.34,this.body.twistTarget+this.body.turnFor(ux*amount,uy*amount)));
+        // Include present shear, the next reachable target, and relaxation to
+        // zero. A small margin covers spring overshoot without reserving an
+        // unrelated maximum twist in both directions on every straight pull.
+        const lowTwist=Math.max(-.36,Math.min(0,this.body.twist,nextTwist)-.035);
+        const highTwist=Math.min(.36,Math.max(0,this.body.twist,nextTwist)+.035);
+        for(const extreme of [0,1])for(const twist of [lowTwist,0,highTwist]) {
+          probe.squeeze=extreme?maxSqueeze:0;probe.recoil=extreme?.065:-.085;probe.twist=twist;
+          probe.refreshPin();
+          for(const p of this.outline){this.body.deform.call(probe,p[0],p[1],p[2],tmp);if(tmp[0]<left||tmp[0]>right||tmp[1]<top||tmp[1]>bottom)return false;}
+        }
+        return true;
+      };
+      if(fits(.98))return .98;
+      let low=0,high=.98;for(let i=0;i<7;i++){const mid=(low+high)/2;if(fits(mid))low=mid;else high=mid;}
+      return Math.max(.1,low*.93);
+    }
+    contains(x,y) {
+      const row=Math.round(this.rows/2)*(this.cols+1)*3,p=this.positions;
+      let inside=false;
+      for(let i=0,j=this.cols-1;i<this.cols;j=i++) {
+        const a=row+i*3,b=row+j*3;
+        if((p[a+1]>y)!==(p[b+1]>y)&&x<(p[b]-p[a])*(y-p[a+1])/(p[b+1]-p[a+1])+p[a])inside=!inside;
+      }
+      return inside;
+    }
+    hit(x,y,padding=0) {
+      // Hit the visible front mesh, including its current deformation; return material coordinates.
+      const p=this.positions,b=this.base,idx=this.indices;
+      let best=null,bestZ=-Infinity;
+      for(let k=0;k<idx.length;k+=3) {
+        const a=idx[k]*3,c=idx[k+1]*3,d=idx[k+2]*3;
+        const den=(p[c+1]-p[d+1])*(p[a]-p[d])+(p[d]-p[c])*(p[a+1]-p[d+1]);
+        if(Math.abs(den)<1e-10)continue;
+        let u=((p[c+1]-p[d+1])*(x-p[d])+(p[d]-p[c])*(y-p[d+1]))/den;
+        let v=((p[d+1]-p[a+1])*(x-p[d])+(p[a]-p[d])*(y-p[d+1]))/den;
+        // Shared edges can round to a tiny negative weight. Accept only
+        // numerical noise, then project the weights back onto the triangle.
+        if(u<-1e-8||v<-1e-8||u+v>1+1e-8)continue;
+        u=Math.max(0,Math.min(1,u));v=Math.max(0,Math.min(1-u,v));
+        const t=1-u-v,z=u*p[a+2]+v*p[c+2]+t*p[d+2];
+        if(z>bestZ){bestZ=z;best={x:u*b[a]+v*b[c]+t*b[d],y:u*b[a+1]+v*b[c+1]+t*b[d+1]};}
+      }
+      if(best||padding<=0)return best;
+      // A finger pad may overlap the edge even when its centre just misses it.
+      // Project onto the nearest visible outline, never absorb distant touches.
+      const row=Math.round(this.rows/2)*(this.cols+1)*3;
+      let nearest=padding*padding;
+      for(let i=0;i<this.cols;i++) {
+        const a=row+i*3,c=a+3,dx=p[c]-p[a],dy=p[c+1]-p[a+1];
+        const t=Math.max(0,Math.min(1,((x-p[a])*dx+(y-p[a+1])*dy)/(dx*dx+dy*dy||1)));
+        const distance=(x-p[a]-dx*t)**2+(y-p[a+1]-dy*t)**2;
+        if(distance<nearest){nearest=distance;best={x:b[a]+(b[c]-b[a])*t,y:b[a+1]+(b[c+1]-b[a+1])*t};}
+      }
+      return best;
+    }
+    updateGeometry() {
+      const p=this.positions,n=this.normals,b=this.base,id=this.indices,tmp=this.tmp;
+      for(let i=0;i<b.length;i+=3) {this.body.deform(b[i],b[i+1],b[i+2],tmp);p[i]=tmp[0];p[i+1]=tmp[1];p[i+2]=tmp[2];}
+      if(!this.gpu)return;
+      n.fill(0);
+      for(let i=0;i<id.length;i+=3) {
+        const a=id[i]*3,c=id[i+1]*3,d=id[i+2]*3;
+        const ux=p[c]-p[a],uy=p[c+1]-p[a+1],uz=p[c+2]-p[a+2],vx=p[d]-p[a],vy=p[d+1]-p[a+1],vz=p[d+2]-p[a+2];
+        const nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;
+        n[a]+=nx;n[a+1]+=ny;n[a+2]+=nz;n[c]+=nx;n[c+1]+=ny;n[c+2]+=nz;n[d]+=nx;n[d+1]+=ny;n[d+2]+=nz;
+      }
+      // Weld normals along the periodic seam and both poles.
+      for(let i=0;i<=this.rows;i++){
+        const a=i*(this.cols+1)*3,c=a+this.cols*3;
+        for(let j=0;j<3;j++) n[a+j]=n[c+j]=n[a+j]+n[c+j];
+      }
+      for(const row of [0,this.rows]) {
+        const a=row*(this.cols+1)*3;let x=0,y=0,z=0;
+        for(let j=0;j<=this.cols;j++){x+=n[a+j*3];y+=n[a+j*3+1];z+=n[a+j*3+2];}
+        for(let j=0;j<=this.cols;j++){n[a+j*3]=x;n[a+j*3+1]=y;n[a+j*3+2]=z;}
+      }
+      for(let i=0;i<n.length;i+=3){const length=Math.hypot(n[i],n[i+1],n[i+2])||1;n[i]/=length;n[i+1]/=length;n[i+2]/=length;}
+    }
+    drawShadow() {
+      const ctx=this.sctx,r=this.radius,b=this.body;
+      ctx.setTransform(this.dpr,0,0,this.dpr,0,0);ctx.clearRect(0,0,this.w,this.h);
+      let maxY=-Infinity,minX=Infinity,maxX=-Infinity;
+      for(let i=0;i<this.positions.length;i+=3){minX=Math.min(minX,this.positions[i]);maxX=Math.max(maxX,this.positions[i]);maxY=Math.max(maxY,this.positions[i+1]);}
+      const x=this.cx+(minX+maxX)*r*.38,y=this.cy+r*(maxY-.025);
+      const stretch=(maxX-minX)/2;
+      function ellipse(rx,ry,color,opacity) {
+        ctx.save();ctx.translate(x,y);ctx.scale(rx,ry);
+        const g=ctx.createRadialGradient(0,0,0,0,0,1);g.addColorStop(0,`rgba(${color},${opacity})`);g.addColorStop(.43,`rgba(${color},${opacity*.6})`);g.addColorStop(1,`rgba(${color},0)`);
+        ctx.fillStyle=g;ctx.fillRect(-1,-1,2,2);ctx.restore();
+      }
+      ellipse(r*1.28*stretch,r*.30,'99,70,57',.11);
+      ellipse(r*.84*stretch,r*.105,'116,65,46',.18+b.press*.025);
+      ellipse(r*.6,r*.06,this.palette<.5?'229,132,89':'95,159,177',.10);
+    }
+    drawFallback() {
+      const ctx=this.fctx,r=this.radius,b=this.body,tmp=this.tmp;
+      ctx.setTransform(this.dpr,0,0,this.dpr,0,0);ctx.clearRect(0,0,this.w,this.h);
+      ctx.save();ctx.translate(this.cx,this.cy);ctx.scale(r,r);
+      ctx.beginPath();
+      for(let i=0;i<=144;i++) {const a=i/144*TAU,base=rest(Math.cos(a),Math.sin(a),0);b.deform(...base,tmp);if(i===0)ctx.moveTo(tmp[0],tmp[1]);else ctx.lineTo(tmp[0],tmp[1]);}
+      ctx.closePath();
+      let g=ctx.createRadialGradient(-.35+b.x*.3,-.43+b.y*.3,.04,b.x*.2,.05+b.y*.2,1.2);
+      const blue=this.palette>.5;
+      g.addColorStop(0,blue?'#e4f3f2':'#ffe6d8');g.addColorStop(.38,blue?'#b5d7df':'#f4b7a7');g.addColorStop(.78,blue?'#84bacb':'#dc9289');g.addColorStop(1,blue?'#d7e7e7':'#f9d6c9');
+      ctx.fillStyle=g;ctx.fill();ctx.save();ctx.clip();
+      b.deform(-.12,-.06,.5,tmp);
+      ctx.save();ctx.translate(tmp[0],tmp[1]);ctx.rotate(b.twist);ctx.scale(.46,.68);
+      g=ctx.createRadialGradient(0,0,0,0,0,1);g.addColorStop(0,'#fff7e957');g.addColorStop(1,'#fff7e900');ctx.fillStyle=g;ctx.fillRect(-1,-1,2,2);ctx.restore();
+      b.deform(-.35,-.48,.5,tmp);
+      ctx.save();ctx.translate(tmp[0],tmp[1]);ctx.scale(.5,.17);
+      g=ctx.createRadialGradient(0,0,0,0,0,1);g.addColorStop(0,'#fff9edb0');g.addColorStop(1,'#fff9ed00');ctx.fillStyle=g;ctx.fillRect(-1,-1,2,2);ctx.restore();
+      for(const dent of b.dents) {
+        if(dent.amount<.002)continue;
+        b.deform(dent.x,dent.y,.65,tmp);
+        const width=Math.sqrt(dent.width),pushX=(dent.flowX||0)*.24,pushY=(dent.flowY||0)*.24;
+        // Keep the direction of the rolling pocket readable without WebGL too.
+        g=ctx.createRadialGradient(tmp[0]-pushX,tmp[1]-.025-pushY,.02,tmp[0]-pushX,tmp[1]-pushY,width);g.addColorStop(0,`rgba(105,65,56,${dent.amount*.17})`);g.addColorStop(.6,`rgba(150,88,65,${dent.amount*.05})`);g.addColorStop(1,'rgba(150,88,65,0)');ctx.fillStyle=g;ctx.fillRect(-2,-2,4,4);
+        g=ctx.createRadialGradient(tmp[0]+pushX,tmp[1]+.13+pushY,0,tmp[0]+pushX,tmp[1]+.13+pushY,.18);g.addColorStop(0,`rgba(255,248,235,${dent.amount*.22})`);g.addColorStop(1,'rgba(255,248,235,0)');ctx.fillStyle=g;ctx.fillRect(-2,-2,4,4);
+      }
+      ctx.restore();ctx.lineWidth=.007;ctx.strokeStyle='#fff1de75';ctx.stroke();ctx.restore();
+    }
+    draw(palette) {
+      this.palette=palette;this.updateGeometry();this.drawShadow();
+      if(!this.gpu) {this.drawFallback();return;}
+      const gl=this.gl,u=this.uniforms;
+      gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.useProgram(this.program);
+      gl.bindBuffer(gl.ARRAY_BUFFER,this.buffers.position);gl.bufferSubData(gl.ARRAY_BUFFER,0,this.positions);
+      gl.bindBuffer(gl.ARRAY_BUFFER,this.buffers.normal);gl.bufferSubData(gl.ARRAY_BUFFER,0,this.normals);
+      gl.uniform2f(u.viewport,this.w,this.h);gl.uniform2f(u.center,this.cx,this.cy);gl.uniform1f(u.radius,this.radius);
+      gl.uniform1f(u.palette,palette);
+      gl.drawElements(gl.TRIANGLES,this.indices.length,gl.UNSIGNED_SHORT,0);
+    }
+  }
+  root.GelRenderer=GelRenderer;
+})(window);
+
+</script>
+  <script>
+(function() {
+  'use strict';
+  const surface=document.getElementById('surface'),hint=document.getElementById('hint'),status=document.getElementById('status');
+  const soundButton=document.getElementById('sound'),resetButton=document.getElementById('reset');
+  const body=new SoftBody(),motion=matchMedia('(prefers-reduced-motion: reduce)');
+  body.reduced=motion.matches;
+  let raf=0,last=0,activePointer=null,pointerOrigin=null,lastPointerPoint=null,keyboard=false,color=0,targetColor=0,statusTimer=0,lastHover=null;
+  const heldKeys=new Set();
+  const keyPull={x:0,y:0,targetX:0,targetY:0,time:0};
+  class SoftSound {
+    constructor(){this.enabled=false;this.context=null;this.master=null;this.voices=new Set();this.lastTone=-1;this.version=0;this.lifecycle=0;this.suspended=false;}
+    hold(param,time){
+      // Cancelling a ramp endpoint alone jumps back to its starting value.
+      // Keep the instantaneous envelope before scheduling a new fade.
+      if(typeof param.cancelAndHoldAtTime==='function')param.cancelAndHoldAtTime(time);
+      else {const value=param.value;param.cancelScheduledValues(time);param.setValueAtTime(value,time);}
+    }
+    async toggle() {
+      const version=++this.version;
+      this.enabled=!this.enabled;
+      if(!this.enabled){this.quiet();this.stopVoices();return false;}
+      try {
+        const AudioContext=window.AudioContext||window.webkitAudioContext;if(!AudioContext)throw new Error('unavailable');
+        if(!this.context){
+          this.context=new AudioContext();this.master=this.context.createGain();this.master.gain.value=0;
+          const filter=this.context.createBiquadFilter();filter.type='lowpass';filter.frequency.value=850;filter.Q.value=.45;
+          this.master.connect(filter);filter.connect(this.context.destination);
+          this.timbre=this.context.createPeriodicWave(new Float32Array(4),new Float32Array([0,1,.18,.035]));
+        }
+        await this.context.resume();
+        if(version!==this.version)return this.enabled;
+        if(!this.suspended&&!document.hidden){const t=this.context.currentTime;this.hold(this.master.gain,t);this.master.gain.setTargetAtTime(.11,t,.04);this.play(false,.35);}
+        return this.enabled;
+      } catch(_) {if(version===this.version){this.enabled=false;announce('声音暂时不可用，可以继续揉一揉。');}return this.enabled;}
+    }
+    quiet(){if(this.context&&this.master){const t=this.context.currentTime;this.hold(this.master.gain,t);this.master.gain.setTargetAtTime(0,t,.035);} }
+    stopVoices(immediate=false){
+      if(!this.context)return;
+      const t=this.context.currentTime;
+      for(const voice of this.voices){
+        if(immediate){try{voice.osc.stop(t);}catch(_){}voice.osc.disconnect();voice.gain.disconnect();this.voices.delete(voice);}
+        else {this.hold(voice.gain.gain,t);voice.gain.gain.setTargetAtTime(0,t,.009);try{voice.osc.stop(t+.035);}catch(_){}}
+      }
+    }
+    disable(){this.version++;this.enabled=false;this.quiet();this.stopVoices();}
+    async suspend(){
+      this.suspended=true;const lifecycle=++this.lifecycle;this.quiet();this.stopVoices();
+      if(this.context){await new Promise(resolve=>setTimeout(resolve,40));if(lifecycle!==this.lifecycle||!this.suspended)return;this.stopVoices(true);try{await this.context.suspend();}catch(_){}}
+    }
+    async resume(){
+      this.suspended=false;const lifecycle=++this.lifecycle;
+      // Never replay a voice whose clock was frozen by background suspension.
+      this.stopVoices(true);
+      if(this.enabled&&this.context){try{await this.context.resume();if(lifecycle===this.lifecycle&&this.enabled&&!document.hidden&&!this.suspended)this.master.gain.setTargetAtTime(.11,this.context.currentTime,.05);}catch(_){}}
+    }
+    play(release,strength=.5,position=0) {
+      if(!this.enabled||this.suspended||!this.context||this.context.state!=='running')return;
+      const c=this.context,t=c.currentTime;if(t-this.lastTone<.11)return;this.lastTone=t;
+      this.stopVoices();
+      const weight=Math.max(0,Math.min(1,strength)),tone=Math.max(-1,Math.min(1,position));
+      const osc=c.createOscillator(),gain=c.createGain();osc.setPeriodicWave(this.timbre);
+      osc.frequency.setValueAtTime((release?145:190)-tone*12+weight*14,t);
+      osc.frequency.exponentialRampToValueAtTime(release?170:104,t+(release?.09:.12));
+      osc.frequency.exponentialRampToValueAtTime(release?110:88,t+.31);
+      gain.gain.setValueAtTime(0,t);gain.gain.linearRampToValueAtTime(release?.12+weight*.055:.20,t+.018);gain.gain.exponentialRampToValueAtTime(.0001,t+.32);
+      osc.connect(gain);gain.connect(this.master);const voice={osc,gain};this.voices.add(voice);
+      osc.onended=()=>{osc.disconnect();gain.disconnect();this.voices.delete(voice);};osc.start(t);osc.stop(t+.35);
+    }
+  }
+  const sound=new SoftSound();
+  const renderer=new GelRenderer(document.getElementById('gel'),document.getElementById('fallback'),document.getElementById('shadow'),body,()=>{release(false);wake();});
+  function announce(message){clearTimeout(statusTimer);status.textContent=message;statusTimer=setTimeout(()=>{status.textContent='';},2400);}
+  function wake(){if(!raf&&!document.hidden)raf=requestAnimationFrame(frame);}
+  function frame(time){raf=0;if(document.hidden){last=0;return;}const elapsed=last?Math.min((time-last)/1000,.05):1/60;last=time;const keyMoving=moveKeyboard(time);body.step(elapsed);color+= (targetColor-color)*(1-Math.exp(-elapsed*10));if(Math.abs(color-targetColor)<.0005)color=targetColor;renderer.draw(color);if(lastHover&&!body.held)surface.classList.toggle('is-over',renderer.contains(lastHover.x,lastHover.y));if(keyMoving||body.needsFrame()||color!==targetColor)wake();else last=0;}
+  function dismissHint(){hint.classList.add('dismissed');}
+  function begin(x,y){body.grab(x,y);surface.classList.add('is-held');dismissHint();sound.play(false,.5,y);wake();}
+  function release(feedback=true) {
+    const id=activePointer,wasHeld=body.held;
+    // Commit the last fraction of a short key press even between display frames.
+    moveKeyboard(performance.now());
+    keyPull.x=keyPull.y=keyPull.targetX=keyPull.targetY=keyPull.time=0;
+    activePointer=null;pointerOrigin=null;lastPointerPoint=null;keyboard=false;heldKeys.clear();body.release(feedback);surface.classList.remove('is-held');
+    if(id!==null){try{if(surface.hasPointerCapture(id))surface.releasePointerCapture(id);}catch(_){}}
+    if(wasHeld&&feedback){
+      const strain=Math.min(1,Math.max(Math.hypot(body.x,body.y),Math.hypot(body.gripDeltaX,body.gripDeltaY))+body.squeeze*.6+.2);
+      sound.play(true,strain*(.45+.55*body.releaseFeel),body.targetAy);
+    }
+    wake();
+  }
+  function coords(event){return renderer.point(event.clientX,event.clientY,surface.getBoundingClientRect());}
+  function movePointer(event){
+    if(!lastPointerPoint)return;
+    const p=coords(event),dx=p.x-lastPointerPoint.x,dy=p.y-lastPointerPoint.y;
+    lastPointerPoint=p;
+    if(Math.abs(dx)+Math.abs(dy)<1e-8)return;
+    const x=p.x-pointerOrigin.x,y=p.y-pointerOrigin.y;
+    body.dragPointer(x,y,renderer.dragLimit(x,y));wake();
+  }
+  surface.addEventListener('pointerdown',event=>{
+    if(activePointer!==null||keyboard||!event.isPrimary||(event.pointerType==='mouse'&&event.button!==0))return;
+    const rect=surface.getBoundingClientRect(),p=renderer.point(event.clientX,event.clientY,rect);
+    const pad=event.pointerType==='touch'?Math.min(12,Math.max(8,event.width*.5)):0;
+    const hit=renderer.hit(p.x,p.y,pad*renderer.w/rect.width/renderer.radius);if(!hit)return;
+    event.preventDefault();surface.dataset.pointerFocus='true';activePointer=event.pointerId;pointerOrigin=p;lastPointerPoint=p;
+    try{surface.setPointerCapture(event.pointerId);}catch(_){release(false);return;}
+    surface.focus({preventScroll:true});begin(hit.x,hit.y);
+  });
+  surface.addEventListener('pointermove',event=>{
+    if(event.pointerType==='mouse'){lastHover=coords(event);surface.classList.toggle('is-over',renderer.contains(lastHover.x,lastHover.y));}
+    if(event.pointerId!==activePointer||!lastPointerPoint)return;
+    if(event.pointerType==='mouse'&&event.buttons===0){release(false);return;}
+    movePointer(event);
+  });
+  surface.addEventListener('pointerleave',()=>{lastHover=null;surface.classList.remove('is-over');});
+  const endPointer=event=>{
+    if(event.pointerId!==activePointer)return;
+    // An old capture-loss event can arrive after a fast new grab with the same pointer ID.
+    if(event.type==='lostpointercapture'&&surface.hasPointerCapture(event.pointerId))return;
+    if(event.type==='pointerup')movePointer(event);
+    release(event.type==='pointerup');
+  };
+  surface.addEventListener('pointerup',endPointer);surface.addEventListener('pointercancel',endPointer);surface.addEventListener('lostpointercapture',endPointer);
+  // Window listeners also cover browsers that lose capture on OS/window transitions.
+  window.addEventListener('pointerup',endPointer);window.addEventListener('pointercancel',endPointer);
+  surface.addEventListener('contextmenu',event=>event.preventDefault());
+  document.addEventListener('keydown',()=>{delete surface.dataset.pointerFocus;});
+  function moveKeyboard(time){
+    if(!keyboard)return false;
+    const dt=Math.max(0,Math.min((time-keyPull.time)/1000,1/30));keyPull.time=Math.max(keyPull.time,time);
+    const dx=keyPull.targetX-keyPull.x,dy=keyPull.targetY-keyPull.y,distance=Math.hypot(dx,dy);
+    if(distance===0)return false;
+    // A virtual fingertip starts on the next frame, moves at a bounded speed,
+    // then eases into its target. Reversals and releasing a direction while
+    // Space stays down use this same path; pointer input remains direct.
+    const speed=6,rate=32,knee=speed/rate;
+    const linearTime=Math.max(0,(distance-knee)/speed);
+    const remaining=dt<=linearTime?distance-speed*dt:Math.min(distance,knee)*Math.exp(-rate*(dt-linearTime));
+    const fraction=remaining<.0005?1:1-remaining/distance;
+    keyPull.x+=dx*fraction;keyPull.y+=dy*fraction;
+    body.drag(keyPull.x,keyPull.y,renderer.dragLimit(keyPull.x,keyPull.y));
+    return remaining>=.0005;
+  }
+  function updateKeys(){
+    keyPull.targetX=(heldKeys.has('ArrowRight')?.55:0)-(heldKeys.has('ArrowLeft')?.55:0);
+    keyPull.targetY=(heldKeys.has('ArrowDown')?.45:0)-(heldKeys.has('ArrowUp')?.45:0);wake();
+  }
+  surface.addEventListener('keydown',event=>{
+    if(!['Space','ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.code))return;
+    event.preventDefault();if(activePointer!==null)return;
+    if(!keyboard){keyboard=true;keyPull.time=performance.now();begin(0,0);}
+    else moveKeyboard(performance.now());
+    heldKeys.add(event.code);updateKeys();
+  });
+  surface.addEventListener('keyup',event=>{if(!keyboard||!heldKeys.has(event.code))return;event.preventDefault();moveKeyboard(performance.now());heldKeys.delete(event.code);if(!heldKeys.size)release();else updateKeys();});
+  surface.addEventListener('blur',()=>release(false));
+  window.addEventListener('blur',()=>{release(false);last=0;sound.suspend();});
+  window.addEventListener('focus',()=>{last=0;sound.resume();wake();});
+  document.addEventListener('visibilitychange',()=>{
+    release(false);last=0;
+    if(document.hidden){if(raf)cancelAnimationFrame(raf);raf=0;sound.suspend();}else{sound.resume();wake();}
+  });
+  window.addEventListener('pagehide',()=>{release(false);if(raf)cancelAnimationFrame(raf);raf=0;last=0;sound.suspend();});
+  window.addEventListener('pageshow',()=>{last=0;sound.resume();wake();});
+  let previousWidth=0,previousHeight=0;
+  function resize(){const rect=surface.getBoundingClientRect();if(!rect.width||!rect.height)return;if(Math.abs(rect.width-previousWidth)>.5||Math.abs(rect.height-previousHeight)>.5){release(false);previousWidth=rect.width;previousHeight=rect.height;}renderer.resize(rect.width,rect.height,window.devicePixelRatio);hint.style.top=Math.min(surface.offsetTop+renderer.cy+renderer.radius*.85+(rect.height<300?22:58),surface.parentElement.clientHeight-24)+'px';last=0;wake();}
+  new ResizeObserver(resize).observe(surface);window.addEventListener('resize',resize);
+  motion.addEventListener('change',event=>{body.reduced=event.matches;wake();});
+  resetButton.addEventListener('click',()=>{release(false);body.reset();sound.stopVoices();wake();announce('松软如初。');});
+  function updateColors(){document.querySelectorAll('[data-color]').forEach(button=>button.setAttribute('aria-pressed',String(Number(button.dataset.color)===targetColor)));}
+  document.querySelectorAll('[data-color]').forEach(button=>button.addEventListener('click',()=>{targetColor=Number(button.dataset.color);updateColors();wake();}));
+  function updateSound(on){soundButton.setAttribute('aria-pressed',String(on));soundButton.setAttribute('aria-label',on?'关闭声音':'开启声音');document.getElementById('sound-label').textContent=on?'声音开':'声音关';}
+  soundButton.addEventListener('click',async()=>{const result=sound.toggle();updateSound(sound.enabled);updateSound(await result);});
+  resize();
+})();
+
+</script>
+</body>
+</html>

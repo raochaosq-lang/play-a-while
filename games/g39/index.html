@@ -1,0 +1,787 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#e3e8e1">
+  <meta name="description" content="一只浅瓷盘，十一颗玻璃珠。轻轻拨一拨，留一会儿白。离线可玩的桌面小物。">
+  <title>玻璃珠小盘</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='29' fill='%23b2ccc5'/%3E%3Ccircle cx='25' cy='23' r='10' fill='%23eff9f4' fill-opacity='.8'/%3E%3C/svg%3E">
+  <style>
+:root { color-scheme: light; --ink: #40534e; --muted: #718078; --paper: #e3e8e1; }
+* { box-sizing: border-box; }
+html { min-width: 280px; background: var(--paper); }
+body { margin: 0; color: var(--ink); font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif; -webkit-tap-highlight-color: transparent; }
+button { font: inherit; }
+.room { min-height: 100svh; height: 100svh; min-height: 580px; position: relative; overflow: hidden; display: grid; grid-template-rows: minmax(88px, 16vh) minmax(0, 1fr) minmax(115px, 18vh); background: radial-gradient(ellipse at 21% 7%, #fafbf0 0, #edf0e6 21%, transparent 54%), radial-gradient(ellipse at 85% 86%, #cfdcd5a6, transparent 58%), #e3e8e1; }
+.room::before { content: ""; position: absolute; width: 78vw; height: 160vh; top: -64vh; left: -18vw; transform: rotate(-27deg); background: linear-gradient(90deg, transparent 0%, #ffffed36 15%, #ffffed38 45%, transparent 47%, transparent 53%, #ffffed36 55%, #ffffed20 83%, transparent 90%); filter: blur(28px); pointer-events: none; }
+.heading { align-self: end; position: relative; text-align: center; padding: 0 20px 4px; user-select: none; }
+h1 { font-family: "Songti SC", "STSong", "Noto Serif CJK SC", Georgia, serif; font-weight: 400; font-size: 25px; letter-spacing: .23em; text-indent: .23em; margin: 14px 0 0; color: #465a51; }
+.maker-mark { height: 12px; display: flex; align-items: center; justify-content: center; gap: 5px; opacity: .72; }
+.maker-mark i { width: 6px; height: 6px; border: 1px solid #94aaa0; border-radius: 50%; }
+.maker-mark i:nth-child(2) { width: 9px; height: 9px; border-color: #95b3ad; background: #bfd3c642; }
+.play-space { position: relative; width: min(100%, 1060px); margin: auto; height: 100%; min-height: 0; }
+#tray { display: block; position: absolute; touch-action: none; user-select: none; -webkit-user-select: none; outline: none; cursor: grab; border-radius: 50%; }
+#tray.is-pressing { cursor: grabbing; }
+.room.keyboard-mode #tray:focus-visible { outline: 2px solid #6a8b7b; outline-offset: 5px; }
+.hint { pointer-events: none; position: absolute; bottom: 0; left: 0; width: 100%; margin: 0; text-align: center; font-size: 13px; letter-spacing: .15em; color: #667d70; opacity: .8; transition: opacity 900ms ease; }
+.hint.used { opacity: 0; }
+.controls { position: relative; padding-top: 27px; text-align: center; }
+.buttons { display: flex; align-items: center; justify-content: center; gap: 19px; }
+button { display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 44px; padding: 9px 16px; color: #52675b; border: 1px solid transparent; border-radius: 24px; background: #f5f8ed40; cursor: pointer; font-size: 13px; letter-spacing: .05em; transition: background 180ms ease, border-color 180ms ease, transform 180ms ease; }
+button:hover { background: #fcfff47a; border-color: #91a49135; }
+button:active { transform: scale(.97); }
+button:focus-visible { outline: 2px solid #547c69; outline-offset: 4px; background: #f4f8ed; }
+button:disabled { cursor: default; }
+button svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
+button svg circle { fill: currentColor; stroke: none; }
+.control-divider { width: 1px; height: 17px; background: #90a19440; }
+.sound-on { display: none; }
+[aria-pressed="true"] .sound-on { display: initial; }
+[aria-pressed="true"] .sound-off { display: none; }
+.keyboard-note { font-size: 12px; color: #667d70; margin: 15px 0 0; opacity: 0; }
+.room.keyboard-mode .keyboard-note { opacity: 1; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+.status.is-visible { position: static; width: auto; height: auto; clip: auto; overflow: visible; white-space: normal; margin: 12px 20px 0; color: #65786b; font-size: 12px; line-height: 1.6; }
+.fallback { position: absolute; top: 45%; width: 100%; text-align: center; }
+@media (max-width: 600px) {
+  .room { grid-template-rows: minmax(100px, 20svh) minmax(0, 1fr) minmax(143px, 23svh); min-height: 580px; }
+  h1 { font-size: 24px; letter-spacing: .19em; }
+  .heading { padding-bottom: 0; }
+  .hint { bottom: -5px; font-size: 12px; }
+  .controls { padding-top: 32px; }
+  .buttons { gap: 12px; }
+  button { padding: 10px 12px; }
+}
+@media (max-height: 580px) and (orientation: landscape) {
+  .room { min-height: 330px; grid-template-rows: 54px minmax(0, 1fr) 62px; }
+  .maker-mark { display: none; }
+  h1 { font-size: 18px; margin: 6px 0 0; }
+  .controls { padding-top: 4px; }
+  .hint { bottom: -3px; font-size: 11px; }
+  .keyboard-note { position: absolute; right: 22px; bottom: 12px; font-size: 10px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before { transition-duration: 0.01ms !important; }
+}
+
+</style>
+</head>
+<body>
+  <main class="room">
+    <header class="heading">
+      <div class="maker-mark" aria-hidden="true"><i></i><i></i><i></i></div>
+      <h1>玻璃珠小盘</h1>
+    </header>
+    <section class="play-space" aria-label="玻璃珠小盘互动区">
+      <canvas id="tray" tabindex="0" role="application" aria-label="玻璃珠小盘，十一颗玻璃珠" aria-describedby="keyboard-help">请使用支持 Canvas 的浏览器体验玻璃珠小盘。</canvas>
+      <span class="sr-only" id="keyboard-help">轻点珠子或按住划过盘面。键盘操作：方向键移动圆形操作点，空格轻推附近的珠子，Escape 结束操作。Tab 前往归拢和声音按钮。</span>
+      <p class="hint" id="hint">轻轻拨一拨。</p>
+    </section>
+    <footer class="controls">
+      <div class="buttons">
+        <button id="gather" type="button" tabindex="0">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.3 8.2A7.5 7.5 0 1 1 4.5 13M5.3 8.2V3.7m0 4.5h4.5"/><circle cx="10.4" cy="13.6" r="1"/><circle cx="14.8" cy="12.3" r="1"/><circle cx="12" cy="9.4" r="1"/></svg>
+          <span>轻轻归拢</span>
+        </button>
+        <span class="control-divider" aria-hidden="true"></span>
+        <button id="sound" type="button" tabindex="0" aria-pressed="false" aria-label="开启声音">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m11 5-5 4H3v6h3l5 4Z"/><path class="sound-off" d="m16 9 5 6m0-6-5 6"/><path class="sound-on" d="M15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/></svg>
+          <span>声音已关</span>
+        </button>
+      </div>
+      <p class="keyboard-note" aria-hidden="true">方向键移动 · 空格轻拨</p>
+      <p class="status sr-only" id="status" role="status" aria-live="polite"></p>
+    </footer>
+    <noscript><p class="fallback">请在浏览器设置中允许 JavaScript，再来轻轻拨动玻璃珠。</p></noscript>
+  </main>
+<script>
+/* Fixed-step, bounded circle dynamics. World coordinates never depend on viewport size. */
+(function (root) {
+  'use strict';
+  const M = root.MarbleTray = root.MarbleTray || {};
+  const RADIUS = 300, STEP = 1 / 120, MAX_SPEED = 590;
+  const colors = ['sea', 'amber', 'sage', 'rose', 'sea', 'clear', 'amber', 'sage', 'rose', 'sea', 'sage'];
+  const positions = [[-131,-106],[-62,-119],[11,-95],[-165,-40],[-94,-47],[-22,-28],[47,-19],[-142,30],[-71,35],[6,44],[-100,105]];
+  const radii = [26, 27, 25, 28, 26.5, 25, 27.5, 26, 25.5, 28, 25].map(r=>r*1.06);
+  const hypot = Math.hypot;
+  function soften(speed, start, end) { const t=Math.max(0,Math.min(1,(speed-start)/(end-start)));return t*t*(3-2*t); }
+  function limit(b, max = MAX_SPEED) { const v = hypot(b.vx, b.vy); if (v > max) { b.vx *= max / v; b.vy *= max / v; } }
+  function roll(b, dx, dy, dt) {
+    const ax=-dy/b.r,ay=dx/b.r,az=b.spin*dt,angle=hypot(ax,ay,az);
+    if (angle < 1e-8) return;
+    const s=Math.sin(angle*.5)/angle,x=ax*s,y=ay*s,z=az*s,w=Math.cos(angle*.5);
+    const q = b.q;
+    const nx = w*q[0]+x*q[3]+y*q[2]-z*q[1], ny = w*q[1]-x*q[2]+y*q[3]+z*q[0], nz = w*q[2]+x*q[1]-y*q[0]+z*q[3], nw = w*q[3]-x*q[0]-y*q[1]-z*q[2];
+    const n = hypot(nx,ny,nz,nw); b.q = [nx/n,ny/n,nz/n,nw/n];
+  }
+  class World {
+    constructor(onImpact = () => {}) {
+      this.balls = positions.map(([x,y], i) => ({id:i,x,y,r:radii[i],vx:0,vy:0,spin:0,gleam:0,mass:radii[i]**2,q:[Math.sin(i*.29)*.3,0,0,Math.sqrt(1-Math.sin(i*.29)**2*.09)],color:colors[i],sleep:true,quiet:0}));
+      this.onImpact = onImpact; this.time = 0; this.gathering = false; this.gatherTime = 0; this.gatherCount=0; this.reduced = false;
+      this.impactTimes = new Map();
+    }
+    get active() { return this.gathering || this.balls.some(b=>!b.sleep); }
+    wake(b) { b.sleep = false; b.quiet = 0; }
+    cancelGather() { this.gathering = false; }
+    gather() {
+      // Each unhurried reset leaves slightly different gaps, without adding a mode or goal.
+      this.gatherCount=(this.gatherCount+1)%256;
+      const phase=this.gatherCount*2.399,angle=Math.sin(phase)*.19,c=Math.cos(angle),s=Math.sin(angle);
+      const slots=positions.map(([x,y],i)=>{
+        const dx=x+70,dy=y+20;
+        return [dx*c-dy*s-70+Math.sin(phase*.7)*7+Math.cos(i*2.4+phase)*1.5,dx*s+dy*c-20+Math.cos(phase*.8)*6+Math.sin(i*2.4+phase)*1.5];
+      });
+      // Only 11 balls: a small assignment table chooses short, uncrossed return paths.
+      // Colors keep their identity, but need not return to a particular slot.
+      const n=this.balls.length,size=1<<n,cost=new Float64Array(size),previous=new Int16Array(size),slot=new Int8Array(size);
+      cost.fill(Infinity);cost[0]=0;
+      for(let mask=0;mask<size-1;mask++) {
+        let count=0;for(let bits=mask;bits;bits&=bits-1)count++;
+        const b=this.balls[count];
+        for(let j=0;j<n;j++)if(!(mask&(1<<j))) {
+          const next=mask|(1<<j),t=slots[j],value=cost[mask]+(b.x-t[0])**2+(b.y-t[1])**2;
+          if(value<cost[next]){cost[next]=value;previous[next]=mask;slot[next]=j;}
+        }
+      }
+      this.targets=new Array(n);let mask=size-1;
+      for(let i=n-1;i>=0;i--){this.targets[i]=slots[slot[mask]];mask=previous[mask];}
+      this.gathering = true; this.gatherTime = 0; this.balls.forEach(b=>this.wake(b));
+    }
+    impact(key, strength, x, wall, radius=28) {
+      if (strength < 12 || this.time - (this.impactTimes.get(key) ?? -10) < .095) return;
+      this.impactTimes.set(key, this.time); this.onImpact(strength, x/RADIUS, wall, {key,radius,gathering:this.gathering});
+    }
+    tap(p, reach = 16, direction) {
+      let nearest = null, gap = Infinity;
+      for (const b of this.balls) { const d = hypot(p.x-b.x,p.y-b.y); if (d <= b.r+reach && d-b.r < gap) { nearest=b; gap=d-b.r; } }
+      if (!nearest) return false;
+      this.cancelGather(); const b=nearest; let dx=b.x-p.x, dy=b.y-p.y, d=hypot(dx,dy);
+      if (direction) { dx=direction.x; dy=direction.y; d=hypot(dx,dy); }
+      else if (d < b.r*.24) { dx=65-b.x;dy=35-b.y;d=hypot(dx,dy); }
+      if(d<1e-8){dx=.91;dy=.41;d=1;}
+      const amount=this.reduced?85:116;
+      b.vx += dx/d*amount; b.vy += dy/d*amount; limit(b); this.wake(b); return true;
+    }
+    sweep(a, z, elapsed, brush = 20, sampleSpeed) {
+      const dx=z.x-a.x, dy=z.y-a.y, length=hypot(dx,dy);
+      if (length < .001) return 0;
+      this.cancelGather(); const ux=dx/length, uy=dy/length;
+      // Real sample times keep a 240 Hz pen as responsive as a 60 Hz mouse.
+      const contactDt=Math.min(.04,Math.max(elapsed,.001)),pointerSpeed=sampleSpeed??length/contactDt;
+      const speed=Math.min(this.reduced?360:540,Math.max(0,pointerSpeed)*.78);
+      let hits=0;
+      for (const b of this.balls) {
+        const t=Math.max(0,Math.min(1,((b.x-a.x)*dx+(b.y-a.y)*dy)/(length*length)));
+        const rx=b.x-(a.x+dx*t), ry=b.y-(a.y+dy*t), dist=hypot(rx,ry), radius=b.r+brush;
+        if (dist >= radius) continue;
+        const weight=Math.pow(1-dist/radius,.55);
+        // A moving soft pusher maintains contact even at a very slow pace.
+        // Zero-length samples return above, so holding still never supplies energy.
+        const blend=Math.max(1-Math.exp(-length/(b.r*.68)),1-Math.exp(-contactDt*12))*weight;
+        const sideX=dist>.01?rx/dist:0, sideY=dist>.01?ry/dist:0;
+        b.vx += ((ux+sideX*.22)*speed-b.vx)*blend;
+        b.vy += ((uy+sideY*.22)*speed-b.vy)*blend;
+        b.spin=Math.max(-8,Math.min(8,b.spin+(rx*uy-ry*ux)/radius*speed/b.r*blend*.28));
+        limit(b); this.wake(b); hits++;
+      }
+      return hits;
+    }
+    solveCollisions(iterations = 5) {
+      for (let iteration=0; iteration<iterations; iteration++) {
+        for (let i=0;i<this.balls.length;i++) for (let j=i+1;j<this.balls.length;j++) {
+          const a=this.balls[i], b=this.balls[j]; let dx=b.x-a.x,dy=b.y-a.y,d=hypot(dx,dy), radius=a.r+b.r;
+          if (d >= radius) continue;
+          if (d < .0001) { const angle=(i*2.399+j*.73); dx=Math.cos(angle);dy=Math.sin(angle);d=0; }
+          else { dx/=d;dy/=d; }
+          const ia=1/a.mass,ib=1/b.mass,sum=ia+ib,penetration=radius-d;
+          const correction=Math.max(0,penetration-.002)*.92/sum;
+          a.x-=dx*correction*ia; a.y-=dy*correction*ia; b.x+=dx*correction*ib;b.y+=dy*correction*ib;
+          const relative=(b.vx-a.vx)*dx+(b.vy-a.vy)*dy;
+          if (relative < 0) {
+            // Soft contacts transfer momentum without crossing a sudden bounce threshold.
+            const restitution=.08+((this.reduced?.32:.80)-.08)*soften(-relative,4,65);
+            const impulse=-(1+restitution)*relative/sum;
+            a.vx-=impulse*dx*ia;a.vy-=impulse*dy*ia;b.vx+=impulse*dx*ib;b.vy+=impulse*dy*ib;
+            if (-relative>3) { this.wake(a);this.wake(b); }
+            if (iteration===0) {
+              const tangent=(b.vy-a.vy)*dx-(b.vx-a.vx)*dy;
+              a.spin=Math.max(-8,Math.min(8,a.spin+tangent/a.r*.035));b.spin=Math.max(-8,Math.min(8,b.spin+tangent/b.r*.035));
+              a.gleam=Math.max(a.gleam,Math.min(.65,-relative/600));b.gleam=Math.max(b.gleam,Math.min(.65,-relative/600));
+              this.impact(`${i}:${j}`,-relative,(a.x+b.x)*.5,false,(a.r+b.r)*.5);
+            }
+          }
+          if (penetration > .05) { this.wake(a);this.wake(b); }
+        }
+        for (const b of this.balls) {
+          const d=hypot(b.x,b.y), edge=RADIUS-b.r;
+          if (d<=edge) continue;
+          const nx=b.x/d,ny=b.y/d; b.x=nx*edge;b.y=ny*edge;
+          const outward=b.vx*nx+b.vy*ny;
+          if (outward>0) {
+            const bounce=(this.reduced?.24:.53)*soften(outward,4,65);
+            b.vx-=(1+bounce)*outward*nx;b.vy-=(1+bounce)*outward*ny;
+            // Grazing the wall must not lose a fixed percentage of speed every solver pass.
+            const tangent=-b.vx*ny+b.vy*nx,loss=Math.min(.12,outward/MAX_SPEED*.1);
+            b.vx-=(-ny)*tangent*loss;b.vy-=nx*tangent*loss;
+            if(iteration===0){b.gleam=Math.max(b.gleam,Math.min(.45,outward/700));this.impact(`wall:${b.id}`,outward,b.x,true,b.r);}
+          }
+        }
+      }
+    }
+    step(dt = STEP) {
+      dt=Math.min(STEP,Math.max(0,dt)); if (!dt) return;
+      this.time+=dt; if(!this.active) return;
+      let targetError=0;
+      for (const b of this.balls) {
+        if (b.sleep && !this.gathering) continue;
+        b.gleam*=Math.exp(-15*dt);b.spin*=Math.exp(-3.5*dt);
+        if (this.gathering) {
+          const t=this.targets[b.id],k=this.reduced?100:90,damping=this.reduced?21:19;
+          let tx=(t[0]-b.x)*k/damping,ty=(t[1]-b.y)*k/damping;
+          const targetSpeed=hypot(tx,ty),cruise=this.reduced?360:480;
+          if(targetSpeed>cruise){tx*=cruise/targetSpeed;ty*=cruise/targetSpeed;}
+          // Limit the return force, not an already-moving marble's velocity.
+          let ax=(tx-b.vx)*damping,ay=(ty-b.vy)*damping;
+          const acceleration=hypot(ax,ay),cap=this.reduced?2200:2800;
+          if(acceleration>cap){ax*=cap/acceleration;ay*=cap/acceleration;}
+          b.vx+=ax*dt;b.vy+=ay*dt;
+          targetError=Math.max(targetError,hypot(t[0]-b.x,t[1]-b.y));
+        } else {
+          const v=hypot(b.vx,b.vy),next=Math.max(0,v*Math.exp(-(this.reduced?1.15:.64)*dt)-(this.reduced?18:13)*dt),ratio=v?next/v:0;
+          b.vx*=ratio;b.vy*=ratio;
+        }
+        limit(b); const dx=b.vx*dt,dy=b.vy*dt; b.x+=dx;b.y+=dy;roll(b,dx,dy,this.reduced?0:dt);
+      }
+      this.solveCollisions();
+      if(this.gathering) { this.gatherTime+=dt; if(targetError<.4 && this.balls.every(b=>hypot(b.vx,b.vy)<3)) this.gathering=false; }
+      for(const b of this.balls) {
+        limit(b);
+        if(!this.gathering && hypot(b.vx,b.vy)<2.8) { b.quiet+=dt; if(b.quiet>.16) {b.vx=0;b.vy=0;b.spin=0;b.gleam=0;b.sleep=true;} }
+        else b.quiet=0;
+      }
+    }
+    inspect() {
+      let overlap=0,wallError=0;
+      for(let i=0;i<this.balls.length;i++) {const a=this.balls[i];wallError=Math.max(wallError,hypot(a.x,a.y)+a.r-RADIUS);for(let j=i+1;j<this.balls.length;j++){const b=this.balls[j];overlap=Math.max(overlap,a.r+b.r-hypot(a.x-b.x,a.y-b.y));}}
+      return {count:this.balls.length,active:this.active,gathering:this.gathering,maxSpeed:Math.max(...this.balls.map(b=>hypot(b.vx,b.vy))),overlap,wallError,time:this.time};
+    }
+  }
+  M.World=World;M.STEP=STEP;M.RADIUS=RADIUS;M.MAX_SPEED=MAX_SPEED;
+})(globalThis);
+
+</script>
+<script>
+/* Layered glass: cached optical shell, rotating internal inclusions, fixed window light. */
+(function(root) {
+  'use strict';
+  const M=root.MarbleTray;
+  const palettes={
+    sea:{body:[70,151,171],deep:[26,91,114],light:[188,231,229]},
+    amber:{body:[199,149,67],deep:[132,80,26],light:[251,225,161]},
+    sage:{body:[121,163,119],deep:[55,107,82],light:[213,232,183]},
+    rose:{body:[188,126,139],deep:[135,77,102],light:[246,204,201]},
+    clear:{body:[153,168,174],deep:[96,125,139],light:[221,235,225]}
+  };
+  const rgba=(a,alpha=1)=>`rgba(${a.join(',')},${alpha})`;
+  function ellipse(ctx,x,y,rx,ry,fill) {ctx.beginPath();ctx.ellipse(x,y,rx,ry,0,0,Math.PI*2);if(fill){ctx.fillStyle=fill;ctx.fill();}}
+  function softEllipse(ctx,x,y,rx,ry,stops) {
+    ctx.save();ctx.translate(x,y);ctx.scale(rx,ry);const g=ctx.createRadialGradient(0,0,0,0,0,1);for(const [offset,color] of stops)g.addColorStop(offset,color);ellipse(ctx,0,0,1,1,g);ctx.restore();
+  }
+  function rotate(p,q) {
+    const [x,y,z]=p,[qx,qy,qz,qw]=q;
+    const tx=2*(qy*z-qz*y),ty=2*(qz*x-qx*z),tz=2*(qx*y-qy*x);
+    return [x+qw*tx+qy*tz-qz*ty,y+qw*ty+qz*tx-qx*tz,z+qw*tz+qx*ty-qy*tx];
+  }
+  function rotationMatrix(q,m) {
+    const [x,y,z,w]=q;
+    m[0]=1-2*(y*y+z*z);m[1]=2*(x*y-z*w);m[2]=2*(x*z+y*w);
+    m[3]=2*(x*y+z*w);m[4]=1-2*(x*x+z*z);m[5]=2*(y*z-x*w);
+    m[6]=2*(x*z-y*w);m[7]=2*(y*z+x*w);m[8]=1-2*(x*x+y*y);
+  }
+  function projectCore(vertices,projected,m,r) {
+    for(let i=0;i<vertices.length;i+=3) {
+      const x=vertices[i],y=vertices[i+1],z=vertices[i+2],depth=m[6]*x+m[7]*y+m[8]*z,refract=1.07+depth*.15;
+      projected[i]=(m[0]*x+m[1]*y+m[2]*z)*r*refract;
+      projected[i+1]=(m[3]*x+m[4]*y+m[5]*z)*r*refract;projected[i+2]=depth;
+    }
+  }
+  class Renderer {
+    constructor(canvas) {
+      this.canvas=canvas;this.ctx=canvas.getContext('2d',{alpha:true});this.dpr=1;this.scale=1;this.tilt=.83;this.sprites=new Map();
+      this.cores=new Map();this.matrix=new Float32Array(9);
+      this.marbleLayer=document.createElement('canvas');this.marbleContext=this.marbleLayer.getContext('2d');
+      this.texture=document.createElement('canvas');this.texture.width=128;this.texture.height=128;
+      const t=this.texture.getContext('2d'),im=t.createImageData(128,128);let seed=719;
+      for(let i=0;i<im.data.length;i+=4) {seed=(seed*1664525+1013904223)>>>0;const white=(seed>>>24)&1;im.data[i]=white?255:81;im.data[i+1]=white?255:101;im.data[i+2]=white?255:85;im.data[i+3]=(seed>>>16)%15;}
+      t.putImageData(im,0,0);
+    }
+    core(id) {
+      if(this.cores.has(id))return this.cores.get(id);
+      const ribbons=[];
+      for(let ribbon=0;ribbon<(id%3===0?2:1);ribbon++) {
+        const vertices=new Float32Array(33*9),projected=new Float32Array(33*9);
+        for(let k=0;k<=32;k++) {
+          const t=k/32,phi=t*Math.PI*1.7+ribbon*1.9+id*.63,width=Math.pow(Math.sin(Math.PI*t),1.1)*(.11+ribbon*.025);
+          for(let edgeIndex=0;edgeIndex<3;edgeIndex++) {
+            const edge=edgeIndex===0?-1:edgeIndex===1?1:0,i=k*9+edgeIndex*3;
+            vertices[i]=Math.cos(phi)*(.30+.10*ribbon)+Math.cos(phi+.6)*width*edge;
+            vertices[i+1]=(t-.5)*1.5;
+            vertices[i+2]=Math.sin(phi)*(.32+.08*ribbon)+Math.sin(phi+.6)*width*edge;
+          }
+        }
+        ribbons.push({vertices,projected});
+      }
+      this.cores.set(id,ribbons);return ribbons;
+    }
+    resize() {
+      const area=this.canvas.parentElement,w=area.clientWidth,h=area.clientHeight-24;
+      this.width=Math.min(w,h*1.24,950);this.height=this.width/1.24;
+      this.canvas.style.width=`${this.width}px`;this.canvas.style.height=`${this.height}px`;
+      this.canvas.style.left=`${(w-this.width)/2}px`;this.canvas.style.top=`${Math.max(0,(h-this.height)/2)}px`;
+      this.dpr=Math.min(root.devicePixelRatio||1,2);this.canvas.width=Math.round(this.width*this.dpr);this.canvas.height=Math.round(this.height*this.dpr);
+      this.ctx.imageSmoothingQuality='high';
+      this.scale=this.width/760;this.cx=this.width*.5;this.cy=this.height*.475;
+      const side=this.dpr<2?Math.ceil(4.4*30*this.scale*2):1;
+      this.marbleLayer.width=this.marbleLayer.height=side;this.marbleContext.imageSmoothingQuality='high';
+      this.background=document.createElement('canvas');this.background.width=this.canvas.width;this.background.height=this.canvas.height;
+      const c=this.background.getContext('2d');c.scale(this.dpr,this.dpr);this.drawPlate(c);
+      this.sprites.clear();
+    }
+    toWorld(clientX,clientY) {const rect=this.canvas.getBoundingClientRect();return {x:(clientX-rect.left-this.cx)/this.scale,y:(clientY-rect.top-this.cy)/(this.scale*this.tilt)};}
+    toScreen(b) {return {x:this.cx+b.x*this.scale,y:this.cy+b.y*this.scale*this.tilt-b.r*this.scale*.28};}
+    inside(p) {return Math.hypot(p.x,p.y)<=M.RADIUS+12;}
+    drawPlate(ctx) {
+      const s=this.scale,x=this.cx,y=this.cy,t=this.tilt;
+      ctx.save();ctx.translate(x,y);ctx.scale(s,s*t);
+      let g=ctx.createRadialGradient(15,30,230,15,30,378);g.addColorStop(0,'#5e77672b');g.addColorStop(.65,'#5e776722');g.addColorStop(1,'#5e776700');ellipse(ctx,15,30,378,378,g);
+      g=ctx.createLinearGradient(-140,-250,160,370);g.addColorStop(0,'#edf2e4');g.addColorStop(.65,'#d5dfd1');g.addColorStop(.89,'#c1cebf');g.addColorStop(1,'#a9bbac');ellipse(ctx,0,11,343,343,g);
+      g=ctx.createLinearGradient(-210,-290,240,310);g.addColorStop(0,'#fffff6');g.addColorStop(.38,'#f7f7ed');g.addColorStop(.72,'#e8eee2');g.addColorStop(1,'#f7f8ed');ellipse(ctx,0,0,343,343,g);
+      // A thin rolled rim catches the same upper-left window as every marble.
+      ctx.lineWidth=1.7;ctx.strokeStyle='#ffffffad';ellipse(ctx,-.2,-1,340,340);ctx.stroke();
+      g=ctx.createRadialGradient(-18,-30,240,0,0,324);g.addColorStop(0,'#e6ecdc');g.addColorStop(.55,'#d9e2d2');g.addColorStop(.82,'#c9d5c6');g.addColorStop(.955,'#e5ecdc');g.addColorStop(1,'#f7f8eb');ellipse(ctx,0,0,323,323,g);
+      g=ctx.createLinearGradient(-100,-300,80,290);g.addColorStop(0,'#dbe4d5');g.addColorStop(.18,'#e7ecdd');g.addColorStop(.52,'#f0f1e3');g.addColorStop(1,'#f7f4e7');ellipse(ctx,0,0,300,300,g);
+      // The rounded bowl has no hard drawn outline at the floor.
+      g=ctx.createRadialGradient(0,6,267,0,6,303);g.addColorStop(0,'#7c968000');g.addColorStop(.7,'#7c968006');g.addColorStop(1,'#71907812');ellipse(ctx,0,0,300,300,g);
+      ctx.save();ellipse(ctx,0,0,337,337);ctx.clip();ctx.globalAlpha=.31;ctx.fillStyle=ctx.createPattern(this.texture,'repeat');ctx.fillRect(-345,-345,690,690);ctx.restore();
+      // Fine concentric traces are almost lost beneath the ceramic glaze.
+      for(let r=75;r<294;r+=23) {ctx.strokeStyle=`rgba(145,163,137,${r%2?.023:.016})`;ctx.lineWidth=.65;ellipse(ctx,0,0,r,r);ctx.stroke();}
+      ctx.save();ellipse(ctx,0,0,299,299);ctx.clip();ctx.translate(-130,-185);ctx.rotate(-.4);
+      g=ctx.createLinearGradient(-80,0,130,0);g.addColorStop(0,'#fffff000');g.addColorStop(.3,'#fffff01a');g.addColorStop(.6,'#fffff029');g.addColorStop(1,'#fffff000');ctx.fillStyle=g;ctx.fillRect(-100,-260,230,560);ctx.restore();
+      ctx.restore();
+    }
+    shell(color) {
+      if(this.sprites.has(color)) return this.sprites.get(color);
+      const size=256,p=palettes[color],base=document.createElement('canvas'),shine=document.createElement('canvas');base.width=base.height=shine.width=shine.height=size;
+      const c=base.getContext('2d'),h=shine.getContext('2d');
+      for(const v of [c,h]) {v.translate(size/2,size/2);v.scale(size/2-2,size/2-2);}
+      let g=c.createRadialGradient(-.24,-.31,.05,.02,.05,1.04);
+      g.addColorStop(0,rgba(p.light,.04));g.addColorStop(.40,rgba(p.body,.09));g.addColorStop(.70,rgba(p.body,.19));g.addColorStop(.88,rgba(p.body,.48));g.addColorStop(.97,rgba(p.deep,.78));g.addColorStop(1,rgba(p.light,.35));
+      ellipse(c,0,0,1,1,g);
+      // Thick colored glass refracts the dark rim into an inverted lower crescent.
+      c.save();ellipse(c,0,0,.99,.99);c.clip();
+      g=c.createRadialGradient(-.26,-.32,.28,.12,.19,1.13);g.addColorStop(.32,rgba(p.light,0));g.addColorStop(.66,rgba(p.light,.035));g.addColorStop(.82,rgba(p.light,.32));g.addColorStop(.94,rgba(p.deep,.37));g.addColorStop(1,rgba(p.deep,0));ellipse(c,0,0,1,1,g);
+      softEllipse(c,.22,.48,.45,.27,[[0,rgba(p.light,.15)],[.55,rgba(p.light,.055)],[1,rgba(p.light,0)]]);
+      g=c.createLinearGradient(-.2,-.85,.25,1);g.addColorStop(0,rgba(p.deep,0));g.addColorStop(.65,rgba(p.deep,.04));g.addColorStop(1,rgba(p.deep,.34));
+      c.strokeStyle=g;c.lineWidth=.065;ellipse(c,0,0,.94,.94);c.stroke();
+      c.restore();
+      // The lit edge transmits more light; color collects on the far, lower edge.
+      c.save();c.globalCompositeOperation='destination-out';
+      g=c.createLinearGradient(-.35,-1,.35,.7);g.addColorStop(0,'#0000008c');g.addColorStop(.55,'#0000002b');g.addColorStop(1,'#00000000');
+      c.strokeStyle=g;c.lineWidth=.13;ellipse(c,0,0,.947,.947);c.stroke();c.restore();
+      h.save();ellipse(h,0,0,.99,.99);h.clip();
+      g=h.createLinearGradient(-.7,-.8,.6,.8);g.addColorStop(0,'#ffffffcf');g.addColorStop(.25,'#ffffff24');g.addColorStop(.52,'#ffffff00');g.addColorStop(.85,rgba(p.light,.08));g.addColorStop(1,'#ffffff40');h.strokeStyle=g;h.lineWidth=.017;ellipse(h,0,0,.973,.973);h.stroke();
+      h.translate(-.31,-.48);h.rotate(-.48);
+      g=h.createRadialGradient(0,0,.012,0,0,.235);g.addColorStop(0,'#fffffdd0');g.addColorStop(.32,'#fffffd80');g.addColorStop(1,'#fffffd00');ellipse(h,0,0,.28,.19,g);
+      h.fillStyle='#fffff8eb';h.beginPath();h.roundRect(-.13,-.075,.25,.12,.045);h.fill();
+      h.fillStyle='#ffffffa6';h.beginPath();h.roundRect(.16,-.06,.05,.11,.018);h.fill();h.restore();
+      h.save();h.rotate(-.37);h.strokeStyle='#ffffee80';h.lineWidth=.019;h.beginPath();h.ellipse(0,.03,.81,.83,0,.31,1.12);h.stroke();h.restore();
+      const result={base,shine};this.sprites.set(color,result);return result;
+    }
+    marble(ctx,b,highlighted=false,pressed=false,reduced=false) {
+      const s=this.scale,p=palettes[b.color],pos=this.toScreen(b),r=b.r*s,surface=this.shell(b.color);
+      const groundY=this.cy+b.y*s*this.tilt;
+      // Contact stays with the sphere, while the colored caustic turns with its core.
+      ctx.save();ctx.translate(pos.x,groundY);
+      softEllipse(ctx,r*.31,r*.26,r*1.30,r*.65,[[0,'#435e5747'],[.4,'#455e5530'],[1,'#455e5500']]);
+      softEllipse(ctx,r*.06,r*.55,r*.62,r*.23,[[0,'#304c4e70'],[.35,'#3c5b5047'],[1,'#3c5b5000']]);
+      const caustic=rotate([.28,.18,.52],b.q),light=1+caustic[2]*.2+(reduced?0:b.gleam*.2);
+      softEllipse(ctx,r*(.57+caustic[0]*.15),r*(.49+caustic[1]*.1),r*.98,r*.41,[[0,rgba(p.light,.47*light)],[.36,rgba(p.body,.15)],[1,rgba(p.body,0)]]);
+      ctx.save();ctx.translate(r*.6,r*.48);ctx.rotate(-.3+caustic[0]*.2);ctx.beginPath();ctx.ellipse(0,0,r*.54,r*.20,0,-.12,2.1);
+      ctx.strokeStyle=rgba(p.light,.07);ctx.lineWidth=r*.11;ctx.stroke();ctx.strokeStyle=rgba(p.light,.25);ctx.lineWidth=Math.max(.5,r*.035);ctx.stroke();ctx.restore();
+      let g;
+      ctx.restore();ctx.save();ctx.translate(pos.x,pos.y);
+      // Refract the actual cached ceramic beneath the sphere, rather than a painted opaque center.
+      const lens=1.13,sr=r/lens;
+      ctx.save();ellipse(ctx,0,0,r*.965,r*.965);ctx.clip();
+      ctx.drawImage(this.background,(pos.x-sr)*this.dpr,(pos.y+r*.08-sr)*this.dpr,sr*2*this.dpr,sr*2*this.dpr,-r,-r,r*2,r*2);
+      // A little contact darkness is transmitted through the lower glass, too.
+      softEllipse(ctx,r*.06,r*.82,r*.46,r*.15,[[0,'#344f443b'],[.45,'#40594c1c'],[1,'#40594c00']]);
+      ctx.restore();ctx.drawImage(surface.base,-r,-r,r*2,r*2);
+      ctx.save();ellipse(ctx,0,0,r*.92,r*.92);ctx.clip();
+      // Cached geometry avoids thousands of short-lived arrays on a phone.
+      // Back-facing portions remain faint inside the volume, front portions catch a little light.
+      rotationMatrix(b.q,this.matrix);
+      g=ctx.createLinearGradient(-r,-r,r,r);g.addColorStop(0,rgba(p.light,.07));g.addColorStop(.38,rgba(p.deep,.23));g.addColorStop(.66,rgba(p.body,.34));g.addColorStop(1,rgba(p.light,.12));
+      for(const ribbon of this.core(b.id)) {
+        const v=ribbon.projected;projectCore(ribbon.vertices,v,this.matrix,r);
+        for(let band=0;band<8;band++) {
+          ctx.beginPath();
+          for(let k=0;k<32;k++) {
+            const i=k*9,j=i+9,depth=(v[i+8]+v[j+8])*.5,layer=Math.max(0,Math.min(7,Math.floor((depth+.6)/1.2*8)));
+            if(layer!==band)continue;
+            ctx.moveTo(v[i],v[i+1]);ctx.lineTo(v[i+3],v[i+4]);ctx.lineTo(v[j+3],v[j+4]);ctx.lineTo(v[j],v[j+1]);ctx.closePath();
+          }
+          ctx.globalAlpha=.22+band*.09+Math.max(0,band-4)*.035;ctx.fillStyle=g;ctx.fill();
+        }
+        ctx.globalAlpha=1;ctx.beginPath();let visible=false;
+        for(let k=0;k<=32;k++){const i=k*9+6;if(v[i+2]<.06){visible=false;continue;}if(visible)ctx.lineTo(v[i],v[i+1]);else ctx.moveTo(v[i],v[i+1]);visible=true;}
+        ctx.strokeStyle=rgba(p.light,.25);ctx.lineWidth=r*.016;ctx.lineCap='round';ctx.stroke();
+      }
+      for(let bubble=0;bubble<2+b.id%3;bubble++) {
+        const angle=b.id*2.31+bubble*2.4,v=rotate([Math.cos(angle)*.48,Math.sin(angle)*.43,(bubble-1)*.28],b.q),br=r*(.032+(bubble%2)*.018)*(1+v[2]*.2);
+        ctx.globalAlpha=.48+v[2]*.25;ellipse(ctx,v[0]*r,v[1]*r,br,br,rgba(p.deep,.15));ctx.strokeStyle='#fffff5a8';ctx.lineWidth=Math.max(.45,r*.018);ctx.stroke();
+        ellipse(ctx,v[0]*r-br*.25,v[1]*r-br*.3,br*.3,br*.25,'#fffff4ab');
+      }
+      ctx.restore();ctx.drawImage(surface.shine,-r,-r,r*2,r*2);
+      const response=(highlighted?.11:0)+(pressed?.20:0)+(reduced?0:b.gleam*.15);
+      if(response){ctx.strokeStyle=`rgba(255,255,242,${response})`;ctx.lineWidth=r*.055;ctx.beginPath();ctx.arc(0,0,r*.91,3.3,5.45);ctx.stroke();}
+      // A very small refracted glint moves with the inclusions; the window reflection stays fixed.
+      const glint=rotate([.22,.47,.27],b.q);ctx.globalAlpha=.35;ellipse(ctx,glint[0]*r,glint[1]*r,r*.08,r*.035,'#fffde1');ctx.globalAlpha=1;
+      ctx.restore();
+    }
+    draw(world,interaction) {
+      const c=this.ctx;c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,this.canvas.width,this.canvas.height);c.drawImage(this.background,0,0);c.setTransform(this.dpr,0,0,this.dpr,0,0);
+      if(interaction?.active){
+        const p=interaction.active.p,x=this.cx+p.x*this.scale,y=this.cy+p.y*this.scale*this.tilt;
+        softEllipse(c,x,y,18,15,[[0,'#7e9a8b10'],[.6,'#7e9a8b05'],[1,'#7e9a8b00']]);
+      }
+      const sorted=[...world.balls].sort((a,b)=>a.y-b.y);
+      for(const b of sorted) {
+        if(this.dpr>=2){this.marble(c,b,interaction?.hover===b.id,interaction?.active?.pressed===b.id,world.reduced);continue;}
+        // On a low-DPR display, composite the narrow glass rims once at 2x.
+        // One shared buffer is reused; high-DPR phones keep the direct rendering path.
+        const layer=this.marbleLayer,l=this.marbleContext,side=layer.width,p=this.toScreen(b);
+        l.setTransform(1,0,0,1,0,0);l.clearRect(0,0,side,side);
+        l.setTransform(2,0,0,2,side/2-p.x*2,side/2-p.y*2);
+        this.marble(l,b,interaction?.hover===b.id,interaction?.active?.pressed===b.id,world.reduced);
+        c.drawImage(layer,p.x-side/4,p.y-side/4,side/2,side/2);
+      }
+      if(interaction && interaction.keyboard) {
+        const p=interaction.point,x=this.cx+p.x*this.scale,y=this.cy+p.y*this.scale*this.tilt;
+        c.save();c.strokeStyle='#507c6ca6';c.fillStyle='#ffffff38';c.lineWidth=1.4;ellipse(c,x,y,12,12);c.fill();c.stroke();c.fillStyle='#507c6c';ellipse(c,x,y,2,2,'#507c6c');c.restore();
+      }
+    }
+  }
+  M.Renderer=Renderer;
+})(globalThis);
+
+</script>
+<script>
+/* Local modal glass/ceramic synthesis with bounded impact selection and reusable rolling. */
+(function(root) {
+  'use strict';
+  class Sound {
+    constructor() {
+      this.context=null;this.enabled=false;this.hidden=false;this.voices=new Set();
+      this.pending=new Map();this.lastHit=-1;this.rolling=null;this.generation=0;this.createdVoices=0;
+    }
+    create() {
+      const Audio=root.AudioContext||root.webkitAudioContext;
+      if(!Audio)throw new Error('当前浏览器不支持声音');
+      const c=this.context=new Audio({latencyHint:'interactive'});
+      this.master=c.createGain();this.master.gain.value=0;
+      this.compressor=c.createDynamicsCompressor();
+      this.compressor.threshold.value=-25;this.compressor.knee.value=18;
+      this.compressor.ratio.value=7;this.compressor.attack.value=.004;this.compressor.release.value=.12;
+      this.master.connect(this.compressor);this.compressor.connect(c.destination);
+      this.noise=c.createBuffer(1,c.sampleRate*2,c.sampleRate);
+      this.contact=c.createBuffer(1,Math.ceil(c.sampleRate*.02),c.sampleRate);
+      const data=this.noise.getChannelData(0),contact=this.contact.getChannelData(0);let seed=4251,previous=0;
+      for(let i=0;i<data.length;i++) {
+        seed=(1664525*seed+1013904223)>>>0;
+        const white=seed/4294967296*2-1;
+        previous=(previous+white*.05)/1.05;data[i]=previous*2.5;
+        if(i<contact.length)contact[i]=white;
+      }
+    }
+    async toggle() {
+      const generation=++this.generation;this.enabled=!this.enabled;
+      if(!this.enabled){this.fade(false);return false;}
+      try {
+        if(!this.context)this.create();await this.context.resume();
+        if(generation!==this.generation)return this.enabled;
+        this.fade(!this.hidden);return this.enabled;
+      } catch(e) {
+        if(generation!==this.generation)return this.enabled;
+        this.enabled=false;this.fade(false);throw e;
+      }
+    }
+    fade(on) {
+      if(!on)this.pending.clear();
+      if(!this.context)return;
+      const now=this.context.currentTime,g=this.master.gain;
+      g.cancelScheduledValues(now);g.setTargetAtTime(on?.29:0,now,.035);
+      if(!on)this.stopRolling();
+    }
+    setHidden(hidden) {
+      this.hidden=hidden;
+      if(hidden){this.fade(false);this.stopRolling(true);}
+      else if(this.enabled)this.context?.resume().then(()=>this.fade(this.enabled&&!this.hidden)).catch(()=>{});
+    }
+    tone(wall,material={}) {
+      let hash=7;for(const ch of material.key||'glass')hash=(hash*31+ch.charCodeAt(0))>>>0;
+      const size=Math.pow(28/(material.radius||28),.7),detune=.96+(hash%19)*.004;
+      return (wall?685:1190)*size*detune;
+    }
+    impact(strength,pan,wall,material={}) {
+      const c=this.context;
+      if(!this.enabled||this.hidden||!c||c.state!=='running'||strength<12)return;
+      const key=material.key||`${wall?'rim':'glass'}:${Math.round(pan*10)}`;
+      const old=this.pending.get(key);
+      if(old&&old.strength>=strength)return;
+      // This map is capped even when a frame contains many simultaneous contacts.
+      if(!old&&this.pending.size>=12) {
+        let weakest=null;for(const [id,event] of this.pending)if(!weakest||event.strength<weakest[1].strength)weakest=[id,event];
+        if(weakest[1].strength>=strength)return;
+        this.pending.delete(weakest[0]);
+      }
+      this.pending.set(key,{strength,pan,wall,material,time:c.currentTime});
+    }
+    flushImpacts() {
+      const c=this.context;
+      if(!this.enabled||this.hidden||!c||c.state!=='running'){this.pending.clear();return;}
+      const now=c.currentTime;
+      for(const [key,event] of this.pending)if(now-event.time>.055)this.pending.delete(key);
+      if(!this.pending.size||now-this.lastHit<.018)return;
+      const events=[...this.pending.values()].sort((a,b)=>b.strength-a.strength);
+      this.pending.clear();
+      if(this.voices.size>=6)return;
+      this.lastHit=now;
+      const count=events[0].material.gathering?1:2;
+      for(let i=0;i<Math.min(count,events.length);i++)this.playImpact(events[i],i?.58:1);
+    }
+    playImpact(event,weight=1) {
+      const {strength,pan,wall,material={}}=event,c=this.context;
+      if(!this.enabled||this.hidden||!c||c.state!=='running'||this.voices.size>=6)return;
+      const now=c.currentTime,force=Math.min(1,strength/580),gain=c.createGain(),filter=c.createBiquadFilter(),stereo=c.createStereoPanner();
+      filter.type='lowpass';filter.frequency.value=wall?1550+force*450:1950+force*1250;filter.Q.value=.4;
+      stereo.pan.value=Math.max(-.65,Math.min(.65,pan*.65));
+      gain.gain.value=(.008+Math.pow(force,.85)*.115)*(wall?.65:1)*(material.gathering?.45:1)*weight/Math.sqrt(1+this.voices.size*.6);
+      gain.connect(filter);filter.connect(stereo);stereo.connect(this.master);
+      const frequency=this.tone(wall,material),duration=wall?.072+force*.022:.115+force*.055;
+      const modes=wall?[[1,1,1],[2.19,.12,.46]]:[[1,1,1],[1.53,.22,.60],[2.38,.055,.28]];
+      const voice={gain,filter,stereo,oscillators:[],remaining:modes.length+1};
+      this.voices.add(voice);this.createdVoices++;
+      const finished=()=>{if(--voice.remaining===0){gain.disconnect();filter.disconnect();stereo.disconnect();this.voices.delete(voice);}};
+      for(const [ratio,amplitude,decay] of modes) {
+        const oscillator=c.createOscillator(),level=c.createGain(),end=now+duration*decay;
+        oscillator.type='sine';oscillator.frequency.setValueAtTime(frequency*ratio,now);
+        oscillator.frequency.exponentialRampToValueAtTime(frequency*ratio*.995,end);
+        level.gain.setValueAtTime(0,now);level.gain.linearRampToValueAtTime(amplitude,now+.0035);
+        level.gain.exponentialRampToValueAtTime(.0001,end);
+        oscillator.connect(level);level.connect(gain);voice.oscillators.push({oscillator,level});
+        oscillator.onended=()=>{oscillator.disconnect();level.disconnect();finished();};
+        oscillator.start(now);oscillator.stop(end+.02);
+      }
+      // A tiny, filtered contact transient keeps the short ring from sounding like a notification.
+      const touch=c.createBufferSource(),touchLevel=c.createGain(),touchFilter=c.createBiquadFilter();
+      touch.buffer=this.contact;touchFilter.type='bandpass';touchFilter.frequency.value=wall?1250:2200;touchFilter.Q.value=.65;
+      const touchDuration=wall?.006:.008;
+      touchLevel.gain.setValueAtTime(0,now);touchLevel.gain.linearRampToValueAtTime(wall?.085:.065,now+.0015);
+      touchLevel.gain.exponentialRampToValueAtTime(.0001,now+touchDuration);
+      touch.connect(touchFilter);touchFilter.connect(touchLevel);touchLevel.connect(gain);
+      touch.onended=()=>{touch.disconnect();touchFilter.disconnect();touchLevel.disconnect();finished();};
+      touch.start(now);touch.stop(now+touchDuration+.004);
+    }
+    updateRolling(balls,gathering=false) {
+      if(!this.enabled||this.hidden||!this.context||this.context.state!=='running')return;
+      const c=this.context;let total=0,squared=0,weightedX=0;
+      for(const b of balls){const v=Math.min(300,Math.hypot(b.vx,b.vy));total+=v;squared+=v*v;weightedX+=b.x*v;}
+      // A single rolling marble should not disappear among ten resting ones.
+      const energy=Math.sqrt(squared/Math.max(1,balls.length));
+      if(energy<2){this.stopRolling();return;}
+      if(!this.rolling) {
+        const source=c.createBufferSource(),filter=c.createBiquadFilter(),gain=c.createGain(),pan=c.createStereoPanner();
+        source.buffer=this.noise;source.loop=true;filter.type='bandpass';filter.frequency.value=320;filter.Q.value=.55;gain.gain.value=0;
+        source.connect(filter);filter.connect(gain);gain.connect(pan);pan.connect(this.master);
+        const rolling={source,filter,gain,pan,stopping:false,committed:false,timer:null};this.rolling=rolling;
+        source.onended=()=>{
+          if(rolling.timer!==null)root.clearTimeout(rolling.timer);
+          source.disconnect();filter.disconnect();gain.disconnect();pan.disconnect();if(this.rolling===rolling)this.rolling=null;
+        };
+        source.start();
+      }
+      const r=this.rolling;
+      if(r.committed)return;
+      // Fade-outs are cancellable until the source is actually stopped: no silent restart gap.
+      if(r.stopping){root.clearTimeout(r.timer);r.timer=null;r.stopping=false;}
+      r.gain.gain.setTargetAtTime(Math.min(.023,energy/12000)*(gathering?.45:1),c.currentTime,.045);
+      r.filter.frequency.setTargetAtTime(230+energy*.8,c.currentTime,.1);
+      r.pan.pan.setTargetAtTime(Math.max(-.5,Math.min(.5,weightedX/total/500)),c.currentTime,.1);
+    }
+    stopRolling(commit=false) {
+      const r=this.rolling,c=this.context;if(!r||r.committed)return;
+      if(r.stopping&&!commit)return;
+      r.stopping=true;r.gain.gain.setTargetAtTime(0,c.currentTime,.025);
+      if(r.timer!==null)root.clearTimeout(r.timer);
+      if(commit){r.committed=true;r.timer=null;r.source.stop(c.currentTime+.08);return;}
+      r.timer=root.setTimeout(()=>{
+        r.timer=null;if(this.rolling!==r||!r.stopping||r.committed)return;
+        r.committed=true;r.source.stop(c.currentTime+.01);
+      },120);
+    }
+    inspect(){return {enabled:this.enabled,state:this.context?.state||'uncreated',voices:this.voices.size,pending:this.pending.size,rolling:!!this.rolling,createdVoices:this.createdVoices};}
+  }
+  root.MarbleTray.Sound=Sound;
+})(globalThis);
+
+</script>
+<script>
+/* One active pointer. Every swept segment is clipped to the physical plate. */
+(function(root) {
+  'use strict';
+  function clip(a,b,radius) {
+    const dx=b.x-a.x,dy=b.y-a.y,A=dx*dx+dy*dy;if(A<1e-10)return null;
+    const B=2*(a.x*dx+a.y*dy),C=a.x*a.x+a.y*a.y-radius*radius,D=B*B-4*A*C;
+    if(D<0)return null;const v=Math.sqrt(D),lo=Math.max(0,(-B-v)/(2*A)),hi=Math.min(1,(-B+v)/(2*A));
+    if(lo>hi)return null;return [{x:a.x+dx*lo,y:a.y+dy*lo},{x:a.x+dx*hi,y:a.y+dy*hi}];
+  }
+  class Input {
+    constructor(canvas,world,renderer,onAction,onChange) {
+      this.canvas=canvas;this.world=world;this.renderer=renderer;this.onAction=onAction;this.onChange=onChange;this.active=null;this.hover=null;this.keyboard=false;this.point={x:-94,y:-47};this.direction={x:1,y:0};
+      canvas.addEventListener('pointerdown',e=>this.down(e));
+      canvas.addEventListener('pointermove',e=>this.move(e));
+      canvas.addEventListener('pointerup',e=>this.up(e));
+      for(const event of ['pointercancel','lostpointercapture'])canvas.addEventListener(event,e=>{if(this.active?.id===e.pointerId)this.release();});
+      canvas.addEventListener('pointerleave',()=>{if(!this.active){this.hover=null;this.onChange();}});
+      canvas.addEventListener('contextmenu',e=>e.preventDefault());
+      canvas.addEventListener('keydown',e=>this.key(e));
+      canvas.addEventListener('focus',()=>{if(canvas.matches(':focus-visible')){this.keyboard=true;this.onChange();}});
+      canvas.addEventListener('blur',()=>{this.keyboard=false;this.hover=null;this.release();this.onChange();});
+      root.addEventListener('blur',()=>this.release());
+      document.addEventListener('visibilitychange',()=>{if(document.hidden)this.release();});
+    }
+    get brush(){return Math.min(30,Math.max(16,13/this.renderer.scale));}
+    pick(p) {
+      let picked=null,gap=Infinity;
+      for(const b of this.world.balls){
+        const distance=Math.hypot(p.x-b.x,(p.y-b.y)*this.renderer.tilt+b.r*.28);
+        if(distance<=b.r+this.brush&&distance-b.r<gap){picked=b;gap=distance-b.r;}
+      }
+      return picked;
+    }
+    down(e) {
+      if(this.active||e.button!==0||!e.isPrimary)return;
+      const p=this.renderer.toWorld(e.clientX,e.clientY);if(!this.renderer.inside(p))return;
+      e.preventDefault();this.keyboard=false;this.canvas.focus({preventScroll:true});this.keyboard=false;
+      this.world.cancelGather();this.active={id:e.pointerId,p,start:p,time:e.timeStamp,startTime:e.timeStamp,dragging:false,pressed:this.pick(p)?.id};this.hover=null;
+      this.canvas.setPointerCapture(e.pointerId);this.canvas.classList.add('is-pressing');
+      // The glass catches the light immediately; only an actual tap supplies a tap impulse.
+      this.onAction();this.onChange();
+    }
+    move(e) {
+      if(!this.active){
+        if(e.pointerType==='mouse'){const next=this.pick(this.renderer.toWorld(e.clientX,e.clientY))?.id??null;if(next!==this.hover){this.hover=next;this.onChange();}}
+        return;
+      }
+      if(e.pointerId!==this.active.id)return;
+      if(e.pointerType==='mouse'&&!(e.buttons&1)){this.release();return;}
+      e.preventDefault();let events=e.getCoalescedEvents?.();if(!events?.length)events=[e];
+      this.consume(events);
+    }
+    consume(events) {
+      let moved=false;
+      for(const sample of events) {
+        const p=this.renderer.toWorld(sample.clientX,sample.clientY);let old=this.active.p,elapsed=(sample.timeStamp-this.active.time)/1000;
+        const distance=Math.hypot(p.x-old.x,p.y-old.y);
+        if(distance<.02)continue;
+        const duration=Math.min(.04,Math.max(.001,elapsed)),sampleSpeed=distance/duration;
+        if(!this.active.dragging){
+          const movedPixels=Math.hypot(p.x-this.active.start.x,(p.y-this.active.start.y)*this.renderer.tilt)*this.renderer.scale;
+          const threshold=sample.timeStamp-this.active.startTime>100?1.2:3;
+          if(movedPixels+1e-6<threshold){this.active.p=p;this.active.time=sample.timeStamp;continue;}
+          old=this.active.start;this.active.dragging=true;this.active.pressed=null;
+        }
+        const segment=clip(old,p,root.MarbleTray.RADIUS+8);
+        // Cover the whole initial path, but measure force from the latest actual sample.
+        if(segment){this.world.sweep(segment[0],segment[1],duration,this.brush,sampleSpeed);moved=true;}
+        this.active.p=p;this.active.time=sample.timeStamp;
+      }
+      if(moved){this.onAction();this.onChange();}
+    }
+    up(e) {
+      const a=this.active;if(!a||a.id!==e.pointerId)return;
+      // Some touch devices deliver their last position only with pointerup.
+      // Consume it through the same path before deciding whether this was a tap.
+      this.consume([e]);
+      if(!a.dragging&&e.timeStamp-a.startTime<450){
+        const p=this.renderer.toWorld(e.clientX,e.clientY),b=this.pick(p);
+        if(b&&this.renderer.inside(p))this.world.tap({x:p.x,y:p.y+b.r*.28/this.renderer.tilt},this.brush);
+      }
+      this.release();
+    }
+    release() {
+      const active=this.active;this.active=null;this.canvas.classList.remove('is-pressing');
+      if(active&&this.canvas.hasPointerCapture(active.id))this.canvas.releasePointerCapture(active.id);
+      if(active)this.onChange();
+    }
+    key(e) {
+      const directions={ArrowLeft:{x:-1,y:0},ArrowRight:{x:1,y:0},ArrowUp:{x:0,y:-1},ArrowDown:{x:0,y:1}};
+      if(directions[e.key]) {
+        e.preventDefault();this.keyboard=true;this.direction=directions[e.key];const step=e.repeat?12:20;
+        this.point.x+=this.direction.x*step;this.point.y+=this.direction.y*step;const d=Math.hypot(this.point.x,this.point.y),edge=root.MarbleTray.RADIUS-15;if(d>edge){this.point.x*=edge/d;this.point.y*=edge/d;}this.onChange();
+      } else if(e.code==='Space') {
+        e.preventDefault();this.keyboard=true;if(!e.repeat){this.world.cancelGather();this.world.tap(this.point,this.brush+8,this.direction);this.onAction();this.onChange();}
+      } else if(e.key==='Escape'){this.release();this.keyboard=false;this.canvas.blur();}
+    }
+  }
+  root.MarbleTray.Input=Input;
+})(globalThis);
+
+</script>
+<script>
+(function(root) {
+  'use strict';
+  const M=root.MarbleTray,canvas=document.getElementById('tray'),gatherButton=document.getElementById('gather'),soundButton=document.getElementById('sound'),hint=document.getElementById('hint'),status=document.getElementById('status'),room=document.querySelector('.room');
+  const sound=new M.Sound(),world=new M.World((strength,x,wall,material)=>sound.impact(strength,x,wall,material)),renderer=new M.Renderer(canvas);
+  const reduced=root.matchMedia('(prefers-reduced-motion: reduce)');world.reduced=reduced.matches;
+  let raf=0,last=0,accumulator=0,hidden=document.hidden,wasGathering=false;
+  const stats={frameMs:[],frames:0,maxFrameMs:0};
+  function used(){hint.classList.add('used');}
+  function syncUI(){
+    room.classList.toggle('keyboard-mode',input.keyboard);
+    if(wasGathering!==world.gathering){gatherButton.querySelector('span').textContent=world.gathering?'正在归拢':'轻轻归拢';gatherButton.setAttribute('aria-busy',String(world.gathering));}
+    if(wasGathering&&!world.gathering)status.textContent='可以继续轻轻拨动。';wasGathering=world.gathering;
+  }
+  function wake(){if(!hidden&&!raf)raf=root.requestAnimationFrame(frame);}
+  function frame(now){
+    raf=0;if(hidden)return;const start=performance.now();
+    if(last)accumulator+=Math.min((now-last)/1000,.05);
+    else if(world.active)accumulator=M.STEP;
+    last=now;
+    let steps=0;while(accumulator+1e-9>=M.STEP&&steps<6){world.step(M.STEP);accumulator=Math.max(0,accumulator-M.STEP);steps++;}
+    renderer.draw(world,input);sound.flushImpacts();sound.updateRolling(world.balls,world.gathering);syncUI();
+    const duration=performance.now()-start;stats.frames++;stats.maxFrameMs=Math.max(stats.maxFrameMs,duration);stats.frameMs.push(duration);if(stats.frameMs.length>240)stats.frameMs.shift();
+    if(world.active||sound.pending.size)wake();else {last=0;accumulator=0;}
+  }
+  const input=new M.Input(canvas,world,renderer,used,wake);
+  gatherButton.addEventListener('click',()=>{input.release();world.gather();used();status.classList.remove('is-visible');status.textContent='珠子正在轻轻归拢，拨动盘面可随时接手。';wake();});
+  function syncSound(){soundButton.setAttribute('aria-pressed',String(sound.enabled));soundButton.setAttribute('aria-label',sound.enabled?'关闭声音':'开启声音');soundButton.querySelector('span').textContent=sound.enabled?'声音已开':'声音已关';}
+  soundButton.addEventListener('click',async()=>{status.classList.remove('is-visible');const task=sound.toggle();syncSound();try{await task;syncSound();wake();}catch{syncSound();status.textContent='声音暂时无法开启，可以再点一次重试。';status.classList.add('is-visible');}});
+  function resize(){input.release();renderer.resize();last=0;accumulator=0;wake();}
+  new ResizeObserver(resize).observe(canvas.parentElement);
+  reduced.addEventListener('change',e=>{world.reduced=e.matches;wake();});
+  document.addEventListener('visibilitychange',()=>{hidden=document.hidden;last=0;accumulator=0;sound.setHidden(hidden);if(hidden){input.release();if(raf)root.cancelAnimationFrame(raf);raf=0;}else wake();});
+  root.addEventListener('pagehide',()=>{input.release();sound.setHidden(true);});
+  root.addEventListener('pageshow',()=>{hidden=document.hidden;sound.setHidden(hidden);last=0;accumulator=0;wake();});
+  root.addEventListener('blur',()=>sound.setHidden(true));
+  root.addEventListener('focus',()=>{if(!document.hidden){sound.setHidden(false);wake();}});
+  renderer.resize();wake();
+  // Readable instrumentation is available only on the explicit local QA URL.
+  if(new URLSearchParams(location.search).has('qa'))root.__tray={world,renderer,input,sound,stats,wake};
+})(globalThis);
+
+</script>
+</body>
+</html>

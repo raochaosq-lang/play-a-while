@@ -1,0 +1,2549 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#e8e7e0" />
+    <meta
+      name="description"
+      content="一只柴犬，一段安静的午后。用鼠标、手指或键盘轻轻梳一梳。离线可玩的原创互动作品。"
+    />
+    <title>给柴犬梳梳毛</title>
+    <link rel="icon" href="data:," />
+    <style>
+:root {
+  color-scheme: light;
+  --ink: #565c50;
+  --room: #e8e7e0;
+  --focus: #577461;
+}
+* {
+  box-sizing: border-box;
+}
+html,
+body {
+  margin: 0;
+  width: 100%;
+  min-height: 100%;
+  background: var(--room);
+}
+body {
+  font-family:
+    -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei",
+    sans-serif;
+  color: var(--ink);
+  overflow-x: hidden;
+}
+button {
+  font: inherit;
+  -webkit-tap-highlight-color: transparent;
+}
+#app {
+  height: 100svh;
+  min-height: 440px;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+.topbar {
+  position: absolute;
+  z-index: 3;
+  top: max(34px, env(safe-area-inset-top));
+  left: 44px;
+  right: 44px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  pointer-events: none;
+}
+h1 {
+  margin: 0;
+  font-family: "Songti SC", "STSong", "Noto Serif CJK SC", serif;
+  font-weight: 500;
+  font-size: 24px;
+  letter-spacing: 0.13em;
+  line-height: 1.4;
+}
+h1 span {
+  display: block;
+  font-family: Georgia, serif;
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: 0.08em;
+  margin-top: 9px;
+  opacity: 0.52;
+}
+nav {
+  display: flex;
+  gap: 12px;
+  pointer-events: auto;
+}
+button {
+  border: 1px solid #70786620;
+  background: #fafbf54d;
+  border-radius: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 11px 15px;
+  color: #606957;
+  min-width: 44px;
+  min-height: 44px;
+  cursor: pointer;
+  transition:
+    background 0.2s,
+    color 0.2s;
+}
+button:hover {
+  background: #ffffff9c;
+  color: #384c3d;
+}
+button svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+button span {
+  font-size: 11px;
+  letter-spacing: 0.03em;
+}
+button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 4px;
+}
+.sound-on,
+.play-icon {
+  display: none;
+}
+#sound[aria-pressed="true"] .sound-off,
+#pause[aria-pressed="true"] .pause-icon {
+  display: none;
+}
+#sound[aria-pressed="true"] .sound-on,
+#pause[aria-pressed="true"] .play-icon {
+  display: initial;
+}
+.scene-wrap {
+  min-width: 0;
+  min-height: 0;
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+#scene {
+  min-width: 0;
+  min-height: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-height: 100%;
+  overflow: visible;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.hit {
+  fill: transparent;
+  stroke: none;
+  pointer-events: none;
+  touch-action: none;
+  cursor: grab;
+}
+.hit:active {
+  cursor: grabbing;
+}
+#dog {
+  outline: none;
+}
+#focus-ring {
+  opacity: 0;
+  pointer-events: none;
+}
+#focus-ring ellipse {
+  fill: #fff9e00a;
+  stroke: var(--focus);
+  stroke-width: 1.8;
+  stroke-dasharray: 4 5;
+}
+#focus-ring text {
+  font-family: inherit;
+  font-size: 14px;
+  fill: #4f6757;
+  text-anchor: middle;
+  letter-spacing: 2px;
+}
+#dog.keyboard #focus-ring {
+  opacity: 1;
+}
+#hint {
+  position: absolute;
+  bottom: 8%;
+  left: 0;
+  right: 0;
+  text-align: center;
+  font-family: "Songti SC", "STSong", serif;
+  letter-spacing: 0.22em;
+  font-size: 16px;
+  opacity: 0.68;
+  margin: 0;
+  pointer-events: none;
+  transition:
+    opacity 1.6s ease,
+    transform 1.6s ease;
+}
+#hint.gone {
+  opacity: 0;
+  transform: translateY(4px);
+}
+#toast {
+  position: absolute;
+  bottom: 5%;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 13px;
+  line-height: 1.7;
+  text-align: center;
+  max-width: calc(100% - 40px);
+  width: max-content;
+  padding: 9px 16px;
+  background: #fbfbf1e8;
+  border: 1px solid #c1c9b655;
+  border-radius: 20px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.3s;
+}
+#toast.visible {
+  opacity: 1;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+.no-script {
+  position: absolute;
+  bottom: 14%;
+  width: 100%;
+  text-align: center;
+  font-size: 14px;
+}
+.eye-aperture {
+  transform-origin: 0 0;
+}
+#app.paused .hit {
+  cursor: default;
+}
+@media (min-width: 1500px) {
+  .topbar {
+    left: 4vw;
+    right: 4vw;
+    top: 5vh;
+  }
+  h1 {
+    font-size: 27px;
+  }
+}
+@media (max-width: 600px) {
+  #app {
+    min-height: 480px;
+  }
+  .topbar {
+    top: max(26px, env(safe-area-inset-top));
+    left: 24px;
+    right: 20px;
+  }
+  h1 {
+    font-size: 20px;
+    letter-spacing: 0.08em;
+  }
+  h1 span {
+    font-size: 10px;
+    margin-top: 8px;
+    letter-spacing: 0.06em;
+  }
+  nav {
+    gap: 7px;
+  }
+  button {
+    padding: 11px;
+    min-width: 42px;
+    min-height: 42px;
+    background: #fafbf538;
+  }
+  button span {
+    display: none;
+  }
+  button svg {
+    width: 17px;
+    height: 17px;
+  }
+  #hint {
+    bottom: 15%;
+    font-size: 15px;
+  }
+  #toast {
+    bottom: 8%;
+  }
+}
+@media (max-height: 500px) and (min-width: 601px) {
+  #app {
+    min-height: 300px;
+  }
+  .topbar {
+    top: 18px;
+    left: 24px;
+    right: 24px;
+  }
+  h1 {
+    font-size: 18px;
+  }
+  h1 span {
+    font-size: 10px;
+    margin-top: 3px;
+  }
+  button {
+    padding: 9px 12px;
+  }
+  #hint {
+    bottom: 3%;
+    font-size: 13px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+  }
+}
+
+/* HTML hit surfaces respect touch-action across engines; their clipped outlines
+   and transforms come directly from the visible SVG regions. */
+#touch-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+}
+.touch-zone {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+  pointer-events: auto;
+  touch-action: none;
+  cursor: grab;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.touch-zone:active {
+  cursor: grabbing;
+}
+#app.brushing,
+#app.brushing #scene,
+#app.brushing .touch-zone {
+  cursor: none;
+}
+#app.paused .touch-zone {
+  cursor: default;
+}
+
+</style>
+  </head>
+  <body>
+    <main id="app">
+      <header class="topbar">
+        <h1>给柴犬梳梳毛<span>A quiet afternoon</span></h1>
+        <nav aria-label="体验控制">
+          <button
+            id="sound"
+            aria-label="开启声音"
+            aria-pressed="false"
+            title="开启声音"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M11 5 6 9H3v6h3l5 4Z" />
+              <path class="sound-off" d="m16 9 6 6m0-6-6 6" />
+              <path class="sound-on" d="M15 8q4 4 0 8m3-11q7 7 0 14" /></svg
+            ><span id="sound-label">声音关</span>
+          </button>
+          <button
+            id="pause"
+            aria-label="暂停动作"
+            aria-pressed="false"
+            title="暂停动作"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path class="pause-icon" d="M8 5v14M16 5v14" />
+              <path class="play-icon" d="m8 5 11 7-11 7Z" /></svg
+            ><span id="pause-label">暂停</span>
+          </button>
+        </nav>
+      </header>
+      <div class="scene-wrap">
+        <svg
+          id="scene"
+          viewBox="0 0 1100 760"
+          aria-labelledby="scene-title scene-desc"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <title id="scene-title">午后软垫上的赤柴</title>
+          <desc id="scene-desc">
+            深色右耳尖，奶白色胸毛，一条卷在身侧的尾巴。轻轻划过头顶、颈侧或背部，为它梳毛。
+          </desc>
+          <defs>
+            <linearGradient id="room" x2=".15" y2="1">
+              <stop stop-color="#e7e7e0" />
+              <stop offset="1" stop-color="#eeebe3" />
+            </linearGradient>
+            <linearGradient id="sun" x1="0" y1="0" x2="1" y2=".45">
+              <stop stop-color="#fffdf4" stop-opacity="0" />
+              <stop offset=".18" stop-color="#fffdf4" stop-opacity=".34" />
+              <stop offset=".7" stop-color="#fffaf0" stop-opacity=".13" />
+              <stop offset="1" stop-color="#fffaf0" stop-opacity="0" />
+            </linearGradient>
+            <linearGradient id="cushion" x1=".2" y1="0" x2=".8" y2="1">
+              <stop stop-color="#b3bfb1" />
+              <stop offset=".5" stop-color="#a6b3a5" />
+              <stop offset="1" stop-color="#83998a" />
+            </linearGradient>
+            <linearGradient id="cushion-edge" x2="0" y2="1">
+              <stop stop-color="#94a391" />
+              <stop offset="1" stop-color="#788f80" />
+            </linearGradient>
+            <linearGradient id="coat" x1=".35" y1="0" x2=".55" y2="1">
+              <stop stop-color="#d79a59" />
+              <stop offset=".4" stop-color="#c28449" />
+              <stop offset=".8" stop-color="#b87340" />
+              <stop offset="1" stop-color="#a95f35" />
+            </linearGradient>
+            <linearGradient id="neck-coat" x1="0" y1="0" x2="1" y2=".5">
+              <stop stop-color="#b9753c" />
+              <stop offset=".45" stop-color="#d69650" />
+              <stop offset="1" stop-color="#c28442" />
+            </linearGradient>
+            <linearGradient id="face-coat" x1=".25" y1="0" x2=".7" y2="1">
+              <stop stop-color="#e0a45d" />
+              <stop offset=".48" stop-color="#d3944b" />
+              <stop offset="1" stop-color="#bf7a3d" />
+            </linearGradient>
+            <linearGradient id="cream" x1=".2" y1="0" x2=".6" y2="1">
+              <stop stop-color="#fff4df" />
+              <stop offset=".55" stop-color="#eee2cb" />
+              <stop offset="1" stop-color="#d8c6a9" />
+            </linearGradient>
+            <radialGradient id="muzzle" cx=".35" cy=".28" r=".85">
+              <stop stop-color="#fff5e3" />
+              <stop offset="1" stop-color="#e3d0b1" />
+            </radialGradient>
+            <linearGradient id="ear-inner" x2=".5" y2="1">
+              <stop stop-color="#7e513a" />
+              <stop offset=".45" stop-color="#af7856" />
+              <stop offset="1" stop-color="#d3a572" />
+            </linearGradient>
+            <radialGradient id="haunch-light" cx=".6" cy=".25" r=".75">
+              <stop stop-color="#daa05e" />
+              <stop offset="1" stop-color="#bb793f" />
+            </radialGradient>
+            <linearGradient id="wood" x1="0" y1="0" x2="0" y2="1">
+              <stop stop-color="#edc697" />
+              <stop offset=".55" stop-color="#d8a66f" />
+              <stop offset="1" stop-color="#ba8552" />
+            </linearGradient>
+            <radialGradient id="ground-shadow">
+              <stop stop-color="#536358" stop-opacity=".22" />
+              <stop offset="1" stop-color="#536358" stop-opacity="0" />
+            </radialGradient>
+            <pattern
+              id="paper"
+              width="100"
+              height="100"
+              patternUnits="userSpaceOnUse"
+            >
+              <path
+                d="m12 16 1 .5m45 17 1-.5m28 28 1 .3M24 75l1-.3m39 20 1-.5m27-83 1 .5M4 46l1 .5m46 19 1 .2"
+                stroke="#8f8b79"
+                stroke-opacity=".12"
+                stroke-width="1"
+              />
+            </pattern>
+            <pattern
+              id="linen"
+              width="7"
+              height="7"
+              patternUnits="userSpaceOnUse"
+            >
+              <path
+                d="M0 1h7M1 0v7"
+                fill="none"
+                stroke="#f1f3e5"
+                stroke-opacity=".07"
+                stroke-width=".6"
+              />
+            </pattern>
+            <path
+              id="body-shape"
+              d="M458 413C477 385 509 374 549 370C615 360 686 377 731 412C763 435 786 471 779 515C774 557 741 580 694 587C639 596 587 581 546 575C497 569 462 555 439 525C414 495 430 445 458 413Z"
+            />
+            <path
+              id="head-shape"
+              d="M307 310C317 276 345 259 378 261C418 254 455 273 474 304C486 324 487 342 491 362L502 379L491 378L499 392L487 390L491 405L480 402C476 421 456 439 432 450C397 464 362 455 332 442C306 430 290 412 285 391L276 390L284 378L276 377L287 365C287 342 295 325 307 310Z"
+            />
+            <path
+              id="head-zone"
+              d="M321 291Q368 267 414 280Q447 289 462 315L466 335Q397 321 315 342Z"
+            />
+            <path
+              id="neck-zone"
+              d="M484 424Q515 425 534 448L530 492Q513 518 478 511L466 487Q481 464 484 424Z"
+            />
+            <path
+              id="back-zone"
+              d="M520 395Q584 366 658 387Q706 397 742 435L751 474Q680 456 606 468L547 453Z"
+            />
+            <clipPath id="body-clip"><use href="#body-shape" /></clipPath>
+            <clipPath id="head-clip"><use href="#head-shape" /></clipPath>
+            <clipPath id="head-zone-clip"><use href="#head-zone" /></clipPath>
+            <clipPath id="neck-zone-clip"><use href="#neck-zone" /></clipPath>
+            <clipPath id="back-zone-clip"><use href="#back-zone" /></clipPath>
+          </defs>
+          <!-- The room is deliberately still; all motion belongs to the dog. -->
+          <rect
+            x="-3000"
+            y="-3000"
+            width="7000"
+            height="7000"
+            fill="url(#room)"
+          />
+          <path d="M203-900 546-900 1150 670 656 670Z" fill="url(#sun)" />
+          <path
+            d="M262-900 281-900 934 670 914 670Z"
+            fill="#e4e3d9"
+            opacity=".2"
+          />
+          <path
+            d="M-300 560Q560 536 1500 546"
+            fill="none"
+            stroke="#c9c7b9"
+            opacity=".22"
+            stroke-width="1.3"
+          />
+          <path
+            d="M-200 677Q530 651 1350 681M137 705l74-3M911 629l51 1"
+            fill="none"
+            stroke="#c6c4b6"
+            opacity=".16"
+          />
+          <ellipse
+            cx="573"
+            cy="623"
+            rx="392"
+            ry="81"
+            fill="url(#ground-shadow)"
+          />
+          <g id="bed">
+            <path
+              d="M226 552C246 516 346 502 486 509L790 528C854 533 904 556 899 585L892 613C881 645 774 663 691 664C621 662 564 653 498 652L354 639C282 632 227 612 222 585Z"
+              fill="url(#cushion-edge)"
+              stroke="#798c7d"
+              stroke-width="1.4"
+            />
+            <path
+              d="M228 553C251 521 347 507 479 513L788 531C854 536 901 553 899 580C894 618 767 643 615 637L360 618C283 611 225 591 228 553Z"
+              fill="url(#cushion)"
+              stroke="#8f9f8d"
+              stroke-width="1.7"
+            />
+            <path
+              d="M228 553C251 521 347 507 479 513L788 531C854 536 901 553 899 580C894 618 767 643 615 637L360 618C283 611 225 591 228 553Z"
+              fill="url(#linen)"
+            />
+            <path
+              d="M239 571C275 600 367 606 462 615L615 628C751 637 846 612 880 589"
+              fill="none"
+              stroke="#e0e5d4"
+              stroke-opacity=".55"
+              stroke-width="1.3"
+            />
+            <path
+              d="m263 583 12-4m53 21 15-7m454 23-14-8m63-12-11-7M454 629l-6 9"
+              fill="none"
+              stroke="#738a79"
+              stroke-opacity=".5"
+              stroke-linecap="round"
+            />
+            <path d="m808 636 20-4 4 10-20 4Z" fill="#d7ddcc" />
+            <path d="m817 638 6-1" stroke="#899381" />
+          </g>
+          <ellipse
+            cx="559"
+            cy="574"
+            rx="270"
+            ry="40"
+            fill="#55684e"
+            opacity=".14"
+          />
+          <path
+            d="M301 585Q381 608 467 593M589 590Q696 609 756 581"
+            fill="none"
+            stroke="#617861"
+            stroke-opacity=".15"
+            stroke-width="5"
+            stroke-linecap="round"
+          />
+          <g
+            id="dog"
+            tabindex="0"
+            role="group"
+            aria-label="柴犬。方向键选择头顶、颈侧或背部，空格轻梳。"
+            aria-describedby="keyboard-help"
+          >
+            <g id="breath-body">
+              <!-- Far leg and the connected curl sit behind the rib cage. -->
+              <path
+                d="M464 484C436 495 418 523 394 538C380 547 350 547 326 548C303 549 290 561 296 572C303 584 342 586 376 582C415 578 442 568 470 547L504 521Z"
+                fill="#d7c3a2"
+                stroke="#9c744c"
+                stroke-width="1.6"
+              />
+              <path
+                d="M305 568q10-8 22-4m-8 13q0-8 5-13m15 15q-1-8 4-13"
+                fill="none"
+                stroke="#a99475"
+                stroke-width="1.5"
+                stroke-linecap="round"
+              />
+              <g id="tail-rest" transform="translate(-3 15) rotate(18 755 493)">
+                <g id="tail">
+                  <path
+                    d="M741 505C772 522 811 503 837 483C864 463 874 428 862 400C851 373 816 357 788 366C759 374 749 403 762 424C772 439 788 444 804 433C817 424 816 408 805 403C795 399 790 407 792 412C781 411 780 399 789 391C803 377 828 389 834 407C846 439 812 461 783 464C756 466 733 479 741 505Z"
+                    fill="url(#coat)"
+                    stroke="#9d683c"
+                    stroke-width="2"
+                    stroke-linejoin="round"
+                  />
+                  <path
+                    d="M788 366C760 376 750 403 762 424C773 441 791 441 804 433C815 426 818 410 806 404C794 398 790 407 792 412C781 413 780 400 789 391C799 382 811 384 821 389C811 374 800 368 788 366Z"
+                    fill="url(#cream)"
+                  />
+                  <path
+                    d="M758 494C787 492 827 469 840 444M844 420q0-22-15-31M770 389q-9 15-1 25"
+                    fill="none"
+                    stroke="#edbd7e"
+                    stroke-opacity=".28"
+                    stroke-width="1.8"
+                    stroke-linecap="round"
+                  />
+                  <g id="tail-texture" fill="none" stroke-linecap="round"></g>
+                </g>
+              </g>
+              <g id="torso" transform="translate(0 34.8) scale(1 .94)">
+                <use
+                  href="#body-shape"
+                  fill="url(#coat)"
+                  stroke="#a56c3c"
+                  stroke-width="1.8"
+                />
+                <path
+                  d="M459 476C500 476 523 515 558 531C608 555 663 551 705 549L732 566C672 601 618 580 554 576C499 574 461 557 443 527Z"
+                  fill="url(#cream)"
+                />
+                <path
+                  d="M512 389Q531 381 548 379M557 378Q581 374 602 378M617 379Q645 381 664 386"
+                  fill="none"
+                  stroke="#f2c688"
+                  stroke-width="3.4"
+                  opacity=".3"
+                  stroke-linecap="round"
+                />
+                <g
+                  id="body-texture"
+                  clip-path="url(#body-clip)"
+                  fill="none"
+                  stroke-linecap="round"
+                ></g>
+                <g
+                  id="back-fur"
+                  clip-path="url(#back-zone-clip)"
+                  fill="none"
+                  stroke-linecap="round"
+                ></g>
+                <!-- Compact haunch, folded into the resting pose. -->
+                <path
+                  d="M693 471C733 468 764 497 758 531C753 562 719 577 685 581L603 578C583 577 574 568 581 556C588 544 613 543 638 542L660 534C653 516 663 481 693 471Z"
+                  fill="url(#haunch-light)"
+                />
+                <path
+                  d="M660 535C681 544 708 546 724 533"
+                  fill="none"
+                  stroke="#a96c3d"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                />
+                <path
+                  d="M637 544C618 543 592 545 583 555C571 571 591 578 611 579L660 579C645 572 640 560 637 544Z"
+                  fill="url(#cream)"
+                />
+                <path
+                  d="M594 560q-4 5-2 11m13-12q-3 5-1 13"
+                  fill="none"
+                  stroke="#b39b77"
+                  stroke-width="1.5"
+                  stroke-linecap="round"
+                />
+                <path
+                  d="m697 486 8 4m11 1 8 5m7 12 5 7m-68-14 4-7m12 56 9-1m-33 13 10 1"
+                  fill="none"
+                  stroke="#f0be7c"
+                  stroke-opacity=".6"
+                  stroke-width="1.6"
+                  stroke-linecap="round"
+                />
+              </g>
+              <!-- A generous neck underlap keeps every small head turn attached. -->
+              <g id="neck">
+                <path
+                  d="M425 373C463 370 504 389 523 416C538 438 545 472 531 500L537 510L522 507L523 521L511 515C495 542 462 550 437 535C411 520 399 488 400 453Z"
+                  fill="url(#neck-coat)"
+                  stroke="#b07841"
+                  stroke-width="1.5"
+                  stroke-linejoin="round"
+                />
+                <path
+                  d="M414 398C433 410 459 425 478 427L469 443L478 440L469 458L480 453L473 476L482 471L477 493L485 491L475 514C473 540 460 557 445 572C431 589 386 596 355 586C338 583 340 572 351 566C367 557 399 557 410 541L427 514C415 498 399 484 396 463Z"
+                  fill="url(#cream)"
+                />
+                <path
+                  d="M428 483q8 9 8 19m-5 19-9 20M353 577q8-6 18-5m-10 14q0-7 5-11m14 13q-1-7 4-12"
+                  fill="none"
+                  stroke="#baa483"
+                  stroke-width="1.5"
+                  stroke-linecap="round"
+                />
+                <path
+                  d="m416 444 7 12m-8 8 9 14m-6 5 9 11m17-61 7 13m-5 10 5 12m8 7 2 10"
+                  fill="none"
+                  stroke="#f5ead5"
+                  stroke-width="1.2"
+                  stroke-linecap="round"
+                  opacity=".35"
+                />
+                <g
+                  id="neck-fur"
+                  clip-path="url(#neck-zone-clip)"
+                  fill="none"
+                  stroke-linecap="round"
+                ></g>
+              </g>
+              <g
+                id="head-rest"
+                transform="translate(-10 34) rotate(-3 443 425)"
+              >
+                <g id="head">
+                  <g id="ear-left">
+                    <path
+                      d="M306 318C299 297 301 254 309 228C313 219 321 220 331 228C350 242 366 262 374 283L354 318Z"
+                      fill="url(#face-coat)"
+                      stroke="#a96f3e"
+                      stroke-width="2"
+                      stroke-linejoin="round"
+                    />
+                    <path
+                      d="M315 240C309 262 313 290 318 302L351 280C341 262 328 246 315 240Z"
+                      fill="url(#ear-inner)"
+                    />
+                    <path
+                      d="m317 266 4 18 7-7 1 15 7-5 1 13 13-9"
+                      fill="none"
+                      stroke="#ebcc9b"
+                      stroke-width="2.5"
+                      stroke-linecap="round"
+                      opacity=".8"
+                    />
+                  </g>
+                  <g id="ear-right">
+                    <path
+                      d="M411 284C424 263 448 238 463 232C473 228 478 232 480 242C486 264 486 299 476 323L437 318Z"
+                      fill="url(#face-coat)"
+                      stroke="#9c653b"
+                      stroke-width="2"
+                      stroke-linejoin="round"
+                    />
+                    <path
+                      d="M445 246Q463 228 474 233Q481 240 483 259L473 254L469 246L461 249L456 244Z"
+                      fill="#895334"
+                      opacity=".85"
+                    />
+                    <path
+                      d="M467 248C449 259 434 278 430 290L467 307C475 287 475 266 467 248Z"
+                      fill="url(#ear-inner)"
+                    />
+                    <path
+                      d="m464 271-2 16-7-8-3 16-6-6-3 13-8-4"
+                      fill="none"
+                      stroke="#e2bb88"
+                      stroke-width="2.3"
+                      stroke-linecap="round"
+                      opacity=".8"
+                    />
+                  </g>
+                  <use
+                    href="#head-shape"
+                    fill="url(#face-coat)"
+                    stroke="#ab7848"
+                    stroke-width="1.8"
+                    stroke-linejoin="round"
+                  />
+                  <path
+                    d="M290 370C300 375 316 376 330 369C340 367 346 378 358 384C375 393 389 392 408 381C426 370 433 370 445 375C460 382 478 375 490 367L502 379L490 379L499 392L487 390L491 405L480 402C476 425 449 447 425 453C398 463 363 454 333 442C305 430 289 410 285 391L276 390L284 378Z"
+                    fill="url(#cream)"
+                  />
+                  <path
+                    d="M315 341q9-4 18-2m-14-5 10-1m83 8q9-3 18 1m-12-6 10 1"
+                    fill="none"
+                    stroke="#edc48a"
+                    stroke-width="1.5"
+                    stroke-linecap="round"
+                    opacity=".35"
+                  />
+                  <g
+                    id="head-texture"
+                    clip-path="url(#head-clip)"
+                    fill="none"
+                    stroke-linecap="round"
+                  ></g>
+                  <g
+                    id="head-fur"
+                    clip-path="url(#head-zone-clip)"
+                    fill="none"
+                    stroke-linecap="round"
+                  ></g>
+                  <path
+                    d="M330 433Q380 463 432 446Q411 460 383 456Q351 452 330 433Z"
+                    fill="#a78358"
+                    opacity=".09"
+                    clip-path="url(#head-clip)"
+                  />
+                  <g id="face">
+                    <g id="eye-left" transform="translate(332 357)">
+                      <g class="eye-aperture">
+                        <path
+                          d="M-15 0Q-3-16 13-2Q5 12-5 7Q-11 5-15 0Z"
+                          fill="#4b3728"
+                        />
+                        <g class="eye-gaze">
+                          <ellipse cx="0" cy="0" rx="6" ry="5" fill="#2f2b23" />
+                          <ellipse
+                            cx="-2.5"
+                            cy="-2"
+                            rx="1.7"
+                            ry="1.1"
+                            fill="#fff5db"
+                            opacity=".8"
+                          />
+                        </g>
+                      </g>
+                      <path
+                        class="lid"
+                        d="M-15 0Q-2-7 13-2"
+                        fill="none"
+                        stroke="#67432c"
+                        stroke-width="2.8"
+                        stroke-linecap="round"
+                      />
+                    </g>
+                    <g
+                      id="eye-right"
+                      transform="translate(430 360) scale(.88 1)"
+                    >
+                      <g class="eye-aperture">
+                        <path
+                          d="M-16-1Q-2-15 16 2Q5 12-6 7Q-13 4-16-1Z"
+                          fill="#4b3728"
+                        />
+                        <g class="eye-gaze">
+                          <ellipse cx="1" cy="0" rx="6" ry="5" fill="#2f2b23" />
+                          <ellipse
+                            cx="-1"
+                            cy="-2"
+                            rx="1.7"
+                            ry="1.1"
+                            fill="#fff5db"
+                            opacity=".8"
+                          />
+                        </g>
+                      </g>
+                      <path
+                        class="lid"
+                        d="M-16-1Q-2-7 16 2"
+                        fill="none"
+                        stroke="#67432c"
+                        stroke-width="2.8"
+                        stroke-linecap="round"
+                      />
+                    </g>
+                    <path
+                      d="M327 379C341 368 359 370 373 378C383 385 393 395 392 406C391 420 372 428 355 426C338 425 319 419 312 410C306 400 315 386 327 379Z"
+                      fill="url(#muzzle)"
+                    />
+                    <path
+                      d="M332 387C340 382 357 382 365 388C368 391 361 399 353 402C347 404 336 399 332 395Q329 391 332 387Z"
+                      fill="#3d332b"
+                    />
+                    <path
+                      d="M338 387q10-3 18 0"
+                      fill="none"
+                      stroke="#93806a"
+                      stroke-width="1.4"
+                      stroke-linecap="round"
+                      opacity=".7"
+                    />
+                    <path
+                      id="mouth-line"
+                      d="m350 402 0 8m0 0q-9 4-17 1m17-1q10 5 19 0"
+                      fill="none"
+                      stroke="#816348"
+                      stroke-width="1.5"
+                      stroke-linecap="round"
+                    />
+                    <path
+                      d="M338 424q13 3 25 0"
+                      fill="none"
+                      stroke="#c4ac89"
+                      stroke-width="1.5"
+                      stroke-linecap="round"
+                    />
+                    <g fill="#a78c69" opacity=".65">
+                      <circle cx="334" cy="401" r="1" />
+                      <circle cx="340" cy="407" r="1" />
+                      <circle cx="388" cy="402" r="1" />
+                      <circle cx="393" cy="409" r="1" />
+                    </g>
+                    <path
+                      d="m304 391 12 3m-9 8 11 1m133-12-14 4m20 6-14 2m-130 14 10 3m122-3-12 5"
+                      fill="none"
+                      stroke="#f6ead6"
+                      stroke-width="1.2"
+                      stroke-linecap="round"
+                      opacity=".38"
+                    />
+                  </g>
+                  <use
+                    id="hit-head"
+                    class="hit"
+                    href="#head-zone"
+                    data-zone="head"
+                  />
+                </g>
+              </g>
+              <use
+                id="hit-neck"
+                class="hit"
+                href="#neck-zone"
+                data-zone="neck"
+              />
+              <use
+                id="hit-back"
+                class="hit"
+                href="#back-zone"
+                data-zone="back"
+              />
+              <g id="focus-ring" aria-hidden="true">
+                <ellipse cx="389" cy="310" rx="70" ry="31" />
+                <text x="389" y="265">头顶</text>
+              </g>
+            </g>
+          </g>
+          <g id="brush" aria-hidden="true" opacity="0" pointer-events="none">
+            <ellipse
+              cx="0"
+              cy="4"
+              rx="30"
+              ry="10"
+              fill="#624d32"
+              opacity=".13"
+            />
+            <g transform="translate(0 -12)">
+              <path
+                id="brush-bristles"
+                d="M-28 5v13m6-12v14m6-14v14m6-14v14m6-14v14m6-14v14m6-14v14m6-14v14m6-14v14m6-15v13"
+                fill="none"
+                stroke="#b58c5c"
+                stroke-width="3.4"
+                stroke-linecap="round"
+              />
+              <rect
+                x="-34"
+                y="-17"
+                width="68"
+                height="29"
+                rx="11"
+                fill="url(#wood)"
+                stroke="#a87847"
+                stroke-width="1.2"
+              />
+              <path
+                d="M-24-9Q-2-13 23-8M-23-3Q-4-6 25-2M-20 4Q0 1 18 5"
+                fill="none"
+                stroke="#b88450"
+                stroke-opacity=".45"
+                stroke-width="1.1"
+                stroke-linecap="round"
+              />
+              <path
+                d="m-24-12 13-1"
+                stroke="#fce0b9"
+                stroke-width="1.4"
+                stroke-linecap="round"
+              />
+            </g>
+          </g>
+          <rect
+            x="-3000"
+            y="-3000"
+            width="7000"
+            height="7000"
+            fill="url(#paper)"
+            pointer-events="none"
+          />
+        </svg>
+      </div>
+      <div id="touch-layer" aria-hidden="true"></div>
+      <p id="hint">轻轻梳一梳。</p>
+      <p id="keyboard-help" class="sr-only">
+        方向键选择头顶、颈侧或背部，按空格轻梳，Shift 加空格反向轻梳，Escape
+        结束。声音默认关闭。
+      </p>
+      <p id="status" class="sr-only" role="status" aria-live="polite"></p>
+      <div id="toast" role="status"></div>
+      <noscript
+        ><p class="no-script">
+          请开启浏览器的 JavaScript，和柴犬一起休息片刻。
+        </p></noscript
+      >
+    </main>
+    <script>
+/* Original SVG coat. A fixed, seeded set of strokes is shared by resting art and grooming. */
+(() => {
+  "use strict";
+  const NS = "http://www.w3.org/2000/svg";
+  let seed = 2317;
+  const random = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  const path = (parent, d, color, width, opacity) => {
+    const p = document.createElementNS(NS, "path");
+    p.setAttribute("d", d);
+    p.setAttribute("stroke", color);
+    p.setAttribute("stroke-width", width);
+    p.setAttribute("opacity", opacity);
+    parent.appendChild(p);
+    return p;
+  };
+  const zones = {
+    head: {
+      layer: document.querySelector("#head"),
+      group: document.querySelector("#head-fur"),
+      hit: document.querySelector("#hit-head"),
+      shape: document.querySelector("#head-zone"),
+      bounds: [315, 273, 154, 71],
+      direction: 0.08,
+      focus: [389, 310, 74, 32],
+      label: "头顶",
+    },
+    neck: {
+      layer: document.querySelector("#neck"),
+      group: document.querySelector("#neck-fur"),
+      hit: document.querySelector("#hit-neck"),
+      shape: document.querySelector("#neck-zone"),
+      bounds: [466, 424, 71, 94],
+      direction: 1.05,
+      focus: [503, 468, 35, 44],
+      label: "颈侧",
+    },
+    back: {
+      layer: document.querySelector("#torso"),
+      group: document.querySelector("#back-fur"),
+      hit: document.querySelector("#hit-back"),
+      shape: document.querySelector("#back-zone"),
+      bounds: [520, 376, 235, 101],
+      direction: 0.3,
+      focus: [637, 423, 103, 40],
+      label: "背部",
+    },
+  };
+  const point = new DOMPoint();
+  const contains = (shape, x, y) => {
+    point.x = x;
+    point.y = y;
+    return shape.isPointInFill(point);
+  };
+  function texture(id, bounds, count, angle, color, exclude) {
+    const parent = document.getElementById(id);
+    for (let i = 0; i < count; i++) {
+      const x = bounds[0] + random() * bounds[2],
+        y = bounds[1] + random() * bounds[3];
+      if (exclude?.(x, y)) continue;
+      const a = angle + (random() - 0.5) * 0.6,
+        l = 4 + random() * 10;
+      path(
+        parent,
+        `M${x.toFixed(1)} ${y.toFixed(1)}q${(Math.cos(a) * l * 0.45).toFixed(1)} ${(Math.sin(a) * l * 0.35 - 1).toFixed(1)} ${(Math.cos(a) * l).toFixed(1)} ${(Math.sin(a) * l).toFixed(1)}`,
+        i % 4 === 0 ? "#895630" : color,
+        (0.5 + random() * 0.6).toFixed(2),
+        (0.07 + random() * 0.12).toFixed(2),
+      );
+    }
+  }
+  texture("body-texture", [442, 376, 327, 172], 350, 0.4, "#f7d19b", (x, y) =>
+    contains(zones.back.shape, x, y),
+  );
+  texture(
+    "head-texture",
+    [293, 289, 190, 132],
+    165,
+    1.15,
+    "#ffe0a7",
+    (x, y) =>
+      contains(zones.head.shape, x, y) ||
+      (y > 334 && y < 374) ||
+      (x > 325 && x < 407 && y > 373),
+  );
+  const tufts = [];
+  for (const [name, z] of Object.entries(zones)) {
+    const [x0, y0, w, h] = z.bounds;
+    for (let y = y0; y < y0 + h; y += 7.6) {
+      for (let x = x0; x < x0 + w; x += 8.8) {
+        const px = x + (random() - 0.5) * 6,
+          py = y + (random() - 0.5) * 5;
+        if (!contains(z.shape, px, py) || random() < 0.15) continue;
+        const a =
+            z.direction +
+            (random() - 0.5) * 0.5 +
+            (name === "head" ? (px - 389) * 0.004 : 0),
+          length = 6 + random() * 8;
+        const tuft = {
+          zone: name,
+          x: px,
+          y: py,
+          a,
+          length,
+          bendX: 0,
+          bendY: 0,
+          targetX: 0,
+          targetY: 0,
+          vx: 0,
+          vy: 0,
+          splitX: 0,
+          splitY: 0,
+          splitTargetX: 0,
+          splitTargetY: 0,
+          fluff: 0,
+          fluffTarget: 0,
+          sampleFluff: 0,
+          nap: 0,
+          napTarget: 0,
+          sampleNap: 0,
+          lastTouch: -99,
+          driveWeight: 0,
+          softness: 1,
+          sampleWeight: 0,
+          sampleX: 0,
+          sampleY: 0,
+          sampleSplitX: 0,
+          sampleSplitY: 0,
+          lightTarget: 0,
+          energy: 0,
+          el: null,
+          shade: null,
+          glint: null,
+          baseOpacity: 0.12 + random() * 0.12,
+        };
+        // Paired warm shadows and tapered highlights read as a little fur bundle.
+        tuft.shade = path(z.group, "", "#895833", 0.75, 0.06);
+        tuft.el = path(z.group, "", "#f1cd98", 1, tuft.baseOpacity.toFixed(2));
+        tuft.el.setAttribute("fill", "#f1cd98");
+        tuft.el.setAttribute("stroke", "none");
+        tuft.glint = path(z.group, "", "#fff1cf", 0.8, 0);
+        tufts.push(tuft);
+      }
+    }
+  }
+  function drawTuft(t) {
+    const dx = Math.cos(t.a + t.nap) * t.length + t.bendX;
+    const dy = Math.sin(t.a + t.nap) * t.length + t.bendY;
+    const lift = Math.min(1, Math.hypot(t.bendX, t.bendY) / 8);
+    const rootX = t.x + t.splitX * lift;
+    const rootY = t.y + t.splitY * lift;
+    const cx = dx * 0.46 - t.bendY * 0.18;
+    const cy = dy * 0.42 + t.bendX * 0.14 - 1.3 - t.fluff * 4.5;
+    // A tapered painted bundle, with a fine strand on its lit side. The width
+    // lives at the root and falls to a point, instead of reading as uniform scratches.
+    const sheen = Math.min(1, Math.abs(t.nap) / 0.6);
+    const width = 0.65 + t.energy * 1.2 + t.fluff * 0.2;
+    const nx = -Math.sin(t.a + t.nap) * width;
+    const ny = Math.cos(t.a + t.nap) * width;
+    const d = `M${(rootX - nx * 0.4).toFixed(2)} ${(rootY - ny * 0.4).toFixed(2)}Q${(rootX + cx - nx).toFixed(2)} ${(rootY + cy - ny).toFixed(2)} ${(rootX + dx).toFixed(2)} ${(rootY + dy).toFixed(2)}Q${(rootX + cx + nx).toFixed(2)} ${(rootY + cy + ny).toFixed(2)} ${(rootX + nx * 0.5).toFixed(2)} ${(rootY + ny * 0.5).toFixed(2)}Z`;
+    t.el.setAttribute("d", d);
+    t.el.setAttribute(
+      "opacity",
+      Math.min(0.85, t.baseOpacity + t.energy * 0.5 + sheen * 0.13).toFixed(3),
+    );
+    t.shade.setAttribute(
+      "d",
+      `M${(rootX + 2).toFixed(2)} ${(rootY + 2.1).toFixed(2)}q${(cx * 0.94).toFixed(2)} ${(cy * 0.94).toFixed(2)} ${(dx * 0.94).toFixed(2)} ${(dy * 0.94).toFixed(2)}`,
+    );
+    t.shade.setAttribute(
+      "opacity",
+      (0.025 + t.energy * 0.2 + t.fluff * 0.08).toFixed(3),
+    );
+    t.shade.setAttribute("stroke-width", (0.75 + t.energy * 1.25).toFixed(2));
+    // A second fine strand catches the light at the side of the parting, not a glow ring.
+    t.glint.setAttribute(
+      "d",
+      `M${(rootX - 1.8).toFixed(2)} ${(rootY - 1.5).toFixed(2)}q${(cx * 0.78).toFixed(2)} ${(cy * 0.78 - 1).toFixed(2)} ${(dx * 0.84).toFixed(2)} ${(dy * 0.84).toFixed(2)}`,
+    );
+    t.glint.setAttribute("opacity", (t.energy * 0.32 + sheen * 0.1).toFixed(3));
+  }
+  tufts.forEach(drawTuft);
+  // Tangential strokes make the curl read as dense fur, not a loose ring.
+  for (let i = 0; i < 55; i++) {
+    const a = random() * Math.PI * 1.8 - 2.3,
+      r = 30 + random() * 15,
+      x = 809 + Math.cos(a) * r,
+      y = 415 + Math.sin(a) * r;
+    path(
+      document.getElementById("tail-texture"),
+      `M${x.toFixed(1)} ${y.toFixed(1)}q${(-Math.sin(a) * 4).toFixed(1)} ${(Math.cos(a) * 4).toFixed(1)} ${(-Math.sin(a) * 8).toFixed(1)} ${(Math.cos(a) * 8).toFixed(1)}`,
+      "#efbf80",
+      1,
+      0.32,
+    );
+  }
+  window.ShibaArt = { zones, tufts, drawTuft, contains };
+  // Composition is adapted by viewport, never by stretching the animal.
+  function fit() {
+    const portrait = innerWidth <= 600;
+    document
+      .getElementById("scene")
+      .setAttribute(
+        "viewBox",
+        portrait
+          ? "230 115 680 720"
+          : innerHeight < 500
+            ? "130 130 850 610"
+            : "0 0 1100 760",
+      );
+  }
+  fit();
+  addEventListener("resize", fit);
+})();
+
+</script>
+    <script>
+/* Local, gesture-only sound. No files, network requests, or autoplay. */
+(function () {
+  "use strict";
+
+  class GroomAudio {
+    constructor() {
+      this.enabled = false;
+      this._context = null;
+      this._source = null;
+      this._brush = null;
+      this._breath = null;
+      this._tone = null;
+      this._highpass = null;
+      this._pan = null;
+      this._active = false;
+      this._suspended = false;
+      this._destroyed = false;
+      this._version = 0;
+      this._lastStroke = -Infinity;
+      this._lastBreath = -Infinity;
+    }
+
+    _create() {
+      const AudioContext = window.AudioContext || window.webkitAudioContext;
+      if (!AudioContext) throw new Error("Web Audio is unavailable");
+      const context = new AudioContext({ latencyHint: "interactive" });
+      this._context = context;
+
+      // One shared, silent-by-default source. The grain lives in the buffer;
+      // moving the brush only changes existing filters and gain envelopes.
+      const seam = Math.floor(context.sampleRate * 0.04);
+      const buffer = context.createBuffer(
+        1,
+        Math.ceil(context.sampleRate * 6.1) + seam,
+        context.sampleRate,
+      );
+      const samples = buffer.getChannelData(0);
+      let seed = 17329;
+      let softNoise = 0;
+      let grain = 0.9;
+      let grainTarget = 0.9;
+      const grainStep = Math.max(1, Math.floor(context.sampleRate * 0.037));
+      for (let i = 0; i < samples.length; i += 1) {
+        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+        const white = seed / 2147483648 - 1;
+        if (i % grainStep === 0) grainTarget = 0.79 + (white + 1) * 0.095;
+        grain += (grainTarget - grain) / (context.sampleRate * 0.012);
+        softNoise = softNoise * 0.62 + white * 0.38;
+        samples[i] = softNoise * grain;
+      }
+      // Overlap the tail with the unused prefix, then loop into its continuation.
+      // Equal-power weights avoid a repeated fade-to-silence during a long stroke.
+      for (let i = 0; i < seam; i += 1) {
+        const t = (i + 1) / (seam + 1);
+        const at = samples.length - seam + i;
+        samples[at] = samples[at] * Math.sqrt(1 - t) + samples[i] * Math.sqrt(t);
+      }
+
+      const source = context.createBufferSource();
+      source.buffer = buffer;
+      source.loop = true;
+      source.loopStart = seam / context.sampleRate;
+      source.loopEnd = samples.length / context.sampleRate;
+      this._source = source;
+
+      const highpass = context.createBiquadFilter();
+      highpass.type = "highpass";
+      highpass.frequency.value = 480;
+      highpass.Q.value = 0.5;
+      this._highpass = highpass;
+      const tone = context.createBiquadFilter();
+      tone.type = "lowpass";
+      tone.frequency.value = 1800;
+      tone.Q.value = 0.45;
+      this._tone = tone;
+      const brush = context.createGain();
+      brush.gain.value = 0;
+      this._brush = brush;
+      // Barely off-centre, with a mono fallback for older Web Audio engines.
+      const pan = context.createStereoPanner ? context.createStereoPanner() : null;
+      if (pan) pan.pan.value = 0;
+      this._pan = pan;
+
+      const breathTone = context.createBiquadFilter();
+      breathTone.type = "bandpass";
+      breathTone.frequency.value = 400;
+      breathTone.Q.value = 0.7;
+      const breathSoftener = context.createBiquadFilter();
+      breathSoftener.type = "lowpass";
+      breathSoftener.frequency.value = 900;
+      breathSoftener.Q.value = 0.5;
+      const breath = context.createGain();
+      breath.gain.value = 0;
+      this._breath = breath;
+
+      const master = context.createGain();
+      master.gain.value = 0.28;
+      source.connect(highpass).connect(tone).connect(brush);
+      if (pan) brush.connect(pan).connect(master);
+      else brush.connect(master);
+      source.connect(breathTone).connect(breathSoftener).connect(breath).connect(master);
+      master.connect(context.destination);
+      source.start();
+    }
+
+    _hold(param, now) {
+      if (typeof param.cancelAndHoldAtTime === "function") {
+        param.cancelAndHoldAtTime(now);
+      } else {
+        const current = param.value;
+        param.cancelScheduledValues(now);
+        param.setValueAtTime(current, now);
+      }
+    }
+
+    _silence() {
+      if (!this._context) return;
+      const now = this._context.currentTime;
+      for (const node of [this._brush, this._breath]) {
+        if (!node) continue;
+        node.gain.cancelScheduledValues(now);
+        node.gain.setValueAtTime(0, now);
+      }
+      this._lastStroke = -Infinity;
+      this._lastBreath = -Infinity;
+      if (this._pan) {
+        this._pan.pan.cancelScheduledValues(now);
+        this._pan.pan.setValueAtTime(0, now);
+      }
+    }
+
+    async setEnabled(value) {
+      if (this._destroyed) return false;
+      const version = ++this._version;
+      this.enabled = Boolean(value);
+      this._active = false;
+      this._silence();
+      if (!this.enabled) {
+        if (this._context && this._context.state !== "closed") {
+          try {
+            await this._context.suspend();
+          } catch (_) {
+            /* Already closed. */
+          }
+        }
+        return false;
+      }
+      try {
+        if (!this._context) this._create();
+        if (this._suspended) {
+          await this._context.suspend();
+          return this.enabled;
+        }
+        // Called directly from the sound button, while user activation is live.
+        await this._context.resume();
+        if (version !== this._version || this._destroyed) return this.enabled;
+        this._active =
+          this.enabled && !this._suspended && this._context.state === "running";
+        if (!this._active) this.enabled = false;
+        return this.enabled;
+      } catch (_) {
+        if (version === this._version) {
+          this.enabled = false;
+          this._active = false;
+          this._silence();
+        }
+        return false;
+      }
+    }
+
+    stroke(speed, softness = 1, zone = "head", pan = 0) {
+      if (!this._active || !this._context || this._context.state !== "running")
+        return;
+      if (!Number.isFinite(speed) || speed <= 0) return;
+      const now = this._context.currentTime;
+      if (now - this._lastStroke < 0.042) return;
+      this._lastStroke = now;
+      // Speed is scene units / second. Faster movements are gently capped.
+      const motion = Math.min(1, Math.max(0, speed / 650));
+      const soft = Number.isFinite(softness)
+        ? Math.min(1, Math.max(0, softness))
+        : 1;
+      const level = (0.048 + motion * 0.022) * (0.64 + soft * 0.36);
+      const gain = this._brush.gain;
+      this._hold(gain, now);
+      gain.linearRampToValueAtTime(level, now + 0.027);
+      // Fresh movement renews the same envelope before its release begins.
+      // Irregular input stays connected; stopping leaves a short, soft tail.
+      gain.setTargetAtTime(0, now + 0.095, 0.045);
+      gain.setValueAtTime(0, now + 0.35);
+      const neck = zone === "neck";
+      const back = zone === "back";
+      const low = neck ? 340 : back ? 420 : 480;
+      const high = neck ? 1500 : back ? 1660 : 1800;
+      this._hold(this._highpass.frequency, now);
+      this._hold(this._tone.frequency, now);
+      this._highpass.frequency.setTargetAtTime(low + motion * 35, now, 0.11);
+      this._tone.frequency.setTargetAtTime(high + motion * 420, now, 0.11);
+      if (this._pan) {
+        const side = Number.isFinite(pan) ? Math.max(-1, Math.min(1, pan)) : 0;
+        this._hold(this._pan.pan, now);
+        this._pan.pan.setTargetAtTime(side * 0.1, now, 0.12);
+      }
+    }
+
+    breath() {
+      if (!this._active || !this._context || this._context.state !== "running")
+        return;
+      const now = this._context.currentTime;
+      if (now - this._lastBreath < 8) return;
+      this._lastBreath = now;
+      const gain = this._breath.gain;
+      gain.cancelScheduledValues(now);
+      gain.setValueAtTime(0, now);
+      gain.linearRampToValueAtTime(0.017, now + 0.12);
+      gain.setTargetAtTime(0, now + 0.14, 0.075);
+      gain.setValueAtTime(0, now + 0.58);
+    }
+
+    async suspend() {
+      ++this._version;
+      this._suspended = true;
+      this._active = false;
+      this._silence();
+      if (this._context && this._context.state !== "closed") {
+        try {
+          await this._context.suspend();
+        } catch (_) {
+          /* No sound remains. */
+        }
+      }
+    }
+
+    async resume() {
+      if (this._destroyed) return false;
+      const version = ++this._version;
+      this._suspended = false;
+      this._silence();
+      if (!this.enabled || !this._context) return false;
+      try {
+        await this._context.resume();
+        if (version !== this._version || this._destroyed) return false;
+        this._active =
+          this.enabled && !this._suspended && this._context.state === "running";
+        return this._active;
+      } catch (_) {
+        this._active = false;
+        return false;
+      }
+    }
+
+    destroy() {
+      ++this._version;
+      this._destroyed = true;
+      this.enabled = false;
+      this._active = false;
+      this._silence();
+      if (this._source) {
+        try {
+          this._source.stop();
+        } catch (_) {
+          /* Already stopped. */
+        }
+        this._source.disconnect();
+      }
+      if (this._context && this._context.state !== "closed") {
+        this._context.close().catch(() => {});
+      }
+    }
+  }
+
+  window.GroomAudio = GroomAudio;
+})();
+
+</script>
+    <script>
+/* Grooming, pose and input share SVG-local coordinates. No network or dependencies. */
+(() => {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  const scene = $("scene"),
+    dog = $("dog"),
+    brush = $("brush"),
+    art = window.ShibaArt;
+  const headSilhouette = $("head-shape");
+  const audio = new window.GroomAudio();
+  const motion = matchMedia("(prefers-reduced-motion: reduce)");
+  const names = ["head", "neck", "back"];
+  const activeTufts = new Set();
+  const segmentTufts = new Set();
+  const eyes = [...document.querySelectorAll(".eye-aperture")];
+  const gazes = [...document.querySelectorAll(".eye-gaze")];
+  const state = {
+    time: 0,
+    paused: false,
+    hidden: document.hidden,
+    blurred: false,
+    reduced: motion.matches,
+    pointer: null,
+    lastPoint: null,
+    lastEventTime: 0,
+    lastStroke: -99,
+    lastContact: -99,
+    dragTravel: 0,
+    dragZone: null,
+    dragBounds: null,
+    zone: null,
+    selected: 0,
+    keyboard: null,
+    reaction: null,
+    nextReaction: 0,
+    expression: 0,
+    expressionRight: 0,
+    eyePulse: null,
+    softRest: 0,
+    exhaleAt: null,
+    exhaleStart: -99,
+    boutTravel: 0,
+    touchSide: 0,
+    leanSide: 0,
+    gazeX: 0,
+    gazeY: 0,
+    regionVisits: { head: 0, neck: 0, back: 0 },
+    pose: { tilt: 0, lean: 0, nuzzle: 0, earLeft: 0, earRight: 0, tail: 0 },
+    idleAction: null,
+    nextIdleAction: 13 + Math.random() * 8,
+    pressure: 0,
+    brushAlpha: 0,
+    brushTarget: 0,
+    lastBrushMove: -99,
+    brushAngle: 0,
+    brushAngleTarget: 0,
+    bristleFlex: 0,
+    bristleTarget: 0,
+    brushX: 0,
+    brushY: 0,
+    nextBlink: 2.8 + Math.random() * 3,
+    blinkStart: -99,
+    blinkDuration: 0.18,
+    strokeSamples: 0,
+    reactions: 0,
+    frames: 0,
+  };
+  let frameId = 0,
+    idleTimer = 0,
+    lastFrame = 0,
+    lastPaint = 0,
+    soundWanted = false,
+    soundVersion = 0,
+    toastTimer,
+    keyboardMode = true;
+  const input = $("app");
+  const surfaces = names.map((name) => {
+    const z = art.zones[name],
+      box = z.shape.getBBox(),
+      el = document.createElement("div");
+    el.className = "touch-zone";
+    el.dataset.zone = name;
+    el.style.width = `${box.width}px`;
+    el.style.height = `${box.height}px`;
+    const length = z.shape.getTotalLength(),
+      points = [];
+    for (let i = 0; i < 64; i++) {
+      const p = z.shape.getPointAtLength((length * i) / 64);
+      points.push(
+        `${((p.x - box.x) / box.width) * 100}% ${((p.y - box.y) / box.height) * 100}%`,
+      );
+    }
+    el.style.clipPath = `polygon(${points.join(",")})`;
+    $("touch-layer").appendChild(el);
+    return { z, box, el };
+  });
+  function alignSurfaces() {
+    const rect = input.getBoundingClientRect();
+    for (const { z, box, el } of surfaces) {
+      const m = z.layer.getScreenCTM();
+      const origin = new DOMPoint(box.x, box.y).matrixTransform(m);
+      el.style.transform = `matrix(${m.a},${m.b},${m.c},${m.d},${origin.x - rect.left},${origin.y - rect.top})`;
+    }
+    if (dog.classList.contains("keyboard")) {
+      // Keep the selection above the head/neck occlusion, in the selected bone's coordinates.
+      const m = dog
+        .getScreenCTM()
+        .inverse()
+        .multiply(art.zones[names[state.selected]].layer.getScreenCTM());
+      $("focus-ring").setAttribute(
+        "transform",
+        `matrix(${m.a} ${m.b} ${m.c} ${m.d} ${m.e} ${m.f})`,
+      );
+    }
+  }
+  document.addEventListener(
+    "keydown",
+    () => {
+      keyboardMode = true;
+    },
+    true,
+  );
+  document.addEventListener(
+    "pointerdown",
+    () => {
+      keyboardMode = false;
+      dog.classList.remove("keyboard");
+    },
+    true,
+  );
+  dog.addEventListener("focus", () => {
+    if (keyboardMode) {
+      dog.classList.add("keyboard");
+      focusZone();
+    }
+  });
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const smooth = (a, b, rate, dt) => a + (b - a) * (1 - Math.exp(-rate * dt));
+  const ease = (t) => {
+    t = clamp(t, 0, 1);
+    return t * t * (3 - 2 * t);
+  };
+  const envelope = (age, rise, hold, fall) =>
+    age < 0
+      ? 0
+      : age < rise
+        ? ease(age / rise)
+        : age < rise + hold
+          ? 1
+          : 1 - ease((age - rise - hold) / fall);
+  const canRun = () => !state.paused && !state.hidden && !state.blurred;
+  const canInteract = () => canRun();
+  const screenPoint = (x, y, matrix) =>
+    new DOMPoint(x, y).matrixTransform(matrix);
+  function matrices() {
+    return names.map((name) => ({
+      name,
+      z: art.zones[name],
+      inverse: art.zones[name].layer.getScreenCTM().inverse(),
+    }));
+  }
+  function hitAt(x, y, transforms = matrices()) {
+    // The head is drawn above the neck. Occluded neck fur cannot be brushed
+    // through a cheek, even at the largest (still gentle) head turn.
+    const headPoint = screenPoint(x, y, transforms[0].inverse);
+    if (
+      art.contains(headSilhouette, headPoint.x, headPoint.y) &&
+      !art.contains(art.zones.head.shape, headPoint.x, headPoint.y)
+    )
+      return null;
+    for (const { name, z, inverse } of transforms) {
+      const p = screenPoint(x, y, inverse);
+      if (art.contains(z.shape, p.x, p.y)) return { name, x: p.x, y: p.y };
+    }
+    return null;
+  }
+  function announce(text) {
+    $("status").textContent = text;
+  }
+  function toast(text) {
+    clearTimeout(toastTimer);
+    $("toast").textContent = text;
+    $("toast").classList.add("visible");
+    toastTimer = setTimeout(() => $("toast").classList.remove("visible"), 2300);
+  }
+  function setBrushFromScreen(x, y, dx, dy) {
+    const p = screenPoint(x, y, scene.getScreenCTM().inverse());
+    state.brushX = p.x;
+    state.brushY = p.y;
+    if (Math.hypot(dx, dy) > 1) {
+      // A brush is an axis, not an arrow: stay continuous through vertical.
+      const angle = Math.atan2(dy, dx);
+      state.brushAngleTarget = Math.sin(2 * angle) * 20;
+      state.bristleTarget = -Math.cos(angle) * 2.6;
+    }
+    state.brushTarget = 1;
+    input.classList.toggle("brushing", state.pointer?.type === "mouse");
+    state.lastBrushMove = state.time;
+  }
+  function react(zone) {
+    const threshold = zone === "head" ? 7 : zone === "neck" ? 10 : 16;
+    if (state.time < state.nextReaction || state.boutTravel < threshold) return;
+    state.reaction = {
+      zone,
+      start: state.time,
+      duration: zone === "back" ? 3.4 : 3.2,
+      variant: state.regionVisits[zone]++ % 3,
+      side: state.touchSide,
+    };
+    state.reactions++;
+    state.boutTravel = 0;
+    state.nextReaction = state.time + 6.2 + Math.random() * 3.2;
+    state.nextIdleAction = state.time + 13 + Math.random() * 9;
+    state.idleAction = null;
+    if (zone !== "back") state.exhaleAt = state.time + 0.9;
+  }
+  function feel(contact, speed) {
+    const softness = 1 - clamp(speed / 1100, 0, 1) * 0.32;
+    if (state.time - state.lastStroke > 0.5 || state.zone !== contact.name)
+      state.boutTravel = 0;
+    state.boutTravel = Math.min(80, state.boutTravel + contact.distance);
+    state.zone = contact.name;
+    state.lastStroke = state.time;
+    state.touchSide = clamp(
+      (contact.x - art.zones[contact.name].focus[0]) / 70,
+      -1,
+      1,
+    );
+    state.pressure = Math.min(1, state.pressure + contact.distance * 0.015);
+    const level =
+      (contact.name === "head" ? 0.96 : contact.name === "neck" ? 0.81 : 0.46) *
+      softness;
+    // A transient facial afterglow, never an accumulated care value.
+    state.softRest = Math.max(state.softRest, level * 0.28);
+    // One sustained eyelid gesture: moving extends its hold, never restarts its attack.
+    if (!state.eyePulse || state.time > state.eyePulse.holdUntil + 2.3) {
+      state.eyePulse = {
+        start: state.time,
+        from: state.expression,
+        level,
+        levelTarget: level,
+        holdUntil: state.time + 1.2,
+        attack: 0.68,
+      };
+    } else {
+      const pulse = state.eyePulse;
+      if (state.time > pulse.holdUntil) {
+        pulse.start = state.time;
+        pulse.from = state.expression;
+        pulse.attack = 0.5;
+      }
+      pulse.holdUntil = Math.max(pulse.holdUntil, state.time + 0.95);
+      pulse.levelTarget = level;
+    }
+    $("hint").classList.add("gone");
+    react(contact.name);
+    audio.stroke(speed, softness, contact.name, state.touchSide);
+  }
+  function groom(name, x, y, dx, dy, speed) {
+    const distance = Math.hypot(dx, dy);
+    if (distance < 0.01) return;
+    const ux = dx / distance,
+      uy = dy / distance;
+    if (state.dragZone !== name || state.time - state.lastContact > 0.32) {
+      state.dragTravel = 0;
+      state.dragBounds = {
+        minX: x - dx,
+        maxX: x - dx,
+        minY: y - dy,
+        maxY: y - dy,
+      };
+    }
+    state.dragZone = name;
+    state.lastContact = state.time;
+    const bounds = state.dragBounds;
+    bounds.minX = Math.min(bounds.minX, x);
+    bounds.maxX = Math.max(bounds.maxX, x);
+    bounds.minY = Math.min(bounds.minY, y);
+    bounds.maxY = Math.max(bounds.maxY, y);
+    // Extent, not accumulated mileage: repeated fingertip tremor stays gentle.
+    state.dragTravel = Math.min(
+      18,
+      Math.hypot(bounds.maxX - bounds.minX, bounds.maxY - bounds.minY),
+    );
+    const radius = state.pointer?.type === "touch" ? 47 : 39;
+    const contact = 0.28 + 0.72 * ease(state.dragTravel / 18);
+    const force = contact * (0.86 + clamp(speed / 1300, 0, 1) * 0.14);
+    const amount = state.reduced ? 0.68 : 1;
+    for (const t of art.tufts) {
+      if (t.zone !== name) continue;
+      const tx = t.x - x,
+        ty = t.y - y,
+        d = Math.hypot(tx, ty);
+      if (d >= radius) continue;
+      const w = (1 - d / radius) ** 1.1;
+      // Keep the closest sample of this whole path segment. Its trailing edge
+      // must never erase the strong contact before the browser paints it.
+      if (w * force <= t.sampleWeight) continue;
+      const side = clamp((tx * -uy + ty * ux) / 11, -1, 1);
+      let bx = (ux * 12 - uy * side * 7) * w * force * amount;
+      let by = (uy * 12 + ux * side * 7) * w * force * amount;
+      const limit = Math.min(1, 12 / Math.max(0.01, Math.hypot(bx, by)));
+      t.sampleWeight = w * force;
+      t.sampleX = bx * limit;
+      t.sampleY = by * limit;
+      t.sampleSplitX = -uy * side * 1.65;
+      t.sampleSplitY = ux * side * 1.65;
+      t.sampleFluff =
+        Math.max(0, -(ux * Math.cos(t.a) + uy * Math.sin(t.a))) *
+        w *
+        amount *
+        contact;
+      const turn = Math.atan2(
+        uy * Math.cos(t.a) - ux * Math.sin(t.a),
+        ux * Math.cos(t.a) + uy * Math.sin(t.a),
+      );
+      // Against the nap, tips lift rather than flipping through a half-turn.
+      t.sampleNap =
+        clamp(Math.abs(turn) > 2.5 ? -1.15 : turn, -1.15, 1.15) *
+        w *
+        0.65 *
+        contact *
+        amount;
+      segmentTufts.add(t);
+    }
+    state.strokeSamples++;
+  }
+  function commitFur(speed) {
+    for (const t of segmentTufts) {
+      if (
+        t.sampleWeight >= t.driveWeight * 0.7 ||
+        state.time - t.lastTouch > 0.12
+      ) {
+        t.targetX = t.sampleX;
+        t.targetY = t.sampleY;
+        t.splitTargetX = t.sampleSplitX;
+        t.splitTargetY = t.sampleSplitY;
+        t.fluffTarget = t.sampleFluff;
+        t.napTarget = t.sampleNap;
+        t.driveWeight = t.sampleWeight;
+      }
+      t.lightTarget = Math.max(t.lightTarget, t.sampleWeight);
+      t.lastTouch = state.time;
+      t.softness = 1 - clamp(speed / 1300, 0, 1) * 0.35;
+      activeTufts.add(t);
+      t.sampleWeight = 0;
+    }
+    segmentTufts.clear();
+  }
+  function moveAlong(from, to, elapsed, batch = null) {
+    const length = Math.hypot(to.x - from.x, to.y - from.y);
+    if (length < 0.7) return false;
+    const transforms = batch?.transforms || matrices(),
+      scale = scene.getScreenCTM().a;
+    const steps = Math.min(
+      320,
+      Math.max(1, Math.ceil(length / Math.max(1.5, 4 * scale))),
+    );
+    const screenDX = (to.x - from.x) / steps,
+      screenDY = (to.y - from.y) / steps;
+    const speed = clamp(length / Math.max(0.008, elapsed) / scale, 1, 1400);
+    let valid = false;
+    let contact = null;
+    for (let i = 1; i <= steps; i++) {
+      const x = from.x + screenDX * i,
+        y = from.y + screenDY * i;
+      const hit = hitAt(x, y, transforms);
+      if (!hit) continue;
+      const inverse = transforms.find((t) => t.name === hit.name).inverse;
+      const before = screenPoint(x - screenDX, y - screenDY, inverse);
+      groom(hit.name, hit.x, hit.y, hit.x - before.x, hit.y - before.y, speed);
+      valid = true;
+      const distance = Math.hypot(hit.x - before.x, hit.y - before.y);
+      contact = {
+        name: hit.name,
+        x: hit.x,
+        distance:
+          (contact?.name === hit.name ? contact.distance : 0) + distance,
+      };
+    }
+    const end = hitAt(to.x, to.y, transforms);
+    if (end) setBrushFromScreen(to.x, to.y, to.x - from.x, to.y - from.y);
+    else {
+      state.brushTarget = 0;
+      input.classList.remove("brushing");
+    }
+    if (valid) {
+      if (batch) {
+        batch.speedSum += speed * contact.distance;
+        batch.distance += contact.distance;
+        batch.contact = {
+          ...contact,
+          distance:
+            contact.distance +
+            (batch.contact?.name === contact.name ? batch.contact.distance : 0),
+        };
+      } else {
+        commitFur(speed);
+        feel(contact, speed);
+      }
+    }
+    return true;
+  }
+  function endInput() {
+    const pointer = state.pointer;
+    state.pointer = null;
+    state.lastPoint = null;
+    state.keyboard = null;
+    state.brushTarget = 0;
+    state.dragTravel = 0;
+    state.dragZone = null;
+    input.classList.remove("brushing");
+    if (pointer && scene.hasPointerCapture?.(pointer.id)) {
+      try {
+        scene.releasePointerCapture(pointer.id);
+      } catch (_) {
+        /* The UA may already have cancelled it. */
+      }
+    }
+  }
+  input.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0 || state.pointer || event.isPrimary === false)
+      return;
+    if (!hitAt(event.clientX, event.clientY)) return;
+    if (!canInteract()) {
+      if (state.paused) toast("动作已暂停，按右上角继续。");
+      return;
+    }
+    event.preventDefault();
+    endInput();
+    dog.classList.remove("keyboard");
+    dog.focus({ preventScroll: true });
+    state.pointer = { id: event.pointerId, type: event.pointerType };
+    state.lastPoint = { x: event.clientX, y: event.clientY };
+    state.lastEventTime = event.timeStamp;
+    scene.setPointerCapture(event.pointerId);
+    setBrushFromScreen(event.clientX, event.clientY, 1, 0);
+    wake();
+  });
+  input.addEventListener("pointermove", (event) => {
+    if (
+      !state.pointer ||
+      event.pointerId !== state.pointer.id ||
+      !canInteract()
+    )
+      return;
+    if (event.pointerType === "mouse" && (event.buttons & 1) === 0) {
+      endInput();
+      return;
+    }
+    event.preventDefault();
+    const events = event.getCoalescedEvents?.();
+    const batch = {
+      transforms: matrices(),
+      speedSum: 0,
+      distance: 0,
+      contact: null,
+    };
+    for (const sample of events?.length ? events : [event]) {
+      const next = { x: sample.clientX, y: sample.clientY };
+      if (
+        moveAlong(
+          state.lastPoint,
+          next,
+          (sample.timeStamp - state.lastEventTime) / 1000,
+          batch,
+        )
+      ) {
+        state.lastPoint = next;
+        state.lastEventTime = sample.timeStamp;
+      }
+    }
+    if (batch.contact) {
+      const speed = batch.speedSum / batch.distance;
+      commitFur(speed);
+      feel(batch.contact, speed);
+    }
+    wake();
+  });
+  for (const type of ["pointerup", "pointercancel", "lostpointercapture"])
+    input.addEventListener(type, (event) => {
+      if (event.pointerId === state.pointer?.id) endInput();
+    });
+  input.addEventListener("contextmenu", (event) => {
+    if (state.pointer) event.preventDefault();
+  });
+  function focusZone() {
+    const z = art.zones[names[state.selected]],
+      ring = $("focus-ring");
+    dog.appendChild(ring);
+    const [x, y, rx, ry] = z.focus,
+      ellipse = ring.querySelector("ellipse"),
+      text = ring.querySelector("text");
+    for (const [key, value] of Object.entries({ cx: x, cy: y, rx, ry }))
+      ellipse.setAttribute(key, value);
+    text.setAttribute("x", x);
+    text.setAttribute("y", y - ry - 13);
+    text.textContent = z.label;
+    alignSurfaces();
+    announce(`${z.label}，按空格轻梳。`);
+  }
+  dog.addEventListener("keydown", (event) => {
+    if (
+      ["ArrowLeft", "ArrowUp", "ArrowRight", "ArrowDown"].includes(event.code)
+    ) {
+      event.preventDefault();
+      endInput();
+      dog.classList.add("keyboard");
+      state.selected =
+        (state.selected +
+          (["ArrowRight", "ArrowDown"].includes(event.code) ? 1 : 2)) %
+        3;
+      focusZone();
+    } else if (event.code === "Space") {
+      event.preventDefault();
+      if (event.repeat || state.keyboard || state.pointer) return;
+      dog.classList.add("keyboard");
+      focusZone();
+      if (!canInteract()) {
+        toast("动作已暂停，按右上角继续。");
+        return;
+      }
+      state.keyboard = {
+        zone: names[state.selected],
+        reverse: event.shiftKey,
+        start: state.time,
+        previous: null,
+      };
+      state.dragTravel = 0;
+      state.dragZone = null;
+      wake();
+    } else if (event.code === "Escape") {
+      endInput();
+    }
+  });
+  dog.addEventListener("blur", () => {
+    dog.classList.remove("keyboard");
+    endInput();
+  });
+  function keyboardFrame() {
+    const action = state.keyboard;
+    if (!action) return;
+    const progress = clamp((state.time - action.start) / 0.7, 0, 1),
+      z = art.zones[action.zone];
+    const paths = {
+      head: [337, 305, 437, 316],
+      neck: [494, 439, 513, 490],
+      back: [552, 410, 712, 437],
+    };
+    const coordinates = paths[action.zone];
+    const [x0, y0, x1, y1] = action.reverse
+        ? [coordinates[2], coordinates[3], coordinates[0], coordinates[1]]
+        : coordinates,
+      ease = progress * progress * (3 - 2 * progress);
+    const p = new DOMPoint(
+      x0 + (x1 - x0) * ease,
+      y0 + (y1 - y0) * ease,
+    ).matrixTransform(z.layer.getScreenCTM());
+    if (action.previous) moveAlong(action.previous, p, 1 / 60);
+    else setBrushFromScreen(p.x, p.y, 1, 0);
+    action.previous = p;
+    if (progress === 1) {
+      state.keyboard = null;
+      state.brushTarget = 0;
+      announce(
+        action.reverse ? `逆着毛轻梳${z.label}。` : `轻轻梳过${z.label}。`,
+      );
+    }
+  }
+  function updateFur(dt) {
+    const substeps = Math.min(12, Math.max(1, Math.ceil(dt * 120))),
+      step = dt / substeps;
+    for (const t of activeTufts) {
+      const age = state.time - t.lastTouch;
+      t.driveWeight *= Math.exp(-dt * 5);
+      if (age > 0.09) {
+        const release = Math.exp(-dt * (age < 0.75 ? 2.3 - t.softness : 2.5));
+        t.targetX *= release;
+        t.targetY *= release;
+        t.lightTarget *= Math.exp(-dt * (2.3 - t.softness * 0.65));
+        t.fluffTarget *= Math.exp(-dt * (age < 1 ? 1.15 : 2.4));
+        if (age > 0.45) t.napTarget *= Math.exp(-dt * (age < 1.8 ? 0.85 : 1.8));
+      }
+      t.splitX = smooth(t.splitX, t.splitTargetX, 15, dt);
+      t.splitY = smooth(t.splitY, t.splitTargetY, 15, dt);
+      t.fluff = smooth(t.fluff, t.fluffTarget, 13, dt);
+      t.nap = smooth(t.nap, t.napTarget, 18, dt);
+      for (let i = 0; i < substeps; i++) {
+        t.vx += (240 * (t.targetX - t.bendX) - 31 * t.vx) * step;
+        t.vy += (240 * (t.targetY - t.bendY) - 31 * t.vy) * step;
+        t.bendX += t.vx * step;
+        t.bendY += t.vy * step;
+      }
+      t.energy = smooth(t.energy, t.lightTarget, 30, dt);
+      if (
+        t.energy < 0.007 &&
+        t.fluff < 0.007 &&
+        Math.abs(t.nap) < 0.003 &&
+        Math.hypot(t.bendX, t.bendY) < 0.03
+      ) {
+        t.bendX =
+          t.bendY =
+          t.targetX =
+          t.targetY =
+          t.vx =
+          t.vy =
+          t.energy =
+          t.lightTarget =
+          t.fluff =
+          t.fluffTarget =
+          t.nap =
+          t.napTarget =
+            0;
+        activeTufts.delete(t);
+      }
+      art.drawTuft(t);
+    }
+  }
+  function pose(dt) {
+    state.softRest *= Math.exp(-dt * 0.55);
+    if (state.softRest < 0.003) state.softRest = 0;
+    let wanted = 0;
+    const pulse = state.eyePulse;
+    if (pulse) {
+      pulse.level = smooth(pulse.level, pulse.levelTarget, 3.5, dt);
+      const age = state.time - pulse.start;
+      wanted =
+        state.time <= pulse.holdUntil
+          ? pulse.from + (pulse.level - pulse.from) * ease(age / pulse.attack)
+          : pulse.level * (1 - ease((state.time - pulse.holdUntil) / 2.2));
+      if (state.time > pulse.holdUntil + 2.3) state.eyePulse = null;
+    }
+    wanted = Math.max(
+      wanted,
+      state.softRest * ease((state.time - state.lastStroke) / 0.8),
+    );
+    state.expression = smooth(state.expression, wanted, 10, dt);
+    state.expressionRight = smooth(
+      state.expressionRight,
+      state.expression,
+      12,
+      dt,
+    );
+    state.pressure *= Math.exp(-dt * 5);
+    state.leanSide = smooth(state.leanSide, state.touchSide, 5, dt);
+    const looking = state.time - state.lastStroke < 1.8;
+    state.gazeX = smooth(
+      state.gazeX,
+      looking ? (state.zone === "head" ? state.leanSide * 0.9 : 1.2) : 0,
+      4,
+      dt,
+    );
+    state.gazeY = smooth(
+      state.gazeY,
+      looking && state.zone === "head" ? -0.55 : 0,
+      4,
+      dt,
+    );
+    for (const gaze of gazes)
+      gaze.setAttribute(
+        "transform",
+        `translate(${state.gazeX.toFixed(3)} ${state.gazeY.toFixed(3)})`,
+      );
+    if (
+      state.exhaleAt !== null &&
+      state.time >= state.exhaleAt &&
+      state.time - state.lastStroke > 0.22
+    ) {
+      state.exhaleAt = null;
+      state.exhaleStart = state.time;
+      audio.breath();
+    }
+    // A random blink never interrupts the slow squint the player just caused.
+    if (state.expression > 0.15 || state.time - state.lastStroke < 0.7)
+      state.nextBlink = Math.max(state.nextBlink, state.time + 2.5);
+    if (state.time > state.nextBlink) {
+      state.blinkStart = state.time;
+      state.blinkDuration = 0.24 + Math.random() * 0.08;
+      state.nextBlink = state.time + 4 + Math.random() * 6;
+    }
+    const blinkAt = (delay) => {
+      const p = (state.time - state.blinkStart - delay) / state.blinkDuration;
+      return p < 0 || p > 1
+        ? 0
+        : p < 0.36
+          ? ease(p / 0.36)
+          : 1 - ease((p - 0.36) / 0.64);
+    };
+    const closes = [
+      Math.max(state.expression, blinkAt(0)),
+      Math.max(state.expressionRight, blinkAt(0.026)),
+    ];
+    closes.forEach((close, i) => {
+      const opening = 1 - close * 0.96;
+      eyes[i].setAttribute(
+        "transform",
+        `translate(0 ${(-close * 2).toFixed(3)}) scale(1 ${opening.toFixed(3)})`,
+      );
+      eyes[i].setAttribute(
+        "opacity",
+        (1 - ease((close - 0.76) / 0.24)).toFixed(3),
+      );
+      const q = -14 + 8.6 * close;
+      $(i === 0 ? "eye-left" : "eye-right")
+        .querySelector(".lid")
+        .setAttribute(
+          "d",
+          i === 0
+            ? `M-15 0Q-2 ${q.toFixed(3)} 13-2`
+            : `M-16-1Q-2 ${q.toFixed(3)} 16 2`,
+        );
+    });
+    $("mouth-line").setAttribute(
+      "d",
+      `m350 402 0 8m0 0q-9 4-17 1m17-1q10 ${(5 - state.expression * 0.7).toFixed(2)} 19 ${(-state.expression * 0.8).toFixed(2)}`,
+    );
+    let tilt = 0,
+      tail = 0,
+      ear = 0,
+      lean = 0,
+      nuzzle = 0,
+      earFlick = 0;
+    if (state.reaction) {
+      const r = state.reaction,
+        age = state.time - r.start;
+      if (age >= r.duration) state.reaction = null;
+      else {
+        const e = envelope(age - 0.16, 0.78, 0.3, 1.75);
+        if (r.zone === "head") {
+          tilt = ([-1.8, 1.1, 0.35][r.variant] + r.side * 0.55) * e;
+          lean = [1.7, 2.7, 3.6][r.variant] * e;
+          nuzzle = (r.side * 1.2 - 1.5) * e;
+          ear = 1.9 * envelope(age - 0.33, 0.65, 0.4, 1.5);
+          if (r.variant === 2)
+            earFlick = -1.6 * envelope(age - 0.8, 0.38, 0.1, 1.2);
+        }
+        if (r.zone === "neck") {
+          tilt = [4.1, 3.1, 3.7][r.variant] * e;
+          lean = [1.4, 2.1, 1.7][r.variant] * e;
+          nuzzle = -1.2 * e;
+          ear = 4.1 * envelope(age - 0.3, 0.65, 0.35, 1.5);
+        }
+        if (r.zone === "back") {
+          const phase = clamp((age - 0.3) / 2.6, 0, 1);
+          tail =
+            Math.sin(phase * Math.PI * 4) *
+            [4.2, 3.1, 3.7][r.variant] *
+            Math.sin(Math.PI * phase) ** 2;
+          ear = 0.7 * e;
+        }
+      }
+    }
+    if (
+      !state.reaction &&
+      state.time - state.lastStroke > 4 &&
+      state.time > state.nextIdleAction
+    ) {
+      state.idleAction = {
+        start: state.time,
+        kind: Math.random() < 0.6 ? "ear" : "settle",
+      };
+      state.nextIdleAction = state.time + 15 + Math.random() * 12;
+    }
+    if (state.idleAction) {
+      const age = state.time - state.idleAction.start;
+      if (age > 3) state.idleAction = null;
+      else if (state.idleAction.kind === "ear")
+        earFlick = -3.4 * envelope(age, 0.24, 0.05, 0.62);
+      else {
+        const e = envelope(age, 0.9, 0.2, 1.5);
+        tilt += 0.65 * e;
+        lean += 0.9 * e;
+      }
+    }
+    const amount = state.reduced ? 0.18 : 1;
+    const settle = envelope(state.time - state.exhaleStart, 0.7, 0.08, 1.3);
+    lean += settle * 0.7;
+    // Every bone eases from its current position, including when a new stroke
+    // interrupts an idle ear movement. The generous neck underlap stays intact.
+    const targetPose = {
+      tilt,
+      lean,
+      nuzzle: nuzzle + state.leanSide * state.expression * 1.2,
+      earLeft: ear + earFlick,
+      earRight: -ear * 0.78,
+      tail,
+    };
+    for (const key of Object.keys(targetPose))
+      state.pose[key] = smooth(state.pose[key], targetPose[key], 11, dt);
+    const p = state.pose;
+    const breath = state.reduced
+      ? 0
+      : Math.sin(state.time * 1.16) * 0.0018 +
+        Math.sin(state.time * 0.37) * 0.0004 -
+        settle * 0.0008;
+    $("breath-body").setAttribute(
+      "transform",
+      `translate(560 573) scale(${(1 + breath * 0.24).toFixed(5)} ${(1 + breath).toFixed(5)}) translate(-560 -573)`,
+    );
+    $("head").setAttribute(
+      "transform",
+      `translate(${(p.nuzzle * amount).toFixed(3)} ${((p.lean + state.expression * 1.3 + state.pressure * 0.45) * amount).toFixed(3)}) rotate(${(p.tilt * amount).toFixed(3)} 445 425)`,
+    );
+    $("ear-left").setAttribute(
+      "transform",
+      `rotate(${(p.earLeft * amount).toFixed(3)} 340 301)`,
+    );
+    $("ear-right").setAttribute(
+      "transform",
+      `rotate(${(p.earRight * amount).toFixed(3)} 452 304)`,
+    );
+    $("tail").setAttribute(
+      "transform",
+      `rotate(${(p.tail * amount).toFixed(3)} 755 493)`,
+    );
+  }
+  function drawBrush(dt) {
+    state.brushAngle = smooth(state.brushAngle, state.brushAngleTarget, 14, dt);
+    state.brushAlpha = smooth(
+      state.brushAlpha,
+      state.time - state.lastBrushMove > 0.62 ? 0 : state.brushTarget,
+      state.brushTarget ? 22 : 13,
+      dt,
+    );
+    if (state.brushAlpha < 0.005) {
+      state.brushAlpha = 0;
+      input.classList.remove("brushing");
+    }
+    state.bristleFlex = smooth(
+      state.bristleFlex,
+      state.brushTarget ? state.bristleTarget : 0,
+      17,
+      dt,
+    );
+    if (state.brushAlpha > 0) {
+      const flex = state.bristleFlex;
+      $("brush-bristles").setAttribute(
+        "d",
+        Array.from({ length: 10 }, (_, i) => {
+          const x = -27 + i * 6;
+          return `M${x} 5q${(flex * 0.28).toFixed(2)} 7 ${flex.toFixed(2)} ${i === 0 || i === 9 ? 13 : 15}`;
+        }).join(""),
+      );
+    }
+    brush.setAttribute("opacity", state.brushAlpha.toFixed(3));
+    brush.setAttribute(
+      "transform",
+      `translate(${state.brushX.toFixed(2)} ${state.brushY.toFixed(2)}) rotate(${state.brushAngle.toFixed(2)}) scale(.92)`,
+    );
+  }
+  function frame(now) {
+    frameId = 0;
+    if (!canRun()) return;
+    // High-refresh screens need no extra physics or SVG work above 60 fps.
+    if (now - lastPaint < 15) {
+      frameId = requestAnimationFrame(frame);
+      return;
+    }
+    const busy =
+      state.keyboard ||
+      activeTufts.size ||
+      state.reaction ||
+      state.eyePulse ||
+      state.idleAction ||
+      state.time - state.blinkStart < state.blinkDuration + 0.03 ||
+      state.brushAlpha > 0.01;
+    const interval = busy ? 0 : state.reduced ? 80 : 32;
+    {
+      const dt = Math.min(0.1, (now - lastFrame) / 1000);
+      lastFrame = now;
+      lastPaint = now;
+      state.time += dt;
+      state.frames++;
+      keyboardFrame();
+      updateFur(dt);
+      pose(dt);
+      alignSurfaces();
+      drawBrush(dt);
+    }
+    if (interval) {
+      idleTimer = setTimeout(
+        () => {
+          idleTimer = 0;
+          if (canRun()) frameId = requestAnimationFrame(frame);
+        },
+        Math.max(0, interval - 8),
+      );
+    } else frameId = requestAnimationFrame(frame);
+  }
+  function wake() {
+    if (!canRun()) return;
+    clearTimeout(idleTimer);
+    idleTimer = 0;
+    if (!frameId) frameId = requestAnimationFrame(frame);
+  }
+  function start() {
+    if (frameId || idleTimer || !canRun()) return;
+    lastFrame = lastPaint = performance.now();
+    frameId = requestAnimationFrame(frame);
+  }
+  function stop() {
+    endInput();
+    cancelAnimationFrame(frameId);
+    clearTimeout(idleTimer);
+    idleTimer = 0;
+    frameId = 0;
+    state.exhaleAt = null;
+    state.brushAlpha = 0;
+    brush.setAttribute("opacity", 0);
+    audio.suspend();
+  }
+  function syncLifecycle() {
+    if (canRun()) {
+      audio.resume();
+      start();
+    } else stop();
+  }
+  $("pause").addEventListener("click", () => {
+    state.paused = !state.paused;
+    $("pause").setAttribute("aria-pressed", String(state.paused));
+    const label = state.paused ? "继续动作" : "暂停动作";
+    $("pause").setAttribute("aria-label", label);
+    $("pause").title = label;
+    $("pause-label").textContent = state.paused ? "继续" : "暂停";
+    $("app").classList.toggle("paused", state.paused);
+    announce(state.paused ? "动作已暂停。" : "继续安静的午后。");
+    syncLifecycle();
+  });
+  $("sound").addEventListener("click", async () => {
+    const version = ++soundVersion;
+    soundWanted = !soundWanted;
+    const requested = soundWanted;
+    const enabled = await audio.setEnabled(soundWanted);
+    if (version !== soundVersion) return;
+    soundWanted = enabled;
+    $("sound").setAttribute("aria-pressed", String(enabled));
+    const label = enabled ? "关闭声音" : "开启声音";
+    $("sound").setAttribute("aria-label", label);
+    $("sound").title = label;
+    $("sound-label").textContent = enabled ? "声音开" : "声音关";
+    if (requested && !enabled) toast("声音暂时无法开启，可以再试一次。");
+    announce(enabled ? "声音已开启。" : "声音已关闭。");
+  });
+  document.addEventListener("visibilitychange", () => {
+    state.hidden = document.hidden;
+    syncLifecycle();
+  });
+  addEventListener("blur", () => {
+    state.blurred = true;
+    syncLifecycle();
+  });
+  addEventListener("focus", () => {
+    state.blurred = false;
+    state.hidden = document.hidden;
+    syncLifecycle();
+  });
+  addEventListener("pagehide", () => {
+    state.hidden = true;
+    stop();
+  });
+  addEventListener("pageshow", () => {
+    state.hidden = document.hidden;
+    state.blurred = false;
+    syncLifecycle();
+  });
+  addEventListener("resize", () => {
+    endInput();
+    state.brushAlpha = 0;
+    brush.setAttribute("opacity", 0);
+    alignSurfaces();
+  });
+  motion.addEventListener("change", () => {
+    state.reduced = motion.matches;
+  });
+  // Read-only diagnostics make lifecycle and bounded-render verification reproducible.
+  window.Shiba = Object.freeze({
+    inspect: () =>
+      Object.freeze({
+        activePointer: state.pointer?.id ?? null,
+        keyboard: !!state.keyboard,
+        paused: state.paused,
+        hidden: state.hidden,
+        blurred: state.blurred,
+        reducedMotion: state.reduced,
+        activeTufts: activeTufts.size,
+        totalTufts: art.tufts.length,
+        strokeSamples: state.strokeSamples,
+        reactions: state.reactions,
+        expression: state.expression,
+        expressionRight: state.expressionRight,
+        animationTime: state.time,
+        softRest: state.softRest,
+        furNap: Math.max(0, ...art.tufts.map((t) => Math.abs(t.nap))),
+        regionVisits: { ...state.regionVisits },
+        brushAngle: state.brushAngle,
+        brushAngleTarget: state.brushAngleTarget,
+        eyePulse: !!state.eyePulse,
+        maxBend: Math.max(
+          0,
+          ...art.tufts.map((t) => Math.hypot(t.bendX, t.bendY)),
+        ),
+        brushOpacity: state.brushAlpha,
+        audioEnabled: audio.enabled,
+        audioState: audio._context?.state ?? "uninitialized",
+        frames: state.frames,
+      }),
+  });
+  alignSurfaces();
+  start();
+})();
+
+</script>
+  </body>
+</html>

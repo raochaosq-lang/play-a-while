@@ -1,0 +1,3006 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#0d192d" />
+    <meta
+      name="description"
+      content="一块随手拨动的彩墨画布。离线可玩，画面只保存在你的设备。"
+    />
+    <title>指尖流光 · 一池安静的颜色</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='12' fill='%230d192d'/%3E%3Cpath d='M9 24C9 9 31 9 31 20S13 32 13 20 27 15 26 23' fill='none' stroke='%238dc8bd' stroke-width='2'/%3E%3C/svg%3E"
+    />
+    <style>
+:root {
+  color-scheme: dark;
+  --paper: #d6e2df;
+  --muted: #889ba7;
+  --line: rgba(183, 207, 215, 0.13);
+  --accent: #94c5b7;
+  font-family:
+    -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei",
+    sans-serif;
+  background: #0d192d;
+  color: var(--paper);
+}
+* {
+  box-sizing: border-box;
+}
+html,
+body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+body {
+  overscroll-behavior: none;
+}
+button,
+a {
+  -webkit-tap-highlight-color: transparent;
+}
+button {
+  font: inherit;
+  color: inherit;
+  border: 0;
+  cursor: pointer;
+}
+button:disabled {
+  cursor: wait;
+  opacity: 0.45;
+}
+button:focus-visible,
+a:focus-visible {
+  outline: 2px solid #b4d8cc;
+  outline-offset: 5px;
+}
+button svg {
+  width: 19px;
+  height: 19px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex-shrink: 0;
+}
+button {
+  touch-action: manipulation;
+}
+@media (hover: hover) {
+  button:hover {
+    color: #f0f4e9;
+  }
+}
+button:active {
+  transform: translateY(1px);
+}
+[hidden] {
+  display: none !important;
+}
+#work,
+#fluid {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+#fluid {
+  display: block;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  outline: none;
+  cursor: crosshair;
+}
+.keyboard-input #fluid:focus-visible {
+  outline: 1px solid rgba(173, 212, 203, 0.4);
+  outline-offset: -7px;
+}
+#fluid.paused {
+  cursor: default;
+}
+.identity {
+  position: fixed;
+  left: max(36px, env(safe-area-inset-left));
+  top: calc(30px + env(safe-area-inset-top));
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  pointer-events: none;
+  user-select: none;
+  opacity: 0.75;
+}
+.mark {
+  width: 36px;
+  height: 40px;
+  stroke: #94baaf;
+  stroke-width: 1.1;
+}
+.identity h1 {
+  font-family: "Songti SC", "STSong", serif;
+  font-size: 21px;
+  font-weight: 400;
+  letter-spacing: 5px;
+  margin: 0 0 5px;
+}
+.identity p {
+  font-size: 8px;
+  letter-spacing: 3px;
+  color: #93a9b4;
+  margin: 0;
+}
+#guide {
+  position: fixed;
+  left: 50%;
+  bottom: calc(132px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  text-align: center;
+  white-space: nowrap;
+  pointer-events: none;
+  transition:
+    opacity 1.5s,
+    transform 1.5s;
+  color: #a0b5bf;
+}
+.guide-line {
+  display: block;
+  width: 1px;
+  height: 23px;
+  margin: 0 auto 15px;
+  background: linear-gradient(transparent, #7b9d9c);
+}
+#guide p {
+  font-family: "Songti SC", "STSong", serif;
+  font-size: 15px;
+  letter-spacing: 3px;
+  margin: 0;
+}
+#guide.gone {
+  opacity: 0;
+  transform: translate(-50%, 8px);
+}
+.controls-wrap {
+  position: fixed;
+  z-index: 3;
+  bottom: calc(29px + env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: calc(100% - 28px);
+}
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 7px 10px;
+  background: rgba(19, 34, 50, 0.74);
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  box-shadow:
+    0 8px 30px #030b1529,
+    inset 0 1px 0 #e1fffa04;
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  white-space: nowrap;
+}
+.toolbar button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  min-height: 44px;
+  padding: 0 15px;
+  background: transparent;
+  border-radius: 14px;
+  font-size: 12px;
+  letter-spacing: 0.6px;
+  color: #bacbcf;
+  transition:
+    background 0.2s,
+    color 0.2s;
+}
+.toolbar button[aria-expanded="true"] {
+  background: #cedbdc0c;
+  color: #e0ebe5;
+}
+.toolbar .chevron {
+  width: 12px;
+  height: 12px;
+  margin-left: 1px;
+  opacity: 0.6;
+}
+.divider {
+  width: 1px;
+  height: 20px;
+  background: var(--line);
+  margin: 0 5px;
+}
+.palette-dot {
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: conic-gradient(
+    from 20deg,
+    #a9bba0,
+    #cd927d,
+    #628fa5,
+    #75b8ab,
+    #a9bba0
+  );
+  box-shadow: inset 0 0 0 1px #f8eddc1a;
+}
+/* Keep reversible actions within the same quiet control strip. */
+.toolbar #undo {
+  flex: 0 0 44px;
+  width: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+}
+.toolbar #undo svg {
+  width: 18px;
+  height: 18px;
+}
+.palette-panel {
+  position: absolute;
+  bottom: 78px;
+  left: 0;
+  width: 100%;
+  padding: 18px;
+  background: rgba(20, 36, 53, 0.97);
+  border: 1px solid #bdd0d723;
+  border-radius: 22px;
+  box-shadow: 0 14px 45px #0004;
+}
+.palette-panel p {
+  font-size: 12px;
+  color: #d0dedc;
+  margin: 0 0 16px;
+}
+.palette-panel p span {
+  float: right;
+  font-size: 10px;
+  color: #8199a5;
+}
+.palette-options {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.palette-options button {
+  padding: 15px 9px 12px;
+  background: #adcfda04;
+  border: 1px solid transparent;
+  border-radius: 13px;
+  text-align: left;
+}
+.palette-options button[aria-pressed="true"] {
+  background: #aac8c00d;
+  border-color: #aac8c04a;
+}
+.palette-options button > span:not(.swatches) {
+  display: block;
+  font-size: 13px;
+  letter-spacing: 2px;
+  margin: 10px 0 5px;
+}
+.palette-options small {
+  font-size: 9px;
+  color: #8ca2ad;
+  white-space: nowrap;
+}
+.swatches {
+  display: flex;
+  padding-left: 3px;
+}
+.swatches i {
+  width: 25px;
+  height: 25px;
+  border-radius: 50%;
+  margin-left: -3px;
+  border: 1px solid #15243755;
+}
+.night i:nth-child(1) {
+  background: #72b7ae;
+}
+.night i:nth-child(2) {
+  background: #d48e7b;
+}
+.night i:nth-child(3) {
+  background: #c9b48b;
+}
+.dusk i:nth-child(1) {
+  background: #d98d8b;
+}
+.dusk i:nth-child(2) {
+  background: #d4b180;
+}
+.dusk i:nth-child(3) {
+  background: #8d85b7;
+}
+.spring i:nth-child(1) {
+  background: #78aa91;
+}
+.spring i:nth-child(2) {
+  background: #6eafbb;
+}
+.spring i:nth-child(3) {
+  background: #bfc5a6;
+}
+#paused-badge {
+  position: fixed;
+  top: calc(40px + env(safe-area-inset-top));
+  right: 36px;
+  font-size: 11px;
+  letter-spacing: 2px;
+  color: #9bb2bc;
+  pointer-events: none;
+}
+#paused-badge span {
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #9cbeb3;
+  margin: 0 9px 2px 0;
+}
+#toast {
+  position: fixed;
+  z-index: 6;
+  left: 50%;
+  bottom: calc(112px + env(safe-area-inset-bottom));
+  transform: translate(-50%, 8px);
+  background: #162c3eee;
+  border: 1px solid #bdd0d71a;
+  border-radius: 14px;
+  padding: 11px 18px;
+  font-size: 12px;
+  max-width: calc(100% - 34px);
+  text-align: center;
+  line-height: 1.7;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity 0.25s,
+    transform 0.25s;
+}
+#toast.show {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+#recovery {
+  position: fixed;
+  top: calc(93px + env(safe-area-inset-top));
+  left: 36px;
+  max-width: 330px;
+  font-size: 11px;
+  line-height: 1.8;
+  color: #93adb5;
+  pointer-events: none;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+#key-cursor {
+  position: fixed;
+  width: 22px;
+  height: 22px;
+  margin: -11px;
+  border: 1px solid #dce9d89c;
+  border-radius: 50%;
+  box-shadow: 0 0 0 4px #a7d2ca0a;
+  pointer-events: none;
+  display: none;
+}
+.keyboard-input #fluid:focus-visible ~ #key-cursor {
+  display: block;
+}
+dialog {
+  width: min(90vw, 480px);
+  max-height: 90dvh;
+  border: 1px solid #c2d9da24;
+  border-radius: 24px;
+  padding: 20px;
+  background: #172a3c;
+  color: #d3e0db;
+  box-shadow: 0 20px 100px #0008;
+}
+dialog::backdrop {
+  background: #07101cd9;
+  backdrop-filter: blur(9px);
+}
+.dialog-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: start;
+  margin-bottom: 15px;
+}
+dialog h2 {
+  font-size: 17px;
+  font-weight: 400;
+  letter-spacing: 2px;
+  margin: 0 0 8px;
+}
+dialog p {
+  font-size: 12px;
+  color: #a1b6bc;
+  margin: 0;
+}
+#close-save {
+  background: transparent;
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  font-size: 25px;
+  color: #c4d3d3;
+}
+#saved-image {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 60dvh;
+  object-fit: contain;
+  border-radius: 12px;
+}
+.download {
+  display: block;
+  text-align: center;
+  padding: 13px;
+  margin-top: 15px;
+  border-radius: 12px;
+  background: #aecac61c;
+  color: #d7e6df;
+  text-decoration: none;
+  font-size: 13px;
+}
+.fatal {
+  position: fixed;
+  inset: 40% 10%;
+  text-align: center;
+  font-size: 15px;
+  line-height: 2;
+}
+@media (max-width: 600px) {
+  .identity {
+    left: 23px;
+    top: calc(23px + env(safe-area-inset-top));
+    gap: 9px;
+  }
+  .identity h1 {
+    font-size: 18px;
+    letter-spacing: 4px;
+  }
+  .identity p {
+    font-size: 7px;
+    letter-spacing: 2px;
+  }
+  .mark {
+    width: 30px;
+    height: 34px;
+  }
+  .controls-wrap {
+    bottom: calc(18px + env(safe-area-inset-bottom));
+    max-width: calc(100% - 24px);
+  }
+  .toolbar {
+    padding: 6px;
+    gap: 1px;
+    border-radius: 20px;
+  }
+  .toolbar button {
+    padding: 0 11px;
+    gap: 7px;
+    font-size: 11px;
+    min-height: 44px;
+  }
+  .toolbar svg {
+    width: 18px;
+    height: 18px;
+  }
+  .divider {
+    margin: 0 3px;
+  }
+  .desktop-word {
+    display: none;
+  }
+  .toolbar .chevron {
+    display: none;
+  }
+  .palette-dot {
+    width: 16px;
+    height: 16px;
+  }
+  #guide {
+    bottom: calc(116px + env(safe-area-inset-bottom));
+  }
+  #guide p {
+    font-size: 13px;
+    letter-spacing: 2px;
+  }
+  .palette-panel {
+    padding: 16px 12px;
+    bottom: 73px;
+    width: calc(100vw - 28px);
+    left: 50%;
+    transform: translateX(-50%);
+  }
+  .palette-options small {
+    font-size: 8px;
+  }
+  .palette-panel p span {
+    font-size: 9px;
+  }
+  #paused-badge {
+    top: calc(33px + env(safe-area-inset-top));
+    right: 22px;
+    font-size: 10px;
+    letter-spacing: 1px;
+  }
+  #recovery {
+    left: 24px;
+    top: calc(82px + env(safe-area-inset-top));
+    max-width: calc(100% - 48px);
+  }
+  #toast {
+    bottom: calc(98px + env(safe-area-inset-bottom));
+    width: max-content;
+  }
+}
+@media (max-width: 350px) {
+  .toolbar button {
+    padding-inline: 5px;
+    gap: 5px;
+    letter-spacing: 0;
+  }
+  .toolbar .divider {
+    margin-inline: 2px;
+  }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  .identity {
+    top: 18px;
+    left: max(24px, env(safe-area-inset-left));
+    transform: scale(0.85);
+    transform-origin: top left;
+  }
+  .controls-wrap {
+    bottom: calc(12px + env(safe-area-inset-bottom));
+  }
+  .toolbar {
+    padding: 3px 7px;
+  }
+  .toolbar button {
+    min-height: 44px;
+  }
+  #guide {
+    bottom: 88px;
+  }
+  .guide-line {
+    display: none;
+  }
+  .palette-panel {
+    bottom: 62px;
+    padding: 12px;
+  }
+  .palette-options button {
+    padding: 8px;
+  }
+  .palette-panel p {
+    margin-bottom: 8px;
+  }
+  #paused-badge {
+    top: 25px;
+  }
+  #recovery {
+    top: 65px;
+  }
+  #toast {
+    bottom: 78px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #guide,
+  #toast,
+  .toolbar button {
+    transition: none;
+  }
+}
+
+/* Recede once per session, not on every press/release. Text and hit targets
+   remain available while the quiet frame lets the ink hold attention. */
+.identity {
+  transition: opacity 1.4s ease;
+}
+.has-played .identity {
+  opacity: 0.38;
+}
+.toolbar {
+  transition:
+    background 0.7s ease,
+    border-color 0.7s ease,
+    box-shadow 0.7s ease;
+}
+.has-played:not(.is-paused) .controls-wrap:not(:focus-within) .toolbar {
+  background: rgba(15, 29, 44, 0.38);
+  border-color: rgba(183, 207, 215, 0.08);
+  box-shadow: 0 4px 18px #030b1514;
+}
+.controls-wrap:focus-within .toolbar {
+  transition-duration: 0.16s;
+}
+/* Touch browsers can retain :hover after a tap. Only a hover-capable device
+   should brighten the frame merely because its pointer is nearby. */
+@media (hover: hover) {
+  .toolbar button:hover {
+    background: #cedbdc0c;
+    color: #e0ebe5;
+  }
+  .has-played:not(.is-paused) .controls-wrap:hover .toolbar {
+    background: rgba(19, 34, 50, 0.74);
+    border-color: var(--line);
+    box-shadow:
+      0 8px 30px #030b1529,
+      inset 0 1px 0 #e1fffa04;
+    transition-duration: 0.16s;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .identity,
+  .toolbar {
+    transition: none;
+  }
+}
+
+</style>
+    
+    
+    
+    
+  </head>
+  <body>
+    <main id="work">
+      <canvas
+        id="fluid"
+        tabindex="0"
+        role="application"
+        aria-label="指尖流光互动画布。轻点散开，拖动成流。键盘方向键移动，按住空格绘制。支持双指独立拨动。"
+        aria-describedby="keyboard-help"
+      ></canvas>
+      <span id="keyboard-help" class="sr-only"
+        >方向键移动绘制点；按住空格并用方向键拨动颜色。Tab 可前往工具栏。按
+        Escape 结束绘制。</span
+      >
+      <div id="key-cursor" aria-hidden="true"></div>
+      <header class="identity" aria-label="指尖流光">
+        <svg class="mark" viewBox="0 0 40 40" fill="none" aria-hidden="true">
+          <path d="M7 26C7 9 32 8 32 21S11 34 11 20 29 12 28 24" />
+          <path d="M17 24C14 16 24 14 24 20" />
+        </svg>
+        <div>
+          <h1>指尖流光</h1>
+          <p>FINGERTIP FLOW</p>
+        </div>
+      </header>
+      <div id="guide" aria-hidden="true">
+        <span class="guide-line"></span>
+        <p>轻点散开，拖动成流。</p>
+      </div>
+      <div id="paused-badge" hidden><span></span>这一刻，停一停</div>
+      <div id="recovery" hidden role="status"></div>
+      <div class="controls-wrap">
+        <div
+          class="palette-panel"
+          id="palette-panel"
+          hidden
+          role="group"
+          aria-label="选择配色"
+        >
+          <p>换一种心情<span>已有颜色会继续流动</span></p>
+          <div class="palette-options">
+            <button type="button" data-palette="0" aria-pressed="true">
+              <span class="swatches night"><i></i><i></i><i></i></span
+              ><span>夜航</span><small>青碧 · 珊瑚 · 浅金</small>
+            </button>
+            <button type="button" data-palette="1" aria-pressed="false">
+              <span class="swatches dusk"><i></i><i></i><i></i></span
+              ><span>晚霞</span><small>陶粉 · 杏金 · 暮紫</small>
+            </button>
+            <button type="button" data-palette="2" aria-pressed="false">
+              <span class="swatches spring"><i></i><i></i><i></i></span
+              ><span>山雨</span><small>松绿 · 湖青 · 米白</small>
+            </button>
+          </div>
+        </div>
+        <nav class="toolbar" aria-label="画布工具">
+          <button
+            type="button"
+            id="palette"
+            aria-label="换配色，当前夜航"
+            aria-expanded="false"
+            aria-controls="palette-panel"
+          >
+            <span class="palette-dot"></span><span id="palette-label">夜航</span
+            ><svg class="chevron" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="m8 14 4-4 4 4" />
+            </svg>
+          </button>
+          <span class="divider"></span>
+          <button
+            type="button"
+            id="pause"
+            aria-label="暂停流动"
+            aria-pressed="false"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path id="pause-path" d="M9 5v14M15 5v14" /></svg
+            ><span id="pause-label">暂停</span>
+          </button>
+          <button type="button" id="save">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 3v12m-4-4 4 4 4-4M5 16v4h14v-4" /></svg
+            ><span>保存<span class="desktop-word">这一刻</span></span>
+          </button>
+          <button type="button" id="clear">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                d="m12 3 1.7 5.3L19 10l-5.3 1.7L12 17l-1.7-5.3L5 10l5.3-1.7L12 3ZM19 16v5m-2.5-2.5h5"
+              /></svg
+            ><span>清空</span>
+          </button>
+          <button
+            id="undo"
+            hidden
+            type="button"
+            aria-label="撤销清空"
+            title="撤销清空"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                d="M8 5 3 10l5 5M3 10h10a6 6 0 0 1 0 12"
+                transform="translate(0 -3)"
+              />
+            </svg>
+          </button>
+        </nav>
+      </div>
+      <div id="toast" role="status" aria-live="polite"></div>
+      <dialog id="save-dialog" aria-labelledby="save-title">
+        <div class="dialog-head">
+          <div>
+            <h2 id="save-title">留住这一刻</h2>
+            <p>长按图片存储，或下载到本机。</p>
+          </div>
+          <button id="close-save" aria-label="关闭预览">×</button>
+        </div>
+        <img id="saved-image" alt="刚刚保存的流光画面" /><a
+          id="download-image"
+          class="download"
+          download="指尖流光.png"
+          >下载图片</a
+        >
+      </dialog>
+      <noscript
+        ><div class="fatal">
+          打开浏览器的 JavaScript，即可拨动这池颜色。
+        </div></noscript
+      >
+    </main>
+  <script>
+/* Shared velocity field + incompressible projection + bounded MacCormack dye.
+   No assets, random particles, or prerecorded motion. Coordinates are CSS-based. */
+(() => {
+  "use strict";
+  const BRUSH_BATCH_SIZE = 12;
+  const VERT = `#version 300 es
+  precision highp float;
+  out vec2 uv;
+  void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);uv=p;gl_Position=vec4(p*2.-1.,0,1);}`;
+  const HEAD = `#version 300 es
+  precision highp float; precision highp sampler2D;
+  in vec2 uv; out vec4 result;
+  uniform sampler2D src, velocity, auxiliary;
+  uniform vec2 texel, sourceTexel;
+  uniform float dt;
+  vec4 bilerp(sampler2D t,vec2 p,vec2 px){
+    vec2 st=p/px-.5;vec2 i=floor(st);vec2 f=fract(st);
+    return mix(mix(texture(t,(i+.5)*px),texture(t,(i+vec2(1.5,.5))*px),f.x),
+    mix(texture(t,(i+vec2(.5,1.5))*px),texture(t,(i+1.5)*px),f.x),f.y);
+  }
+  `;
+  const SHADERS = {
+    copyExact: `void main(){result=texelFetch(src,ivec2(gl_FragCoord.xy),0);}`,
+    copy: `uniform vec2 scale; uniform vec2 velocityScale; void main(){vec2 p=(uv-.5)*scale+.5; result=any(lessThan(p,vec2(0)))||any(greaterThan(p,vec2(1)))?vec4(0):bilerp(src,p,sourceTexel);result.xy*=velocityScale;}`,
+    advect: `uniform float decay; void main(){vec2 v=bilerp(velocity,uv,texel).xy;v=bilerp(velocity,uv-.5*dt*v*texel,texel).xy;result=bilerp(src,uv-dt*v*texel,sourceTexel)*exp(-decay*abs(dt));}`,
+    correct: `uniform sampler2D original; uniform float decay;
+    void main(){vec2 v=bilerp(velocity,uv,texel).xy;vec2 p=uv-dt*bilerp(velocity,uv-.5*dt*v*texel,texel).xy*texel;
+      vec2 st=floor(p/sourceTexel-.5);vec2 q=(st+.5)*sourceTexel;
+      vec4 a=texture(original,q),b=texture(original,q+vec2(sourceTexel.x,0)),c=texture(original,q+vec2(0,sourceTexel.y)),d=texture(original,q+sourceTexel);
+      vec4 lo=min(min(a,b),min(c,d)),hi=max(max(a,b),max(c,d));
+      // Full midpoint error correction, still bounded by the upstream stencil.
+      // Preserve thin folds without the hard ridges of over-correction.
+      result=clamp(texture(src,uv)+.5*(texture(original,uv)-texture(auxiliary,uv)),lo,hi)*exp(-decay*dt);
+      result=max(result,vec4(0));
+    }`,
+    curl: `void main(){float l=texture(src,uv-vec2(texel.x,0)).y,r=texture(src,uv+vec2(texel.x,0)).y,t=texture(src,uv+vec2(0,texel.y)).x,b=texture(src,uv-vec2(0,texel.y)).x;result=vec4(.5*(r-l-t+b),0,0,1);}`,
+    confine: `uniform float confinement;void main(){float l=abs(texture(auxiliary,uv-vec2(texel.x,0)).x),r=abs(texture(auxiliary,uv+vec2(texel.x,0)).x),b=abs(texture(auxiliary,uv-vec2(0,texel.y)).x),t=abs(texture(auxiliary,uv+vec2(0,texel.y)).x),c=texture(auxiliary,uv).x;
+      vec2 n=.5*vec2(t-b,l-r);n/=length(n)+.0001;
+      vec2 local=texture(src,uv).xy;
+      // Quiet slow water needs less artificial curl retention. Strong sweeps
+      // keep their broad folds; gentle kneading avoids a fringe of tiny eddies.
+      float response=.6+.4*smoothstep(2.,28.,length(local));
+      vec2 v=local+dt*confinement*response*n*(c/(1.+abs(c)*.045));
+      v*=exp(-.72*dt);v*=min(1.,140./(length(v)+.0001));result=vec4(v,0,1);}`,
+    // Backward divergence and forward pressure gradient compose the same
+    // five-point Laplacian solved below, including closed boundary faces.
+    divergence: `void main(){vec2 c=texture(src,uv).xy;float l=texture(src,uv-vec2(texel.x,0)).x,b=texture(src,uv-vec2(0,texel.y)).y;if(uv.x<texel.x)l=0.;if(uv.y<texel.y)b=0.;if(uv.x>1.-texel.x)c.x=0.;if(uv.y>1.-texel.y)c.y=0.;result=vec4(c.x-l+c.y-b,0,0,1);}`,
+    pressure: `void main(){float l=texture(src,uv-vec2(texel.x,0)).x,r=texture(src,uv+vec2(texel.x,0)).x,b=texture(src,uv-vec2(0,texel.y)).x,t=texture(src,uv+vec2(0,texel.y)).x;result=vec4((l+r+b+t-texture(auxiliary,uv).x)*.25,0,0,1);}`,
+    project: `void main(){float c=texture(auxiliary,uv).x,r=texture(auxiliary,uv+vec2(texel.x,0)).x,t=texture(auxiliary,uv+vec2(0,texel.y)).x;vec2 v=texture(src,uv).xy-vec2(r-c,t-c);if(uv.x>1.-texel.x)v.x=0.;if(uv.y>1.-texel.y)v.y=0.;v*=min(1.,140./(length(v)+.0001));result=vec4(v,0,1);}`,
+    splat: `uniform vec4 brushes[${BRUSH_BATCH_SIZE}],motions[${BRUSH_BATCH_SIZE}],pigments[${BRUSH_BATCH_SIZE}],accents[${BRUSH_BATCH_SIZE}],twists[${BRUSH_BATCH_SIZE}];
+    uniform vec2 aspect;uniform int count;uniform float isVelocity;
+    void main(){vec4 base=texture(src,uv);
+      // Apply samples in their original order while keeping the field on chip.
+      // Twelve samples need two field writes, not twenty-four full-screen writes.
+      for(int k=0;k<${BRUSH_BATCH_SIZE};k++){
+        if(k>=count)break;
+        vec4 brush=brushes[k],motion=motions[k],pigment=pigments[k];
+        vec2 p=(uv-brush.xy)*aspect;float radius=max(brush.z,.0001);
+        float r2=dot(p,p)/(radius*radius);if(r2>64.)continue;
+        if(isVelocity>.5){
+          float follow=1.-exp(-exp(-r2*.29)*pigment.a*.9);
+          // A small touch turns the shared water gently, including old ink.
+          vec2 tangent=vec2(p.y,-p.x)/radius;
+          tangent/=sqrt(1.+dot(tangent,tangent));
+          vec2 target=motion.xy+twists[k].xy*tangent;
+          vec2 v=mix(base.xy,target,follow);v*=min(1.,140./(length(v)+.0001));base=vec4(v,0,1);
+        }else{
+          float along=dot(p,motion.zw),across=dot(p,vec2(-motion.w,motion.z));
+          float cross=across/radius;
+          // A translucent sheet, slender core and two uneven folds. All are
+          // pigment in the shared field, so subsequent gestures can unfold them.
+          float folds=.25*exp(-cross*cross*.95)
+            +.68*exp(-pow((cross+.13)*3.1,2.))
+            +.30*exp(-pow((cross-.50)*6.2,2.))
+            +.10*exp(-pow((cross+.61)*8.,2.));
+          float softness=clamp(accents[k].a,0.,1.);
+          float softFold=.56*exp(-cross*cross*1.4)+.13*exp(-pow((cross-.38)*3.6,2.));
+          folds=mix(folds,softFold,softness);
+          float a=exp(-along*along*1.3/(radius*radius))*folds*brush.a*exp(-base.a*.95);
+          if(a<=0.)continue;
+          float tint=mix(.12+.72*smoothstep(-.1,.7,cross),smoothstep(-1.1,1.1,cross),softness);
+          vec3 color=mix(pigment.rgb,accents[k].rgb,tint);
+          // Retain part of the pigments' colour separation when new ink mixes
+          // into old. This acts only on mixing, not on the entire lit image.
+          float mass=base.a+a;
+          vec3 oldColor=base.rgb/max(base.a,.0001);
+          float oldChroma=max(max(oldColor.r,oldColor.g),oldColor.b)-min(min(oldColor.r,oldColor.g),oldColor.b);
+          float newChroma=max(max(color.r,color.g),color.b)-min(min(color.r,color.g),color.b);
+          vec3 mixed=(base.rgb+color*a)/max(mass,.0001);
+          float chroma=max(max(mixed.r,mixed.g),mixed.b)-min(min(mixed.r,mixed.g),mixed.b);
+          float retained=mix(oldChroma,newChroma,a/max(mass,.0001));
+          float gain=1.+.72*clamp(retained/max(chroma,.02)-1.,0.,.12);
+          float lightness=dot(mixed,vec3(.2126,.7152,.0722));
+          mixed=clamp(vec3(lightness)+(mixed-lightness)*gain,0.,.86);
+          base=vec4(mixed*mass,mass);base*=min(1.,2.8/max(base.a,.0001));
+        }
+      }result=base;
+    }`,
+    display: `uniform vec2 resolution; uniform float fade;
+    void main(){vec4 ink=bilerp(src,uv,sourceTexel);float mass=max(ink.a,0.);vec3 pigment=ink.rgb/max(mass,.0001);
+      // Screen-space derivatives keep the continuous dye surface free of grid-shaped highlights.
+      vec2 gradient=vec2(dFdx(mass),dFdy(mass))*resolution*sourceTexel;
+      vec3 normal=normalize(vec3(-gradient*1.9,1.));
+      float silk=clamp(dot(normal,normalize(vec3(-.35,.6,1.))),0.,1.);
+      float luminance=dot(pigment,vec3(.2126,.7152,.0722));
+      pigment=clamp(mix(vec3(luminance),pigment,1.16),0.,.9);
+      vec2 p=uv-.5;float pool=exp(-dot(p*vec2(1.,.8),p*vec2(1.,.8))*3.);
+      vec3 bg=mix(vec3(.031,.052,.103),vec3(.055,.099,.163),pool);
+      float opacity=(1.-exp(-mass*1.9))*fade;
+      vec3 dye=pigment*(.8+.18*silk);
+      vec3 rgb=mix(bg,dye,opacity*.94);
+      float grain=fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453)-.5;
+      rgb+=grain*.0015;result=vec4(clamp(rgb,0.,.84),1.);}`,
+  };
+  class InkGPU {
+    constructor(canvas, { width, height }) {
+      this.canvas = canvas;
+      this.gl = canvas.getContext("webgl2", {
+        alpha: false,
+        antialias: false,
+        depth: false,
+        stencil: false,
+        preserveDrawingBuffer: false,
+        powerPreference: "high-performance",
+      });
+      if (!this.gl) throw Error("WebGL2 unavailable");
+      const gl = this.gl;
+      if (!gl.getExtension("EXT_color_buffer_float"))
+        throw Error("Float render target unavailable");
+      this.programs = {};
+      this.targets = [];
+      this.fade = 1;
+      this.idleTime = 0;
+      this.quality = 1;
+      this.maxDPR = Math.min(devicePixelRatio || 1, 2);
+      this.vao = gl.createVertexArray();
+      gl.bindVertexArray(this.vao);
+      try {
+        for (const [name, body] of Object.entries(SHADERS))
+          this.programs[name] = this.program(HEAD + body);
+        this.resize(width, height);
+      } catch (e) {
+        this.destroy();
+        throw e;
+      }
+    }
+    program(fragment) {
+      const gl = this.gl;
+      const compile = (type, source) => {
+        const s = gl.createShader(type);
+        gl.shaderSource(s, source);
+        gl.compileShader(s);
+        if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+          const log = gl.getShaderInfoLog(s);
+          gl.deleteShader(s);
+          throw Error(log);
+        }
+        return s;
+      };
+      const v = compile(gl.VERTEX_SHADER, VERT),
+        f = compile(gl.FRAGMENT_SHADER, fragment),
+        p = gl.createProgram();
+      gl.attachShader(p, v);
+      gl.attachShader(p, f);
+      gl.linkProgram(p);
+      gl.deleteShader(v);
+      gl.deleteShader(f);
+      if (!gl.getProgramParameter(p, gl.LINK_STATUS))
+        throw Error(gl.getProgramInfoLog(p));
+      const uniforms = {};
+      for (let i = 0; i < gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i++) {
+        const info = gl.getActiveUniform(p, i);
+        uniforms[info.name.replace(/\[0\]$/, "")] = {
+          loc: gl.getUniformLocation(p, info.name),
+          type: info.type,
+        };
+      }
+      return { p, uniforms };
+    }
+    target(w, h, fullPrecision = false) {
+      const gl = this.gl;
+      const format = fullPrecision ? gl.RGBA32F : gl.RGBA16F;
+      const texture = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texImage2D(
+        gl.TEXTURE_2D,
+        0,
+        format,
+        w,
+        h,
+        0,
+        gl.RGBA,
+        fullPrecision ? gl.FLOAT : gl.HALF_FLOAT,
+        null,
+      );
+      const fbo = gl.createFramebuffer();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+      gl.framebufferTexture2D(
+        gl.FRAMEBUFFER,
+        gl.COLOR_ATTACHMENT0,
+        gl.TEXTURE_2D,
+        texture,
+        0,
+      );
+      if (
+        gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE
+      ) {
+        gl.deleteFramebuffer(fbo);
+        gl.deleteTexture(texture);
+        throw Error("Framebuffer incomplete");
+      }
+      const target = { texture, fbo, w, h, fullPrecision, format };
+      this.targets.push(target);
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      return target;
+    }
+    pair(w, h, fullPrecision = false) {
+      return {
+        read: this.target(w, h, fullPrecision),
+        write: this.target(w, h, fullPrecision),
+        swap() {
+          [this.read, this.write] = [this.write, this.read];
+        },
+      };
+    }
+    dispose(target) {
+      const gl = this.gl;
+      gl.deleteTexture(target.texture);
+      gl.deleteFramebuffer(target.fbo);
+      this.targets = this.targets.filter((t) => t !== target);
+    }
+    pass(name, target, values = {}) {
+      const gl = this.gl,
+        p = this.programs[name];
+      gl.useProgram(p.p);
+      let unit = 0;
+      for (const [key, value] of Object.entries(values)) {
+        const u = p.uniforms[key];
+        if (!u) continue;
+        if (value && value.texture) {
+          gl.activeTexture(gl.TEXTURE0 + unit);
+          gl.bindTexture(gl.TEXTURE_2D, value.texture);
+          gl.uniform1i(u.loc, unit++);
+        } else if (Array.isArray(value) || ArrayBuffer.isView(value)) {
+          if (u.type === gl.FLOAT_VEC4) gl.uniform4fv(u.loc, value);
+          else if (u.type === gl.FLOAT_VEC3) gl.uniform3fv(u.loc, value);
+          else if (u.type === gl.FLOAT_VEC2) gl.uniform2fv(u.loc, value);
+        } else if (u.type === gl.INT) gl.uniform1i(u.loc, value);
+        else gl.uniform1f(u.loc, value);
+      }
+      gl.bindFramebuffer(gl.FRAMEBUFFER, target ? target.fbo : null);
+      gl.viewport(
+        0,
+        0,
+        target ? target.w : this.canvas.width,
+        target ? target.h : this.canvas.height,
+      );
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    }
+    resize(width, height) {
+      const old = this.dye
+        ? {
+            dye: this.dye.read,
+            vel: this.vel.read,
+            targets: [...this.targets],
+            width: this.width,
+            height: this.height,
+          }
+        : null;
+      this.referenceWidth ||= width;
+      this.referenceHeight ||= height;
+      this.width = width;
+      this.height = height;
+      const ratio = width / height,
+        base = Math.round(128 * this.quality),
+        dyeBase = Math.round(480 * this.quality);
+      const dims = (n) =>
+        ratio >= 1
+          ? [Math.min(1024, Math.round(n * ratio)), n]
+          : [n, Math.min(1024, Math.round(n / ratio))];
+      const [w, h] = dims(base),
+        [dw, dh] = dims(dyeBase);
+      this.texel = [1 / w, 1 / h];
+      this.dyeTexel = [1 / dw, 1 / dh];
+      this.aspect = [
+        width / Math.min(width, height),
+        height / Math.min(width, height),
+      ];
+      this.canvas.width = Math.max(1, Math.round(width * this.maxDPR));
+      this.canvas.height = Math.max(1, Math.round(height * this.maxDPR));
+      this.vel = this.pair(w, h);
+      this.pressure = this.pair(w, h);
+      this.div = this.target(w, h);
+      this.curl = this.target(w, h);
+      // Pigment RGB and density must retain their ratio while gently fading.
+      // Half-float rounding on every frame causes coloured flecks at rest.
+      // Only the four dye buffers need 32-bit precision; each real FBO is checked.
+      this.dye = this.pair(dw, dh, true);
+      this.forward = this.target(dw, dh, true);
+      this.backward = this.target(dw, dh, true);
+      if (old) {
+        const scale =
+          Math.min(width / this.referenceWidth, height / this.referenceHeight) /
+          Math.min(
+            old.width / this.referenceWidth,
+            old.height / this.referenceHeight,
+          );
+        const transform = [
+          width / (old.width * scale),
+          height / (old.height * scale),
+        ];
+        this.pass("copy", this.dye.read, {
+          src: old.dye,
+          sourceTexel: [1 / old.dye.w, 1 / old.dye.h],
+          scale: transform,
+          velocityScale: [1, 1],
+        });
+        this.pass("copy", this.vel.read, {
+          src: old.vel,
+          sourceTexel: [1 / old.vel.w, 1 / old.vel.h],
+          scale: transform,
+          velocityScale: [
+            (((w / old.vel.w) * old.width) / width) * scale,
+            (((h / old.vel.h) * old.height) / height) * scale,
+          ],
+        });
+        old.targets.forEach((t) => this.dispose(t));
+      }
+    }
+    splat(sample) {
+      this.splatBatch([sample]);
+    }
+    splatBatch(samples, { velocity = true, dye = true } = {}) {
+      if (!samples.length || (!velocity && !dye)) return;
+      this.referenceWidth = this.width;
+      this.referenceHeight = this.height;
+      this.idleTime = 0;
+      this.brushData ||= Array.from(
+        { length: 5 },
+        () => new Float32Array(BRUSH_BATCH_SIZE * 4),
+      );
+      const [brushes, motions, pigments, accents, twists] = this.brushData;
+      for (
+        let offset = 0;
+        offset < samples.length;
+        offset += BRUSH_BATCH_SIZE
+      ) {
+        const count = Math.min(BRUSH_BATCH_SIZE, samples.length - offset);
+        for (let i = 0; i < count; i++) {
+          const sample = samples[offset + i],
+            index = i * 4;
+          const n = Math.hypot(sample.dx, sample.dy);
+          const axis =
+            sample.axis || (n > 1 ? [sample.dx / n, sample.dy / n] : [1, 0]);
+          brushes.set(
+            [sample.x, 1 - sample.y, sample.radius, sample.amount],
+            index,
+          );
+          motions.set(
+            [
+              Math.max(
+                -125,
+                Math.min(
+                  125,
+                  (sample.dx / this.width) * this.vel.read.w * 0.72,
+                ),
+              ),
+              Math.max(
+                -125,
+                Math.min(
+                  125,
+                  (-sample.dy / this.height) * this.vel.read.h * 0.72,
+                ),
+              ),
+              axis[0],
+              -axis[1],
+            ],
+            index,
+          );
+          pigments.set([...sample.color, sample.impulse ?? 1], index);
+          accents.set(
+            [...(sample.color2 || sample.color), sample.softness ?? 0],
+            index,
+          );
+          const swirl = Number.isFinite(sample.swirl)
+            ? Math.max(-160, Math.min(160, sample.swirl))
+            : 0;
+          twists.set(
+            [
+              (swirl / this.width) * this.vel.read.w * 0.72,
+              (swirl / this.height) * this.vel.read.h * 0.72,
+              0,
+              0,
+            ],
+            index,
+          );
+        }
+        const common = {
+          brushes,
+          motions,
+          pigments,
+          accents,
+          twists,
+          count,
+          aspect: this.aspect,
+        };
+        if (velocity) {
+          this.pass("splat", this.vel.write, {
+            ...common,
+            src: this.vel.read,
+            isVelocity: 1,
+          });
+          this.vel.swap();
+        }
+        if (dye) {
+          this.pass("splat", this.dye.write, {
+            ...common,
+            src: this.dye.read,
+            isVelocity: 0,
+          });
+          this.dye.swap();
+        }
+      }
+    }
+    step(dt) {
+      dt = Math.min(Math.max(dt, 0), 1 / 30);
+      this.idleTime += dt;
+      const t = this.texel;
+      this.pass("advect", this.vel.write, {
+        src: this.vel.read,
+        velocity: this.vel.read,
+        texel: t,
+        sourceTexel: t,
+        dt,
+        decay: 0,
+      });
+      this.vel.swap();
+      this.pass("curl", this.curl, { src: this.vel.read, texel: t });
+      this.pass("confine", this.vel.write, {
+        src: this.vel.read,
+        auxiliary: this.curl,
+        texel: t,
+        dt,
+        confinement: 2.9 * Math.exp(-Math.max(0, this.idleTime - 1) * 0.8),
+      });
+      this.vel.swap();
+      this.pass("divergence", this.div, { src: this.vel.read, texel: t });
+      // Reuse the converging pressure estimate. Resetting it every step loses
+      // broad-scale pressure and visibly compresses/erases transported pigment.
+      for (let i = 0; i < 22; i++) {
+        this.pass("pressure", this.pressure.write, {
+          src: this.pressure.read,
+          auxiliary: this.div,
+          texel: t,
+        });
+        this.pressure.swap();
+      }
+      this.pass("project", this.vel.write, {
+        src: this.vel.read,
+        auxiliary: this.pressure.read,
+        texel: t,
+      });
+      this.vel.swap();
+      const dyeArgs = {
+        velocity: this.vel.read,
+        texel: t,
+        sourceTexel: this.dyeTexel,
+        decay: 0,
+      };
+      this.pass("advect", this.forward, { ...dyeArgs, src: this.dye.read, dt });
+      this.pass("advect", this.backward, {
+        ...dyeArgs,
+        src: this.forward,
+        dt: -dt,
+      });
+      this.pass("correct", this.dye.write, {
+        ...dyeArgs,
+        src: this.forward,
+        auxiliary: this.backward,
+        original: this.dye.read,
+        dt,
+        decay: 0.034,
+      });
+      this.dye.swap();
+    }
+    render() {
+      this.pass("display", null, {
+        src: this.dye.read,
+        sourceTexel: this.dyeTexel,
+        resolution: [this.canvas.width, this.canvas.height],
+        fade: this.fade,
+      });
+    }
+    snapshot() {
+      const gl = this.gl;
+      const read = (t) => {
+        const data = new Float32Array(t.w * t.h * 4);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, t.fbo);
+        gl.readPixels(0, 0, t.w, t.h, gl.RGBA, gl.FLOAT, data);
+        return { data, w: t.w, h: t.h };
+      };
+      return {
+        dye: read(this.dye.read),
+        vel: read(this.vel.read),
+        pressure: read(this.pressure.read),
+        width: this.width,
+        height: this.height,
+        referenceWidth: this.referenceWidth,
+        referenceHeight: this.referenceHeight,
+        idleTime: this.idleTime,
+      };
+    }
+    restore(state) {
+      this.referenceWidth = state.referenceWidth || state.width;
+      this.referenceHeight = state.referenceHeight || state.height;
+      const gl = this.gl;
+      const upload = (data, dest, isVelocity = false) => {
+        const temp = this.target(data.w, data.h, dest.fullPrecision);
+        gl.bindTexture(gl.TEXTURE_2D, temp.texture);
+        gl.texSubImage2D(
+          gl.TEXTURE_2D,
+          0,
+          0,
+          0,
+          data.w,
+          data.h,
+          gl.RGBA,
+          gl.FLOAT,
+          data.data,
+        );
+        if (
+          data.w === dest.w &&
+          data.h === dest.h &&
+          state.width === this.width &&
+          state.height === this.height
+        ) {
+          // Undo on the same grid is an exact transfer, not another resample.
+          this.pass("copyExact", dest, { src: temp });
+          this.dispose(temp);
+          return;
+        }
+        const scale =
+          Math.min(
+            this.width / this.referenceWidth,
+            this.height / this.referenceHeight,
+          ) /
+          Math.min(
+            state.width / this.referenceWidth,
+            state.height / this.referenceHeight,
+          );
+        this.pass("copy", dest, {
+          src: temp,
+          sourceTexel: [1 / data.w, 1 / data.h],
+          scale: [
+            this.width / (state.width * scale),
+            this.height / (state.height * scale),
+          ],
+          velocityScale: isVelocity
+            ? [
+                (((dest.w / data.w) * state.width) / this.width) * scale,
+                (((dest.h / data.h) * state.height) / this.height) * scale,
+              ]
+            : [1, 1],
+        });
+        this.dispose(temp);
+      };
+      upload(state.dye, this.dye.read);
+      upload(state.vel, this.vel.read, true);
+      // Restore the pressure history only on the identical grid. A resized
+      // velocity field needs a new solve, not pressure in the old cell units.
+      if (
+        state.pressure &&
+        state.width === this.width &&
+        state.height === this.height &&
+        state.pressure.w === this.pressure.read.w &&
+        state.pressure.h === this.pressure.read.h
+      ) {
+        upload(state.pressure, this.pressure.read);
+      } else {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, this.pressure.read.fbo);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+      }
+      this.idleTime = state.idleTime || 0;
+    }
+    clear() {
+      const gl = this.gl;
+      for (const t of this.targets) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, t.fbo);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+      }
+    }
+    lowerQuality() {
+      if (this.quality < 1) return false;
+      this.quality = 0.72;
+      this.maxDPR = Math.min(this.maxDPR, 1.5);
+      this.resize(this.width, this.height);
+      return true;
+    }
+    stats() {
+      return {
+        engine: "WebGL2",
+        simulation: [this.vel.read.w, this.vel.read.h],
+        dye: [this.dye.read.w, this.dye.read.h],
+        dyePrecision: 32,
+        targets: this.targets.length,
+        quality: this.quality,
+      };
+    }
+    destroy() {
+      if (!this.gl) return;
+      [...this.targets].forEach((t) => this.dispose(t));
+      Object.values(this.programs).forEach((p) => this.gl.deleteProgram(p.p));
+      if (this.vao) this.gl.deleteVertexArray(this.vao);
+    }
+  }
+  window.InkGPU = InkGPU;
+})();
+
+/* A modest-resolution shared-field fluid for devices without float render targets.
+ * No external assets. Coordinates and velocities enter in CSS screen space. */
+(function () {
+  "use strict";
+
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const fieldNames = ["u", "v", "red", "green", "blue", "density"];
+
+  class InkCPU {
+    constructor(canvas, options = {}) {
+      this.canvas = canvas;
+      this.ctx = canvas.getContext("2d", { alpha: false });
+      if (!this.ctx) throw new Error("Canvas 2D unavailable");
+      this.layer = document.createElement("canvas");
+      this.layerCtx = this.layer.getContext("2d", { alpha: false });
+      this.kind = "cpu";
+      this.fade = 1;
+      this.destroyed = false;
+      this.width = Math.max(1, options.width || canvas.clientWidth || 800);
+      this.height = Math.max(1, options.height || canvas.clientHeight || 600);
+      this.referenceWidth = this.width;
+      this.referenceHeight = this.height;
+      this.allocate(this.width, this.height);
+      this.render();
+    }
+
+    allocate(width, height) {
+      this.width = Math.max(1, width);
+      this.height = Math.max(1, height);
+      const scale = Math.min(
+        92 / Math.min(this.width, this.height),
+        180 / Math.max(this.width, this.height),
+      );
+      this.cols = Math.max(24, Math.round(this.width * scale));
+      this.rows = Math.max(24, Math.round(this.height * scale));
+      this.stride = this.cols + 2;
+      const size = this.stride * (this.rows + 2);
+      for (const name of fieldNames) this[name] = new Float32Array(size);
+      this.tmpU = new Float32Array(size);
+      this.tmpV = new Float32Array(size);
+      this.tmpDye = new Float32Array(size);
+      this.reverseDye = new Float32Array(size);
+      this.pressure = new Float32Array(size);
+      this.divergence = new Float32Array(size);
+      this.curl = new Float32Array(size);
+      this.layer.width = this.cols;
+      this.layer.height = this.rows;
+      this.pixels = this.layerCtx.createImageData(this.cols, this.rows);
+      const dpr = Math.min(1.5, window.devicePixelRatio || 1);
+      this.canvas.width = Math.max(1, Math.round(this.width * dpr));
+      this.canvas.height = Math.max(1, Math.round(this.height * dpr));
+      this.ctx.imageSmoothingEnabled = true;
+      this.ctx.imageSmoothingQuality = "high";
+    }
+
+    resize(width, height) {
+      if (this.destroyed || (width === this.width && height === this.height))
+        return;
+      const old = this.snapshot();
+      this.allocate(width, height);
+      this.transfer(old);
+      this.render();
+    }
+
+    sample(a, x, y, stride = this.stride, cols = this.cols, rows = this.rows) {
+      x = clamp(x, 0.5, cols + 0.5);
+      y = clamp(y, 0.5, rows + 0.5);
+      const x0 = Math.floor(x),
+        y0 = Math.floor(y),
+        fx = x - x0,
+        fy = y - y0;
+      const i = y0 * stride + x0;
+      return (
+        (a[i] * (1 - fx) + a[i + 1] * fx) * (1 - fy) +
+        (a[i + stride] * (1 - fx) + a[i + stride + 1] * fx) * fy
+      );
+    }
+
+    boundary(a, axis = 0) {
+      const n = this.cols,
+        m = this.rows,
+        s = this.stride;
+      for (let x = 1; x <= n; x++) {
+        a[x] = (axis === 2 ? -1 : 1) * a[s + x];
+        a[(m + 1) * s + x] = (axis === 2 ? -1 : 1) * a[m * s + x];
+      }
+      for (let y = 1; y <= m; y++) {
+        a[y * s] = (axis === 1 ? -1 : 1) * a[y * s + 1];
+        a[y * s + n + 1] = (axis === 1 ? -1 : 1) * a[y * s + n];
+      }
+      a[0] = (a[1] + a[s]) * 0.5;
+      a[n + 1] = (a[n] + a[n + 1 + s]) * 0.5;
+      a[(m + 1) * s] = (a[m * s] + a[(m + 1) * s + 1]) * 0.5;
+      a[(m + 1) * s + n + 1] = (a[m * s + n + 1] + a[(m + 1) * s + n]) * 0.5;
+    }
+
+    splatBatch(samples, { velocity = true, dye = true } = {}) {
+      if (this.destroyed || (!velocity && !dye)) return;
+      for (const sample of samples) {
+        this.splat({
+          ...sample,
+          impulse: velocity ? sample.impulse : 0,
+          amount: dye ? sample.amount : 0,
+        });
+      }
+    }
+
+    splat({
+      x,
+      y,
+      dx = 0,
+      dy = 0,
+      radius = 0.025,
+      color = [0.3, 0.7, 0.65],
+      color2 = color,
+      axis,
+      softness = 0,
+      swirl = 0,
+      amount = 0.35,
+      impulse = 1,
+    }) {
+      if (this.destroyed) return;
+      if (
+        ![x, y, dx, dy, radius, amount, impulse, softness].every(
+          Number.isFinite,
+        )
+      )
+        return;
+      if (!color.every(Number.isFinite) || !color2.every(Number.isFinite))
+        return;
+      this.referenceWidth = this.width;
+      this.referenceHeight = this.height;
+      const n = this.cols,
+        m = this.rows,
+        s = this.stride;
+      const px = clamp(x, 0, 1) * n + 0.5,
+        py = clamp(y, 0, 1) * m + 0.5;
+      const r = Math.max(1.1, Math.min(n, m) * clamp(radius, 0.008, 0.15));
+      const span = Math.ceil(r * 3.8);
+      let axisX = axis?.[0] ?? dx,
+        axisY = axis?.[1] ?? dy;
+      const axisLength = Math.hypot(axisX, axisY);
+      if (!Number.isFinite(axisLength) || axisLength < 0.0001) {
+        axisX = 1;
+        axisY = 0;
+      } else {
+        axisX /= axisLength;
+        axisY /= axisLength;
+      }
+      let vx = ((dx * n) / this.width) * 0.65,
+        vy = ((dy * m) / this.height) * 0.65;
+      const speed = Math.hypot(vx, vy);
+      if (speed > 65) {
+        vx *= 65 / speed;
+        vy *= 65 / speed;
+      }
+      // Optional tap curl is measured in CSS pixels/second, like the GPU.
+      // Screen-space Y points down here, so the tangent uses (-Y, X).
+      const spin = Number.isFinite(swirl) ? clamp(swirl, -160, 160) : 0;
+      const spinX = ((spin * n) / this.width) * 0.65,
+        spinY = ((spin * m) / this.height) * 0.65;
+      const strength = clamp(amount, 0, 1);
+      const coupling = clamp(impulse, 0, 2) * 0.9;
+      const softnessWeight = clamp(softness, 0, 1);
+      for (
+        let j = Math.max(1, Math.floor(py) - span);
+        j <= Math.min(m, Math.ceil(py) + span);
+        j++
+      ) {
+        for (
+          let i = Math.max(1, Math.floor(px) - span);
+          i <= Math.min(n, Math.ceil(px) + span);
+          i++
+        ) {
+          const offsetX = i - px,
+            offsetY = j - py;
+          const along = offsetX * axisX + offsetY * axisY,
+            across = -offsetX * axisY + offsetY * axisX;
+          const distance = (offsetX ** 2 + offsetY ** 2) / (r * r);
+          const cross = across / r;
+          // Slightly wider fine folds survive the fallback's small grid.
+          // The 1.45 gain keeps the integrated pigment near the old soft brush.
+          const ribbonFolds =
+            0.25 * Math.exp(-cross * cross * 0.95) +
+            0.68 * Math.exp(-(((cross + 0.13) * 3.1) ** 2)) +
+            0.3 * Math.exp(-(((cross - 0.5) * 4.5) ** 2)) +
+            0.1 * Math.exp(-(((cross + 0.61) * 5.5) ** 2));
+          const softFold =
+            0.56 * Math.exp(-cross * cross * 1.4) +
+            0.13 * Math.exp(-(((cross - 0.38) * 3.6) ** 2));
+          const folds =
+            ribbonFolds * (1 - softnessWeight) + softFold * softnessWeight;
+          const velocityFalloff = Math.exp(-distance * 0.45);
+          const falloff =
+            Math.exp((-along * along * 1.3) / (r * r)) * folds * 1.45;
+          const p = j * s + i;
+          const add =
+            falloff * strength * 0.86 * Math.exp(-this.density[p] * 1.1);
+          // Couple surrounding water to the finger instead of accumulating
+          // an unbounded push every time another sample crosses this cell.
+          const weight = 1 - Math.exp(-velocityFalloff * coupling);
+          const tangentScale =
+            1 / Math.sqrt(r * r + offsetX * offsetX + offsetY * offsetY);
+          let targetX = vx - spinX * offsetY * tangentScale,
+            targetY = vy + spinY * offsetX * tangentScale;
+          const targetSpeed = Math.hypot(targetX, targetY);
+          if (targetSpeed > 65) {
+            targetX *= 65 / targetSpeed;
+            targetY *= 65 / targetSpeed;
+          }
+          this.u[p] += (targetX - this.u[p]) * weight;
+          this.v[p] += (targetY - this.v[p]) * weight;
+          // A force-only pass must leave pigment bit-for-bit unchanged.
+          if (add <= 0) continue;
+          let tint = clamp((cross + 0.1) / 0.8, 0, 1);
+          tint = tint * tint * (3 - 2 * tint);
+          tint = 0.12 + 0.72 * tint;
+          let softTint = clamp((cross + 1.1) / 2.2, 0, 1);
+          softTint = softTint * softTint * (3 - 2 * softTint);
+          tint = tint * (1 - softnessWeight) + softTint * softnessWeight;
+          const red = clamp(color[0] * (1 - tint) + color2[0] * tint, 0, 1),
+            green = clamp(color[1] * (1 - tint) + color2[1] * tint, 0, 1),
+            blue = clamp(color[2] * (1 - tint) + color2[2] * tint, 0, 1);
+          const oldMass = this.density[p],
+            mass = oldMass + add,
+            divisor = Math.max(mass, 0.0001),
+            oldDivisor = Math.max(oldMass, 0.0001);
+          const oldRed = this.red[p] / oldDivisor,
+            oldGreen = this.green[p] / oldDivisor,
+            oldBlue = this.blue[p] / oldDivisor;
+          const oldChroma =
+              Math.max(oldRed, oldGreen, oldBlue) -
+              Math.min(oldRed, oldGreen, oldBlue),
+            newChroma = Math.max(red, green, blue) - Math.min(red, green, blue);
+          const mixedRed = (this.red[p] + red * add) / divisor,
+            mixedGreen = (this.green[p] + green * add) / divisor,
+            mixedBlue = (this.blue[p] + blue * add) / divisor;
+          const chroma =
+            Math.max(mixedRed, mixedGreen, mixedBlue) -
+            Math.min(mixedRed, mixedGreen, mixedBlue);
+          // Preserve some colour separation only where new ink actually mixes.
+          // Match the GPU's bounded chroma recovery without brightening the mix.
+          const retained =
+              oldChroma + (newChroma - oldChroma) * (add / divisor),
+            gain =
+              1 + 0.72 * clamp(retained / Math.max(chroma, 0.02) - 1, 0, 0.12),
+            lightness =
+              mixedRed * 0.2126 + mixedGreen * 0.7152 + mixedBlue * 0.0722,
+            cappedMass = Math.min(mass, 1.65);
+          this.density[p] = cappedMass;
+          this.red[p] =
+            clamp(lightness + (mixedRed - lightness) * gain, 0, 0.86) *
+            cappedMass;
+          this.green[p] =
+            clamp(lightness + (mixedGreen - lightness) * gain, 0, 0.86) *
+            cappedMass;
+          this.blue[p] =
+            clamp(lightness + (mixedBlue - lightness) * gain, 0, 0.86) *
+            cappedMass;
+        }
+      }
+    }
+
+    advect(destination, source, u, v, dt, decay, axis = 0) {
+      const s = this.stride;
+      for (let y = 1; y <= this.rows; y++) {
+        for (let x = 1; x <= this.cols; x++) {
+          const p = y * s + x;
+          // Midpoint backtrace makes bends less directional than Euler tracing.
+          const mx = x - u[p] * dt * 0.5,
+            my = y - v[p] * dt * 0.5;
+          const bx = x - this.sample(u, mx, my) * dt;
+          const by = y - this.sample(v, mx, my) * dt;
+          destination[p] = this.sample(source, bx, by) * decay;
+        }
+      }
+      this.boundary(destination, axis);
+    }
+
+    // Bounded MacCormack keeps folds readable on the small fallback grid.
+    // Velocity still uses the original dissipative transport. One backward
+    // buffer is shared by all pigment channels and concentration.
+    advectDye(source, dt, fade) {
+      const forward = this.tmpDye,
+        backward = this.reverseDye;
+      this.advect(forward, source, this.u, this.v, dt, 1);
+      this.advect(backward, forward, this.u, this.v, -dt, 1);
+      const stride = this.stride;
+      for (let y = 1; y <= this.rows; y++) {
+        for (let x = 1; x <= this.cols; x++) {
+          const p = y * stride + x;
+          const mx = x - this.u[p] * dt * 0.5;
+          const my = y - this.v[p] * dt * 0.5;
+          const bx = clamp(
+            x - this.sample(this.u, mx, my) * dt,
+            0.5,
+            this.cols + 0.5,
+          );
+          const by = clamp(
+            y - this.sample(this.v, mx, my) * dt,
+            0.5,
+            this.rows + 0.5,
+          );
+          const q = Math.floor(by) * stride + Math.floor(bx);
+          const a = source[q],
+            b = source[q + 1],
+            c = source[q + stride],
+            d = source[q + stride + 1];
+          forward[p] =
+            clamp(
+              forward[p] + 0.5 * (source[p] - backward[p]),
+              Math.min(a, b, c, d),
+              Math.max(a, b, c, d),
+            ) * fade;
+        }
+      }
+      this.boundary(forward);
+    }
+
+    project() {
+      const s = this.stride,
+        u = this.u,
+        v = this.v,
+        p = this.pressure,
+        d = this.divergence;
+      p.fill(0);
+      this.boundary(u, 1);
+      this.boundary(v, 2);
+      for (let y = 1; y <= this.rows; y++) {
+        for (let x = 1; x <= this.cols; x++) {
+          const i = y * s + x;
+          d[i] = -0.5 * (u[i + 1] - u[i - 1] + v[i + s] - v[i - s]);
+        }
+      }
+      this.boundary(d);
+      for (let k = 0; k < 14; k++) {
+        for (let y = 1; y <= this.rows; y++) {
+          for (let x = 1; x <= this.cols; x++) {
+            const i = y * s + x;
+            p[i] = (d[i] + p[i - 1] + p[i + 1] + p[i - s] + p[i + s]) * 0.25;
+          }
+        }
+        this.boundary(p);
+      }
+      for (let y = 1; y <= this.rows; y++) {
+        for (let x = 1; x <= this.cols; x++) {
+          const i = y * s + x;
+          u[i] -= 0.5 * (p[i + 1] - p[i - 1]);
+          v[i] -= 0.5 * (p[i + s] - p[i - s]);
+          const speed = Math.hypot(u[i], v[i]);
+          if (speed > 65) {
+            u[i] *= 65 / speed;
+            v[i] *= 65 / speed;
+          }
+        }
+      }
+      this.boundary(u, 1);
+      this.boundary(v, 2);
+    }
+
+    confine(dt) {
+      const s = this.stride,
+        u = this.u,
+        v = this.v,
+        c = this.curl;
+      for (let y = 1; y <= this.rows; y++) {
+        for (let x = 1; x <= this.cols; x++) {
+          const i = y * s + x;
+          c[i] = 0.5 * (v[i + 1] - v[i - 1] - u[i + s] + u[i - s]);
+        }
+      }
+      this.boundary(c);
+      for (let y = 1; y <= this.rows; y++) {
+        for (let x = 1; x <= this.cols; x++) {
+          const i = y * s + x;
+          let nx = Math.abs(c[i + 1]) - Math.abs(c[i - 1]);
+          let ny = Math.abs(c[i + s]) - Math.abs(c[i - s]);
+          const scale = (0.42 * c[i] * dt) / (Math.hypot(nx, ny) + 0.0001);
+          nx *= scale;
+          ny *= scale;
+          u[i] += ny;
+          v[i] -= nx;
+        }
+      }
+    }
+
+    step(dt) {
+      if (this.destroyed) return;
+      dt = clamp(Number.isFinite(dt) ? dt : 0, 0, 1 / 30);
+      if (!dt) return;
+      const decay = Math.exp(-1.15 * dt);
+      this.advect(this.tmpU, this.u, this.u, this.v, dt, decay, 1);
+      this.advect(this.tmpV, this.v, this.u, this.v, dt, decay, 2);
+      [this.u, this.tmpU] = [this.tmpU, this.u];
+      [this.v, this.tmpV] = [this.tmpV, this.v];
+      this.confine(dt);
+      this.project();
+      const fade = Math.exp(-0.047 * dt);
+      for (const name of ["red", "green", "blue", "density"]) {
+        this.advectDye(this[name], dt, fade);
+        [this[name], this.tmpDye] = [this.tmpDye, this[name]];
+      }
+      // Scalar error correction can overshoot the pigment/density ratio at
+      // thin mixed edges. Scale RGB together to keep hue and the pigment cap.
+      for (let i = 0; i < this.density.length; i++) {
+        const maximum = Math.max(this.red[i], this.green[i], this.blue[i]);
+        const limit = this.density[i] * 0.86;
+        if (maximum > limit) {
+          const scale = limit / maximum;
+          this.red[i] *= scale;
+          this.green[i] *= scale;
+          this.blue[i] *= scale;
+        }
+      }
+    }
+
+    render() {
+      if (this.destroyed) return;
+      const data = this.pixels.data,
+        s = this.stride;
+      for (let y = 0; y < this.rows; y++) {
+        for (let x = 0; x < this.cols; x++) {
+          const i = (y + 1) * s + x + 1,
+            p = (y * this.cols + x) * 4;
+          const d = Math.max(0, this.density[i]);
+          const opacity = (1 - Math.exp(-d * 1.8)) * clamp(this.fade, 0, 1);
+          const ambient = Math.max(
+            0,
+            1 -
+              Math.hypot(
+                (x / this.cols - 0.48) * 1.1,
+                (y / this.rows - 0.42) * 0.9,
+              ),
+          );
+          const base = [9 + ambient * 4, 17 + ambient * 8, 31 + ambient * 11];
+          const shade = clamp(
+            1 + (this.density[i - s] - this.density[i + s]) * 0.1,
+            0.93,
+            1.05,
+          );
+          const rgb = [this.red[i], this.green[i], this.blue[i]];
+          const luminance =
+            d > 0.00001
+              ? (rgb[0] * 0.2126 + rgb[1] * 0.7152 + rgb[2] * 0.0722) / d
+              : 0;
+          for (let c = 0; c < 3; c++) {
+            const pigment =
+              d > 0.00001
+                ? clamp(luminance + (rgb[c] / d - luminance) * 1.13, 0, 1)
+                : 0;
+            data[p + c] = clamp(
+              base[c] * (1 - opacity * 0.6) + pigment * opacity * 204 * shade,
+              0,
+              220,
+            );
+          }
+          data[p + 3] = 255;
+        }
+      }
+      this.layerCtx.putImageData(this.pixels, 0, 0);
+      this.ctx.drawImage(
+        this.layer,
+        0,
+        0,
+        this.canvas.width,
+        this.canvas.height,
+      );
+    }
+
+    snapshot() {
+      const result = {
+        width: this.width,
+        height: this.height,
+        cols: this.cols,
+        rows: this.rows,
+        referenceWidth: this.referenceWidth,
+        referenceHeight: this.referenceHeight,
+      };
+      for (const name of fieldNames) result[name] = this[name].slice();
+      return result;
+    }
+
+    transfer(state) {
+      if (!state || !state.density || !state.cols || !state.rows) return;
+      const oldStride = state.cols + 2;
+      // The centre remains fixed; a resize fits the old composition with equal
+      // horizontal and vertical scale, revealing calm water around it as needed.
+      this.referenceWidth = state.referenceWidth || state.width;
+      this.referenceHeight = state.referenceHeight || state.height;
+      // Undo at the same size should restore the exact field, including its
+      // boundary cells, instead of adding another interpolation pass.
+      if (
+        state.width === this.width &&
+        state.height === this.height &&
+        state.cols === this.cols &&
+        state.rows === this.rows
+      ) {
+        for (const name of fieldNames) this[name].set(state[name]);
+        return;
+      }
+      const sourceFit = Math.min(
+        state.width / this.referenceWidth,
+        state.height / this.referenceHeight,
+      );
+      const targetFit = Math.min(
+        this.width / this.referenceWidth,
+        this.height / this.referenceHeight,
+      );
+      const fit = targetFit / sourceFit;
+      const drawnWidth = state.width * fit,
+        drawnHeight = state.height * fit;
+      for (let y = 1; y <= this.rows; y++) {
+        for (let x = 1; x <= this.cols; x++) {
+          const screenX = ((x - 0.5) / this.cols) * this.width;
+          const screenY = ((y - 0.5) / this.rows) * this.height;
+          const ox = (screenX - (this.width - drawnWidth) * 0.5) / drawnWidth;
+          const oy =
+            (screenY - (this.height - drawnHeight) * 0.5) / drawnHeight;
+          if (ox < 0 || ox > 1 || oy < 0 || oy > 1) continue;
+          const p = y * this.stride + x;
+          for (const name of fieldNames) {
+            let value = this.sample(
+              state[name],
+              ox * state.cols + 0.5,
+              oy * state.rows + 0.5,
+              oldStride,
+              state.cols,
+              state.rows,
+            );
+            if (name === "u")
+              value *=
+                ((this.cols / this.width) * fit * state.width) / state.cols;
+            if (name === "v")
+              value *=
+                ((this.rows / this.height) * fit * state.height) / state.rows;
+            this[name][p] = value;
+          }
+        }
+      }
+      for (const name of fieldNames)
+        this.boundary(this[name], name === "u" ? 1 : name === "v" ? 2 : 0);
+    }
+
+    restore(state) {
+      if (this.destroyed || !state) return;
+      this.clear();
+      this.transfer(state);
+      this.render();
+    }
+
+    clear() {
+      for (const name of fieldNames) this[name].fill(0);
+      this.pressure.fill(0);
+      this.divergence.fill(0);
+      this.curl.fill(0);
+    }
+
+    stats() {
+      return {
+        backend: "canvas2d",
+        grid: [this.cols, this.rows],
+        display: [this.canvas.width, this.canvas.height],
+      };
+    }
+
+    destroy() {
+      this.destroyed = true;
+      for (const name of [
+        ...fieldNames,
+        "tmpU",
+        "tmpV",
+        "tmpDye",
+        "reverseDye",
+        "pressure",
+        "divergence",
+        "curl",
+      ])
+        this[name] = null;
+      this.pixels = null;
+      this.layer.width = this.layer.height = 1;
+    }
+  }
+
+  window.InkCPU = InkCPU;
+})();
+
+/* Curated colour paths. Perceptual interpolation keeps the quiet blue-to-coral
+   transitions coloured; it changes new pigment only, never the canvas itself. */
+(() => {
+  "use strict";
+
+  const palettes = [
+    {
+      name: "夜航",
+      colors: [
+        [0.35, 0.67, 0.65],
+        [0.38, 0.57, 0.72],
+        [0.79, 0.46, 0.38],
+        [0.77, 0.66, 0.43],
+      ],
+    },
+    {
+      name: "晚霞",
+      colors: [
+        [0.79, 0.43, 0.45],
+        [0.79, 0.6, 0.39],
+        [0.5, 0.43, 0.66],
+        [0.69, 0.39, 0.48],
+      ],
+    },
+    {
+      name: "山雨",
+      colors: [
+        [0.36, 0.61, 0.46],
+        [0.31, 0.61, 0.66],
+        [0.64, 0.69, 0.51],
+        [0.4, 0.57, 0.63],
+      ],
+    },
+  ];
+  const TAU = Math.PI * 2;
+  const SAMPLES_PER_SEGMENT = 96;
+  const wrap = (value, length) => ((value % length) + length) % length;
+  const linear = (v) =>
+    v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+  const encoded = (v) =>
+    v <= 0.0031308 ? v * 12.92 : 1.055 * Math.pow(v, 1 / 2.4) - 0.055;
+
+  function toLCH(rgb) {
+    const [r, g, b] = rgb.map(linear);
+    const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+    const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+    const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+    const L = 0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s;
+    const a = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s;
+    const opponentB = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s;
+    return [L, Math.hypot(a, opponentB), Math.atan2(opponentB, a)];
+  }
+
+  function toLinearRGB(L, C, h) {
+    const a = C * Math.cos(h),
+      b = C * Math.sin(h);
+    const l = Math.pow(L + 0.3963377774 * a + 0.2158037573 * b, 3);
+    const m = Math.pow(L - 0.1055613458 * a - 0.0638541728 * b, 3);
+    const s = Math.pow(L - 0.0894841775 * a - 1.291485548 * b, 3);
+    return [
+      4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+      -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+      -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s,
+    ];
+  }
+
+  function inGamut(rgb) {
+    return rgb.every((v) => v >= 0 && v <= 1);
+  }
+
+  function toRGB(L, C, h) {
+    let rgb = toLinearRGB(L, C, h);
+    if (!inGamut(rgb)) {
+      // Reduce chroma rather than clipping channels, preserving lightness/hue.
+      // This is performed once at startup, not in the pointer/render loop.
+      let low = 0,
+        high = C;
+      for (let i = 0; i < 14; i++) {
+        const middle = (low + high) / 2;
+        if (inGamut(toLinearRGB(L, middle, h))) low = middle;
+        else high = middle;
+      }
+      rgb = toLinearRGB(L, low, h);
+    }
+    return rgb.map((v) => encoded(Math.max(0, Math.min(1, v))));
+  }
+
+  const lookup = palettes.map(({ colors }) => {
+    const stops = colors.map(toLCH);
+    return Array.from(
+      { length: colors.length * SAMPLES_PER_SEGMENT },
+      (_, sample) => {
+        const index = Math.floor(sample / SAMPLES_PER_SEGMENT);
+        const f = (sample % SAMPLES_PER_SEGMENT) / SAMPLES_PER_SEGMENT;
+        if (f === 0) return colors[index].slice();
+        const t = f * f * (3 - 2 * f);
+        const from = stops[index],
+          to = stops[(index + 1) % stops.length];
+        const hueDistance = wrap(to[2] - from[2] + Math.PI, TAU) - Math.PI;
+        return toRGB(
+          from[0] + (to[0] - from[0]) * t,
+          from[1] + (to[1] - from[1]) * t,
+          from[2] + hueDistance * t,
+        );
+      },
+    );
+  });
+
+  function colorAt(index, phase) {
+    const paletteIndex = Number.isFinite(index)
+      ? wrap(Math.trunc(index), palettes.length)
+      : 0;
+    const table = lookup[paletteIndex];
+    const position =
+      wrap(
+        Number.isFinite(phase) ? phase : 0,
+        palettes[paletteIndex].colors.length,
+      ) * SAMPLES_PER_SEGMENT;
+    const first = Math.floor(position),
+      blend = position - first;
+    const from = table[first % table.length],
+      to = table[(first + 1) % table.length];
+    // Return a fresh array: an input consumer must not mutate the shared LUT.
+    return from.map((v, channel) => v + (to[channel] - v) * blend);
+  }
+
+  for (const palette of palettes) {
+    palette.colors.forEach(Object.freeze);
+    Object.freeze(palette.colors);
+    Object.freeze(palette);
+  }
+  window.InkPalettes = Object.freeze({
+    palettes: Object.freeze(palettes),
+    colorAt,
+  });
+})();
+
+(() => {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  const palettes = InkPalettes.palettes;
+  let canvas = $("fluid"),
+    engine,
+    palette = 0,
+    paused = false,
+    transition = null,
+    undoState = null,
+    resizeAnchor = null;
+  const pointers = new Map();
+  let width = innerWidth,
+    height = innerHeight,
+    lastTime = 0,
+    raf = 0,
+    queue = [],
+    blooms = [],
+    hasPlayed = false,
+    stroke = 0,
+    accumulator = 0;
+  const budget = { dye: 5, force: 14 };
+  let slowSeconds = 0,
+    runningSeconds = 0,
+    frames = 0,
+    frameEMA = 16.7,
+    exportURL = null,
+    toastTimer = 0,
+    resizeTimer = 0;
+  let keyboard = { x: 0.5, y: 0.5, down: false, keys: new Set(), pen: null },
+    stats = { splats: 0, dropped: 0, contextLosses: 0 };
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  function toast(message) {
+    $("toast").textContent = message;
+    $("toast").classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => $("toast").classList.remove("show"), 3000);
+  }
+  function colorAt(phase) {
+    return InkPalettes.colorAt(palette, phase);
+  }
+  function replaceCanvas() {
+    const old = canvas;
+    canvas = old.cloneNode(false);
+    old.replaceWith(canvas);
+    bindCanvas();
+  }
+  function init(forceCPU = false) {
+    try {
+      if (forceCPU) throw Error("CPU requested");
+      engine = new InkGPU(canvas, { width, height });
+    } catch (error) {
+      if (engine) engine.destroy();
+      replaceCanvas();
+      try {
+        engine = new InkCPU(canvas, { width, height });
+        $("recovery").textContent =
+          "已启用轻柔模式，流动更简洁，仍可拨动和保存。";
+        $("recovery").hidden = false;
+      } catch (failure) {
+        const message = document.createElement("div");
+        message.className = "fatal";
+        message.textContent =
+          "画布暂时无法打开。请在 Safari、Chrome 或 Edge 中重新打开。";
+        $("work").append(message);
+        document.querySelectorAll(".toolbar button").forEach((button) => {
+          button.disabled = true;
+        });
+        canvas.tabIndex = -1;
+        console.error(failure);
+        return false;
+      }
+    }
+    return true;
+  }
+  function recoverCanvas(message) {
+    cancelInput();
+    cancelAnimationFrame(raf);
+    clearTimeout(resizeTimer);
+    undoState = null;
+    resizeAnchor = null;
+    $("undo").hidden = true;
+    transition = null;
+    $("clear").disabled = false;
+    engine?.destroy();
+    engine = null;
+    width = innerWidth;
+    height = innerHeight;
+    replaceCanvas();
+    if (init(true)) {
+      seed();
+      paused = true;
+      updatePause();
+      $("recovery").textContent = message;
+      $("recovery").hidden = false;
+      lastTime = 0;
+      raf = requestAnimationFrame(tick);
+    }
+  }
+  function seed() {
+    // One composed fold of ink, with an established curl. No idle colour source.
+    const aspect = Math.min(1, height / width),
+      vertical = Math.min(1, width / height);
+    const samples = [];
+    for (let i = 0; i < 58; i++) {
+      const t = i / 57,
+        a = t * 8.2 - 0.3,
+        r = 0.025 + t * 0.135;
+      const x = 0.5 + Math.cos(a) * r * aspect,
+        y = 0.46 + Math.sin(a) * r * vertical;
+      const axis = [-Math.sin(a), Math.cos(a)];
+      samples.push({
+        x,
+        y,
+        dx: axis[0] * (reduced ? 0 : 220),
+        dy: axis[1] * (reduced ? 0 : 220),
+        radius: 0.013 + t * 0.015,
+        axis,
+        color: colorAt(t * 2.8),
+        color2: colorAt(t * 2.8 + 0.35),
+        amount: 0.22,
+        impulse: 0.65,
+      });
+    }
+    engine.splatBatch(samples);
+    if (!reduced) for (let i = 0; i < 24; i++) engine.step(1 / 60);
+    engine.render();
+  }
+  function canDraw() {
+    return !paused && !transition && !document.hidden && !$("save-dialog").open;
+  }
+  function startPlaying() {
+    if (!hasPlayed) {
+      hasPlayed = true;
+      $("guide").classList.add("gone");
+      document.body.classList.add("has-played");
+    }
+    closePalette();
+  }
+  function position(e) {
+    const r = canvas.getBoundingClientRect();
+    return {
+      x: clamp((e.clientX - r.left) / r.width, 0, 1),
+      y: clamp((e.clientY - r.top) / r.height, 0, 1),
+    };
+  }
+  function makePen(x, y, id, type = "mouse", time = performance.now()) {
+    stroke++;
+    return {
+      id,
+      type,
+      x,
+      y,
+      paintX: x,
+      paintY: y,
+      time,
+      vx: 0,
+      vy: 0,
+      distance: 0,
+      travel: 0,
+      bend: 0,
+      heading: null,
+      paintSeconds: 0,
+      phase: stroke * 0.79,
+      radius: Math.min(
+        type === "touch" ? 0.035 : 0.025,
+        (type === "touch" ? 12 : 10) / Math.min(width, height),
+      ),
+    };
+  }
+  function tap(pen) {
+    const short = Math.min(width, height);
+    // A contact should not become a large fog patch on a large monitor.
+    // Keep the visible touch halo, with the same modest CSS-pixel bounds.
+    const radius =
+      clamp(
+        short * 0.027,
+        pen.type === "touch" ? 22 : 20,
+        pen.type === "touch" ? 24 : 22,
+      ) / short;
+    const angle = pen.phase * 2.4;
+    const color = colorAt(pen.phase),
+      color2 = colorAt(pen.phase + 0.56);
+    const axis = [Math.cos(angle), Math.sin(angle)];
+    const drift = { dx: axis[0] * 34, dy: axis[1] * 34 };
+    const swirl = Math.sin(pen.phase * 2.4) >= 0 ? 64 : -64;
+    queue.push({
+      x: pen.x,
+      y: pen.y,
+      ...drift,
+      radius,
+      softness: 1,
+      swirl,
+      color,
+      color2,
+      axis,
+      amount: 0.48,
+      impulse: 0.7,
+      owner: pen.id,
+    });
+    blooms.push({
+      x: pen.x,
+      y: pen.y,
+      color,
+      color2,
+      axis,
+      ...drift,
+      radius,
+      softness: 1,
+      swirl,
+      owner: pen.id,
+      start: performance.now(),
+      emitted: 0,
+      travel: 0,
+    });
+  }
+  function path(pen, to, elapsed) {
+    const dx = (to.x - pen.x) * width,
+      dy = (to.y - pen.y) * height;
+    const seconds = clamp(elapsed / 1000, 1 / 1000, 0.08),
+      len = Math.hypot(dx, dy);
+    const speed = Math.min(1600, len / seconds),
+      factor = speed / Math.max(len / seconds, 1);
+    const rawX = (dx / seconds) * factor,
+      rawY = (dy / seconds) * factor;
+    const previousSpeed = Math.hypot(pen.vx, pen.vy);
+    const turn =
+      speed > 20 && previousSpeed > 20
+        ? (1 -
+            clamp(
+              (pen.vx * rawX + pen.vy * rawY) / (previousSpeed * speed),
+              -1,
+              1,
+            )) *
+          0.5
+        : 0;
+    // Do not average the first stroke against an artificial zero velocity.
+    // At a real reversal, respond sooner; straight motion still filters jitter.
+    const alpha =
+      pen.distance === 0 ? 1 : 1 - Math.exp(-seconds / (0.022 - 0.017 * turn));
+    pen.vx += (rawX - pen.vx) * alpha;
+    pen.vy += (rawY - pen.vy) * alpha;
+    pen.x = to.x;
+    pen.y = to.y;
+    pen.travel += len;
+    // A small drag gradually takes over from the opening touch.
+    for (const bloom of blooms)
+      if (bloom.owner === pen.id) bloom.travel = pen.travel;
+    blooms = blooms.filter((b) => b.travel < 12);
+    const travelX = (to.x - pen.paintX) * width,
+      travelY = (to.y - pen.paintY) * height;
+    const distance = Math.hypot(travelX, travelY);
+    pen.paintSeconds = Math.min(0.08, pen.paintSeconds + seconds);
+    // Keep sub-pixel movement until it becomes a visible segment. High-rate pens
+    // must not lose slow strokes when each individual event moves < .3 CSS px.
+    if (distance < 0.45) return;
+    const shapeSeconds = pen.paintSeconds;
+    pen.paintSeconds = 0;
+    const flowSpeed = Math.hypot(pen.vx, pen.vy);
+    const short = Math.min(width, height);
+    const axis =
+      flowSpeed > 1 ? [pen.vx / flowSpeed, pen.vy / flowSpeed] : [1, 0];
+    const broadRadius =
+      (pen.type === "touch" ? 0.035 : 0.025) +
+      0.014 * Math.sqrt(Math.min(1, flowSpeed / 1600));
+    // Slow, small motions need room to fold instead of moving one broad blob.
+    // Keep their physical size consistent across screens; faster sweeps open
+    // continuously into the original broad brush. Force and dye use one radius.
+    const fineRadius = Math.min(
+      broadRadius,
+      (pen.type === "touch" ? 12 : 10) / short,
+    );
+    const pace = clamp((flowSpeed - 55) / 265, 0, 1);
+    const sweep = pace * pace * (3 - 2 * pace);
+    const baseRadius = fineRadius + (broadRadius - fineRadius) * sweep;
+    // Local curvature, not a recognized gesture: a tight turn should roll
+    // nearby ink instead of flattening an area wider than the finger's loop.
+    let bend = 0;
+    if (pen.heading && flowSpeed > 4) {
+      const angle = Math.abs(
+        Math.atan2(
+          pen.heading[0] * axis[1] - pen.heading[1] * axis[0],
+          pen.heading[0] * axis[0] + pen.heading[1] * axis[1],
+        ),
+      );
+      bend = clamp(
+        ((angle / Math.max(distance, 0.45)) * short * baseRadius) / 0.8,
+        0,
+        1,
+      );
+    }
+    pen.heading = axis;
+    pen.bend += (bend - pen.bend) * (1 - Math.exp(-shapeSeconds / 0.1));
+    const target = baseRadius * (1 - 0.38 * pen.bend);
+    // Start at the measured speed's width. Easing from a tiny nib during one
+    // very fast first event would leave gaps once the sample-count cap is hit.
+    if (pen.distance === 0) pen.radius = target;
+    else
+      pen.radius +=
+        (target - pen.radius) * (1 - Math.exp(-shapeSeconds / 0.04));
+    const radius = pen.radius,
+      spacing = Math.max(2, short * radius * 0.48);
+    const steps = Math.min(72, Math.ceil(distance / spacing)),
+      dose = distance / steps / spacing;
+    for (let i = 1; i <= steps; i++) {
+      const f = i / steps;
+      pen.distance += distance / steps;
+      // Keep an unbroken gesture in neighbouring hues. Repeated kneading must
+      // not cycle the entire palette into the same patch of water.
+      const phase =
+        pen.phase +
+        0.95 * (1 - Math.exp(-pen.distance / Math.max(420, short * 1.2)));
+      // A fresh touch brings pigment; a long unbroken gesture becomes more
+      // translucent so the same folds can be sculpted instead of painted over.
+      // A small remaining load keeps long strokes visible in untouched water.
+      const inkLoad = 0.18 + 0.82 * Math.exp(-pen.distance / (short * 1.4));
+      queue.push({
+        x: pen.paintX + (to.x - pen.paintX) * f,
+        y: pen.paintY + (to.y - pen.paintY) * f,
+        dx: pen.vx,
+        dy: pen.vy,
+        radius,
+        axis,
+        color: colorAt(phase),
+        color2: colorAt(phase + 0.46),
+        amount: Math.min(1.6, dose) * 0.36 * inkLoad * (1 - 0.65 * pen.bend),
+        impulse: Math.min(2, dose * (1 + 0.25 * Math.exp(-flowSpeed / 180))),
+        owner: pen.id,
+      });
+    }
+    pen.paintX = to.x;
+    pen.paintY = to.y;
+    if (queue.length > 192) {
+      // Preserve the latest contact for each finger, including odd indices.
+      // Compression must never discard where the user's gesture actually ends.
+      const last = new Map(queue.map((sample, i) => [sample.owner, i]));
+      const keep = queue.filter(
+        (sample, i) => i % 2 === 0 || last.get(sample.owner) === i,
+      );
+      stats.dropped += queue.length - keep.length;
+      queue = keep;
+    }
+  }
+  function endPointer(id) {
+    if (!pointers.has(id)) return;
+    pointers.delete(id);
+    try {
+      if (canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
+    } catch {}
+    document.body.classList.toggle(
+      "drawing",
+      pointers.size > 0 || keyboard.down,
+    );
+  }
+  function cancelPointer(id) {
+    endPointer(id);
+    queue = queue.filter((s) => s.owner !== id);
+    blooms = blooms.filter((b) => b.owner !== id);
+  }
+  function cancelInput() {
+    for (const id of [...pointers.keys()]) endPointer(id);
+    keyboard.down = false;
+    keyboard.pen = null;
+    keyboard.keys.clear();
+    queue = [];
+    blooms = [];
+    accumulator = 0;
+    document.body.classList.remove("drawing");
+  }
+  function bindCanvas() {
+    canvas.addEventListener("pointerdown", (e) => {
+      if (
+        !canDraw() ||
+        pointers.has(e.pointerId) ||
+        pointers.size >= 2 ||
+        e.button !== 0
+      )
+        return;
+      e.preventDefault();
+      startPlaying();
+      canvas.focus({ preventScroll: true });
+      const p = position(e),
+        pen = makePen(p.x, p.y, e.pointerId, e.pointerType, e.timeStamp);
+      pointers.set(e.pointerId, pen);
+      try {
+        canvas.setPointerCapture(e.pointerId);
+      } catch {}
+      tap(pen);
+      document.body.classList.add("drawing");
+    });
+    canvas.addEventListener("pointermove", (e) => {
+      const pen = pointers.get(e.pointerId);
+      if (!pen || !canDraw()) return;
+      if (e.pointerType === "mouse" && e.buttons === 0) {
+        cancelPointer(e.pointerId);
+        return;
+      }
+      e.preventDefault();
+      const events =
+        typeof e.getCoalescedEvents === "function"
+          ? e.getCoalescedEvents()
+          : [];
+      for (const sample of events.length ? events : [e]) {
+        const point = position(sample);
+        path(pen, point, sample.timeStamp - pen.time);
+        pen.time = sample.timeStamp;
+      }
+    });
+    canvas.addEventListener("pointerup", (e) => {
+      const pen = pointers.get(e.pointerId);
+      if (!pen) return;
+      if (canDraw()) path(pen, position(e), e.timeStamp - pen.time);
+      endPointer(e.pointerId);
+    });
+    canvas.addEventListener("pointercancel", (e) => cancelPointer(e.pointerId));
+    canvas.addEventListener("lostpointercapture", (e) => {
+      if (pointers.has(e.pointerId)) cancelPointer(e.pointerId);
+    });
+    canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+    canvas.addEventListener("keydown", (e) => {
+      if (
+        ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", " "].includes(e.key)
+      ) {
+        e.preventDefault();
+        if (!canDraw()) return;
+        if (e.key === " " && !keyboard.down) {
+          keyboard.down = true;
+          startPlaying();
+          keyboard.pen = makePen(
+            keyboard.x,
+            keyboard.y,
+            "keyboard",
+            "keyboard",
+          );
+          tap(keyboard.pen);
+          document.body.classList.add("drawing");
+        } else keyboard.keys.add(e.key);
+      }
+      if (e.key === "Escape") cancelInput();
+    });
+    canvas.addEventListener("keyup", (e) => {
+      keyboard.keys.delete(e.key);
+      if (e.key === " ") {
+        keyboard.down = false;
+        document.body.classList.toggle("drawing", pointers.size > 0);
+        e.preventDefault();
+      }
+    });
+    canvas.addEventListener("blur", () => {
+      keyboard.down = false;
+      keyboard.keys.clear();
+      document.body.classList.toggle("drawing", pointers.size > 0);
+    });
+    canvas.addEventListener("webglcontextlost", (e) => {
+      e.preventDefault();
+      stats.contextLosses++;
+      recoverCanvas(
+        "画布刚刚中断，已切换轻柔模式。原画面无法恢复，点继续即可重新拨动。",
+      );
+    });
+  }
+  function closePalette(restoreFocus = false) {
+    const wasOpen = !$("palette-panel").hidden;
+    $("palette-panel").hidden = true;
+    $("palette").setAttribute("aria-expanded", "false");
+    if (restoreFocus && wasOpen) $("palette").focus();
+  }
+  function updatePause() {
+    document.body.classList.toggle("is-paused", paused);
+    $("pause").setAttribute("aria-pressed", String(paused));
+    $("pause").setAttribute("aria-label", paused ? "继续流动" : "暂停流动");
+    $("pause-label").textContent = paused ? "继续" : "暂停";
+    $("pause-path").setAttribute(
+      "d",
+      paused ? "m8 4 11 8-11 8Z" : "M9 5v14M15 5v14",
+    );
+    $("paused-badge").hidden = !paused;
+    canvas.classList.toggle("paused", paused);
+  }
+  function setPause(value) {
+    paused = value;
+    if (!paused) resizeAnchor = null;
+    cancelInput();
+    lastTime = 0;
+    updatePause();
+    engine.render();
+  }
+  $("pause").addEventListener("click", () => setPause(!paused));
+  $("palette").addEventListener("click", () => {
+    const opening = $("palette-panel").hidden;
+    $("palette-panel").hidden = !opening;
+    $("palette").setAttribute("aria-expanded", String(opening));
+    if (opening) document.querySelector(`[data-palette="${palette}"]`).focus();
+  });
+  $("palette-panel").addEventListener("keydown", (e) => {
+    const options = [...document.querySelectorAll("[data-palette]")];
+    const index = options.indexOf(document.activeElement);
+    if (index < 0) return;
+    let next;
+    if (e.key === "Home") next = 0;
+    else if (e.key === "End") next = options.length - 1;
+    else if (["ArrowRight", "ArrowDown"].includes(e.key))
+      next = (index + 1) % options.length;
+    else if (["ArrowLeft", "ArrowUp"].includes(e.key))
+      next = (index + options.length - 1) % options.length;
+    if (next !== undefined) {
+      e.preventDefault();
+      options[next].focus();
+    }
+  });
+  document.querySelectorAll("[data-palette]").forEach((button) =>
+    button.addEventListener("click", () => {
+      palette = Number(button.dataset.palette);
+      $("palette-label").textContent = palettes[palette].name;
+      $("palette").setAttribute(
+        "aria-label",
+        "换配色，当前" + palettes[palette].name,
+      );
+      document
+        .querySelectorAll("[data-palette]")
+        .forEach((b) => b.setAttribute("aria-pressed", String(b === button)));
+      const c = palettes[palette].colors.map(
+        (a) => "rgb(" + a.map((v) => Math.round(v * 255)).join(",") + ")",
+      );
+      document.querySelector(".palette-dot").style.background =
+        "conic-gradient(" + c.join(",") + ")";
+      closePalette();
+      $("palette").focus();
+    }),
+  );
+  document.addEventListener("keydown", (e) => {
+    // Programmatic focus after a touch can match :focus-visible in mobile
+    // browsers. Only keyboard navigation should reveal the drawing cursor.
+    if (
+      [
+        "Tab",
+        "Enter",
+        " ",
+        "Home",
+        "End",
+        "Escape",
+        "ArrowLeft",
+        "ArrowRight",
+        "ArrowUp",
+        "ArrowDown",
+      ].includes(e.key)
+    )
+      document.body.classList.add("keyboard-input");
+    if (e.key === "Escape") {
+      if (!$("palette-panel").hidden) e.preventDefault();
+      closePalette(true);
+      cancelInput();
+    }
+  });
+  document.addEventListener("pointerdown", (e) => {
+    document.body.classList.remove("keyboard-input");
+    if (!e.target.closest(".controls-wrap")) closePalette();
+  });
+  function clearPicture() {
+    if (transition) return;
+    resizeAnchor = null;
+    cancelInput();
+    closePalette();
+    try {
+      undoState = engine.snapshot();
+    } catch {
+      toast("暂时无法保留画面，请先保存后重试。");
+      return;
+    }
+    $("clear").disabled = true;
+    $("undo").hidden = true;
+    transition = {
+      type: "clear",
+      start: performance.now(),
+      duration: reduced ? 120 : 650,
+    };
+  }
+  $("clear").addEventListener("click", clearPicture);
+  $("undo").addEventListener("click", () => {
+    if (!undoState || transition) return;
+    cancelInput();
+    try {
+      engine.restore(undoState);
+    } catch (error) {
+      recoverCanvas(
+        "恢复画面时空间不足，已切换轻柔模式。原画面无法恢复，点继续即可重新拨动。",
+      );
+      return;
+    }
+    undoState = null;
+    resizeAnchor = null;
+    engine.fade = 0;
+    transition = {
+      type: "restore",
+      start: performance.now(),
+      duration: reduced ? 120 : 450,
+    };
+    const restoreFocus = document.activeElement === $("undo");
+    $("undo").hidden = true;
+    if (restoreFocus) $("clear").focus({ preventScroll: true });
+  });
+  async function savePicture() {
+    if (transition) {
+      toast("等颜色轻轻落定，再保存这一刻。");
+      return;
+    }
+    const button = $("save");
+    button.disabled = true;
+    cancelInput();
+    try {
+      engine.render();
+      const exportSize = { width: canvas.width, height: canvas.height };
+      const blob = await new Promise((resolve, reject) =>
+        canvas.toBlob(
+          (b) => (b ? resolve(b) : reject(Error("Empty export"))),
+          "image/png",
+        ),
+      );
+      if (exportURL) URL.revokeObjectURL(exportURL);
+      exportURL = URL.createObjectURL(blob);
+      const now = new Date(),
+        name =
+          "指尖流光-" +
+          [now.getFullYear(), now.getMonth() + 1, now.getDate()].join("-") +
+          "-" +
+          [now.getHours(), now.getMinutes(), now.getSeconds()]
+            .map((n) => String(n).padStart(2, "0"))
+            .join("") +
+          ".png";
+      if (matchMedia("(pointer:coarse)").matches) {
+        setPause(true);
+        const preview = $("saved-image");
+        preview.width = exportSize.width;
+        preview.height = exportSize.height;
+        preview.src = exportURL;
+        // Open a ready preview, avoiding an empty, collapsed dialog while the
+        // local PNG is still decoding on a busy phone.
+        await preview.decode();
+        $("download-image").href = exportURL;
+        $("download-image").download = name;
+        $("save-dialog").showModal();
+      } else {
+        const a = document.createElement("a");
+        a.href = exportURL;
+        a.download = name;
+        document.body.append(a);
+        a.click();
+        a.remove();
+        toast("已导出这一刻 · 图片仅保存在本机");
+      }
+    } catch (error) {
+      console.error(error);
+      toast("图片未能导出，请稍后再试一次。");
+    } finally {
+      button.disabled = false;
+    }
+  }
+  $("save").addEventListener("click", savePicture);
+  $("close-save").addEventListener("click", () => $("save-dialog").close());
+  function resize() {
+    // Mobile browsers can send a redundant resize during startup. A delayed
+    // no-op resize must not cancel a gesture that has already begun.
+    if (innerWidth === width && innerHeight === height) return;
+    cancelInput();
+    width = innerWidth;
+    height = innerHeight;
+    if (!engine) return;
+    try {
+      // While admiring a frozen frame, resize from the original full-resolution
+      // snapshot instead of repeatedly shrinking and magnifying its fine threads.
+      if (paused && !transition) resizeAnchor ||= engine.snapshot();
+      else resizeAnchor = null;
+      engine.resize(width, height);
+      if (resizeAnchor) engine.restore(resizeAnchor);
+      engine.render();
+    } catch (error) {
+      recoverCanvas(
+        "画布空间暂时不足，已切换轻柔模式。原画面无法恢复，点继续即可重新拨动。",
+      );
+      return;
+    }
+    lastTime = 0;
+    updateCursor();
+  }
+  addEventListener("resize", () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(resize, 100);
+  });
+  addEventListener("blur", () => {
+    cancelInput();
+    lastTime = 0;
+  });
+  document.addEventListener("visibilitychange", () => {
+    cancelInput();
+    lastTime = 0;
+    if (document.hidden) {
+      cancelAnimationFrame(raf);
+      raf = 0;
+    } else if (!raf) raf = requestAnimationFrame(tick);
+  });
+  function updateCursor() {
+    $("key-cursor").style.left = keyboard.x * width + "px";
+    $("key-cursor").style.top = keyboard.y * height + "px";
+  }
+  function tick(now) {
+    raf = 0;
+    if (document.hidden) return;
+    const elapsed = lastTime ? now - lastTime : 16.7;
+    lastTime = now;
+    const dt = Math.min(elapsed / 1000, 1 / 30);
+    frames++;
+    if (!paused && !transition) {
+      let kx =
+          (keyboard.keys.has("ArrowRight") ? 1 : 0) -
+          (keyboard.keys.has("ArrowLeft") ? 1 : 0),
+        ky =
+          (keyboard.keys.has("ArrowDown") ? 1 : 0) -
+          (keyboard.keys.has("ArrowUp") ? 1 : 0);
+      if (kx || ky) {
+        keyboard.x = clamp(keyboard.x + (kx * dt * 210) / width, 0.02, 0.98);
+        keyboard.y = clamp(keyboard.y + (ky * dt * 210) / height, 0.02, 0.98);
+        if (keyboard.down && keyboard.pen)
+          path(keyboard.pen, keyboard, dt * 1000);
+        updateCursor();
+      }
+      for (const bloom of blooms) {
+        const due = Math.min(8, Math.floor((now - bloom.start) / 35));
+        while (bloom.emitted < due) {
+          bloom.emitted++;
+          const t = bloom.emitted / 8;
+          const moved = clamp((bloom.travel - 2) / 10, 0, 1);
+          const opening = 1 - moved * moved * (3 - 2 * moved);
+          queue.push({
+            ...bloom,
+            passive: true,
+            radius: bloom.radius * (1 + 0.7 * t),
+            amount: 0.075 * (1 - 0.35 * t) * opening,
+            impulse: 0.08 * opening,
+            swirl: bloom.swirl * (1 - 0.7 * t),
+          });
+        }
+      }
+      blooms = blooms.filter((b) => b.emitted < 8);
+      const batch = queue.splice(0);
+      const contributors = Math.max(1, new Set(batch.map((s) => s.owner)).size);
+      const directContributors = Math.max(
+        1,
+        new Set(batch.filter((s) => !s.passive).map((s) => s.owner)).size,
+      );
+      // A released touch's quiet unfolding must not halve a new finger's
+      // response. Direct fingers share with each other; passive ink keeps its
+      // smaller share, and both still obey the same global token ceilings.
+      const share = (sample) =>
+        sample.passive ? contributors : directContributors;
+      budget.dye = Math.min(5, budget.dye + dt * 36);
+      budget.force = Math.min(14, budget.force + dt * 110);
+      const dye = batch.reduce((sum, s) => sum + s.amount / share(s), 0);
+      const force = batch.reduce(
+        (sum, s) => sum + (s.impulse ?? 1) / share(s),
+        0,
+      );
+      const dyeScale = Math.min(1, budget.dye / Math.max(dye, 0.0001));
+      const forceScale = Math.min(1, budget.force / Math.max(force, 0.0001));
+      budget.dye -= dye * dyeScale;
+      budget.force -= force * forceScale;
+      const applied = batch.map((sample) => ({
+        ...sample,
+        amount: (sample.amount / share(sample)) * dyeScale,
+        impulse: ((sample.impulse ?? 1) / share(sample)) * forceScale,
+      }));
+      // The existing ink feels the new force immediately. Fresh pigment is
+      // laid down after transport, so the newest tip stays under the finger.
+      engine.splatBatch(applied, { dye: false });
+      // Fixed physical time avoids a 120 Hz display creating twice as many
+      // pressure solves and a different material. Rendering/input remain immediate.
+      const physicsStep = engine.gl ? 1 / 60 : 1 / 30;
+      accumulator = Math.min(
+        accumulator + Math.min(elapsed / 1000, 0.05),
+        physicsStep * 3,
+      );
+      while (accumulator >= physicsStep) {
+        engine.step(physicsStep);
+        accumulator -= physicsStep;
+      }
+      engine.splatBatch(applied, { velocity: false });
+      stats.splats += applied.length;
+      engine.render();
+      {
+        const observed = Math.min(elapsed / 1000, 0.25);
+        runningSeconds += observed;
+        frameEMA +=
+          (Math.min(elapsed, 150) - frameEMA) * (1 - Math.exp(-observed / 0.8));
+        if (runningSeconds > 1.5 && frameEMA > 27) slowSeconds += observed;
+        else slowSeconds = Math.max(0, slowSeconds - observed * 2);
+        if (slowSeconds > 2.5 && engine.lowerQuality) {
+          try {
+            engine.lowerQuality();
+          } catch (error) {
+            recoverCanvas(
+              "画布空间暂时不足，已切换轻柔模式。原画面无法恢复，点继续即可重新拨动。",
+            );
+            return;
+          }
+          slowSeconds = 0;
+        }
+      }
+    }
+    if (transition) {
+      const t = clamp((now - transition.start) / transition.duration, 0, 1),
+        ease = t * t * (3 - 2 * t);
+      engine.fade = transition.type === "clear" ? 1 - ease : ease;
+      engine.render();
+      if (t === 1) {
+        if (transition.type === "clear") {
+          engine.clear();
+          $("undo").hidden = false;
+        }
+        transition = null;
+        engine.fade = 1;
+        engine.render();
+        $("clear").disabled = false;
+      }
+    }
+    raf = requestAnimationFrame(tick);
+  }
+  bindCanvas();
+  if (init(new URLSearchParams(location.search).get("engine") === "cpu")) {
+    seed();
+    updateCursor();
+    raf = requestAnimationFrame(tick);
+  }
+  // Read-only diagnostics for repeatable acceptance checks; no normal UI debug controls.
+  Object.defineProperty(window, "flowDiagnostics", {
+    get: () => ({
+      ...stats,
+      ...engine?.stats?.(),
+      paused,
+      activePointer: pointers.keys().next().value ?? null,
+      activePointers: pointers.size,
+      maxPointers: 2,
+      version: "8.0",
+      physicsStep: engine?.gl ? 1 / 60 : 1 / 30,
+      pending: queue.length,
+      pendingBlooms: blooms.length,
+      transition: transition?.type ?? null,
+      hasUndo: !!undoState,
+      frames,
+      frameMS: Math.round(frameEMA * 10) / 10,
+      display: [canvas.width, canvas.height],
+    }),
+  });
+})();
+
+</script>
+</body>
+</html>

@@ -1,0 +1,699 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#e8ede6">
+  <meta name="description" content="一盘小珠子，一点空闲。拖一颗，或者从空处拨一拨。离线可玩的解压互动作品。">
+  <title>咕噜珠珠 · 随手拨一拨</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect rx='20' width='64' height='64' fill='%23e8ede6'/%3E%3Ccircle cx='25' cy='25' r='15' fill='%23a9c3d2'/%3E%3Ccircle cx='43' cy='40' r='15' fill='%23e9bf94'/%3E%3C/svg%3E">
+  <style>
+:root{color-scheme:light;--ink:#45574b;--muted:#637264;--ground:#e8ede6;--line:#cbd4c9;--white:#f9faf4;--safe-top:env(safe-area-inset-top,0px);--safe-right:env(safe-area-inset-right,0px);--safe-bottom:env(safe-area-inset-bottom,0px);--safe-left:env(safe-area-inset-left,0px);font-family:"SF Pro Rounded","Hiragino Sans GB","PingFang SC","Microsoft YaHei",sans-serif;font-synthesis:none;-webkit-font-smoothing:antialiased}
+*{box-sizing:border-box}html,body{margin:0;min-width:280px;min-height:100%;background:var(--ground)}
+body{background:radial-gradient(ellipse at 39% 20%,#f3f5ed 0,#e9eee6 48%,#e0e7df 100%);color:var(--ink)}
+button{font:inherit;-webkit-tap-highlight-color:transparent}button,canvas{outline:none}button:focus-visible,canvas:focus-visible{outline:2px solid #6f8d76;outline-offset:5px}
+.app{min-height:100svh;height:100dvh;min-height:560px;display:grid;grid-template-rows:auto minmax(0,1fr) auto auto;justify-items:center;padding:max(36px,var(--safe-top)) max(20px,var(--safe-right)) max(25px,var(--safe-bottom)) max(20px,var(--safe-left));gap:0;overflow:hidden}
+.brand{display:flex;align-items:center;gap:11px;align-self:start;user-select:none}.brand svg{width:33px;height:30px}.brand h1{font-size:24px;font-weight:550;letter-spacing:.16em;margin:0;line-height:1.6}
+.stage{position:relative;display:flex;justify-content:center;align-items:center;width:100%;min-height:0;align-self:stretch}
+.board-wrap{position:relative;width:min(100%,660px,calc(100dvh - 205px));aspect-ratio:1;flex:none}
+canvas{display:block;width:100%;height:100%;touch-action:none;user-select:none;cursor:grab;border-radius:50%;-webkit-tap-highlight-color:transparent}
+canvas.interacting{cursor:grabbing}.is-paused canvas{cursor:default}
+.controls{display:flex;align-items:center;gap:12px;z-index:1}.control{border:1px solid rgba(111,133,115,.17);background:rgba(248,250,243,.66);color:#536657;height:46px;padding:0 18px;display:flex;align-items:center;justify-content:center;gap:8px;border-radius:24px;cursor:pointer;font-size:13px;letter-spacing:.02em;transition:background .18s,box-shadow .18s,transform .18s;box-shadow:0 2px 3px rgba(66,83,62,.02)}
+.control svg{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;flex:none}.control.main{background:#dbe5d7;color:#465e4c;border-color:#c8d5c5;padding:0 24px;box-shadow:0 2px 5px #667e6809}
+.control:active{transform:translateY(1px)}.control[aria-pressed=true]:not(#pause){background:#d9e4d7;border-color:#9eb59e}
+.control:disabled{opacity:.48;cursor:default;transform:none;box-shadow:none}
+@media(hover:hover){.control:hover{background:#f8faf3;box-shadow:0 3px 10px #6478610c}.control.main:hover{background:#d1dfcd}}
+.sound-wave,.play-symbol{display:none}#sound[aria-pressed=true] .sound-wave{display:block}#sound[aria-pressed=true] .sound-off{display:none}.is-paused .pause-symbol{display:none}.is-paused .play-symbol{display:block}
+.hint{margin:20px 0 0;font-size:12px;letter-spacing:.08em;line-height:24px;color:var(--muted);transition:opacity .8s;user-select:none}.hint.used{opacity:0}
+.pause-badge{position:absolute;bottom:0;left:50%;transform:translateX(-50%);padding:6px 14px;background:#fcfcf3e8;color:#697969;border:1px solid #d8dfd2;border-radius:20px;font-size:11px;letter-spacing:.12em;pointer-events:none;opacity:0;transition:opacity .18s}.is-paused .pause-badge{opacity:1}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+#status.visible{position:fixed;bottom:8px;left:15px;right:15px;width:auto;height:auto;clip:auto;white-space:normal;text-align:center;font-size:12px;background:var(--white);padding:10px;border-radius:12px}
+#loading{position:absolute;left:0;right:0;top:48%;text-align:center;color:#6a7c6d;font-size:13px}noscript{display:block;text-align:center;padding:30px}
+@media(max-width:600px){.app{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:max(30px,var(--safe-top)) max(8px,var(--safe-right)) max(30px,var(--safe-bottom)) max(8px,var(--safe-left));min-height:480px}.brand{align-self:center;margin-bottom:clamp(22px,5dvh,44px)}.brand h1{font-size:23px}.stage{flex:none;align-self:auto}.board-wrap{width:min(100%,570px,calc(100dvh - 210px - max(30px,var(--safe-top)) - max(30px,var(--safe-bottom))))}.controls{gap:8px;margin-top:24px}.control{padding:0 13px;height:46px;font-size:12px;gap:6px}.control.main{padding:0 19px}.hint{margin-top:20px;font-size:11px}.brand svg{width:31px}}
+@media(orientation:landscape) and (max-height:570px){.app{display:grid;grid-template-columns:112px minmax(0,1fr) 120px;grid-template-rows:1fr auto;padding:max(10px,var(--safe-top)) max(14px,var(--safe-right)) max(10px,var(--safe-bottom)) max(14px,var(--safe-left));min-height:280px;gap:0 6px}.brand{align-self:center;justify-self:center;flex-direction:column;gap:10px;margin:0}.brand h1{font-size:18px;letter-spacing:.1em;white-space:nowrap}.stage{grid-column:2;grid-row:1/3}.board-wrap{width:min(100%,calc(100dvh - max(10px,var(--safe-top)) - max(10px,var(--safe-bottom))))}.controls{grid-column:3;grid-row:1;align-self:center;flex-direction:column;gap:10px;margin:0}.control,.control.main{width:120px;padding:0 8px;font-size:12px}.hint{grid-column:1;grid-row:2;text-align:center;max-width:112px;margin:0 0 22px;line-height:1.8;font-size:10px}}
+@media(orientation:landscape) and (max-height:570px) and (max-width:650px){.app{grid-template-columns:90px minmax(0,1fr) 108px}.brand h1{font-size:16px}.control,.control.main{width:108px}.hint{max-width:90px}}
+@media(max-width:340px){.control{padding:0 10px;gap:4px}.control.main{padding:0 12px}.controls{gap:6px}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important}}
+
+</style>
+</head>
+<body>
+<main class="app">
+  <header class="brand"><svg viewBox="0 0 37 34" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="#a9bec6"/><circle cx="26" cy="20" r="10" fill="#d8b59a"/><circle cx="12" cy="26" r="7" fill="#adc0aa"/><circle cx="9" cy="9" r="3" fill="#dce5e3" opacity=".6"/></svg><h1>咕噜珠珠</h1></header>
+  <section class="stage" aria-label="小珠子的浅盘">
+    <div class="board-wrap">
+      <canvas width="640" height="640" tabindex="0" aria-label="互动浅盘。拖动小球，或从空白处按住扫动。" aria-describedby="keyboard-help">你的浏览器暂不支持画布，请使用新版 Safari、Chrome、Edge 或 Firefox。</canvas>
+      <span class="pause-badge" aria-hidden="true">已暂停</span>
+      <span id="loading">小珠子正在就位…</span>
+    </div>
+  </section>
+  <nav class="controls" aria-label="浅盘控制">
+    <button class="control" id="sound" type="button" aria-label="开启碰撞声音" aria-pressed="false"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M9 4 5 7H2v6h3l4 3Z"/><path class="sound-off" d="m13 7 5 6m0-6-5 6"/><path class="sound-wave" d="M12 7c2 1.5 2 4.5 0 6m3-9c4 3 4 9 0 12"/></svg><span>声音关</span></button>
+    <button class="control main" id="shake" type="button"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m4 4-2 3 3 1m11 8 2-3-3-1M3 7a7 7 0 0 1 12-3M17 13A7 7 0 0 1 5 16"/><circle cx="10" cy="10" r="2.4"/></svg><span>轻轻晃一下</span></button>
+    <button class="control" id="pause" type="button" aria-label="暂停拨动" aria-pressed="false"><svg viewBox="0 0 20 20" aria-hidden="true"><g class="pause-symbol"><path d="M7 5v10M13 5v10" stroke-width="2"/></g><path class="play-symbol" d="m7 4 9 6-9 6Z"/></svg><span>暂停</span></button>
+  </nav>
+  <p class="hint" id="hint">拖一颗，或者从空处拨一拨。</p>
+  <p id="keyboard-help" class="sr-only">键盘操作：Tab 进入浅盘，方向键移动操作点，空格开启或松开推拨，Escape 结束操作。Tab 可前往声音、轻轻晃一下和暂停按钮。</p>
+  <p id="status" class="sr-only" role="status" aria-live="polite"></p>
+</main>
+<noscript>请开启浏览器 JavaScript，即可离线拨动小珠子。</noscript>
+<script>
+/* Pure, deterministic fixed-step circle dynamics. No DOM and no dependencies. */
+(function (root) {
+  'use strict';
+  const SIZE = 640, CENTER = 320, BOUNDARY = 263, STEP = 1 / 120;
+  const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
+  function limit(v, max) {
+    const n = Math.hypot(v.x, v.y);
+    if (n > max) { v.x *= max / n; v.y *= max / n; }
+    return v;
+  }
+  function rng(seed) { return () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }; }
+  function roll(ball, dx, dy) {
+    const length = Math.hypot(dx, dy);
+    if (length < 0.0001) return;
+    const half = length / ball.r * 0.5, s = Math.sin(half) / length;
+    const ax = -dy * s, ay = dx * s, aw = Math.cos(half), q = ball.q;
+    const next = [aw*q[0]+ax*q[3]+ay*q[2], aw*q[1]-ax*q[2]+ay*q[3], aw*q[2]+ax*q[1]-ay*q[0], aw*q[3]-ax*q[0]-ay*q[1]];
+    const norm = Math.hypot(...next);
+    ball.q = next.map(n => n / norm);
+  }
+  class World {
+    constructor(options = {}) {
+      this.reduced = !!options.reduced;
+      this.balls = []; this.gesture = null; this.time = 0;
+      this.contacts = new Set(); this.cooldowns = new Map(); this.events = [];
+      this.shakeAt = -10; this.shakeCount = 0;
+      const random = rng(82041);
+      // A quiet open patch at the upper right; small clusters invite the first push.
+      const points = [[-150,-146],[-99,-168],[-35,-140],[-184,-77],[-116,-102],[-48,-75],
+        [14,-53],[98,-113],[-198,-9],[-141,-16],[-75,4],[-17,15],[78,-44],[143,-15],
+        [196,52],[-181,56],[-109,50],[-57,91],[28,80],[98,63],[152,108],
+        [-130,115],[-76,151],[-11,162],[54,136],[92,192],[-28,213],[34,211]];
+      points.forEach(([x,y], i) => {
+        const r = 26 + random() * 2.2;
+        this.balls.push({ id:i, x:CENTER+x+(random()-.5)*20, y:CENTER+y+(random()-.5)*20,
+          vx:0, vy:0, r, invMass:(27/r)**2, color:[2,0,3,1,4,0,2,4,3,1,0,4,1,2,0,4,2,3,1,0,3,1,4,0,2,3,2,4][i],
+          q:[0,Math.sin(i*.7),0,Math.cos(i*.7)], asleep:true, quiet:1,
+          hitTime:-10, hitStrength:0, hitAngle:0 });
+      });
+      this.relax(28);
+    }
+    hit(x, y, padding = 0) {
+      let choice = null, best = Infinity;
+      for (const b of this.balls) {
+        const d = Math.hypot(x-b.x,y-b.y);
+        if (d <= b.r+padding && d < best) { best = d; choice = b; }
+      }
+      return choice;
+    }
+    begin(x,y,padding=0,forceSweep=false) {
+      if (this.gesture || !Number.isFinite(x+y) || Math.hypot(x-CENTER,y-CENTER)>BOUNDARY+10) return null;
+      const b = forceSweep?null:this.hit(x,y,padding);
+      this.gesture = {mode:b?'drag':'sweep', ballId:b?.id ?? null, x,y, targetX:x,targetY:y,
+        offsetX:b?b.x-x:0, offsetY:b?b.y-y:0, path:[], flow:0, radius:22, motionX:0, motionY:0};
+      if (b) this.wake(b);
+      return this.gesture.mode;
+    }
+    move(x,y) {
+      if (!this.gesture || !Number.isFinite(x+y)) return;
+      // Keep an out-of-canvas captured pointer bounded without releasing its mode.
+      const v=limit({x:x-CENTER,y:y-CENTER},BOUNDARY+55);
+      const g=this.gesture, point={x:CENTER+v.x,y:CENTER+v.y};
+      g.targetX=point.x;g.targetY=point.y;
+      const last=g.path.at(-1)||g;
+      if(Math.hypot(point.x-last.x,point.y-last.y)<.45)return;
+      g.path.push(point);
+      if(g.mode==='drag')this.wake(this.balls[g.ballId]);
+      // Retain corners, but bound the queued path to about 80 ms of travel.
+      let length=0;
+      for(let i=g.path.length-1;i>0;i--){
+        length+=Math.hypot(g.path[i].x-g.path[i-1].x,g.path[i].y-g.path[i-1].y);
+        if(length>100){g.path.splice(0,i);break;}
+      }
+      if(g.path.length>12)g.path.splice(0,g.path.length-12);
+    }
+    end(cancel=false, velocity={x:0,y:0}) {
+      const g=this.gesture;
+      if (g?.mode==='drag') {
+        const b=this.balls[g.ballId];
+        const v=limit({x:Number.isFinite(velocity.x)?velocity.x:0,y:Number.isFinite(velocity.y)?velocity.y:0},this.reduced?85:380);
+        const scale=this.reduced?.25:.48;
+        v.x*=scale;v.y*=scale;
+        // A pinned bead cannot gain energy from an outward finger movement.
+        const dx=b.x-CENTER,dy=b.y-CENTER,d=Math.hypot(dx,dy);
+        if(d+b.r>BOUNDARY-1.5){
+          const nx=dx/d,ny=dy/d,outward=Math.max(0,v.x*nx+v.y*ny);
+          v.x-=nx*outward;v.y-=ny*outward;
+        }
+        const speed=Math.hypot(v.x,v.y);
+        const effective=speed>0?Math.max(0,(g.motionX*v.x+g.motionY*v.y)/speed)*.9:0;
+        // Use solved velocities, not constraint-correction distances or pointer jumps.
+        limit(v,effective<2?0:effective);
+        b.vx=cancel?0:v.x;b.vy=cancel?0:v.y;
+        this.wake(b);
+      }
+      this.gesture=null;
+    }
+    wake(b) { b.asleep=false; b.quiet=0; }
+    shake() {
+      if (this.time-this.shakeAt<0.65) return false;
+      this.shakeAt=this.time; this.shakeCount++;
+      const angle=this.shakeCount*2.399, strength=this.reduced?40:96;
+      this.balls.forEach((b,i)=>{
+        const dx=b.x-CENTER,dy=b.y-CENTER,d=Math.hypot(dx,dy),nx=dx/Math.max(d,1),ny=dy/Math.max(d,1);
+        const twist=(this.shakeCount%2?1:-1)*strength*.42;
+        const a=angle+Math.sin(i*2.7)*.3;
+        const impulse={x:Math.cos(a)*strength-dy/BOUNDARY*twist,y:Math.sin(a)*strength+dx/BOUNDARY*twist};
+        // At the rim a small rock rolls back into the well, rather than packing it.
+        const outward=Math.max(0,impulse.x*nx+impulse.y*ny),edge=clamp((d-165)/65,0,1);
+        impulse.x-=nx*outward*edge*1.55;impulse.y-=ny*outward*edge*1.55;
+        const v=limit({x:b.vx*.55+impulse.x,y:b.vy*.55+impulse.y},this.reduced?65:155);
+        b.vx=v.x;b.vy=v.y;this.wake(b);
+      });
+      return true;
+    }
+    setReduced(value) {
+      this.reduced=!!value;
+      if (value) for (const b of this.balls) { const v=limit({x:b.vx,y:b.vy},140);b.vx=v.x;b.vy=v.y; }
+    }
+    boundary(b, impulses=true, next=null) {
+      const dx=b.x-CENTER,dy=b.y-CENTER,d=Math.hypot(dx,dy),max=BOUNDARY-b.r;
+      if (d<=max) return;
+      const nx=dx/d,ny=dy/d;
+      b.x=CENTER+nx*max;b.y=CENTER+ny*max;
+      if (!impulses) return;
+      const impact=b.vx*nx+b.vy*ny;
+      if (impact>0) {
+        const e=impact>24?(this.reduced?.04:.23):0;
+        b.vx-=(1+e)*impact*nx;b.vy-=(1+e)*impact*ny;
+        this.contact('wall-'+b.id,impact,b,next,null,nx,ny);
+      }
+    }
+    contact(key,impact,b,next,other=null,nx=1,ny=0) {
+      if (next) next.add(key);
+      if (impact>20 && !this.contacts.has(key) && this.time-(this.cooldowns.get(key)??-10)>.13) {
+        b.hitTime=this.time;b.hitStrength=clamp(impact/300,0,1);b.hitAngle=Math.atan2(ny,nx);
+        if(other){other.hitTime=this.time;other.hitStrength=b.hitStrength;other.hitAngle=b.hitAngle;}
+        if(impact>38)this.events.push({strength:Math.min(impact,360),color:b.color,x:b.x,radius:b.r,kind:other?'bead':'rim'});
+        this.cooldowns.set(key,this.time);
+      }
+    }
+    solve(impulses,next,iterations=8) {
+      for(let pass=0;pass<iterations;pass++) {
+        for(let i=0;i<this.balls.length;i++) {
+          const a=this.balls[i];
+          for(let j=i+1;j<this.balls.length;j++) {
+            const b=this.balls[j],dx=b.x-a.x,dy=b.y-a.y,sum=a.r+b.r,d2=dx*dx+dy*dy;
+            if(d2>(sum+.08)**2) continue;
+            const d=Math.sqrt(d2),nx=d>.0001?dx/d:1,ny=d>.0001?dy/d:0,key=i+'-'+j;
+            if(next) next.add(key);
+            const depth=sum-d, mass=a.invMass+b.invMass;
+            if(depth>.012) {
+              const correction=(depth-.012)*.88/mass;
+              a.x-=nx*correction*a.invMass;a.y-=ny*correction*a.invMass;
+              b.x+=nx*correction*b.invMass;b.y+=ny*correction*b.invMass;
+            }
+            if(impulses) {
+              const rel=(b.vx-a.vx)*nx+(b.vy-a.vy)*ny;
+              if(rel<0) {
+                const impact=-rel,e=impact>24?(this.reduced?.03:.26):0;
+                const impulse=-(1+e)*rel/mass;
+                a.vx-=impulse*nx*a.invMass;a.vy-=impulse*ny*a.invMass;
+                b.vx+=impulse*nx*b.invMass;b.vy+=impulse*ny*b.invMass;
+                if(impact>1.8) { if(a.asleep)this.wake(a);if(b.asleep)this.wake(b); }
+                this.contact(key,impact,a,next,b,nx,ny);
+              }
+            }
+          }
+        }
+        for(const b of this.balls) this.boundary(b,impulses,next);
+      }
+    }
+    relax(iterations=20) { this.solve(false,null,iterations); }
+    step(dt=STEP) {
+      dt=clamp(dt,0,STEP);this.time+=dt;this.events=[];
+      const g=this.gesture;
+      if(g) {
+        const beforeX=g.x,beforeY=g.y;
+        let budget=1300*dt;
+        while(g.path.length&&budget>0){
+          const p=g.path[0],dx=p.x-g.x,dy=p.y-g.y,d=Math.hypot(dx,dy);
+          if(d<=budget){g.x=p.x;g.y=p.y;budget-=d;g.path.shift();}
+          else{g.x+=dx/d*budget;g.y+=dy/d*budget;budget=0;}
+        }
+        const delta={x:g.x-beforeX,y:g.y-beforeY};
+        if(g.mode==='drag') {
+          const b=this.balls[g.ballId];
+          if(Math.hypot(delta.x,delta.y)>.001)this.wake(b);
+          const target=limit({x:g.x+g.offsetX-CENTER,y:g.y+g.offsetY-CENTER},BOUNDARY-b.r);
+          if(!b.asleep){
+            const force=limit({x:(CENTER+target.x-b.x)*400-b.vx*34,y:(CENTER+target.y-b.y)*400-b.vy*34},6500);
+            b.vx+=force.x*dt;b.vy+=force.y*dt;
+          }
+        } else if(Math.hypot(delta.x,delta.y)>.025) {
+          const v=limit({x:delta.x/dt,y:delta.y/dt},460),speed=Math.hypot(v.x,v.y);
+          g.flow+=(speed-g.flow)*(1-Math.exp(-24*dt));g.radius=22+18*clamp(g.flow/400,0,1);
+          for(const b of this.balls) {
+            const dx=b.x-g.x,dy=b.y-g.y,d=Math.hypot(dx,dy),reach=b.r+g.radius;
+            if(d<reach) {
+              const weight=1-d/reach,blend=1-Math.exp(-weight*26*dt);
+              const side=(dx*(-v.y)+dy*v.x)/Math.max(speed*reach,1);
+              b.vx+=(v.x*.94-v.y*side*.42-b.vx)*blend;
+              b.vy+=(v.y*.94+v.x*side*.42-b.vy)*blend;
+              this.wake(b);
+            }
+          }
+        }else{g.flow*=Math.exp(-20*dt);g.radius=22+18*clamp(g.flow/400,0,1);}
+      }
+      const old=this.balls.map(b=>[b.x,b.y]);
+      for(const b of this.balls) {
+        if(b.asleep) continue;
+        const speed=Math.hypot(b.vx,b.vy),slow=1-clamp(speed/45,0,1);
+        const friction=this.reduced?74:18+12*slow;
+        const damping=Math.max(0,speed-friction*dt)/Math.max(speed,.0001)*Math.exp(-(this.reduced?1.8:.4+.5*slow)*dt);
+        b.vx*=damping;b.vy*=damping;
+        const v=limit({x:b.vx,y:b.vy},620);b.vx=v.x;b.vy=v.y;
+        b.x+=b.vx*dt;b.y+=b.vy*dt;
+      }
+      const next=new Set();this.solve(true,next);this.contacts=next;
+      for(let i=0;i<this.balls.length;i++) {
+        const b=this.balls[i],bounded=limit({x:b.vx,y:b.vy},620);b.vx=bounded.x;b.vy=bounded.y;
+        roll(b,b.x-old[i][0],b.y-old[i][1]);
+        if(g?.ballId===b.id){
+          const blend=1-Math.exp(-dt/.04);
+          g.motionX+=(b.vx-g.motionX)*blend;g.motionY+=(b.vy-g.motionY)*blend;
+        }
+        const drift=Math.hypot(b.x-old[i][0],b.y-old[i][1]);
+        if(Math.hypot(b.vx,b.vy)<2 && drift<.025) {
+          b.quiet+=dt;
+          if(b.quiet>.28) { b.vx=0;b.vy=0;b.asleep=true; }
+        } else b.quiet=0;
+      }
+      return this.events;
+    }
+    get active() { return !!(this.gesture?.path.length || this.gesture?.flow>.3) || this.balls.some(b=>!b.asleep); }
+    snapshot() { return {time:this.time,gesture:this.gesture?{...this.gesture,path:this.gesture.path.map(p=>({...p}))}:null,balls:this.balls.map(b=>({...b,q:[...b.q]}))}; }
+  }
+  const api={World,SIZE,CENTER,BOUNDARY,STEP,limit,clamp};
+  if(typeof module!=='undefined'&&module.exports) module.exports=api;
+  else root.GuluPhysics=api;
+})(typeof globalThis!=='undefined'?globalThis:this);
+
+</script>
+<script>
+(function(root){
+  'use strict';
+  const palette=[['#f3e9cb','#d1bd94'],['#e9bf94','#be8a68'],['#e6b6b0','#ba8581'],['#a9c3d2','#6f96ac'],['#b8cdc0','#829e8e']];
+  function surface(size) { const c=document.createElement('canvas');c.width=c.height=size;return c; }
+  function circle(c,x,y,r,fill) { c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.fillStyle=fill;c.fill(); }
+  function rgb(hex){return [1,3,5].map(i=>parseInt(hex.slice(i,i+2),16));}
+  function rotated(p,q){
+    const [x,y,z]=p,[qx,qy,qz,qw]=q;
+    const tx=2*(qy*z-qz*y),ty=2*(qz*x-qx*z),tz=2*(qx*y-qy*x);
+    return [x+qw*tx+qy*tz-qz*ty,y+qw*ty+qz*tx-qx*tz,z+qw*tz+qx*ty-qy*tx];
+  }
+  class Renderer {
+    constructor(canvas) {
+      this.canvas=canvas;this.ctx=canvas.getContext('2d',{alpha:true});
+      this.ratio=1;this.sprites=palette.map((p)=>this.makeBall(p));
+      this.shade=this.makeShade();this.tray=this.makeTray();
+      this.flecks=Array.from({length:37},(_,i)=>{
+        const z=1-2*(i+.5)/37,angle=i*2.399963,rad=Math.sqrt(1-z*z);
+        return [Math.cos(angle)*rad,Math.sin(angle)*rad,z];
+      });
+      this.ribbons=Array.from({length:7},(_,variant)=>Array.from({length:2},(_,band)=>
+        Array.from({length:65},(_,i)=>{
+          const t=i/64*Math.PI*2,z=(band?-.24:.28)+.11*Math.sin(t*2+variant)+.045*Math.sin(t*5+variant*.7);
+          const radius=Math.sqrt(1-z*z);
+          return [Math.cos(t)*radius,Math.sin(t)*radius,z];
+        })));
+      this.resize();
+    }
+    resize() {
+      const rect=this.canvas.getBoundingClientRect(),dpr=Math.min(window.devicePixelRatio||1,2);
+      const size=Math.max(1,Math.round(rect.width*dpr));
+      if(this.canvas.width!==size) {this.canvas.width=this.canvas.height=size;}
+      this.ratio=size/640;
+    }
+    makeShade() {
+      const c=surface(180),x=c.getContext('2d');
+      const g=x.createRadialGradient(90,92,15,90,92,82);
+      g.addColorStop(0,'rgba(52,61,52,.3)');g.addColorStop(.48,'rgba(53,61,54,.13)');g.addColorStop(1,'rgba(53,61,54,0)');
+      circle(x,90,90,86,g);return c;
+    }
+    makeBall(colors) {
+      const c=surface(180),x=c.getContext('2d'),pixels=x.createImageData(180,180),base=rgb(colors[0]);
+      // A cached hemisphere: broad rough reflection and one consistent area light.
+      // Unlike a radial gradient, every point is shaded from its surface normal.
+      for(let y=4;y<176;y++)for(let px=4;px<176;px++){
+        const nx=(px+.5-90)/85,ny=(y+.5-90)/85,d=nx*nx+ny*ny;
+        if(d>1)continue;
+        const nz=Math.sqrt(1-d),diffuse=Math.max(0,-.43*nx-.55*ny+.716*nz);
+        const half=Math.max(0,-.235*nx-.30*ny+.925*nz);
+        const reflection=Math.pow(half,18)*.12+Math.pow(half,70)*.025;
+        const shade=.69+.31*diffuse,grain=(Math.sin(px*127.1+y*311.7)*43758.5453%1)*1.1;
+        const i=(y*180+px)*4;
+        for(let channel=0;channel<3;channel++)pixels.data[i+channel]=Math.min(255,base[channel]*shade+[255,253,243][channel]*reflection+grain);
+        pixels.data[i+3]=Math.min(255,(1-Math.sqrt(d))*85*255);
+      }
+      x.putImageData(pixels,0,0);
+      return c;
+    }
+    makeTray() {
+      const c=surface(1280),x=c.getContext('2d');x.scale(2,2);
+      // Broad grounded shadow, glazed outer wall, rounded lip, then the recessed well.
+      let g=x.createRadialGradient(327,340,245,327,340,306);
+      g.addColorStop(0,'rgba(56,69,60,.15)');g.addColorStop(.7,'rgba(56,69,60,.08)');g.addColorStop(1,'rgba(56,69,60,0)');
+      circle(x,327,340,306,g);
+      g=x.createLinearGradient(130,60,500,590);g.addColorStop(0,'#fffffc');g.addColorStop(.55,'#eeeee6');g.addColorStop(1,'#b8bcb1');
+      circle(x,320,325,286,g);
+      g=x.createLinearGradient(120,50,490,570);g.addColorStop(0,'#fffffd');g.addColorStop(.5,'#f7f6ed');g.addColorStop(1,'#e4e5db');
+      circle(x,320,318,285,g);
+      x.strokeStyle='rgba(255,255,255,.9)';x.lineWidth=1.6;x.beginPath();x.arc(320,318,283,Math.PI*.96,Math.PI*1.91);x.stroke();
+      g=x.createLinearGradient(150,80,460,560);g.addColorStop(0,'#c6cbbf');g.addColorStop(.36,'#e7e9de');g.addColorStop(1,'#fffef7');
+      circle(x,320,320,267,g);
+      g=x.createRadialGradient(352,367,80,316,305,266);g.addColorStop(0,'#f4f3e9');g.addColorStop(.78,'#eeeee3');g.addColorStop(.94,'#e4e7da');g.addColorStop(1,'#cdd3c4');
+      circle(x,320,320,263,g);
+      x.save();x.beginPath();x.arc(320,320,261,0,Math.PI*2);x.clip();
+      let seed=879;
+      for(let i=0;i<6200;i++){
+        seed=(seed*1664525+1013904223)>>>0;const px=55+seed/4294967296*530;
+        seed=(seed*1664525+1013904223)>>>0;const py=55+seed/4294967296*530;
+        circle(x,px,py,i%3*.13+.17,i%2?'rgba(105,115,94,.035)':'rgba(255,255,255,.3)');
+      }
+      x.restore();return c;
+    }
+    ribbon(c,b,points,index){
+      c.beginPath();let open=false;
+      for(const point of points){
+        const p=rotated(point,b.q);
+        if(p[2]<.035){open=false;continue;}
+        const x=b.x+p[0]*b.r,y=b.y+p[1]*b.r;
+        if(open)c.lineTo(x,y);else{c.moveTo(x,y);open=true;}
+      }
+      c.lineCap='round';c.lineJoin='round';
+      c.strokeStyle=index?'rgba(255,253,239,.10)':'rgba(255,253,239,.16)';c.lineWidth=index?b.r*.17:b.r*.23;c.stroke();
+      c.strokeStyle='rgba(255,254,246,.10)';c.lineWidth=b.r*.055;c.stroke();
+    }
+    draw(world,ui={}) {
+      const c=this.ctx;c.setTransform(this.ratio,0,0,this.ratio,0,0);c.clearRect(0,0,640,640);
+      c.drawImage(this.tray,0,0,640,640);
+      const g=world.gesture;
+      if(g?.mode==='sweep'||ui.keyboard) {
+        const p=g?.mode==='sweep'?g:ui.keyboard;
+        const reach=g?.mode==='sweep'?g.radius:25;
+        const pressing=g?.mode==='sweep';
+        const grad=c.createRadialGradient(p.x,p.y,2,p.x,p.y,reach);
+        grad.addColorStop(0,'rgba(113,135,117,.08)');grad.addColorStop(.7,'rgba(113,135,117,.045)');grad.addColorStop(1,'rgba(113,135,117,0)');
+        if(pressing)circle(c,p.x,p.y,reach,grad);
+        c.strokeStyle=pressing?'rgba(91,118,98,.4)':'rgba(104,128,110,.32)';c.lineWidth=1.2;c.beginPath();c.arc(p.x,p.y,reach*.43,0,Math.PI*2);c.stroke();
+        if(pressing)circle(c,p.x,p.y,3.4,'rgba(91,118,98,.42)');
+      }
+      // All contact shadows first so adjacent beads never paint shadows over each other.
+      for(const b of world.balls) c.drawImage(this.shade,b.x-b.r*1.34+2,b.y-b.r*1.08+6,b.r*2.68,b.r*2.45);
+      for(const b of world.balls) {
+        const r=b.r,selected=g?.ballId===b.id;
+        const age=world.time-b.hitTime,contact=!world.reduced&&age>=0&&age<.18?Math.sin(Math.PI*age/.18)*b.hitStrength:0;
+        c.save();
+        if(contact>0){
+          c.translate(b.x,b.y);c.rotate(b.hitAngle);c.scale(1-contact*.018,1+contact*.012);c.rotate(-b.hitAngle);c.translate(-b.x,-b.y);
+        }
+        c.drawImage(this.sprites[b.color],b.x-r*180/170,b.y-r*180/170,r*360/170,r*360/170);
+        c.save();c.beginPath();c.arc(b.x,b.y,r-.4,0,Math.PI*2);c.clip();
+        // Broad milk-like ribbons remain legible on a small screen as they roll.
+        this.ribbons[b.id%this.ribbons.length].forEach((points,i)=>this.ribbon(c,b,points,i));
+        // Project rotating marks onto a sphere; lighting stays fixed at the upper left.
+        for(let i=0;i<this.flecks.length;i++) {
+          const p=rotated(this.flecks[i],b.q);
+          if(p[2]<.06)continue;
+          const px=b.x+p[0]*r,py=b.y+p[1]*r,patch=i%11===0;
+          c.fillStyle=patch?'rgba(255,253,237,.08)':'rgba(75,83,69,.10)';
+          c.beginPath();c.ellipse(px,py,(patch?4.7:.65)*r/27,Math.max(.16,(patch?3:.7)*p[2])*r/27,Math.atan2(p[1],p[0]),0,Math.PI*2);c.fill();
+        }
+        const light=c.createRadialGradient(b.x-r*.32,b.y-r*.4,0,b.x-r*.32,b.y-r*.4,r*.55);
+        light.addColorStop(0,'rgba(255,255,255,.08)');light.addColorStop(1,'rgba(255,255,255,0)');
+        circle(c,b.x-r*.32,b.y-r*.4,r*.55,light);
+        if(selected) {
+          c.strokeStyle='rgba(255,255,255,.75)';c.lineWidth=1.8;c.beginPath();c.arc(b.x,b.y,r-1.8,3.45,5.5);c.stroke();
+          c.strokeStyle='rgba(86,112,94,.24)';c.lineWidth=1.3;c.beginPath();c.arc(b.x,b.y,r-1,.25,2.6);c.stroke();
+        }
+        c.restore();c.restore();
+      }
+    }
+  }
+  root.GuluRenderer=Renderer;
+})(globalThis);
+
+</script>
+<script>
+(function(root){
+  'use strict';
+  class Sound {
+    constructor(){this.context=null;this.enabled=false;this.suspended=false;this.voices=new Set();this.last=-10;this.count=0;this.intent=0;this.activity=0;this.lastLevel=0;}
+    async enable(value) {
+      const request=++this.intent;clearTimeout(this.timer);
+      if(!value) {this.enabled=false;this.fade(0);this.scheduleSuspend();return false;}
+      try {
+        if(!this.context) {
+          const Audio=window.AudioContext||window.webkitAudioContext;
+          if(!Audio)throw new Error('Audio unavailable');
+          this.context=new Audio();
+          this.gain=this.context.createGain();this.gain.gain.value=0;
+          this.filter=this.context.createBiquadFilter();this.filter.type='lowpass';this.filter.frequency.value=1700;this.filter.Q.value=.45;
+          this.compressor=this.context.createDynamicsCompressor();
+          this.compressor.threshold.value=-20;this.compressor.ratio.value=8;this.compressor.attack.value=.004;this.compressor.release.value=.12;
+          this.gain.connect(this.filter);this.filter.connect(this.compressor);this.compressor.connect(this.context.destination);
+          // A short, softly filtered contact transient, shared by all voices.
+          this.contactBuffer=this.context.createBuffer(1,Math.ceil(this.context.sampleRate*.022),this.context.sampleRate);
+          const data=this.contactBuffer.getChannelData(0);let state=479,prior=0;
+          for(let i=0;i<data.length;i++){
+            state=(Math.imul(state,1664525)+1013904223)>>>0;
+            prior=prior*.6+(state/4294967296*2-1)*.4;
+            data[i]=prior*Math.sin(Math.PI*i/data.length)*Math.exp(-i/data.length*4);
+          }
+        }
+        await this.context.resume();
+        if(request!==this.intent){if(!this.enabled||this.suspended)this.scheduleSuspend();return this.enabled;}
+        this.enabled=true;this.activity=0;this.last=-10;this.fade(this.suspended?0:.42);if(this.suspended)this.pause(true);return true;
+      }catch(error){if(request===this.intent){this.enabled=false;this.fade(0);this.scheduleSuspend();}return this.enabled;}
+    }
+    fade(value) {
+      if(!this.context)return;
+      const t=this.context.currentTime;this.gain.gain.cancelScheduledValues(t);
+      this.gain.gain.setTargetAtTime(value,t,.022);
+    }
+    scheduleSuspend(){
+      clearTimeout(this.timer);
+      this.timer=setTimeout(()=>{if(!this.enabled||this.suspended)this.context?.suspend().catch(()=>{});},120);
+    }
+    async pause(value) {
+      this.suspended=value;
+      if(!this.context)return;
+      if(value||!this.enabled){this.fade(0);this.scheduleSuspend();}
+      else {
+        clearTimeout(this.timer);
+        try{await this.context.resume();this.fade((!this.suspended&&this.enabled)?0.42:0);if(this.suspended||!this.enabled)this.scheduleSuspend();}
+        catch{this.fade(0);this.scheduleSuspend();}
+      }
+    }
+    play(events) {
+      if(!this.enabled||this.suspended||!events.length||this.context?.state!=='running')return;
+      const t=this.context.currentTime;
+      const recent=this.activity*Math.exp(-(t-this.last)/.32);
+      if(t-this.last<.075+Math.min(.035,recent*.009)||this.voices.size>=3)return;
+      const e=events.reduce((a,b)=>a.strength>b.strength?a:b);
+      if(e.strength<38)return;
+      this.last=t;this.activity=recent+1;this.count++;
+      const oscillator=this.context.createOscillator(),body=this.context.createOscillator(),gain=this.context.createGain();
+      const bodyGain=this.context.createGain(),tap=this.context.createBufferSource(),tapGain=this.context.createGain();
+      const rim=e.kind==='rim',strength=Math.min(1,e.strength/360),tail=rim?.105:.125;
+      const freq=(rim?282:438)*(27/(e.radius||27))*(1+strength*.045);
+      // A dense flurry becomes softer, so it never asks the ear to keep up.
+      const volume=(.058+Math.sqrt(strength)*.055)/(1+recent*.23);this.lastLevel=volume;
+      oscillator.type='sine';oscillator.frequency.setValueAtTime(freq*1.035,t);oscillator.frequency.exponentialRampToValueAtTime(freq,t+.028);
+      body.type='sine';body.frequency.setValueAtTime(freq*(rim?.5:.59),t);bodyGain.gain.value=rim?.62:.36;
+      gain.gain.setValueAtTime(0,t);gain.gain.linearRampToValueAtTime(volume,t+.0035);gain.gain.exponentialRampToValueAtTime(.0001,t+tail);
+      oscillator.connect(gain);body.connect(bodyGain);bodyGain.connect(gain);
+      tap.buffer=this.contactBuffer;tapGain.gain.value=rim?.16:.26;tap.connect(tapGain);tapGain.connect(gain);
+      const pan=this.context.createStereoPanner?.();
+      if(pan){pan.pan.value=Math.max(-.35,Math.min(.35,(e.x-320)/320*.35));gain.connect(pan);pan.connect(this.gain);}
+      else gain.connect(this.gain);
+      this.voices.add(oscillator);
+      oscillator.onended=()=>{this.voices.delete(oscillator);for(const node of [oscillator,body,bodyGain,tap,tapGain,gain,pan])node?.disconnect();};
+      oscillator.start(t);body.start(t);tap.start(t);oscillator.stop(t+tail+.02);body.stop(t+tail+.02);
+    }
+  }
+  root.GuluSound=Sound;
+})(globalThis);
+
+</script>
+<script>
+(function(root){
+  'use strict';
+  class Input {
+    constructor(canvas,world,hooks) {
+      this.canvas=canvas;this.world=world;this.hooks=hooks;this.pointer=null;
+      this.samples=[];this.keys=new Set();this.keyboard={x:430,y:170};this.keyboardVisible=false;this.pushing=false;
+      canvas.addEventListener('pointerdown',e=>this.down(e));
+      canvas.addEventListener('pointermove',e=>this.move(e));
+      canvas.addEventListener('pointerup',e=>this.up(e,false));
+      canvas.addEventListener('pointercancel',e=>this.up(e,true));
+      canvas.addEventListener('lostpointercapture',e=>this.up(e,true));
+      canvas.addEventListener('contextmenu',e=>e.preventDefault());
+      canvas.addEventListener('keydown',e=>this.keydown(e));
+      canvas.addEventListener('keyup',e=>{this.keys.delete(e.key);});
+      canvas.addEventListener('blur',()=>{this.cancel();this.keyboardVisible=false;this.hooks.draw();});
+      canvas.addEventListener('focus',()=>{if(canvas.matches(':focus-visible')){this.keyboardVisible=true;this.hooks.draw();}});
+    }
+    point(e) { const r=this.canvas.getBoundingClientRect();return {x:(e.clientX-r.left)*640/r.width,y:(e.clientY-r.top)*640/r.height}; }
+    sample(p,time=performance.now()) {
+      const prev=this.samples[this.samples.length-1];
+      if(prev&&time<prev.t)return;
+      this.samples.push({...p,t:time});
+      // Keep one sample before the window, so sparse input can be interpolated.
+      while(this.samples.length>2&&this.samples[1].t<time-110)this.samples.shift();
+      if(this.samples.length>32)this.samples.splice(0,this.samples.length-32);
+    }
+    down(e) {
+      if(this.hooks.paused()||this.pointer!==null||e.button!==0)return;
+      if(this.pushing){this.cancel();}
+      const p=this.point(e),padding=e.pointerType==='mouse'?0:Math.min(14,6*640/this.canvas.getBoundingClientRect().width);
+      if(!this.world.begin(p.x,p.y,padding))return;
+      e.preventDefault();this.pointer=e.pointerId;this.samples=[];this.sample(p);
+      this.keyboardVisible=false;this.pushing=false;this.keys.clear();
+      this.canvas.classList.add('interacting');
+      try{this.canvas.setPointerCapture(e.pointerId);}catch{this.cancel();return;}
+      this.hooks.interact();this.hooks.start();
+    }
+    move(e) {
+      if(e.pointerId!==this.pointer)return;
+      e.preventDefault();
+      const path=e.getCoalescedEvents?.()||[];
+      for(const item of path.slice(-8)){const p=this.point(item);this.world.move(p.x,p.y);}
+      const p=this.point(e);this.world.move(p.x,p.y);this.sample(p);this.hooks.start();
+    }
+    up(e,cancel) {
+      if(e.pointerId!==this.pointer)return;
+      const p=this.point(e);this.sample(p);
+      let v={x:0,y:0};
+      if(!cancel&&this.samples.length>1) {
+        const last=this.samples.at(-1),first=this.samples[0],second=this.samples[1];
+        const start=Math.max(first.t,last.t-110),fraction=Math.min(1,(start-first.t)/Math.max(1,second.t-first.t));
+        const x=first.x+(second.x-first.x)*fraction,y=first.y+(second.y-first.y)*fraction,dt=(last.t-start)/1000;
+        if(dt>.006) v=GuluPhysics.limit({x:(last.x-x)/dt,y:(last.y-y)/dt},450);
+      }
+      this.finish(cancel,v);
+    }
+    finish(cancel,v) {
+      const id=this.pointer;this.pointer=null;this.samples=[];
+      this.world.end(cancel,v);this.canvas.classList.remove('interacting');
+      if(id!==null&&this.canvas.hasPointerCapture(id)){try{this.canvas.releasePointerCapture(id);}catch{}}
+      this.hooks.start();
+    }
+    cancel() {
+      this.keys.clear();this.pushing=false;
+      if(this.pointer!==null||this.world.gesture)this.finish(true,{x:0,y:0});
+    }
+    keydown(e) {
+      if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown',' ','Escape'].includes(e.key))return;
+      e.preventDefault();if(this.hooks.paused()||this.pointer!==null)return;
+      this.keyboardVisible=true;
+      if(e.key==='Escape'){this.cancel();this.hooks.draw();return;}
+      if(e.key===' '&&!e.repeat){
+        this.pushing=!this.pushing;
+        if(this.pushing)this.world.begin(this.keyboard.x,this.keyboard.y,0,true);else this.world.end(true);
+        this.hooks.announce(this.pushing?'键盘推拨已开启，方向键拨动，空格松开。':'键盘推拨已松开。');
+      }else if(e.key!==' ') this.keys.add(e.key);
+      this.hooks.interact();this.hooks.start();
+    }
+    update(dt) {
+      if(!this.keys.size)return;
+      const x=(this.keys.has('ArrowRight')?1:0)-(this.keys.has('ArrowLeft')?1:0),y=(this.keys.has('ArrowDown')?1:0)-(this.keys.has('ArrowUp')?1:0);
+      const n=Math.hypot(x,y)||1;
+      const v=GuluPhysics.limit({x:this.keyboard.x-320+x/n*260*dt,y:this.keyboard.y-320+y/n*260*dt},244);
+      this.keyboard.x=320+v.x;this.keyboard.y=320+v.y;
+      if(this.pushing)this.world.move(this.keyboard.x,this.keyboard.y);
+    }
+  }
+  root.GuluInput=Input;
+})(globalThis);
+
+</script>
+<script>
+(function(){
+  'use strict';
+  const canvas=document.querySelector('canvas'),pauseButton=document.querySelector('#pause'),soundButton=document.querySelector('#sound');
+  const media=matchMedia('(prefers-reduced-motion: reduce)'),world=new GuluPhysics.World({reduced:media.matches});
+  const renderer=new GuluRenderer(canvas),sound=new GuluSound(),hint=document.querySelector('#hint'),status=document.querySelector('#status');
+  let paused=false,hidden=document.hidden,blurred=!document.hasFocus(),raf=0,last=0,accumulator=0,used=false,frames=0,totalMs=0,maxMs=0,shakeAnimation=null,hintMode='';
+  const input=new GuluInput(canvas,world,{paused:()=>paused||hidden,draw,start,interact,announce});
+  function announce(text){status.textContent=text;}
+  function interact(){used=true;}
+  function draw(){
+    renderer.draw(world,{keyboard:input?.keyboardVisible?input.keyboard:null});
+    const mode=input.keyboardVisible?(input.pushing?'pushing':'keyboard'):(used?'used':'initial');
+    if(mode!==hintMode){
+      hintMode=mode;hint.classList.toggle('used',mode==='used');
+      hint.textContent=mode==='pushing'?'正在拨动 · 方向键移动，空格松开。':mode==='keyboard'?'方向键移动，空格开始拨动。':'拖一颗，或者从空处拨一拨。';
+    }
+  }
+  function start(){if(!raf&&!paused&&!hidden&&!blurred)raf=requestAnimationFrame(frame);else if(paused)draw();}
+  function frame(now){
+    raf=0;if(paused||hidden||blurred){last=0;accumulator=0;return;}
+    const begin=performance.now(),elapsed=last?Math.min((now-last)/1000,.05):0;last=now;accumulator+=elapsed;
+    let loops=0;
+    while(accumulator>=GuluPhysics.STEP&&loops<6){input.update(GuluPhysics.STEP);sound.play(world.step());accumulator-=GuluPhysics.STEP;loops++;}
+    draw();const cost=performance.now()-begin;frames++;totalMs+=cost;maxMs=Math.max(maxMs,cost);
+    if(world.active||input.keys.size)start();else {last=0;accumulator=0;}
+  }
+  function suspend(){input.cancel();cancelAnimationFrame(raf);raf=0;last=0;accumulator=0;if(shakeAnimation?.playState==='running')shakeAnimation.pause();sound.pause(true);draw();}
+  function resume(){last=0;accumulator=0;sound.pause(paused||hidden||blurred);if(!paused&&!hidden&&!blurred&&shakeAnimation?.playState==='paused')shakeAnimation.play();start();draw();}
+  pauseButton.addEventListener('click',()=>{
+    paused=!paused;document.body.classList.toggle('is-paused',paused);pauseButton.setAttribute('aria-pressed',String(paused));
+    document.querySelector('#shake').disabled=paused;
+    pauseButton.querySelector('span').textContent=paused?'继续':'暂停';pauseButton.setAttribute('aria-label',paused?'继续拨动':'暂停拨动');
+    if(paused)suspend();else resume();announce(paused?'已暂停，小球停在原处。':'已继续。');
+  });
+  let audioBusy=false;
+  soundButton.addEventListener('click',async()=>{
+    if(audioBusy)return;audioBusy=true;const wanted=!sound.enabled;const enabled=await sound.enable(wanted);audioBusy=false;
+    soundButton.setAttribute('aria-pressed',String(enabled));soundButton.querySelector('span').textContent=enabled?'声音开':'声音关';
+    soundButton.setAttribute('aria-label',enabled?'关闭碰撞声音':'开启碰撞声音');
+    announce(enabled?'碰撞声音已开启。':'碰撞声音已关闭。');
+    if(wanted&&!enabled){status.classList.add('visible');announce('声音暂时未能开启，可以再试一次，或继续安静地拨动。');}
+    else status.classList.remove('visible');
+  });
+  document.querySelector('#shake').addEventListener('click',()=>{
+    if(paused){announce('先点继续，再轻轻晃动。');return;}
+    input.cancel();if(world.shake()){
+      interact();start();announce('轻轻晃了一下。');
+      if(!world.reduced){
+        shakeAnimation?.cancel();
+        shakeAnimation=document.querySelector('.board-wrap').animate([
+          {transform:'translate(0, 0)'},{transform:'translate(2px, 1px)'},
+          {transform:'translate(-2px, -.8px)'},{transform:'translate(.8px, .3px)'},{transform:'translate(0, 0)'}
+        ],{duration:420,easing:'ease-in-out'});
+      }
+    }
+  });
+  const resize=()=>{input.cancel();shakeAnimation?.cancel();last=0;accumulator=0;renderer.resize();draw();start();};
+  new ResizeObserver(resize).observe(canvas);
+  window.addEventListener('orientationchange',resize);
+  window.addEventListener('blur',()=>{blurred=true;suspend();});
+  window.addEventListener('focus',()=>{blurred=false;resume();});
+  document.addEventListener('visibilitychange',()=>{hidden=document.hidden;if(hidden)suspend();else resume();});
+  window.addEventListener('pagehide',suspend);
+  window.addEventListener('pageshow',()=>{hidden=document.hidden;blurred=!document.hasFocus();resume();});
+  media.addEventListener('change',e=>{world.setReduced(e.matches);if(e.matches)shakeAnimation?.cancel();start();});
+  // Read-only diagnostics for reproducible QA; no debug content in the product UI.
+  Object.defineProperty(window,'GuluDiagnostics',{value:Object.freeze({snapshot:()=>({...world.snapshot(),paused,hidden,blurred,
+    pointer:input.pointer,pushing:input.pushing,reduced:world.reduced,active:world.active,scheduled:!!raf,
+    audio:{enabled:sound.enabled,state:sound.context?.state||'uncreated',voices:sound.voices.size,count:sound.count,lastLevel:sound.lastLevel},
+    performance:{frames,meanMs:frames?totalMs/frames:0,maxMs},canvas:{pixels:canvas.width,css:canvas.getBoundingClientRect().width}})})});
+  document.querySelector('#loading').hidden=true;draw();start();
+})();
+
+</script>
+</body>
+</html>

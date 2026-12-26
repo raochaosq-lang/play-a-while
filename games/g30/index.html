@@ -1,0 +1,1435 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#eef1ec">
+  <meta name="description" content="轻点或划过，翻面继续按。一块可以随手玩的数字硅胶泡泡板。">
+  <title>啪嗒泡泡 · 留一点空白</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='4' y='4' width='56' height='56' rx='19' fill='%23edc69d'/%3E%3Ccircle cx='32' cy='32' r='18' fill='%23f7d9b7' stroke='%23ce9f79' stroke-width='2'/%3E%3C/svg%3E">
+  <style>
+:root {
+  color-scheme: light;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  color: #46544d;
+  background: #eef1ec;
+  font-synthesis: none;
+  --focus: #315f59;
+}
+* { box-sizing: border-box; }
+body { margin: 0; min-width: 320px; background: radial-gradient(ellipse at 50% 38%, #f9faf5 0%, #f0f3ed 48%, #e8ede6 100%); }
+button { font: inherit; -webkit-tap-highlight-color: transparent; }
+button, .board { -webkit-user-select: none; user-select: none; }
+.experience { min-height: 100svh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 35px; padding: 40px 16px 30px; overflow: hidden; }
+.heading { display: flex; align-items: center; gap: 13px; }
+h1 { font-size: 27px; font-weight: 600; letter-spacing: 5px; margin: 0; color: #526158; }
+.wordmark { display: grid; grid-template-columns: repeat(2, 7px); gap: 3px; transform: rotate(-9deg); }
+.wordmark i { width: 7px; height: 7px; border-radius: 50%; background: #a6b8a7; box-shadow: inset 0 1px 1px #ffffff80, 0 1px 1px #4f68592b; }
+.wordmark i:last-child { background: #d7af8a; }
+.play-area { width: min(520px, calc(100vw - 32px)); position: relative; perspective: 1200px; isolation: isolate; margin: 5px 0 8px; }
+.board-shadow { position: absolute; inset: 9% 6% -4%; border-radius: 27%; background: #6d6b5028; filter: blur(20px); transform: translateY(13px); z-index: -1; }
+.board {
+  --frame-h: 39; --frame-s: 44%; --frame-l: 82%;
+  position: relative; padding: 24px 24px 31px; border-radius: 49px;
+  background: linear-gradient(135deg, hsl(var(--frame-h) var(--frame-s) calc(var(--frame-l) + 10%)) 1%, hsl(var(--frame-h) var(--frame-s) var(--frame-l)) 44%, hsl(var(--frame-h) var(--frame-s) calc(var(--frame-l) - 7%)) 100%);
+  box-shadow: inset 0 2px 2px #ffffffa6, inset 2px 0 3px #ffffff6b, inset -2px -3px 3px hsl(var(--frame-h) 20% 30% / .18),
+    0 6px 0 hsl(var(--frame-h) 25% calc(var(--frame-l) - 15%)), 0 8px 1px hsl(var(--frame-h) 22% calc(var(--frame-l) - 20%)), 0 12px 10px #6c59472b, 0 25px 35px -17px #72634870;
+  touch-action: none; cursor: default; transform-origin: center center; outline: none;
+}
+.board::after { content: ""; position: absolute; inset: 0; pointer-events: none; border-radius: inherit; opacity: .075; background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 120 120' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.74' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Cpath fill='%23808080' filter='url(%23n)' opacity='.8' d='M0 0h120v120H0z'/%3E%3C/svg%3E"); background-size: 120px 120px; mix-blend-mode: multiply; }
+.mat { border-radius: 25px; overflow: hidden; padding: 3px; background: hsl(var(--frame-h) 20% calc(var(--frame-l) - 23%)); box-shadow: 0 1px 1px #fff7dfc2, 0 -1px 2px #a2815e7d; }
+.row { --h: 26; --s: 61%; --l: 73%; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; padding: 7px 10px; background: linear-gradient(110deg, hsl(var(--h) var(--s) calc(var(--l) + 7%)), hsl(var(--h) var(--s) var(--l))); }
+.row + .row { box-shadow: inset 0 1px 1px #fff3, 0 -1px 1px #80654218; }
+.bubble {
+  position: relative; display: block; width: 100%; aspect-ratio: 1; border: 0; padding: 0;
+  border-radius: 50%; cursor: pointer; background: hsl(var(--h) var(--s) calc(var(--l) - 7%));
+  box-shadow: 0 1px 1px #ffffff6b, inset 0 1px 3px hsl(var(--h) 30% 32% / .3);
+  outline: none; touch-action: none;
+}
+.bubble::after { content: ""; position: absolute; inset: -4px; border: 2px solid transparent; border-radius: 50%; pointer-events: none; }
+.bubble:focus-visible::after { border-color: var(--focus); box-shadow: 0 0 0 2px #fff9; }
+.skin, .dome, .well, .rim { position: absolute; pointer-events: none; border-radius: 50%; }
+.skin { inset: 2px; transform: scale(1); }
+.dome { inset: 0; z-index: 1;
+  background: radial-gradient(ellipse at 33% 22%, hsl(var(--h) var(--s) calc(var(--l) + 18%)) 0%, hsl(var(--h) var(--s) calc(var(--l) + 12%)) 28%, hsl(var(--h) var(--s) calc(var(--l) + 3%)) 49%, hsl(var(--h) calc(var(--s) - 7%) calc(var(--l) - 7%)) 74%, hsl(var(--h) calc(var(--s) - 12%) calc(var(--l) - 15%)) 100%);
+  box-shadow: inset 0 1px 3px #fff4, inset 1px 1px 4px #fff4, inset -2px -3px 4px hsl(var(--h) 30% 38% / .22), 1px 2px 4px hsl(var(--h) 24% 29% / .19), 0 0 1px 1px hsl(var(--h) 40% 50% / .22);
+  transform: scale(1); opacity: 1;
+}
+.well { inset: 0; z-index: 0; opacity: 0;
+  background: radial-gradient(ellipse at 62% 78%, hsl(var(--h) var(--s) calc(var(--l) + 12%)) 0%, hsl(var(--h) var(--s) calc(var(--l) + 3%)) 32%, hsl(var(--h) calc(var(--s) - 8%) calc(var(--l) - 8%)) 60%, hsl(var(--h) calc(var(--s) - 15%) calc(var(--l) - 22%)) 100%);
+  box-shadow: inset 3px 5px 7px hsl(var(--h) 27% 27% / .36), inset -2px -2px 4px #fff8, 0 1px 1px #fff7;
+  transform: scale(.96);
+}
+.rim { inset: -1px; z-index: 2; border: 1.5px solid hsl(var(--h) var(--s) calc(var(--l) + 2%) / .48); box-shadow: 0 1px 1px #fff6; opacity: .4; }
+.bubble[data-down="true"] .dome { opacity: 0; transform: scale(.92); }
+.bubble[data-down="true"] .well { opacity: 1; transform: scale(1); }
+.bubble[data-down="true"] { cursor: default; }
+.maker { position: absolute; bottom: 8px; left: 0; right: 0; text-align: center; font-size: 10px; line-height: 1; font-weight: 600; color: hsl(var(--frame-h) 18% calc(var(--frame-l) - 30%) / .7); text-shadow: 0 1px 0 #ffffff70; }
+.panel { position: relative; display: flex; flex-direction: column; align-items: center; gap: 22px; }
+.controls { display: flex; align-items: center; gap: 11px; }
+.control { height: 46px; padding: 0 17px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid #c2cec18c; border-radius: 24px; color: #657263; background: #f6f8f077; box-shadow: inset 0 1px 0 #fff9, 0 2px 3px #53664a05; font-size: 13px; font-weight: 500; cursor: pointer; transition: background .15s, transform .15s, box-shadow .15s; white-space: nowrap; }
+.control.flip { background: #617765; color: #fffdf1; border-color: #617765; padding: 0 24px; box-shadow: inset 0 1px 0 #ffffff24, 0 3px 5px #51684420; }
+.control svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; }
+.control:active { transform: translateY(1px) scale(.97); }
+.control:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; }
+@media (hover: hover) { .control:hover { background: #fffdf5; box-shadow: 0 3px 8px #53664a0c; } .control.flip:hover { background: #526c57; } }
+.control[aria-disabled="true"] svg { opacity: .55; }
+.sound-on { display: none; }
+#sound[aria-pressed="true"] .sound-off { display: none; }
+#sound[aria-pressed="true"] .sound-on { display: block; }
+.swatch { width: 18px; height: 18px; border-radius: 50%; background: var(--swatch, conic-gradient(#e6b38e 0 33%, #e9cf8f 33% 66%, #a4c4ba 66%)); border: 1px solid #b0aa8533; box-shadow: inset 0 1px 2px #fffa; }
+.hint { margin: 0; font-size: 13px; letter-spacing: 1.2px; color: #6c7a6c; transition: opacity .8s ease; }
+.hint.dismissed { opacity: 0; }
+.notice { position: absolute; top: 100%; margin-top: 10px; font-size: 12px; color: #647461; text-align: center; width: 310px; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+@media (max-width: 580px) {
+  .experience { gap: 32px; padding: max(30px, env(safe-area-inset-top)) 16px max(28px, env(safe-area-inset-bottom)); }
+  h1 { font-size: 24px; letter-spacing: 4px; }
+  .board { padding: 14px 14px 24px; border-radius: 35px; box-shadow: inset 0 2px 2px #ffffffa6, inset 2px 0 3px #ffffff6b, inset -2px -3px 3px hsl(var(--frame-h) 20% 30% / .18), 0 5px 0 hsl(var(--frame-h) 25% calc(var(--frame-l) - 15%)), 0 7px 1px hsl(var(--frame-h) 22% calc(var(--frame-l) - 20%)), 0 12px 10px #6c59472b, 0 25px 35px -17px #72634870; }
+  .mat { border-radius: 20px; padding: 2px; }
+  .row { gap: 5px; padding: 5px 5px; }
+  .skin { inset: 1.5px; }
+  .maker { bottom: 7px; font-size: 9px; }
+  .controls { gap: 8px; }
+  .control { padding: 0 13px; font-size: 12px; }
+  .control.flip { padding: 0 20px; }
+  .panel { gap: 21px; }
+}
+@media (max-width: 370px) {
+  .experience { padding-left: 8px; padding-right: 8px; }
+  .play-area { width: calc(100vw - 16px); }
+  .board { padding-left: 10px; padding-right: 10px; }
+  .row { gap: 3px; padding-left: 0; padding-right: 0; }
+  .control { padding: 0 11px; }
+}
+@media (orientation: landscape) and (max-height: 600px) and (min-width: 600px) {
+  .experience { min-height: 100svh; display: grid; grid-template-columns: minmax(320px, min(440px, calc(100svh - 60px))) 190px; grid-template-rows: auto auto; column-gap: 38px; row-gap: 22px; align-content: center; justify-content: center; padding: 15px 20px; }
+  .play-area { grid-column: 1; grid-row: 1 / 3; width: max(320px, min(440px, calc(100svh - 60px))); margin: 0; }
+  .heading { grid-column: 2; align-self: end; justify-self: center; }
+  h1 { font-size: 21px; letter-spacing: 2px; }
+  .panel { grid-column: 2; align-self: start; }
+  .controls { flex-wrap: wrap; justify-content: center; max-width: 190px; }
+  .control.flip { width: 150px; }
+  .control { padding: 0 11px; }
+  .hint { font-size: 11px; letter-spacing: 0; }
+  .board { padding: 12px 12px 23px; border-radius: 33px; }
+  .row { gap: 4px; padding: 3px 3px; }
+  .mat { padding: 2px; border-radius: 19px; }
+}
+/* Keep the board and all three controls together on shorter windows. Shrink
+   spare space first; the narrow-phone membranes keep their 44px touch targets. */
+@media (min-width: 581px) and (min-height: 601px) and (max-height: 820px) {
+  .experience { gap: 20px; padding-top: 16px; padding-bottom: 16px; }
+  .play-area { width: min(520px, calc(100vw - 32px), max(392px, calc(100svh - 224px))); }
+  .panel { gap: 14px; }
+}
+@media (min-width: 581px) and (min-height: 601px) and (max-height: 620px) {
+  .experience { gap: 12px; }
+}
+@media (max-width: 580px) and (max-height: 700px) {
+  .experience { gap: 22px; padding-top: max(16px, env(safe-area-inset-top)); padding-bottom: max(16px, env(safe-area-inset-bottom)); }
+  .panel { gap: 14px; }
+}
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; } }
+
+@media (max-width: 370px) { .bubble:focus-visible::after { inset: 1px; } }
+
+/* The analytical surface replaces the CSS fallback when Canvas is available. */
+.bubble.silicone { background: transparent; box-shadow: none; }
+.bubble.silicone .skin { visibility: hidden; }
+.surface { position: absolute; inset: -6%; width: 112%; height: 112%; pointer-events: none; }
+.bubble:focus-visible::after { z-index: 5; }
+/* Captured pointer input still moves real focus, without carrying a keyboard
+   ring through the swipe. Keyboard or external focus restores it immediately. */
+.board[data-pointer-focus="true"] .bubble:focus-visible::after { border-color: transparent; box-shadow: none; }
+.edge-grip { position: absolute; top: 43%; width: 5px; height: 38px; border-radius: 9px; background: repeating-linear-gradient(0deg, transparent 0 5px, hsl(var(--frame-h) 20% 40% / .15) 5px 7px, #ffffff5c 7px 8px); pointer-events: none; }
+.edge-grip.left { left: 8px; } .edge-grip.right { right: 8px; }
+@media (max-width: 580px) { .edge-grip { width: 3px; height: 30px; } .edge-grip.left { left: 4px; } .edge-grip.right { right: 4px; } }
+
+.board { cursor: grab; }
+.board[data-grabbed="true"] { cursor: grabbing; }
+.mat { cursor: default; }
+.maker { pointer-events: none; }
+
+</style>
+  
+  
+  
+  
+  
+</head>
+<body>
+  <main class="experience">
+    <header class="heading">
+      <div class="wordmark" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+      <h1>啪嗒泡泡</h1>
+    </header>
+    <section class="play-area" aria-label="硅胶泡泡板">
+      <div class="board-shadow" id="shadow" aria-hidden="true"></div>
+      <div class="board" id="board" role="group" aria-label="泡泡板，正面。方向键移动，空格或回车按下。" aria-describedby="keyboard-help" data-side="front" data-palette="sorbet">
+        <div class="mat" id="mat"></div>
+        <span class="edge-grip left" aria-hidden="true"></span>
+        <span class="edge-grip right" aria-hidden="true"></span>
+        <span class="maker" aria-hidden="true">p a t a</span>
+      </div>
+    </section>
+    <div class="panel">
+      <div class="controls" role="group" aria-label="泡泡板控制">
+        <button class="control flip" id="flip" type="button" aria-label="翻面，绕竖轴转动泡泡板">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 7.5A7.5 7.5 0 0 1 19 9M18.5 16.5A7.5 7.5 0 0 1 5 15"/><path d="m5.5 3.5 0 4.5 4.5 0m8.5 12.5 0-4.5-4.5 0"/></svg><span>翻面</span>
+        </button>
+        <button class="control" id="sound" type="button" aria-label="开启声音" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m11 5-5 4H3v6h3l5 4V5Z"/><path class="sound-off" d="m16 9 5 6m0-6-5 6"/><path class="sound-on" d="M15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/></svg><span>声音关</span>
+        </button>
+        <button class="control palette" id="palette" type="button" aria-label="换配色，当前为奶油软糖"><span class="swatch" aria-hidden="true"></span><span>换配色</span></button>
+      </div>
+      <p class="hint" id="hint">轻点或划过，拖动边框也能翻面。</p>
+      <p class="notice" id="notice" role="status" aria-live="polite"></p>
+    </div>
+    <p class="sr-only" id="keyboard-help">使用方向键在泡泡之间移动，按空格或回车按下，按 F 翻面。按 Tab 前往翻面、声音和配色按钮。</p>
+    <div class="sr-only" id="announcement" role="status" aria-live="polite"></div>
+    <noscript>请开启浏览器的 JavaScript，即可轻点或划过泡泡。</noscript>
+  </main>
+<script>
+/* Pure state and geometry. Shared by the browser and the local regression checks. */
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.PataCore = api;
+})(typeof globalThis !== 'undefined' ? globalThis : this, function () {
+  'use strict';
+  class BubbleBoard {
+    constructor(size = 6) {
+      this.size = size;
+      this.pushed = Array(size * size).fill(false);
+      this.side = 0;
+      this.turning = false;
+      this.committed = false;
+    }
+    idAt(row, column) { return row * this.size + (this.side ? this.size - 1 - column : column); }
+    slotOf(id) { return { row: Math.floor(id / this.size), column: this.side ? this.size - 1 - id % this.size : id % this.size }; }
+    isDown(id) { return this.pushed[id] !== Boolean(this.side); }
+    press(id) {
+      if (this.turning || !Number.isInteger(id) || id < 0 || id >= this.pushed.length || this.isDown(id)) return false;
+      this.pushed[id] = !Boolean(this.side);
+      return true;
+    }
+    beginFlip() {
+      if (this.turning) return false;
+      this.turning = true;
+      this.committed = false;
+      return true;
+    }
+    commitFlip() {
+      if (!this.turning || this.committed) return false;
+      this.side ^= 1;
+      this.committed = true;
+      return true;
+    }
+    finishFlip() {
+      if (!this.turning) return false;
+      this.commitFlip();
+      this.turning = false;
+      return true;
+    }
+  }
+  // First entry into each circular hit region, sorted in actual travel order.
+  function pathHits(from, to, regions) {
+    const dx = to.x - from.x, dy = to.y - from.y;
+    const length2 = dx * dx + dy * dy;
+    const hits = [];
+    for (const region of regions) {
+      const fx = from.x - region.x, fy = from.y - region.y;
+      const c = fx * fx + fy * fy - region.radius * region.radius;
+      let t = 0;
+      if (c > 0) {
+        if (length2 < 1e-10) continue;
+        const b = 2 * (fx * dx + fy * dy);
+        const disc = b * b - 4 * length2 * c;
+        if (disc < 0) continue;
+        t = (-b - Math.sqrt(disc)) / (2 * length2);
+        if (t < 0 || t > 1) continue;
+      }
+      // Closest point on the actual segment supplies the contact position even
+      // when a single event crosses a whole row. It never alters hit ordering.
+      const closest = length2 < 1e-10 ? 0 : Math.max(0, Math.min(1, -(fx * dx + fy * dy) / length2));
+      hits.push({ id: region.id, t, contact: {
+        x: (fx + closest * dx) / (region.surfaceRadius || region.radius),
+        y: (fy + closest * dy) / (region.surfaceRadius || region.radius)
+      } });
+    }
+    return hits.sort((a, b) => a.t - b.t || a.id - b.id);
+  }
+  class Gesture {
+    constructor() { this.end(); }
+    begin(pointerId, point) {
+      if (this.pointerId !== null) return false;
+      this.pointerId = pointerId;
+      this.previous = point;
+      this.visited = new Set();
+      this.inside = new Set(); this.contacts = [];
+      return true;
+    }
+    travel(pointerId, point, regions) {
+      if (pointerId !== this.pointerId) return [];
+      const crossed = pathHits(this.previous, point, regions);
+      // Successful buckles are once per gesture. Quiet surface contact can happen
+      // again after leaving and re-entering, including between sparse events.
+      this.contacts = crossed.filter(hit => !this.inside.has(hit.id));
+      this.inside = new Set(regions.filter(r => Math.hypot(point.x - r.x, point.y - r.y) <= r.radius).map(r => r.id));
+      const fresh = crossed.filter(hit => !this.visited.has(hit.id));
+      fresh.forEach(hit => this.visited.add(hit.id));
+      this.previous = point;
+      return fresh;
+    }
+    end() { this.pointerId = null; this.previous = null; this.visited = new Set(); this.inside = new Set(); this.contacts = []; }
+  }
+  class EdgeGrip {
+    constructor() { this.cancel(); }
+    begin(pointerId, point, carriedAngle = 0) {
+      if (this.pointerId !== null) return false;
+      this.pointerId = pointerId; this.origin = point; this.dx = this.dy = 0;
+      this.angle = Number.isFinite(carriedAngle) ? Math.max(-41.9999, Math.min(41.9999, carriedAngle)) : 0;
+      // Regrabbing a returning rim keeps its visible pose. Only distance moved
+      // in this new gesture counts toward the deliberate flip threshold.
+      this.offset = 120 * Math.atanh(this.angle / 42);
+      return true;
+    }
+    move(pointerId, point) {
+      if (pointerId !== this.pointerId) return null;
+      this.dx = point.x - this.origin.x; this.dy = point.y - this.origin.y;
+      // Soft resistance keeps following a long drag instead of hitting a hard stop.
+      this.angle = 42 * Math.tanh((this.offset + this.dx) / 120);
+      return this.angle;
+    }
+    end(pointerId) {
+      if (pointerId !== this.pointerId) return null;
+      const result = { commit: Math.abs(this.dx) >= 48 && Math.abs(this.dx) > Math.abs(this.dy) * 1.1, angle: this.angle, direction: this.dx < 0 ? -1 : 1 };
+      this.cancel(); return result;
+    }
+    cancel() { this.pointerId = null; this.origin = null; this.dx = this.dy = this.angle = this.offset = 0; }
+  }
+  // Shared visual/audio buckling time. Fast swipes shorten the tail, never add force requirements.
+  function pressTiming(energy = 0) {
+    const e = Math.max(0, Math.min(1, Number.isFinite(energy) ? energy : 0));
+    return { snap: 20 - e * 4, duration: 150 - e * 26 };
+  }
+  function nextFeedback(now, snap, batchDelay, lastSnap, energy = 0) {
+    const earliest = now + snap + batchDelay;
+    const spacing = 10 - 3 * Math.max(0, Math.min(1, energy));
+    const desired = Math.max(earliest, lastSnap + spacing);
+    // Preserve order without allowing a long backlog during extremely dense input.
+    const due = Math.min(desired, Math.max(lastSnap, now + snap + 32));
+    return { due, delay: Math.max(0, due - now - snap) };
+  }
+  return { BubbleBoard, Gesture, EdgeGrip, pathHits, pressTiming, nextFeedback };
+});
+
+</script>
+<script>
+/* Optional local-only continuation. Storage failure never blocks play. */
+(function (root, factory) {
+  const Memory = factory();
+  if (typeof module === 'object' && module.exports) module.exports = Memory;
+  else root.PataMemory = Memory;
+})(typeof globalThis !== 'undefined' ? globalThis : this, function () {
+  'use strict';
+  const KEY = 'pata-bubbles:board:1';
+  class PataMemory {
+    constructor(storage = () => window.localStorage) { this.storage = storage; }
+    read() {
+      try {
+        const value = JSON.parse(this.storage()?.getItem(KEY) || 'null');
+        if (!value || value.version !== 1 || !/^[01]{36}$/.test(value.pushed) ||
+          typeof value.pushed !== 'string' || ![0, 1].includes(value.side) ||
+          !Number.isInteger(value.palette) || value.palette < 0 || value.palette > 2) return null;
+        return { pushed: Array.from(value.pushed, bit => bit === '1'), side: value.side, palette: value.palette };
+      } catch (_) { return null; }
+    }
+    save(model, palette) {
+      try {
+        const storage = this.storage();
+        if (!storage) return false;
+        storage.setItem(KEY, JSON.stringify({ version: 1, pushed: model.pushed.map(Boolean).map(Number).join(''), side: model.side, palette }));
+        return true;
+      } catch (_) { return false; }
+    }
+  }
+  return PataMemory;
+});
+
+</script>
+<script>
+/* Small, locally synthesized silicone clicks. No files, network, or autoplay. */
+(function () {
+  'use strict';
+  class PataAudio {
+    constructor() {
+      this.enabled = false;
+      this.requested = false;
+      this.lastOnset = 0;
+      this.retireUntil = 0;
+      this.context = null;
+      this.voices = new Set();
+      this.liveVoices = new Set();
+      this.generation = 0;
+      this.limit = 5;
+    }
+    async enable() {
+      const generation = ++this.generation;
+      this.requested = true;
+      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+      if (!AudioContextClass) { this.requested = false; throw new Error('unavailable'); }
+      if (!this.context) {
+        this.context = new AudioContextClass();
+        this.master = this.context.createGain();
+        this.master.gain.value = 0;
+        const highpass = this.context.createBiquadFilter();
+        highpass.type = 'highpass'; highpass.frequency.value = 160;
+        const lowpass = this.context.createBiquadFilter();
+        lowpass.type = 'lowpass'; lowpass.frequency.value = 2400; lowpass.Q.value = .5;
+        const compressor = this.context.createDynamicsCompressor();
+        compressor.threshold.value = -19; compressor.knee.value = 12;
+        compressor.ratio.value = 5; compressor.attack.value = .002; compressor.release.value = .06;
+        this.master.connect(highpass).connect(lowpass).connect(compressor).connect(this.context.destination);
+        this.noise = this.context.createBuffer(1, Math.ceil(this.context.sampleRate * .055), this.context.sampleRate);
+        const data = this.noise.getChannelData(0);
+        let seed = 4217;
+        for (let i = 0; i < data.length; i++) {
+          seed = (seed * 16807) % 2147483647;
+          data[i] = (seed / 2147483647 * 2 - 1);
+        }
+      }
+      try { await this.context.resume(); }
+      catch (error) {
+        if (generation === this.generation) { this.requested = false; this.enabled = false; this.quiet(true); }
+        throw error;
+      }
+      if (generation !== this.generation || document.hidden) {
+        if (generation === this.generation && document.hidden) this.requested = false;
+        // A canceled resume may complete after the first suspension timer expired.
+        // Respect a newer enable request, but otherwise quiet this late context again.
+        if (!this.requested) { this.enabled = false; this.quiet(true); }
+        return false;
+      }
+      if (this.context.state !== 'running') throw new Error('not-running');
+      this.enabled = true;
+      const now = this.context.currentTime;
+      this.master.gain.cancelScheduledValues(now);
+      this.master.gain.setTargetAtTime(.55, now, .012);
+      return true;
+    }
+    disable() { this.requested = false; this.enabled = false; this.generation++; this.quiet(true); }
+    readyDelay() { return this.context ? Math.max(0, this.retireUntil - this.context.currentTime) * 1000 : 0; }
+    flush() {
+      this.quiet();
+      if (this.enabled && this.context && this.context.state === 'running' && !document.hidden) {
+        this.master.gain.setTargetAtTime(.55, this.context.currentTime + .02, .008);
+      }
+    }
+    quiet(suspend = false) {
+      this.lastOnset = 0;
+      if (!this.context) return;
+      const now = this.context.currentTime;
+      this.master.gain.cancelScheduledValues(now);
+      this.master.gain.setTargetAtTime(0, now, .007);
+      for (const voice of this.liveVoices) {
+        this.stopVoice(voice, now);
+        if (voice.stopAt > voice.when) this.retireUntil = Math.max(this.retireUntil, voice.stopAt);
+      }
+      this.voices.clear(); this.liveVoices.clear();
+      const token = this.generation;
+      if (suspend) setTimeout(() => {
+        if (token === this.generation && this.context.state === 'running') this.context.suspend().catch(() => {});
+      }, 40);
+    }
+    stopVoice(voice, fadeAt, stopAt = fadeAt + .018) {
+      // Web Audio permits replacing a scheduled stop. It must only move earlier.
+      stopAt = Math.min(stopAt, voice.stopAt);
+      if (fadeAt < voice.when) stopAt = Math.min(stopAt, voice.when);
+      fadeAt = Math.min(fadeAt, stopAt);
+      voice.stopAt = stopAt;
+      const envelope = voice.gain.gain;
+      if (typeof envelope.cancelAndHoldAtTime === 'function') envelope.cancelAndHoldAtTime(fadeAt);
+      else {
+        envelope.cancelScheduledValues(fadeAt);
+        const elapsed = fadeAt - voice.when;
+        const value = elapsed <= 0 ? 0 : elapsed < .0015 ? voice.peak * elapsed / .0015 :
+          voice.peak * Math.pow(.001 / voice.peak, Math.min(1, (elapsed - .0015) / (voice.release - .0015)));
+        envelope.setValueAtTime(value, fadeAt);
+      }
+      envelope.linearRampToValueAtTime(0, stopAt);
+      voice.sources.forEach((source, index) => {
+        voice.sourceEnds[index] = Math.min(stopAt, voice.sourceEnds[index]);
+        try { source.stop(voice.sourceEnds[index]); } catch (_) {}
+      });
+    }
+    pop(id, delay = 0, energy = 0, position = {}) {
+      const ctx = this.context;
+      if (!this.enabled || !ctx || ctx.state !== 'running' || document.hidden) return;
+      const now = ctx.currentTime;
+      const when = Math.max(this.lastOnset, this.retireUntil, now + Math.min(.12, Math.max(0, delay / 1000)));
+      this.lastOnset = when;
+      if (this.voices.size >= this.limit) {
+        const oldest = this.voices.values().next().value;
+        // Hand over at the new onset, so a fast row keeps its first click.
+        this.stopVoice(oldest, Math.max(now, when - .012), when);
+        this.voices.delete(oldest);
+      }
+      const tension = Math.max(0, Math.min(1, energy));
+      const edge = Math.min(1, Math.hypot(Number.isFinite(position.x) ? position.x : 0, Number.isFinite(position.y) ? position.y : 0));
+      // Keep a single click intact. Share headroom only with tails that will
+      // actually overlap this attack, without delaying or dropping any onset.
+      let overlap = 0;
+      for (const voice of this.voices) {
+        const at = when + .0015, elapsed = at - voice.when;
+        if (elapsed <= 0 || at >= voice.stopAt || elapsed >= voice.release + .006) continue;
+        const level = elapsed < .0015 ? voice.peak * elapsed / .0015 :
+          voice.peak * Math.pow(.001 / voice.peak, Math.min(1, (elapsed - .0015) / (voice.release - .0015)));
+        overlap += level / .12;
+      }
+      const peak = (.12 - edge * .018) / Math.sqrt(1 + overlap);
+      const release = .052 - tension * .010;
+      const gain = ctx.createGain();
+      // Short, unchanged attack; dense input shares headroom with existing tails.
+      gain.gain.setValueAtTime(0, when);
+      gain.gain.linearRampToValueAtTime(peak, when + .0015);
+      gain.gain.exponentialRampToValueAtTime(.001, when + release);
+      gain.gain.setValueAtTime(0, when + release + .006);
+      const panner = typeof ctx.createStereoPanner === 'function' ? ctx.createStereoPanner() : null;
+      if (panner) {
+        const column = Number.isFinite(position.column) ? position.column : id % 6;
+        panner.pan.value = Math.max(-.38, Math.min(.38, (column / 5 * 2 - 1) * .38));
+        gain.connect(panner).connect(this.master);
+      } else gain.connect(this.master);
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      const variation = ((id * 7) % 5 - 2) * 8;
+      const tuning = position.side === 1 ? .94 : 1;
+      osc.frequency.setValueAtTime((760 + variation + tension * 30 + edge * 55) * tuning, when);
+      osc.frequency.exponentialRampToValueAtTime((420 + variation) * tuning, when + .008);
+      osc.frequency.exponentialRampToValueAtTime(300 * tuning, when + .024);
+      osc.frequency.exponentialRampToValueAtTime(260 * tuning, when + release);
+      osc.connect(gain);
+      const noise = ctx.createBufferSource(); noise.buffer = this.noise;
+      const filter = ctx.createBiquadFilter(); filter.type = 'bandpass'; filter.frequency.value = 1850 + variation + edge * 100; filter.Q.value = .7;
+      const textureGain = ctx.createGain();
+      textureGain.gain.setValueAtTime(0, when);
+      textureGain.gain.linearRampToValueAtTime(.34, when + .0008);
+      textureGain.gain.exponentialRampToValueAtTime(.035, when + .0045);
+      textureGain.gain.linearRampToValueAtTime(.095, when + .007);
+      textureGain.gain.exponentialRampToValueAtTime(.001, when + .015);
+      textureGain.gain.setValueAtTime(0, when + .022);
+      noise.connect(filter).connect(textureGain).connect(gain);
+      const voice = { gain, when, release, peak, stopAt: when + release + .009,
+        sources: [osc, noise], sourceEnds: [when + release + .009, when + .025] };
+      this.voices.add(voice); this.liveVoices.add(voice);
+      osc.onended = () => {
+        this.voices.delete(voice); this.liveVoices.delete(voice);
+        osc.disconnect(); noise.disconnect(); filter.disconnect(); textureGain.disconnect(); gain.disconnect();
+        if (panner) panner.disconnect();
+      };
+      osc.start(when); osc.stop(when + release + .009);
+      noise.start(when); noise.stop(when + .025);
+    }
+  }
+  window.PataAudio = PataAudio;
+})();
+
+</script>
+<script>
+/* Local silicone height-field renderer. Geometry is shared; colored frames are cached.
+   Only active presses/contact transitions request frames. Nothing runs while at rest. */
+(function () {
+  'use strict';
+  const SIZE = 128, STEPS = 32, TOP = 1.04, BOTTOM = -1.14;
+  const geometry = new Map();
+  const axis = Float32Array.from({ length: SIZE }, (_, i) => (i + .5 - SIZE / 2) / (SIZE * .44));
+  // The rim stays fixed. Only the membrane's local slopes change under a fingertip.
+  const coordinates = Array.from({ length: SIZE * SIZE }, (_, i) => {
+    const x = i % SIZE, y = Math.floor(i / SIZE);
+    const u = (x + .5 - SIZE / 2) / (SIZE * .44), v = (y + .5 - SIZE / 2) / (SIZE * .44);
+    const grain = (((x * 173 + y * 317 + x * y * 13) % 97) / 97 - .5) * .014;
+    const base = Math.max(0, 1 - u * u - v * v);
+    return { u, v, base, grain, mask: base ** 3, anchorX: 6 * u * base * base,
+      anchorY: 6 * v * base * base, occlusion: .075 * base ** .55 };
+  });
+  const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
+  function framePosition(depth) {
+    const value = clamp((TOP - depth) / (TOP - BOTTOM), 0, 1) * STEPS;
+    const low = Math.floor(value);
+    return { low, high: Math.min(STEPS, low + 1), mix: value - low };
+  }
+  function rgb(h, s, l) {
+    s /= 100; l /= 100;
+    const a = s * Math.min(l, 1 - l);
+    const f = n => { const k = (n + h / 30) % 12; return 255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1))); };
+    return [f(0), f(8), f(4)];
+  }
+  function mesh(index) {
+    if (geometry.has(index)) return geometry.get(index);
+    const depth = TOP + (BOTTOM - TOP) * index / STEPS;
+    const shade = new Float32Array(SIZE * SIZE), shine = new Float32Array(SIZE * SIZE), alpha = new Uint8ClampedArray(SIZE * SIZE);
+    const slopeX = new Float32Array(SIZE * SIZE), slopeY = new Float32Array(SIZE * SIZE);
+    for (let y = 0; y < SIZE; y++) for (let x = 0; x < SIZE; x++) {
+      const i = y * SIZE + x;
+      const u = (x + .5 - SIZE / 2) / (SIZE * .44), v = (y + .5 - SIZE / 2) / (SIZE * .44);
+      const r2 = u * u + v * v, r = Math.sqrt(r2);
+      if (r > 1) {
+        // A small contact shadow belongs to the raised membrane, never a black hole.
+        const shifted = Math.hypot(u - .025, v - .04);
+        const shadow = Math.max(0, depth) * Math.exp(-Math.pow((shifted - .98) / .06, 2)) * .12;
+        if (shadow > .002) { alpha[i] = shadow * 255; shade[i] = .32; }
+        continue;
+      }
+      const base = Math.max(.0001, 1 - r2);
+      const edge = clamp((1 - r) / .065, 0, 1);
+      const slope = -1.16 * depth * Math.pow(base, .13) * edge * edge * (3 - 2 * edge);
+      // Broad shoulder and a tiny soft seam are one continuous surface.
+      const seam = Math.exp(-Math.pow((r - .93) / .055, 2));
+      const seamSlope = -.0025 * seam * 2 * (r - .93) / (.055 * .055);
+      slopeX[i] = slope * u + (r ? seamSlope * u / r : 0);
+      slopeY[i] = slope * v + (r ? seamSlope * v / r : 0);
+      let nx = -slopeX[i], ny = -slopeY[i];
+      const length = Math.hypot(nx, ny, 1);
+      nx /= length; ny /= length;
+      const nz = 1 / length;
+      const diffuse = Math.max(0, -.43 * nx - .53 * ny + .73 * nz);
+      const half = Math.max(0, -.23 * nx - .28 * ny + .932 * nz);
+      const occlusion = depth < 0 ? (-depth) * .075 * Math.pow(base, .55) : 0;
+      const grain = (((x * 173 + y * 317 + x * y * 13) % 97) / 97 - .5) * .014;
+      shade[i] = .7 + diffuse * .42 - occlusion + grain;
+      shine[i] = Math.pow(half, 19) * .075;
+      alpha[i] = clamp((1 - r) * SIZE * .28, 0, 1) * 255;
+    }
+    const data = { shade, shine, alpha, slopeX, slopeY };
+    geometry.set(index, data);
+    return data;
+  }
+  function interpolate(points, t) {
+    for (let i = 1; i < points.length; i++) {
+      if (t <= points[i][0]) {
+        const [a, av] = points[i - 1], [b, bv] = points[i];
+        const p = clamp((t - a) / (b - a), 0, 1);
+        const smooth = p * p * (3 - 2 * p);
+        return av + (bv - av) * smooth;
+      }
+    }
+    return points[points.length - 1][1];
+  }
+  class PataMaterial {
+    constructor(cells) {
+      this.available = false; this.cells = cells; this.frames = new Map(); this.colors = [];
+      this.raf = 0; this.contactState = null; this.contactBudget = 2;
+      this.motion = matchMedia('(prefers-reduced-motion: reduce)');
+      this.states = cells.map(cell => {
+        const canvas = document.createElement('canvas'); canvas.className = 'surface';
+        canvas.width = SIZE; canvas.height = SIZE; canvas.setAttribute('aria-hidden', 'true');
+        let context;
+        try { context = canvas.getContext('2d'); } catch (_) { return null; }
+        if (!context) return null;
+        cell.append(canvas);
+        return { cell, canvas, context, down: false, press: null, brush: null, pinch: 0, contact: null, x: 0, y: 0, force: 0 };
+      });
+      if (this.states.some(state => !state)) {
+        this.states.forEach(state => { if (state) state.canvas.remove(); });
+        return;
+      }
+      this.contactCanvas = document.createElement('canvas');
+      this.contactCanvas.width = this.contactCanvas.height = SIZE;
+      try { this.contactContext = this.contactCanvas.getContext('2d'); } catch (_) { /* CSS fallback. */ }
+      if (!this.contactContext) { this.states.forEach(state => state.canvas.remove()); return; }
+      this.contactPixels = this.contactContext.createImageData(SIZE, SIZE);
+      this.blendCanvas = document.createElement('canvas');
+      this.blendCanvas.width = this.blendCanvas.height = SIZE;
+      try { this.blendContext = this.blendCanvas.getContext('2d'); } catch (_) { /* CSS fallback. */ }
+      if (!this.blendContext) { this.states.forEach(state => state.canvas.remove()); return; }
+      this.kernelX = new Float32Array(SIZE); this.kernelY = new Float32Array(SIZE);
+      this.available = true;
+      cells.forEach(cell => cell.classList.add('silicone'));
+    }
+    setPalette(rows) {
+      if (!this.available) return;
+      this.colors = rows.map(([h, s, l]) => rgb(h, s, Math.min(90, l + 3)));
+      this.frames.clear(); this.sync();
+    }
+    frameAt(row, index) {
+      const key = row * (STEPS + 1) + index;
+      if (this.frames.has(key)) return this.frames.get(key);
+      const { shade, shine, alpha } = mesh(index), color = this.colors[row];
+      const canvas = document.createElement('canvas'); canvas.width = SIZE; canvas.height = SIZE;
+      const ctx = canvas.getContext('2d'); const pixels = ctx.createImageData(SIZE, SIZE);
+      for (let i = 0; i < alpha.length; i++) {
+        const p = i * 4, light = shade[i], spec = shine[i];
+        pixels.data[p] = color[0] * light + (255 - color[0] * light) * spec;
+        pixels.data[p + 1] = color[1] * light + (255 - color[1] * light) * spec;
+        pixels.data[p + 2] = color[2] * light + (255 - color[2] * light) * spec;
+        pixels.data[p + 3] = alpha[i];
+      }
+      ctx.putImageData(pixels, 0, 0); this.frames.set(key, canvas); return canvas;
+    }
+    frame(row, depth) {
+      const { low, high, mix } = framePosition(depth);
+      const first = this.frameAt(row, low);
+      if (mix < .0001 || low === high) return first;
+      const ctx = this.blendContext;
+      ctx.clearRect(0, 0, SIZE, SIZE);
+      // Weighted premultiplied colors preserve the transparent edge; ordinary
+      // source-over would make the shared rim darker/thicker during blending.
+      ctx.globalAlpha = 1 - mix; ctx.drawImage(first, 0, 0);
+      ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = mix;
+      ctx.drawImage(this.frameAt(row, high), 0, 0);
+      ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+      return this.blendCanvas;
+    }
+    contactFrame(row, depth, force, x, y) {
+      const { low, high, mix } = framePosition(depth), keep = 1 - mix;
+      const shape = mesh(low), next = mesh(high), color = this.colors[row], pixels = this.contactPixels.data;
+      const cx = x * .72, cy = y * .72;
+      // A separable Gaussian needs 256 exponentials rather than one per pixel.
+      for (let i = 0; i < SIZE; i++) {
+        this.kernelX[i] = Math.exp(-((axis[i] - cx) ** 2) / .3);
+        this.kernelY[i] = Math.exp(-((axis[i] - cy) ** 2) / .3);
+      }
+      for (let i = 0; i < coordinates.length; i++) {
+        const { u, v, base, grain, mask, anchorX, anchorY, occlusion } = coordinates[i];
+        let light = shape.shade[i] * keep + next.shade[i] * mix;
+        let spec = shape.shine[i] * keep + next.shine[i] * mix;
+        // A compact indentation and its analytical derivatives vanish at the root.
+        // Never translate the outer circle, contact shadow or pointer hit region.
+        if (base > .04) {
+          const dx = u - cx, dy = v - cy;
+          const dent = .25 * force * this.kernelX[i % SIZE] * this.kernelY[Math.floor(i / SIZE)];
+          let nx = -(shape.slopeX[i] * keep + next.slopeX[i] * mix + dent * (2 * dx / .3 * mask + anchorX));
+          let ny = -(shape.slopeY[i] * keep + next.slopeY[i] * mix + dent * (2 * dy / .3 * mask + anchorY));
+          const length = Math.sqrt(nx * nx + ny * ny + 1); nx /= length; ny /= length;
+          const nz = 1 / length;
+          const diffuse = Math.max(0, -.43 * nx - .53 * ny + .73 * nz);
+          const half = Math.max(0, -.23 * nx - .28 * ny + .932 * nz);
+          light = .7 + diffuse * .42 - Math.max(0, -depth) * occlusion + grain;
+          spec = Math.pow(half, 19) * .075;
+        }
+        const p = i * 4;
+        for (let channel = 0; channel < 3; channel++) pixels[p + channel] = color[channel] * light + (255 - color[channel] * light) * spec;
+        pixels[p + 3] = shape.alpha[i] * keep + next.alpha[i] * mix;
+      }
+      this.contactContext.putImageData(this.contactPixels, 0, 0);
+      return this.contactCanvas;
+    }
+    draw(state, depth, squash = 0) {
+      if (!this.colors.length) return;
+      const ctx = state.context, row = Math.floor(Number(state.cell.dataset.slot) / 6);
+      const pressure = this.motion.matches ? 0 : Math.max(state.force, state.pinch);
+      const held = state.force >= state.pinch;
+      const x = held ? state.x : state.press?.x || 0, y = held ? state.y : state.press?.y || 0;
+      // The fingertip has its own budget; two released contacts can update their
+      // procedural shading regardless of sweep direction.
+      const local = pressure > .015 && (state === this.contactState || this.contactBudget > 0);
+      if (local && state !== this.contactState) this.contactBudget--;
+      const frame = local ? this.contactFrame(row, depth, pressure, x, y) : this.frame(row, depth);
+      ctx.clearRect(0, 0, SIZE, SIZE);
+      if (local) {
+        // One reusable raster per touched bubble, not one per animation frame.
+        // Preserve the last indentation when another contact needs the CPU budget.
+        if (!state.localAttempted) {
+          state.localAttempted = true;
+          const canvas = document.createElement('canvas'); canvas.width = canvas.height = SIZE;
+          try { state.localContext = canvas.getContext('2d'); } catch (_) { /* Cached shading fallback. */ }
+          if (state.localContext) state.localFrame = canvas;
+        }
+        if (state.localFrame) {
+          state.localContext.clearRect(0, 0, SIZE, SIZE);
+          state.localContext.drawImage(frame, 0, 0);
+          state.localSample = { depth, pressure };
+        }
+        ctx.drawImage(frame, 0, 0);
+      } else {
+        const sample = state.localSample;
+        // Only settled concave tails share a silhouette. Never blend a raised
+        // snapshot across the physical snap-through to the opposite curvature.
+        const compatible = pressure > .015 && sample && depth < -.85 && sample.depth < -.85 && Math.abs(depth - sample.depth) <= .15;
+        const mix = compatible ? Math.min(1, pressure / sample.pressure) : 0;
+        ctx.globalAlpha = 1 - mix; ctx.drawImage(frame, 0, 0);
+        if (mix) {
+          ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = mix;
+          ctx.drawImage(state.localFrame, 0, 0);
+        }
+        ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+        if (pressure <= .015 || !compatible) state.localSample = null;
+      }
+    }
+    sync() {
+      if (!this.available) return;
+      this.cancel();
+    }
+    press(cell, delay, energy, feedbackDue, contact = {}) {
+      if (!this.available) return;
+      const state = this.states[Number(cell.dataset.slot)]; state.down = true;
+      if (this.motion.matches) { this.draw(state, -1); return; }
+      const timing = window.PataCore.pressTiming(energy);
+      state.brush = null;
+      const start = Number.isFinite(feedbackDue) ? feedbackDue - timing.snap : performance.now() + delay;
+      const immediate = start <= performance.now() + 1;
+      state.press = { start, elapsed: immediate ? 0 : -Infinity,
+        x: clamp(Number.isFinite(contact.x) ? contact.x : 0, -.8, .8),
+        y: clamp(Number.isFinite(contact.y) ? contact.y : 0, -.8, .8), ...timing };
+      state.pinch = immediate ? .28 : 0;
+      this.draw(state, immediate ? .9 : 1); this.wake();
+    }
+    brush(cell, delay = 0) {
+      if (!this.available || this.motion.matches) return;
+      const state = this.states[Number(cell.dataset.slot)];
+      if (!state.down || state.press || state.brush) return;
+      // A shallow, silent squeeze stays concave throughout. Cached frames make a
+      // whole already-pressed row responsive without six expensive rubbing tails.
+      state.brush = { start: performance.now() + Math.min(40, delay), duration: 105 };
+      this.wake();
+    }
+    touch(cell, x, y) {
+      if (!this.available || this.motion.matches) return;
+      const state = cell ? this.states[Number(cell.dataset.slot)] : null;
+      const entering = state !== this.contactState;
+      if (entering) this.release(false);
+      if (!state) return;
+      this.contactState = state;
+      const to = [clamp(x, -.8, .8), clamp(y, -.8, .8), 1];
+      if (state.contact?.mode === 'follow') state.contact.to = to;
+      else {
+        const now = performance.now(); this.updateContact(state, now);
+        // A new landing is already at this location, including during an old
+        // release tail. Keep its force continuous, but never drag the previous
+        // indentation across the membrane to catch up with the new fingertip.
+        // Only an uninterrupted rub on the same bubble smooths its coordinates.
+        if (entering || state.force <= .015) { state.x = to[0]; state.y = to[1]; }
+        if ([state.x, state.y, state.force].every((value, i) => Math.abs(value - to[i]) < .002)) return;
+        state.contact = { mode: 'follow', last: now, to };
+      }
+      this.wake();
+    }
+    updateContact(state, time) {
+      const c = state.contact;
+      if (!c) return;
+      if (c.mode === 'follow') {
+        // Events only update the destination. The frame clock owns progress,
+        // so coalesced/high-rate moves cannot keep restarting the indentation.
+        const dt = Math.max(0, time - c.last), ease = 1 - Math.exp(-dt / 20);
+        c.last = Math.max(time, c.last);
+        const values = [state.x, state.y, state.force].map((value, i) => value + (c.to[i] - value) * ease);
+        if (values.every((value, i) => Math.abs(value - c.to[i]) < .008)) {
+          [state.x, state.y, state.force] = c.to; state.contact = null;
+        } else [state.x, state.y, state.force] = values;
+      } else {
+        const t = clamp((time - c.start) / c.duration, 0, 1), ease = 1 - (1 - t) ** 3;
+        [state.x, state.y, state.force] = c.from.map((value, i) => value + (c.to[i] - value) * ease);
+        if (t >= 1) { state.contact = null; state.x = state.y = 0; }
+      }
+    }
+    release(tapFeedback = true) {
+      if (!this.contactState) return;
+      const state = this.contactState; this.contactState = null;
+      this.updateContact(state, performance.now());
+      // A down/up within one display frame still gets a tiny silent contact response.
+      // Crossing through a cell does not synthesize extra taps on release.
+      if (tapFeedback && !state.press && !state.brush && state.down && state.force < .22) {
+        [state.x, state.y] = state.contact ? state.contact.to : [state.x, state.y];
+        state.force = .3;
+        this.draw(state, -1);
+      }
+      state.contact = { start: performance.now(), from: [state.x, state.y, state.force], to: [state.x, state.y, 0], duration: 125 };
+      this.wake();
+    }
+    wake() { if (!this.raf) this.raf = requestAnimationFrame(time => this.tick(time)); }
+    tick(time) {
+      this.raf = 0; this.contactBudget = 2; let running = false;
+      for (const state of this.states) {
+        if (!state.press && !state.contact && !state.brush) continue;
+        let depth = state.down ? -1 : 1, squash = 0;
+        if (state.press) {
+          const { start, duration, snap } = state.press;
+          // A RAF timestamp may precede the input handled in that same display
+          // frame. Never undo the compression already drawn on pointerdown.
+          const t = Math.max(state.press.elapsed, time - start);
+          state.press.elapsed = t;
+          state.pinch = t < 0 ? 0 : .28 * clamp(1 - Math.max(0, t - snap) / 16, 0, 1);
+          depth = t < 0 ? 1 : interpolate([[0, .9], [snap - 6, .46], [snap, -.06], [snap + 11, -1.11], [duration * .55, -.985], [duration, -1]], t);
+          squash = Math.max(0, 1 - Math.abs(t - snap) / (snap + 13));
+          if (t >= duration) state.press = null;
+        }
+        if (state.brush) {
+          const t = time - state.brush.start;
+          depth = interpolate([[0, -1], [27, -1.105], [state.brush.duration, -1]], t);
+          if (t >= state.brush.duration) state.brush = null;
+        }
+        this.updateContact(state, time);
+        this.draw(state, depth, squash);
+        if (state.press || state.contact || state.brush) running = true;
+      }
+      if (running) this.wake();
+    }
+    cancel() {
+      if (!this.available) return;
+      if (this.raf) cancelAnimationFrame(this.raf);
+      this.raf = 0; this.contactState = null;
+      for (const state of this.states) {
+        state.press = null; state.brush = null; state.contact = null; state.x = state.y = state.force = state.pinch = 0;
+        state.down = state.cell.dataset.down === 'true';
+        this.draw(state, state.down ? -1 : 1);
+      }
+    }
+  }
+  window.PataMaterial = PataMaterial;
+})();
+
+</script>
+<script>
+(function () {
+  'use strict';
+  const { BubbleBoard, Gesture, EdgeGrip, pressTiming, nextFeedback } = window.PataCore;
+  const model = new BubbleBoard(6);
+  const gesture = new Gesture();
+  const edge = new EdgeGrip();
+  let edgeSettling = false;
+  let edgeReturn = null, edgeShadowReturn = null;
+  const audio = new window.PataAudio();
+  const board = document.querySelector('#board');
+  const mat = document.querySelector('#mat');
+  const shadow = document.querySelector('#shadow');
+  const flipButton = document.querySelector('#flip');
+  const soundButton = document.querySelector('#sound');
+  const paletteButton = document.querySelector('#palette');
+  const hint = document.querySelector('#hint');
+  const notice = document.querySelector('#notice');
+  const announcement = document.querySelector('#announcement');
+  const motion = matchMedia('(prefers-reduced-motion: reduce)');
+  const palettes = [
+    { name: '奶油软糖', key: 'sorbet', frame: [39, 44, 82], rows: [[24,64,73],[36,65,75],[46,59,74],[89,27,69],[155,24,68],[190,30,69]] },
+    { name: '海盐薄荷', key: 'sea', frame: [164, 20, 80], rows: [[172,24,75],[174,27,71],[179,29,68],[186,28,67],[197,29,68],[211,29,72]] },
+    { name: '蜜桃牛奶', key: 'peach', frame: [14, 37, 83], rows: [[20,59,77],[15,51,75],[8,45,75],[354,36,76],[338,29,77],[323,24,76]] }
+  ];
+  let paletteIndex = 0;
+  const memory = window.PataMemory ? new window.PataMemory() : null;
+  const saved = memory && memory.read();
+  if (saved) { model.pushed = saved.pushed; model.side = saved.side; paletteIndex = saved.palette; hint.classList.add('dismissed'); }
+  let saveTimer = null;
+  let saveDirty = false;
+  let focusedSlot = 0;
+  let regions = [];
+  let flipSequence = 0;
+  let flipAnimation = null;
+  let soundPending = false;
+  let soundTicket = 0;
+  // The switch is the user's choice for this visit; background silence is
+  // temporary. Neither choice nor queued sounds are restored from storage.
+  let soundWanted = false;
+  let pageActive = !document.hidden;
+  let hintTimer;
+  let gestureTime = 0;
+  let lastSnapAt = -Infinity;
+  const animations = new Set();
+  const partAnimations = new Map();
+  const cells = [];
+  const rows = [];
+  function saveNow() {
+    if (!memory) return;
+    if (saveTimer !== null) clearTimeout(saveTimer);
+    saveTimer = null;
+    if (saveDirty && memory.save(model, paletteIndex)) saveDirty = false;
+  }
+  function saveSoon() {
+    if (!memory) return;
+    saveDirty = true;
+    if (saveTimer !== null) return;
+    saveTimer = setTimeout(saveNow, 180);
+  }
+  for (let row = 0; row < 6; row++) {
+    const strip = document.createElement('div');
+    strip.className = 'row';
+    rows.push(strip);
+    for (let column = 0; column < 6; column++) {
+      const button = document.createElement('button');
+      button.type = 'button'; button.className = 'bubble';
+      button.dataset.slot = String(row * 6 + column);
+      button.tabIndex = row === 0 && column === 0 ? 0 : -1;
+      button.innerHTML = '<span class="skin"><span class="dome"></span><span class="well"></span><span class="rim"></span></span>';
+      strip.append(button); cells.push(button);
+    }
+    mat.append(strip);
+  }
+  const material = window.PataMaterial ? new window.PataMaterial(cells) : null;
+  function applyPalette() {
+    const palette = palettes[paletteIndex];
+    rows.forEach((row, index) => {
+      const [h, s, l] = palette.rows[index];
+      row.style.setProperty('--h', h); row.style.setProperty('--s', s + '%'); row.style.setProperty('--l', l + '%');
+    });
+    if (material) material.setPalette(palette.rows);
+    board.dataset.palette = palette.key;
+    board.style.setProperty('--frame-h', palette.frame[0]);
+    board.style.setProperty('--frame-s', palette.frame[1] + '%');
+    board.style.setProperty('--frame-l', palette.frame[2] + '%');
+    const swatches = [0, 2, 4].map(index => {
+      const [h, s, l] = palette.rows[index];
+      return `hsl(${h} ${s}% ${l}%)`;
+    });
+    paletteButton.style.setProperty('--swatch', `conic-gradient(${swatches[0]} 0 33%, ${swatches[1]} 33% 66%, ${swatches[2]} 66%)`);
+    paletteButton.setAttribute('aria-label', '换配色，当前为' + palette.name);
+  }
+  function renderCell(cell) {
+    const slot = Number(cell.dataset.slot), row = Math.floor(slot / 6), col = slot % 6;
+    const id = model.idAt(row, col), down = model.isDown(id);
+    cell.dataset.id = id; cell.dataset.down = down;
+    cell.setAttribute('aria-pressed', String(down));
+    cell.setAttribute('aria-label', `第${row + 1}行，第${col + 1}颗，${down ? '凹下，翻面后可按' : '凸起，可按下'}`);
+  }
+  function render() {
+    cells.forEach(renderCell);
+    if (material) material.sync();
+    board.dataset.side = model.side ? 'back' : 'front';
+    board.setAttribute('aria-label', `泡泡板，${model.side ? '反面' : '正面'}。方向键移动，空格或回车按下，F键翻面。也可拖动边框翻面。`);
+  }
+  function dismissHint() {
+    if (hintTimer || hint.classList.contains('dismissed')) return;
+    hintTimer = setTimeout(() => hint.classList.add('dismissed'), 650);
+  }
+  function track(animation) {
+    animations.add(animation);
+    animation.finished.then(() => animations.delete(animation), () => animations.delete(animation));
+    return animation;
+  }
+  // One animation per visual layer. Rapid input cannot pile up competing springs.
+  function animatePart(part, frames, options) {
+    const previous = partAnimations.get(part);
+    if (previous) previous.cancel();
+    const animation = track(part.animate(frames, options));
+    partAnimations.set(part, animation);
+    const release = () => { if (partAnimations.get(part) === animation) partAnimations.delete(part); };
+    animation.finished.then(release, release);
+    return animation;
+  }
+  function clearAnimations() {
+    lastSnapAt = -Infinity;
+    if (audio.flush) audio.flush();
+    if (material) material.cancel();
+    animations.forEach(animation => animation.cancel()); animations.clear(); partAnimations.clear();
+  }
+  function measure() {
+    regions = cells.map(cell => {
+      const rect = cell.getBoundingClientRect();
+      return { id: Number(cell.dataset.id), x: rect.x + rect.width / 2, y: rect.y + rect.height / 2,
+        radius: rect.width / 2 + 1, surfaceRadius: rect.width * .49 };
+    });
+    // Accept the visible round edge despite native coordinate rounding. Keep a
+    // definite gap between adjacent targets, even in the narrowest phone layout.
+    regions.forEach(region => {
+      const nearest = Math.min(...regions.filter(r => r !== region).map(r => Math.hypot(r.x - region.x, r.y - region.y)));
+      region.radius = Math.min(region.radius, nearest * .49);
+    });
+  }
+  function setFocus(slot, moveFocus = false) {
+    cells[focusedSlot].tabIndex = -1;
+    focusedSlot = slot;
+    cells[slot].tabIndex = 0;
+    if (moveFocus) cells[slot].focus({ preventScroll: true });
+  }
+  function touchConcave(cell, delay = 0) {
+    if (material && material.available) { material.brush(cell, delay); return; }
+    const skin = cell.querySelector('.skin');
+    // Do not replace a just-started successful pop with its following click event.
+    if (partAnimations.has(skin)) return;
+    animatePart(skin, motion.matches ? [
+      { transform: 'scale(.99)' }, { transform: 'scale(1)' }
+    ] : [
+      { transform: 'scale(1)', offset: 0 },
+      { transform: 'scale(1.008,.978)', offset: .28 },
+      { transform: 'scale(1)', offset: 1 }
+    ], { duration: motion.matches ? 65 : 110, easing: 'ease-out' });
+  }
+  function tugNeighbours(slot, delay, energy) {
+    // At swipe speed, spend the frame budget on the bubbles actually being pressed.
+    if (motion.matches || energy > .65) return;
+    const row = Math.floor(slot / 6), column = slot % 6;
+    const nearby = [[row, column - 1], [row, column + 1], [row - 1, column], [row + 1, column]];
+    nearby.forEach(([r, c]) => {
+      if (r < 0 || r > 5 || c < 0 || c > 5) return;
+      // Only the soft connecting lip moves. Hit regions and neighbouring states stay still.
+      const lip = cells[r * 6 + c].querySelector('.rim');
+      if (partAnimations.has(lip)) return;
+      const distance = .65 + energy * .25;
+      animatePart(lip, [
+        { transform: 'translate(0,0) scale(1)', offset: 0 },
+        { transform: `translate(${(column - c) * distance}px,${(row - r) * distance}px) scale(1.015)`, offset: .27 },
+        { transform: 'translate(0,0) scale(1)', offset: 1 }
+      ], { duration: 190, delay: delay + 12, easing: 'ease-out', fill: 'backwards' });
+    });
+  }
+  function animatePress(cell, delay, energy, feedbackDue, contact) {
+    if (material && material.available) {
+      material.press(cell, delay, energy, feedbackDue, contact);
+      return motion.matches ? 0 : pressTiming(energy).snap;
+    }
+    const skin = cell.querySelector('.skin');
+    if (motion.matches) {
+      animatePart(skin, [{ transform: 'scale(.97)' }, { transform: 'scale(1)' }], { duration: 85 });
+      return 0;
+    }
+    const { duration, snap } = pressTiming(energy);
+    const options = { duration, delay, easing: 'linear', fill: 'backwards' };
+    animatePart(skin, [
+      { transform: 'scale(1)', offset: 0 },
+      { transform: 'scale(1.035,.91)', offset: snap / duration },
+      { transform: 'scale(.97,1.025)', offset: .36 },
+      { transform: 'scale(1.012,.993)', offset: .62 },
+      { transform: 'scale(1)', offset: 1 }
+    ], options);
+    animatePart(cell.querySelector('.dome'), [
+      { opacity: 1, transform: 'scale(1)', offset: 0 },
+      { opacity: .92, transform: 'scale(.97)', offset: (snap - 12) / duration },
+      { opacity: 0, transform: 'scale(.89)', offset: (snap + 8) / duration },
+      { opacity: 0, transform: 'scale(.92)', offset: 1 }
+    ], options);
+    // The concave layer stays underneath; the dome reveals it as it folds inward.
+    // One fewer independently animated layer keeps fast full-board swipes light.
+    if (energy <= .65) animatePart(cell.querySelector('.rim'), [
+      { transform: 'scale(1)', opacity: .4, offset: 0 },
+      { transform: 'scale(1.04,.98)', opacity: .62, offset: .2 },
+      { transform: 'scale(1)', opacity: .4, offset: 1 }
+    ], options);
+    tugNeighbours(Number(cell.dataset.slot), delay, energy);
+    return snap;
+  }
+  function press(id, delay = 0, energy = 0, contact = {}) {
+    if (document.hidden || model.turning || edge.pointerId !== null) return false;
+    if (edgeSettling) cancelEdge();
+    const { row, column } = model.slotOf(id);
+    const cell = cells[row * 6 + column];
+    if (!model.press(id)) { touchConcave(cell, delay); return false; }
+    renderCell(cell);
+    saveSoon();
+    // High-rate/coalesced events must not let a later, faster press overtake the first.
+    // State is already committed; only the tiny visual/audio onset is aligned.
+    const now = performance.now(), audioReady = audio.readyDelay ? audio.readyDelay() : 0;
+    let feedbackDue = now + audioReady;
+    if (!motion.matches) {
+      const plannedSnap = pressTiming(energy).snap;
+      const scheduled = nextFeedback(now, plannedSnap, Math.max(delay, audioReady - plannedSnap), lastSnapAt, energy);
+      delay = scheduled.delay;
+      lastSnapAt = scheduled.due;
+      feedbackDue = scheduled.due;
+    }
+    animatePress(cell, delay, energy, feedbackDue, contact);
+    audio.pop(id, Math.max(0, feedbackDue - performance.now()), energy, { ...contact, column, side: model.side });
+    dismissHint();
+    return true;
+  }
+  function endGesture() {
+    const id = gesture.pointerId;
+    if (material) material.release();
+    gesture.end(); gestureTime = 0;
+    if (id !== null && board.hasPointerCapture(id)) {
+      try { board.releasePointerCapture(id); } catch (_) { /* Pointer already cancelled by the browser. */ }
+    }
+  }
+  function travel(event) {
+    const previous = gesture.previous;
+    const time = Number.isFinite(event.timeStamp) ? event.timeStamp : gestureTime;
+    const distance = previous ? Math.hypot(event.clientX - previous.x, event.clientY - previous.y) : 0;
+    const energy = Math.min(1, distance / (Math.max(8, time - gestureTime) * 1.8));
+    gestureTime = time;
+    const hits = gesture.travel(event.pointerId, { x: event.clientX, y: event.clientY }, regions);
+    const fresh = new Set(hits.map(hit => hit.id));
+    // Pointer capture prevents native focus changes. Keep the roving keyboard
+    // focus at the last membrane actually reached, once per pointer event.
+    const lastContact = gesture.contacts[gesture.contacts.length - 1];
+    if (lastContact) {
+      const slot = model.slotOf(lastContact.id), index = slot.row * 6 + slot.column;
+      if (index !== focusedSlot || document.activeElement !== cells[index]) setFocus(index, true);
+    }
+    gesture.contacts.forEach((hit, index) => {
+      const delay = motion.matches ? 0 : Math.min(index * (10 - energy * 3), 32);
+      if (fresh.has(hit.id)) press(hit.id, delay, energy, hit.contact);
+      else {
+        const slot = model.slotOf(hit.id);
+        touchConcave(cells[slot.row * 6 + slot.column], delay);
+      }
+    });
+    if (material) {
+      const region = regions.find(r => Math.hypot(event.clientX - r.x, event.clientY - r.y) <= r.radius);
+      if (region) {
+        const slot = model.slotOf(region.id);
+        material.touch(cells[slot.row * 6 + slot.column], (event.clientX - region.x) / region.surfaceRadius, (event.clientY - region.y) / region.surfaceRadius);
+      } else material.release(false);
+    }
+  }
+  function releaseCapture(id) {
+    if (id !== null && board.hasPointerCapture(id)) {
+      try { board.releasePointerCapture(id); } catch (_) { /* Already released. */ }
+    }
+  }
+  function resetEdgeStyles() {
+    board.style.transform = ''; shadow.style.transform = ''; shadow.style.opacity = '';
+    board.removeAttribute('data-grabbed');
+  }
+  function shadowPose(angle) {
+    const lift = Math.abs(angle);
+    return { transform: `translateY(${13 + lift * .0625}px) scale(${1 - lift / 420})`, opacity: 1 - lift / 90 };
+  }
+  function applyEdgePose(angle) {
+    if (motion.matches) return;
+    board.style.transform = `translateY(${-Math.abs(angle) * .16}px) rotateY(${angle}deg)`;
+    Object.assign(shadow.style, shadowPose(angle));
+  }
+  function returningEdgeAngle() {
+    if (!edgeSettling || motion.matches) return 0;
+    const transform = getComputedStyle(board).transform;
+    if (!transform.startsWith('matrix3d(')) return 0;
+    const matrix = transform.slice(9, -1).split(',').map(Number);
+    const angle = Math.atan2(-matrix[2], matrix[0]) * 180 / Math.PI;
+    return Number.isFinite(angle) ? angle : 0;
+  }
+  function cancelEdge() {
+    if (edge.pointerId === null && !edgeSettling) return;
+    const id = edge.pointerId; edge.cancel(); edgeSettling = false;
+    if (edgeReturn) edgeReturn.cancel(); edgeReturn = null;
+    if (edgeShadowReturn) edgeShadowReturn.cancel(); edgeShadowReturn = null;
+    resetEdgeStyles(); releaseCapture(id);
+  }
+  function returnEdge(angle) {
+    resetEdgeStyles();
+    if (motion.matches || Math.abs(angle) < .2) return;
+    edgeSettling = true;
+    const animation = track(board.animate([
+      { transform: `translateY(${-Math.abs(angle) * .16}px) rotateY(${angle}deg)` },
+      { transform: 'translateY(0) rotateY(0deg)' }
+    ], { duration: 160, easing: 'cubic-bezier(.2,.7,.2,1)' }));
+    edgeReturn = animation;
+    edgeShadowReturn = track(shadow.animate([shadowPose(angle), shadowPose(0)],
+      { duration: 160, easing: 'cubic-bezier(.2,.7,.2,1)' }));
+    animation.finished.then(() => {
+      if (edgeReturn === animation) {
+        edgeReturn = null;
+        if (edgeShadowReturn) edgeShadowReturn.cancel(); edgeShadowReturn = null;
+        edgeSettling = false; resetEdgeStyles(); measure();
+      }
+    }, () => {});
+  }
+  board.addEventListener('pointerdown', event => {
+    if (model.turning || edge.pointerId !== null || document.hidden || event.button !== 0 || !event.isPrimary || gesture.pointerId !== null) return;
+    board.setAttribute('data-pointer-focus', 'true');
+    resumePage();
+    // A new deliberate touch takes over a canceled edge preview immediately.
+    // The actual face-changing transaction remains input-locked.
+    const carriedAngle = event.target === board ? returningEdgeAngle() : 0;
+    if (edgeSettling) cancelEdge();
+    event.preventDefault();
+    if (event.target === board) {
+      clearAnimations();
+      edge.begin(event.pointerId, { x: event.clientX, y: event.clientY }, carriedAngle);
+      try { board.setPointerCapture(event.pointerId); } catch (_) { edge.cancel(); return; }
+      board.setAttribute('data-grabbed', 'true');
+      applyEdgePose(edge.angle);
+      return;
+    }
+    measure();
+    if (!gesture.begin(event.pointerId, { x: event.clientX, y: event.clientY })) return;
+    try { board.setPointerCapture(event.pointerId); } catch (_) { endGesture(); return; }
+    // travel() uses the same circular path for focus and pressing. Touch browsers
+    // may retarget a gap to a nearby button; that must not invent a contact.
+    gestureTime = Number.isFinite(event.timeStamp) ? event.timeStamp : 0;
+    travel(event);
+  });
+  board.addEventListener('pointermove', event => {
+    if (event.pointerId === edge.pointerId) {
+      event.preventDefault();
+      if (event.pointerType === 'mouse' && !(event.buttons & 1)) { cancelEdge(); return; }
+      const angle = edge.move(event.pointerId, { x: event.clientX, y: event.clientY });
+      applyEdgePose(angle);
+      return;
+    }
+    if (event.pointerId !== gesture.pointerId || model.turning) return;
+    if (event.pointerType === 'mouse' && !(event.buttons & 1)) { endGesture(); clearAnimations(); return; }
+    event.preventDefault();
+    const coalesced = event.getCoalescedEvents ? event.getCoalescedEvents() : [];
+    if (coalesced.length) coalesced.forEach(travel);
+    travel(event);
+  });
+  board.addEventListener('pointerup', event => {
+    if (event.pointerId === edge.pointerId) {
+      edge.move(event.pointerId, { x: event.clientX, y: event.clientY });
+      const result = edge.end(event.pointerId); releaseCapture(event.pointerId);
+      resetEdgeStyles();
+      if (result.commit) flip(result); else returnEdge(result.angle);
+      return;
+    }
+    if (event.pointerId !== gesture.pointerId) return;
+    travel(event); endGesture();
+  });
+  function cancelPointer(event) {
+    if (event.pointerId === edge.pointerId) cancelEdge();
+    if (event.pointerId === gesture.pointerId) { endGesture(); clearAnimations(); }
+  }
+  board.addEventListener('pointercancel', cancelPointer);
+  board.addEventListener('lostpointercapture', cancelPointer);
+  board.addEventListener('contextmenu', event => event.preventDefault());
+  // Physical pointers are handled above. detail=0 preserves assistive-technology activation.
+  board.addEventListener('click', event => {
+    const cell = event.target.closest('.bubble');
+    if (cell && event.detail === 0 && !model.turning) { resumePage(); press(Number(cell.dataset.id)); }
+  });
+  board.addEventListener('focusin', event => {
+    const cell = event.target.closest('.bubble');
+    if (cell) {
+      // Tab and assistive/programmatic focus outside a gesture keep their ring.
+      if (gesture.pointerId === null && edge.pointerId === null) board.removeAttribute('data-pointer-focus');
+      setFocus(Number(cell.dataset.slot));
+    }
+  });
+  document.addEventListener('keydown', event => {
+    if (!['Shift', 'Control', 'Alt', 'Meta'].includes(event.key)) board.removeAttribute('data-pointer-focus');
+  }, true);
+  board.addEventListener('keydown', event => {
+    const cell = event.target.closest('.bubble');
+    if (!cell) return;
+    if (!event.repeat) resumePage();
+    if (event.key.toLowerCase() === 'f' && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      event.preventDefault();
+      if (!event.repeat) flip();
+      return;
+    }
+    const slot = Number(cell.dataset.slot), row = Math.floor(slot / 6), col = slot % 6;
+    let next = slot;
+    if (event.key === 'ArrowLeft') next = row * 6 + Math.max(0, col - 1);
+    else if (event.key === 'ArrowRight') next = row * 6 + Math.min(5, col + 1);
+    else if (event.key === 'ArrowUp') next = Math.max(0, row - 1) * 6 + col;
+    else if (event.key === 'ArrowDown') next = Math.min(5, row + 1) * 6 + col;
+    else if (event.key === 'Home') next = row * 6;
+    else if (event.key === 'End') next = row * 6 + 5;
+    else if (event.key === ' ' || event.key === 'Enter') {
+      event.preventDefault();
+      if (!event.repeat && !model.turning) press(Number(cell.dataset.id));
+      return;
+    } else return;
+    event.preventDefault();
+    if (!model.turning) setFocus(next, true);
+  });
+  function finishFlip() {
+    model.finishFlip(); render(); clearAnimations();
+    saveSoon();
+    board.style.transform = ''; board.style.opacity = '';
+    flipButton.setAttribute('aria-disabled', 'false');
+    board.removeAttribute('aria-busy');
+    measure();
+  }
+  async function flip(options = {}) {
+    const direction = options.direction === -1 ? -1 : 1;
+    const startAngle = Number.isFinite(options.angle) ? options.angle : 0;
+    if (document.hidden || !model.beginFlip()) return;
+    cancelEdge(); endGesture(); clearAnimations(); dismissHint();
+    const sequence = ++flipSequence;
+    flipButton.setAttribute('aria-disabled', 'true'); board.setAttribute('aria-busy', 'true');
+    const reduced = motion.matches;
+    const outwardDuration = reduced ? 55 : Math.max(100, Math.round(145 * (90 - direction * startAngle) / 90));
+    const inwardDuration = reduced ? 65 : 180;
+    const grabbed = Math.abs(startAngle) > .2;
+    const outwardEase = grabbed ? 'cubic-bezier(.28,.08,.65,1)' : 'cubic-bezier(.45,0,.8,.5)';
+    const inwardEase = 'cubic-bezier(.2,.55,.3,1)';
+    const settleEase = 'cubic-bezier(.33,0,.67,1)';
+    const totalDuration = outwardDuration + inwardDuration;
+    if (!reduced) track(shadow.animate([
+      { ...shadowPose(startAngle), offset: 0, easing: outwardEase },
+      { transform: 'translateY(18px) scale(.9)', opacity: .48, offset: outwardDuration / totalDuration, easing: inwardEase },
+      { transform: 'translateY(13px) scale(1.006)', opacity: 1, offset: (outwardDuration + inwardDuration * .78) / totalDuration, easing: settleEase },
+      { transform: 'translateY(13px) scale(1)', opacity: 1, offset: 1 }
+    ], { duration: totalDuration, easing: 'linear' }));
+    try {
+      const outwardFrames = [
+        { transform: `translateY(${-Math.abs(startAngle) * .16}px) rotateY(${startAngle}deg) scale(1)`, offset: 0 },
+        // A held board is already moving. Continue it directly; only a button
+        // press uses the little lift from rest before turning.
+        ...(!grabbed ? [{ transform: `translateY(-6px) rotateY(${direction * 12}deg) scale(1.01)`, offset: .28 }] : []),
+        { transform: `translateY(-13px) rotateY(${direction * 90}deg) scale(1.018)`, offset: 1 }
+      ];
+      flipAnimation = board.animate(reduced ? [{ opacity: 1 }, { opacity: .35 }] : outwardFrames,
+        { duration: outwardDuration, easing: outwardEase, fill: 'forwards' });
+      await flipAnimation.finished;
+      if (sequence !== flipSequence) return;
+      model.commitFlip(); render(); saveSoon(); flipAnimation.cancel();
+      flipAnimation = board.animate(reduced ? [{ opacity: .35 }, { opacity: 1 }] : [
+        // Segment easing keeps the nearly-flat landing close to input unlock.
+        // A global ease-out used to spend most of this phase on a 1.5° tail.
+        { transform: `translateY(-13px) rotateY(${-direction * 90}deg) scale(1.018)`, offset: 0, easing: inwardEase },
+        { transform: `translateY(.7px) rotateY(${-direction * 3.5}deg) scale(.998)`, offset: .78, easing: settleEase },
+        { transform: 'translateY(0) rotateY(0deg) scale(1)', offset: 1 }
+      ], { duration: inwardDuration, easing: 'linear', fill: 'forwards' });
+      await flipAnimation.finished;
+      if (sequence !== flipSequence) return;
+      flipAnimation.cancel(); flipAnimation = null;
+      finishFlip(); announcement.textContent = `已翻到${model.side ? '反面' : '正面'}`;
+    } catch (_) { /* blur/resize/visibility finishes this transaction synchronously. */ }
+  }
+  function settleInteraction() {
+    cancelEdge(); endGesture(); clearAnimations();
+    if (model.turning) {
+      ++flipSequence;
+      if (flipAnimation) flipAnimation.cancel();
+      flipAnimation = null; finishFlip();
+    }
+  }
+  flipButton.addEventListener('click', flip);
+  paletteButton.addEventListener('click', () => {
+    settleInteraction();
+    paletteIndex = (paletteIndex + 1) % palettes.length; applyPalette();
+    saveSoon();
+    announcement.textContent = '已换为' + palettes[paletteIndex].name;
+  });
+  function syncSound() {
+    soundButton.setAttribute('aria-pressed', String(soundWanted));
+    soundButton.setAttribute('aria-label', !soundWanted ? '开启声音' : audio.enabled ? '关闭声音' :
+      soundPending ? '声音正在恢复，点击关闭声音' : '声音已暂停，下次操作继续；点击关闭声音');
+    soundButton.querySelector('span').textContent = soundWanted ? '声音开' : '声音关';
+  }
+  async function resumeSound(reportError = false) {
+    if (!soundWanted || soundPending || audio.enabled || !pageActive || document.hidden) return;
+    const ticket = ++soundTicket;
+    soundPending = true; syncSound();
+    try { await audio.enable(); }
+    catch (_) {
+      if (ticket !== soundTicket) return;
+      audio.disable();
+      // An automatic resume can need a fresh gesture (for example on Safari).
+      // Keep the choice and retry on input; never queue a late pop for replay.
+      if (reportError) { soundWanted = false; notice.textContent = '声音暂时没能开启，轻点声音可重试。'; }
+    }
+    finally { if (ticket === soundTicket) { soundPending = false; syncSound(); } }
+  }
+  soundButton.addEventListener('click', async () => {
+    notice.textContent = '';
+    if (soundWanted) {
+      soundWanted = false; soundTicket++; soundPending = false; audio.disable(); syncSound(); return;
+    }
+    soundWanted = true; pageActive = !document.hidden;
+    await resumeSound(true);
+  });
+  function quietPage() {
+    pageActive = false;
+    settleInteraction(); saveNow(); soundTicket++; soundPending = false;
+    audio.disable(); syncSound();
+  }
+  function resumePage() {
+    pageActive = !document.hidden && (typeof document.hasFocus !== 'function' || document.hasFocus());
+    if (pageActive) resumeSound();
+  }
+  window.addEventListener('blur', quietPage);
+  window.addEventListener('pagehide', quietPage);
+  window.addEventListener('focus', resumePage);
+  window.addEventListener('pageshow', resumePage);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) quietPage(); else resumePage(); });
+  window.addEventListener('resize', () => { settleInteraction(); measure(); });
+  window.addEventListener('scroll', settleInteraction, { passive: true });
+  motion.addEventListener('change', settleInteraction);
+  new ResizeObserver(() => { settleInteraction(); measure(); }).observe(board);
+  applyPalette(); render(); measure();
+})();
+
+</script>
+</body>
+</html>
