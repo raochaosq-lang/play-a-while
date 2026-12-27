@@ -2,6 +2,9 @@
 const $=selector=>document.querySelector(selector);
 const all=selector=>Array.from(document.querySelectorAll(selector));
 const items=all('.game');
+const featured=$('#featured');
+const picks=all('#picks .game');
+const grid=$('#grid');
 const input=$('#q');
 const likes=$('#likes');
 const storage='play-a-while/hearts/v1';
@@ -19,7 +22,14 @@ function note(text){
 function show(store=true){
  const fav=group==='favorites';
  likes.setAttribute('aria-pressed',String(fav));
- const tokens=input.value.trim().split(/\s+/).map(normal);
+ const tokens=input.value.trim().split(/\s+/).map(normal).filter(Boolean);
+ // Keep a single copy of each card while switching between shelves and results.
+ const filtering=!!group||tokens.length>0;
+ if(featured&&featured.hidden!==filtering){
+  if(filtering)grid.prepend(...picks);
+  else $('#picks').append(...picks);
+  featured.hidden=$('#more').hidden=filtering;
+ }
  let count=0;
  items.forEach((game,i)=>{
   const liked=saved.has(game.id), visible=(!group||(fav?liked:game.dataset.group===group))&&tokens.every(t=>terms[i].includes(t));
@@ -32,7 +42,7 @@ function show(store=true){
  all('.cat').forEach(btn=>btn.setAttribute('aria-pressed',String(btn.dataset.key===group)));
  $('#clear').hidden=!input.value;
  $('#empty').hidden=count>0;
- $('#results').hidden=!count||(!input.value&&!group);
+ $('#results').hidden=!count||!filtering;
  $('#results span').textContent=(fav?'我的收藏':group||'搜索结果')+' · '+count+' 款';
  const noFav=fav&&!saved.size;
  $('#empty h2').textContent=noFav?'还没有收藏游戏':'没有找到匹配的游戏';
@@ -57,7 +67,12 @@ likes.onclick=()=>filter(group==='favorites'?'':'favorites');
 input.oninput=()=>show();
 $('#clear').onclick=()=>{input.value='';input.focus();show()};
 $('#reset').onclick=$('#restore').onclick=()=>filter('');
-$('#grid').addEventListener('click',e=>{
+$('#skip-picks')?.addEventListener('click',()=>{
+ const more=$('#more');
+ more.focus({preventScroll:true});
+ more.scrollIntoView({block:'start'});
+});
+($('#catalog')||grid).addEventListener('click',e=>{
  const btn=e.target.closest('.save');if(!btn)return;
  const card=btn.closest('.game'),id=card.id, was=saved.has(id);
  if(was)saved.delete(id);else saved.add(id);
