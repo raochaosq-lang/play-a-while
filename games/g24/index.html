@@ -1979,7 +1979,10 @@ button:enabled:active {transform:translateY(1px) scale(.97);transition-duration:
       brighten(d,.12);
     }
     if(o.still>2.65&&o.still<3.32&&o.sniffs)m.watch=.04;
-    d.focus={id:o.id,pressure:.66,time:clock};d.attention=clock+.58;
+    // Follow one falling leaf for a beat, then return to the hand. Don't
+    // pull the nose off a blade the dog is already close enough to smell.
+    const flying=o.flutter&&clock<o.flutter.until&&!reachable;
+    d.focus={id:flying?o.flutter.id:o.id,pressure:.66,time:clock};d.attention=clock+.58;
     d.quietSince=clock;
   }
   function followLeaf(l,kind,strength,from){
@@ -3283,8 +3286,9 @@ button:enabled:active {transform:translateY(1px) scale(.97);transition-duration:
     });
     if(!a.items.length){a.first=null;return;}
     a.kind='press';a.first=a.items[0].id;beginOffer(a);
-    for(const i of a.items){
+    for(const [slot,i] of a.items.entries()){
       const l=leaves[i.id];
+      i.slot=slot;i.flip=l.flip;
       i.z=l.z+l.stack;i.dx=l.x-brush.x;i.dy=l.y-brush.y;i.angle=l.a;
       l.vx=l.vy=l.vz=l.spin=l.stack=l.targetStack=0;
       l.held=true;l.quietFall=false;l.z=i.z;l.rebound=l.squash=0;
@@ -3302,17 +3306,78 @@ button:enabled:active {transform:translateY(1px) scale(.97);transition-duration:
     const rise=pointerType==='touch'?63:46;
     const level=(reduced?.55:1)*lift;
     for(let n=0;n<a.items.length;n++){
-      const i=a.items[n],l=leaves[i.id],spring=1-Math.exp(-dt*(37-n*.92));
-      const phase=n*2.4,fan=Math.sin(phase)*Math.sqrt(n)*6;
-      const x=brush.x+i.dx*(1-.51*lift)+fan*lift;
-      const y=brush.y+i.dy*(1-.55*lift)+lift*5*Math.cos(phase);
+      // Keep the same slot when a neighbour slips free. Outer leaves lag
+      // slightly and fan out, while the one under the finger stays central.
+      const i=a.items[n],l=leaves[i.id],slot=i.slot;
+      const phase=slot*2.4,fan=Math.sqrt(slot)*lift,edge=slot/9;
+      const spring=1-Math.exp(-dt*(reduced?37:37-16*edge));
+      const x=brush.x+i.dx*(1-.51*lift)+Math.sin(phase)*fan*8;
+      const y=brush.y+i.dy*(1-.55*lift)+lift*5*Math.cos(phase)+Math.cos(phase)*fan*4;
+      const lag=reduced?0:clamp((x-l.x)/26,-1,1);
       l.x=clamp(lerp(l.x,x,spring),13,W-13);
       l.y=clamp(lerp(l.y,y,spring),H*.245,H-16);
-      l.z=lerp(i.z,rise+Math.cos(phase)*6+Math.sin(clock*3+phase)*1.8,level);
-      l.a=i.angle+level*(Math.sin(phase+.9)*.63+clamp((l.x-x)/32,-.52,.52));
+      l.z=lerp(i.z,rise+Math.cos(phase)*6+(reduced?0:Math.sin(clock*3+phase)*1.8),level);
+      l.a=i.angle+level*(Math.sin(phase+.9)*.63-lag*(.27+.45*edge));
+      // A blade caught edge-on in mid-flip turns its broad face up.
+      const flat=Math.round(i.flip/Math.PI)*Math.PI;
+      l.flip=lerp(i.flip,flat+(reduced?0:edge*(lag*.73+Math.sin(clock*2.7+phase)*.14)),lift);
     }
     smellOffer(dt,a);
     hashDirty=orderDirty=dirty=true;
+  }
+  function letGo(l,cap,order){
+    l.held=false;
+    l.overDog=l.z>0&&(!!cap||underCoat(l.x,l.y-l.z));
+    if(l.overDog){
+      const edge=l.y-l.z;
+      l.y=Math.max(l.y,dog.y+9+order*.96);l.z=l.y-edge;
+    }
+  }
+  // Detect alternating travel, not pointer event counts. The first reversal
+  // is free so carrying leaves to the nose and back doesn't spill them.
+  function rockHand(a,from,to,elapsed){
+    if(a.items.length<2||clock-a.start<.45)return;
+    if(!a.rock||elapsed>.21)a.rock={base:{x:from.x,y:from.y},turns:0};
+    const r=a.rock;
+    if(!r.axis){
+      const d=dist(r.base,to);
+      if(d<31)return;
+      r.axis={x:(to.x-r.base.x)/d,y:(to.y-r.base.y)/d};
+      r.peak=to;r.time=clock;return;
+    }
+    const u=r.axis,dx=to.x-r.peak.x,dy=to.y-r.peak.y;
+    const back=-dx*u.x-dy*u.y;
+    if(Math.abs(dx*u.y-dy*u.x)>31){a.rock=null;return;}
+    if(back<=0){r.peak=to;r.time=clock;return;}
+    if(back<28)return;
+    const pace=back/Math.max(.025,clock-r.time);
+    const repeat=clock-(r.reversed??-9)<.46;
+    r.turns=pace<145?0:repeat?r.turns+1:1;
+    r.peak=to;r.time=r.reversed=clock;r.axis={x:-u.x,y:-u.y};
+    if(r.turns<2||clock-(a.spillAt??-1)<.115)return;
+    a.spillAt=clock;
+    const energy=ease((pace-145)/480),count=energy>.5&&a.items.length>=5?2:1;
+    for(let n=0;n<count;n++){
+      // Keep the central leaf for a final toss or a gift. The loose blades
+      // keep moving in the previous direction as the hand changes course.
+      const l=leaves[a.items.pop().id],dry=dryness(l);
+      letGo(l,null,n);
+      const speed=(64+86*energy+42*dry)*(reduced?.45:1);
+      const side=(n?1:-1)*(13+20*dry);
+      l.vx=u.x*speed-u.y*side;l.vy=u.y*speed+u.x*side;
+      l.vz=reduced?0:22+46*dry+energy*36-n*24;
+      l.spin=(u.x-u.y>0?1:-1)*(2+dry*3+energy*2);
+      l.touched=clock;l.work=13+12*energy;
+      latestSweep=clock;dirty=hashDirty=orderDirty=true;
+      if(!n){
+        const o=dog.mind.offer;
+        if(o&&(!o.flutter||clock>o.flutter.until+.24)&&dist(dog,l)<360){
+          o.flutter={id:l.id,until:clock+.4};
+          dog.earSide=l.x<dog.x?-1:1;dog.twitch=clock;
+        }
+        audio.cue('flick',l.x/W,.28+.2*energy);
+      }
+    }
   }
   // Accumulate signed turns from chords long enough to reject finger noise.
   // Long straight strokes and backtracking cannot accidentally close a loop.
@@ -3395,7 +3460,7 @@ button:enabled:active {transform:translateY(1px) scale(.97);transition-duration:
       endStroke(false);brush.rubbing=false;from=a.outside;
       a.kind='sweep';a.path=[{...from}];stats.petSweeps++;
     }
-    if(a.kind==='press')return;
+    if(a.kind==='press'){rockHand(a,from,to,elapsed);return;}
     if(a.kind==='tap'||a.kind==='crown'){
       if(dist(a,to)<(pointerType==='touch'?6:3.8))return;
       clearPressure(a);
@@ -3437,15 +3502,8 @@ button:enabled:active {transform:translateY(1px) scale(.97);transition-duration:
       }
       for(let n=0;n<a.items.length;n++){
         const i=a.items[n],l=leaves[i.id],k=1+.21*dryness(l);
-        l.held=false;
-        if(l===cap){wearLeaf(l,best);continue;}
-        l.overDog=l.z>0&&(!!cap||underCoat(l.x,l.y-l.z));
-        // Discarded leaves roll past the cheeks; their shadows return to
-        // the ground, never to the surface hidden behind the face.
-        if(l.overDog){
-          const edge=l.y-l.z;
-          l.y=Math.max(l.y,dog.y+9+n*.96);l.z=l.y-edge;
-        }
+        if(l===cap){l.held=false;wearLeaf(l,best);continue;}
+        letGo(l,cap,n);
         const fan=Math.sqrt(n)*(cancel?0:cap?22:7+power*16);
         const aim=n*2.4;
         const scatter=power*ease((a.items.length-3)/7);
@@ -3453,7 +3511,9 @@ button:enabled:active {transform:translateY(1px) scale(.97);transition-duration:
         const slide=cap?(l.x<crown.x?-1:1)*(101+n*7):0;
         l.vx=(a.vx*speedScale*forward+fan*(1+scatter)*Math.cos(aim)+slide)*k;
         l.vy=(a.vy*speedScale*forward+fan*(.71+scatter)*Math.sin(aim))*k;
-        l.vz=reduced||cancel?0:(11+power*(65+n*6))*k;
+        // Soft releases settle in layers. A brisk throw keeps its original arc.
+        const drift=cap||a.items.length<2?0:(1-ease(power/.18))*(dryness(l)*51+4*n-24);
+        l.vz=reduced||cancel?0:(11+power*(65+n*6))*k+drift;
         l.spin=cancel?0:(.45+power*2.2)*Math.sin(aim+.78);
         if(!cancel&&!cap){l.touched=clock;l.work=20+28*power;}
         if(cancel){l.touched=-99;l.work=0;l.quietFall=true;}

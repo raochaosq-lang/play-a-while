@@ -115,7 +115,8 @@
       shadow.style.transform='translate3d('+(s.x-d/2)+'px,'+(s.floor-d/9)+'px,0) scale('+(1.18-.35*near)+')';
       shadow.style.opacity=.1+.62*near;
     }
-    function begin(kind,x,y,id){
+    let nextSide=1;
+    function begin(kind,x,y,id,fromDog=false){
       const W=innerWidth,H=innerHeight;
       const r=limit(Math.min(W*.085,H*.061),23,63)*({ball:1,treat:.98,bone:1.36}[kind]);
       const floor=limit(api.floor(),2*r+4,H);
@@ -129,7 +130,7 @@
       body.replaceChildren(sprite);
       body.style.width=body.style.height=shadow.style.width=2.4*r+'px';shadow.style.height=.53*r+'px';
       holder.append(shadow,body);
-      t={kind,id,r,floor,W,H,x:px,y:py,vx:0,vy:0,ax:x,ay:y,ox,oy,tx:px,ty:py,moved:0,
+      t={kind,id,r,floor,W,H,fromDog,x:px,y:py,vx:0,vy:0,ax:x,ay:y,ox,oy,tx:px,ty:py,moved:0,
         angle,spin:0,scale:reduced||regrab?1:.82,squish:0,elastic:0,age:0,bounces:0,ground:0,
         history:[{x,y,time:performance.now()}],state:'held',regrab,charge:0,trail:0};
       t.prevX=px;t.prevY=py;
@@ -161,7 +162,11 @@
       s.quick=s.moved<9;
       // A ball held down and released stores energy, while a quick tap sends
       // it directly. A side flick at the floor needs enough lift to skip.
-      if(s.kind==='ball'&&!reduced&&s.quick&&s.charge>.25){
+      if(s.fromDog&&s.quick&&!reduced){
+        s.vx=nextSide*unit*(.7+.42*s.charge);nextSide*=-1;
+        s.vy=-s.H*(.81+.37*s.charge);s.spin=s.vx*.014;
+        s.quick=false;
+      }else if(s.kind==='ball'&&!reduced&&s.quick&&s.charge>.25){
         s.vy=-s.H*(.82+.84*s.charge);
         s.vx=(api.point(s.kind)[0]-s.x)*(.88+.72*s.charge);
         s.spin=-6-4*s.charge;
@@ -174,7 +179,7 @@
       if(s.quick||reduced){
         s.vx=s.vy=0;
         scoop(true);
-      }else if(atMouth()||nearFace(x,y)){
+      }else if(!s.fromDog&&(atMouth()||nearFace(x,y))){
         s.vx*=.08;s.vy*=.08;
         scoop(false);
       }
@@ -269,7 +274,7 @@
         if(down)s.ground++;
         impact(false,v);
       }
-      if(atMouth()||s.age>(bouncy?1.18:.71)||s.ground>=2||s.bounces>=4||(!bouncy&&s.ground&&s.vy>=0))scoop(false);
+      if(((!s.fromDog||s.age>.23)&&atMouth())||s.age>(bouncy?1.18:.71)||s.ground>=2||s.bounces>=4||(!bouncy&&s.ground&&s.vy>=0))scoop(false);
     }
     function frame(now){
       const s=t;

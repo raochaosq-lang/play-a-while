@@ -150,5 +150,10 @@ window.makeBubbles = function({holder,reduced,pop,face}){
     }
     if(live)raf=requestAnimationFrame(animate);
   }
-  return {play,reset,probe,breathe,lift:id=>jets.delete(id),cancel:()=>jets.clear()};
+  function spray(x,y){
+    if(!live||reduced)return;
+    const f={x,y,angle:Math.random()*tau};
+    for(let i=0;i<3;i++)blow(f,performance.now());
+  }
+  return {play,reset,probe,breathe,spray,lift:id=>jets.delete(id),cancel:()=>jets.clear()};
 };

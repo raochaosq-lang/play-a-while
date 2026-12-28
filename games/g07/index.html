@@ -5780,13 +5780,17 @@ dialog p,#mix-panel p{color:#e7dfde}
     const d = new Date();
     return Math.floor(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate()) / 86400000);
   }
-  function aimPoint(point,limit=188) {
+  function aimPoint(point,limit=188,rolling=false) {
     // Leave the ball above the fingertip, even on a small phone. Project
     // out-of-bounds drags onto the inside of the glass.
     const x = P.clamp(point.x, -600, 1200) - 313;
-    const y = P.clamp(point.y, -640, 1280) - 305;
+    // The near snowbank has a shallow slope. Keep the rolled ball
+    // slightly above the fingertip and project it inside the glass.
+    const height=P.clamp(point.y,-640,1280);
+    const low=rolling?ease((height-360)/55):0;
+    const y=height-305+low*(2-.72*(height-440));
     const k = Math.min(1, limit / Math.hypot(x, y));
-    return {x:300 + x * k, y:269 + y * k};
+    return {x:300+x*k,y:269+y*k};
   }
   // Compress hand speed into a bounded impulse. A fast flick carries farther,
   // while noisy last samples and pointer releases off the glass stay harmless.
@@ -5933,6 +5937,34 @@ dialog p,#mix-panel p{color:#e7dfde}
     return ball;
   }
 
+  // A ball rolled along the bank can carry the fox for a moment.
+  // Only a fresh approach can start a hop. Holding still settles to a
+  // balanced pose and lets the animation loop go back to sleep.
+  function rollUnder(g,from,to,velocity){
+    if(!g.rolling||to.y<394||from.y<394)return;
+    const dx=to.x-from.x;
+    if(Math.abs(dx)<.1)return;
+    if(Math.abs(to.x-355)>53)g.approach=true;
+    if(!g.approach||Math.min(from.x,to.x)>383||Math.max(from.x,to.x)<327)return;
+    g.approach=false;
+    if(g.hop&&g.hop.age<.63)return;
+    g.hop={age:0,dir:Math.sign(dx),strength:Math.abs(impulse(velocity?.x)),foot:0,side:0,moving:true};
+  }
+  function balance(g,dt){
+    const h=g.hop;
+    h.age+=dt;
+    const dx=g.origin.x-355;
+    const support=ease((27-Math.abs(dx))/14)*ease((g.origin.y-390)/14)*ease((427-g.origin.y)/10);
+    const k=1-Math.exp(-dt*24);
+    const rise=support*Math.max(0,423-g.origin.y)-h.foot;
+    const drift=dx*support-h.side;
+    h.foot+=k*rise;
+    h.side+=k*drift;
+    // A drag after a long pause must finish easing even when all snow
+    // has settled and there are no other animations to wake the scene.
+    h.moving=h.age<1||Math.abs(rise)+Math.abs(drift)>.03;
+    if(!h.moving&&!support)g.hop=null;
+  }
   function fetchPose(g, ball) {
     const pose = roundPose(g, ball);
     // A new invitation can arrive mid-hop. Preserve the current feet and
@@ -5958,6 +5990,19 @@ dialog p,#mix-panel p{color:#e7dfde}
         p.nod -= 2*high*ready;
         p.nod += (1.4-2*high)*ready;
         p.wave = .7*ready*high;
+        if(g.hop){
+          const h=g.hop,t=h.age,up=arc(unit((t-.045)/.40));
+          const tuck=ease(t/.23),land=pulse(t,.37,.58);
+          p.lift=Math.max((18+5*h.strength)*up,h.foot*tuck);
+          p.x+=h.side*tuck;
+          p.squash+=.12*pulse(t,0,.08)-.073*up+.10*land;
+          p.lean+=h.dir*(.13*up-.06*land)-.009*h.side*tuck;
+          p.tail-=.46*up+.26*pulse(t,.38,.84);
+          p.wave=Math.max(p.wave,.81*up,.58*unit(h.foot/16)*tuck);
+          p.blink=Math.max(p.blink,pulse(t,.37,.57));
+          p.happy=unit(h.foot/16)*tuck;
+          p.flick+=.35*pulse(t,.48,.82);
+        }
       }
       return p;
     }
@@ -6028,7 +6073,16 @@ dialog p,#mix-panel p{color:#e7dfde}
   }
   function throwEffects(ctx, g, ball) {
     const {age:t, land, push, finish} = g;
-    if (g.phase === 'aim') return drawBall(ctx,ball,null,null,g.carry);
+    if (g.phase === 'aim'){
+      if(!g.rolling||ball.y<390)return drawBall(ctx,ball,null,null,g.carry);
+      if(g.hop){
+        const h=g.hop;
+        powder(ctx,h.age-.04,353,411,20+7*h.strength);
+        powder(ctx,h.age-.43,355+h.side,411-h.foot,18);
+        ball.squash=.14*pulse(h.age,.32,.55)*unit(h.foot/10);
+      }
+      return drawBall(ctx,ball,ball.x,ball.y+ball.r,g.carry);
+    }
     if (!g.reduced) {
       if (t < land && g.power > .12) {
         // A few flakes shed tangentially along the arc, without adding
@@ -6170,7 +6224,7 @@ dialog p,#mix-panel p{color:#e7dfde}
       this.touch = null;
     }
     get moving() {
-      if (this.fetch) return this.fetch.phase !== 'aim' || this.fetch.age < .45;
+      if (this.fetch) return this.fetch.phase !== 'aim' || this.fetch.age < .45 || !!this.fetch.hop?.moving;
       const petMoving=this.petting&&(!this.touch.held||this.touch.quiet<3.4);
       return this.playing || !!this.dusting || petMoving || this.curl !== Number(this.nesting);
     }
@@ -6265,6 +6319,10 @@ dialog p,#mix-panel p{color:#e7dfde}
       }
       return false;
     }
+    static rollingBall(point,amount=1){
+      const p=aimPoint(point,188,true),r=3+11*Math.sqrt(amount);
+      return {x:p.x,y:p.y+14-r,r};
+    }
     beginFetch(point = this.position, reduced = false, roll = null) {
       if (!Number.isFinite(point?.x) || !Number.isFinite(point?.y)) return false;
       this.dusting = null;
@@ -6280,13 +6338,25 @@ dialog p,#mix-panel p{color:#e7dfde}
       if(roll){
         this.fetch.age=.078+.16*roll.amount;
         this.fetch.twist=roll.angle;
+        this.fetch.rolling=!reduced;
       }
       this.pose = fetchPose(this.fetch, ballAt(this.fetch));
       return true;
     }
+    startRoll(point,from,velocity){
+      const g=this.fetch;
+      if(!g||g.phase!=='aim'||g.reduced)return;
+      g.rolling=g.approach=true;
+      const limit=g.pickup?178:188;
+      const prior=aimPoint(from,limit,true);
+      g.origin=aimPoint(point,limit,true);
+      rollUnder(g,prior,g.origin,velocity);
+      this.pose=fetchPose(g,ballAt(g));
+    }
     aimFetch(point,velocity) {
       if (this.fetchPhase !== 'aim' || !Number.isFinite(point?.x) || !Number.isFinite(point?.y)) return false;
-      const g=this.fetch, next=aimPoint(point,g.pickup ? 178 : 188);
+      const g=this.fetch, next=aimPoint(point,g.pickup ? 178 : 188,g.rolling);
+      rollUnder(g,g.origin,next,velocity);
       if(!g.reduced){
         // Roll under the finger; only the release sample determines flight.
         const friction=.028+.026*Math.abs(impulse(velocity?.x));
@@ -6418,7 +6488,8 @@ dialog p,#mix-panel p{color:#e7dfde}
           if (g.elapsed>=.3) g.prior=null;
         }
         if (g.phase === 'aim') {
-          if (g.age >= .45) return;
+          if(g.hop)balance(g,dt);
+          else if(g.age>=.45)return;
           g.age = Math.min(.45,g.age + dt);
         }
         else {
@@ -6507,9 +6578,9 @@ dialog p,#mix-panel p{color:#e7dfde}
       else if (this.parked) drawBall(ctx,this.parked,this.parked.x,ground,this.keepsake);
       const roll=companion?.roll;
       if(roll?.amount>0){
-        const c=aimPoint(roll.last),r=3+11*Math.sqrt(roll.amount);
-        drawBall(ctx,{x:c.x,y:c.y+(1-roll.amount)*18,r,spin:roll.angle,
-          squash:.16*(1-roll.amount),alpha:ease(roll.amount/.21),mark:0},c.x,roll.last.y);
+        const c=Fox.rollingBall(roll.last,roll.amount);
+        drawBall(ctx,{...c,spin:roll.angle,squash:.16*(1-roll.amount),
+          alpha:ease(roll.amount/.21),mark:0},c.x,c.y+c.r);
       }
       if(companion?.press&&!companion.reduced)gathering(ctx,companion.press);
       if (this.touch) hearts(ctx,p,this.touch);
@@ -6759,6 +6830,20 @@ dialog p,#mix-panel p{color:#e7dfde}
       const seed=(++this.serial*2.39996)%(2*PI);
       this.marks.push({x,y,r,dir,age:0,seed});
     }
+    // Continue cutting a furrow after the ball is big enough to throw.
+    // Don't bridge a lift into the sky, even with sparse touch events.
+    furrow(from,p,amount){
+      if(!inSnow(from)||!inSnow(p))return false;
+      const dx=p.x-from.x,dy=p.y-from.y;
+      if(Math.abs(dx)<2.8||Math.abs(dy)>Math.abs(dx)*1.5+9)return false;
+      const steps=Math.ceil(Math.abs(dx)/5);
+      for(let i=1;i<=steps;i++){
+        const u=i/steps;
+        const c=P.Fox.rollingBall({x:from.x+u*dx,y:from.y+u*dy});
+        this.press(c.x,c.y+c.r,4+3*amount,Math.sign(dx));
+      }
+      return true;
+    }
     move(p,reduced=false){
       const roll=this.roll;
       if(!roll)return false;
@@ -6768,16 +6853,12 @@ dialog p,#mix-panel p{color:#e7dfde}
         this.roll=null;return false;
       }
       if(Math.abs(dx)<2.8)return false;
-      const steps=Math.ceil(Math.abs(dx)/5);
-      for(let i=1;!reduced&&i<=steps;i++){
-        const u=i/steps;
-        this.press(last.x+u*dx,last.y+u*dy,5+3*roll.amount,Math.sign(dx));
-      }
+      if(!reduced)this.furrow(last,p,roll.amount);
       roll.last=p;
       roll.distance+=Math.abs(dx);
       roll.amount=unit(roll.distance/94);
       roll.angle+=dx/(6+8*roll.amount);
-      return roll.amount>=1;
+      return roll.amount>=1||(this.ready&&Math.abs(p.x-368)<32);
     }
     // Keep the path on the throw itself. Cancelling a touch or changing
     // scenes can't leave a drawing armed for the next ball.
@@ -6857,12 +6938,23 @@ dialog p,#mix-panel p{color:#e7dfde}
       for(const {x,y,r,dir,age,seed} of this.marks){
         const strength=(1-unit(age/3.6))**1.8;
         ctx.globalAlpha=strength;
-        oval(ctx,x,y+r*.25,r*1.12,r*.63,'#ffffff82');
-        oval(ctx,x,y,r,r*.61,'#7199c33e');
-        oval(ctx,x,y+.66,r*.82,r*.38,'#bbd9ed73');
-        if(!dir)continue;
-        const side=seed<PI?-1:1;
-        oval(ctx,x+.8*cos(seed),y+side*(r*.66+1.1*sin(seed)),3.8,2.12,'#fafdffe3',.35*sin(seed));
+        if(!dir){
+          oval(ctx,x,y+r*.25,r*1.12,r*.63,'#ffffff82');
+          oval(ctx,x,y,r,r*.61,'#7199c33e');
+          oval(ctx,x,y+.66,r*.82,r*.38,'#bbd9ed73');
+          continue;
+        }
+        // A cool dent and a broken sunlit lip. Irregular edges stay
+        // anchored as the loose powder falls back over the track.
+        const wave=sin(x*.056)+.5*cos(x*.18+y*.024);
+        const base=y+wave*.74;
+        oval(ctx,x,base,r*1.37,r*.56,'#5a82b82f');
+        oval(ctx,x,base+1.4,r*1.42,r*.41,'#bdd8eb4d');
+        oval(ctx,x,base+r*.55,r*1.34,1.12,'#fffdf961');
+        if(sin(seed*3)>.14){
+          const side=cos(seed*4)<0?-1:1;
+          oval(ctx,x+1.4*cos(seed),base+side*(r*.64+1.8*sin(seed)),2.5+1.7*cos(seed),1.6+.72*sin(seed),'#fafdffbb',.32*sin(seed));
+        }
         if(age>.66)continue;
         const t=age/.66;
         ctx.globalAlpha=.88*(1-t*t);
@@ -8276,7 +8368,12 @@ dialog p,#mix-panel p{color:#e7dfde}
     }
     if(party.mode==='snow'&&visitor.letter&&!active.door&&!active.paper)visitor.hide();
     if((party.mode==='snow'||party.card)&&state.fox.ballHit(op)){
+      const resting=state.fox.parked;
       state.press=null;active.fetch=state.fox.beginFetch(op,state.reduced);active.held=true;
+      if(resting&&party.mode==='snow'&&!state.reduced){
+        active.skim=op;active.skimTravel=0;
+        state.fox.startRoll(op,op);
+      }
       party.stroke=[];sound.move(.3);
       if(party.mode==='snow'&&discoveries.has('pass')&&!discoveries.has('sky-loop')&&!state.reduced)
         introduce('loop','拿雪球在天上画个圈，再抛出去');
@@ -8298,7 +8395,21 @@ dialog p,#mix-panel p{color:#e7dfde}
     a.maxDistance=Math.max(a.maxDistance,distance);
     if(a.fetch){
       a.point=objectLocal(p);
-      state.fox.aimFetch(a.point,handSpeed(a,a.point,e.timeStamp));
+      const speed=handSpeed(a,a.point,e.timeStamp);
+      if(a.skim&&!state.reduced){
+        const dx=a.point.x-a.skim.x,dy=a.point.y-a.skim.y;
+        if(bank.furrow(a.skim,a.point,1)){
+          snow.brush(a.point.x,a.point.y,dx,dy,a.pressure,P.clamp((e.timeStamp-a.lastT)/1000,1/120,.08));
+          // Distance rather than event count sets the soft crunch rhythm.
+          a.skimTravel+=Math.abs(dx);
+          if(a.skimTravel>=77){
+            sound.snowStep((a.point.x-90)/420,Math.min(.7,Math.abs(speed.x)/900));
+            a.skimTravel%=77;
+          }
+          a.lastT=e.timeStamp;a.skim=a.point;
+        }else if(Math.abs(dy)>6||Math.abs(dx)>8)a.skim=null;
+      }
+      state.fox.aimFetch(a.point,speed);
       if(a.mode==='snow'&&bank.follow(state.fox.fetch)){
         sound.glide((a.point.x-90)/420);introduce('sky-loop','松手，看看屋顶上方');
       }
@@ -8352,11 +8463,15 @@ dialog p,#mix-panel p{color:#e7dfde}
     }
     if(bank.roll){
       const q=objectLocal(p);
-      handSpeed(a,q,e.timeStamp);
+      const velocity=handSpeed(a,q,e.timeStamp),from=bank.roll.last;
       if(bank.move(q,state.reduced)&&state.fox.beginFetch(q,state.reduced,bank.roll)){
         a.fetch=true;a.held=true;a.moved=false;a.calm=false;a.point=q;
+        if(bank.roll.last===q&&!state.reduced){
+          a.skim=q;a.skimTravel=0;a.lastT=e.timeStamp;
+          state.fox.startRoll(q,from,velocity);
+        }
         bank.roll=null;party.stroke=[];target={x:0,y:0,angle:0};
-        sound.move(.38);introduce('roll','滚成一团了，松手就能抛');wake();return;
+        sound.move(.38);introduce('roll',a.skim&&!sheltered?'滚到狐狸脚边，松手就能抛':'滚成一团了，松手就能抛');wake();return;
       }
       if(bank.roll){
         if(!state.reduced)snow.brush(q.x,q.y,q.x-a.point.x,q.y-a.point.y,a.pressure,
@@ -8488,7 +8603,12 @@ dialog p,#mix-panel p{color:#e7dfde}
     else if(e.code==='ArrowLeft'||e.code==='ArrowRight'){
       e.preventDefault();if(!e.repeat)changeWorld(e.code==='ArrowRight'?1:-1);
     }else if(e.code==='KeyF'&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&!e.repeat)playFox();
-    else if(e.code==='Escape'){cancelInput();visitor.hide();state.fox.cancelFetch();hint('拖动摇雪，轻点结晶，按住慢慢看');}
+    else if(e.code==='Escape'&&!e.repeat){
+      const carrying=active?.fetch;
+      cancelInput();visitor.hide();
+      // finish(false) already put the lifted paw ball back on the snow.
+      if(!carrying){state.fox.cancelFetch();hint('拖动摇雪，轻点结晶，按住慢慢看');}
+    }
   });
   interaction.addEventListener('keyup',e=>{
     if(party.ready&&e.code==='Space'&&keyHold){

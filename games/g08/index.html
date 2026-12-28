@@ -1752,7 +1752,7 @@ body:not(.immersive) .plate:before {display:none}
       yield* this._renderPhrase('year',true);
       yield* this._wash(ctx);
       yield* makeShore(ctx,this._weather,this._shore);
-      for(const n of [2,3,4]){
+      for(const n of [2,3,4,5]){
         yield;
         this._tone(n,'pop');
       }
@@ -2107,7 +2107,7 @@ body:not(.immersive) .plate:before {display:none}
       this._emit(this._phrase(kind), 0, kind === 'echo' ? .023 : kind==='year' ? .040 : .034, 0, kind);
     }
 
-    drop(x, y, kind = 'tap', force = .5) {
+    drop(x, y, kind = 'tap', force = .5, link = 0) {
       if (!this._mix.effects || !this._enabled || this._paused || document.hidden) return;
       // WebKit may report "suspended" through the entire pointer event.
       // Keep one real contact while the device opens, never replay a burst.
@@ -2168,7 +2168,10 @@ body:not(.immersive) .plate:before {display:none}
         this._play(3, pan, .030);
         this._play(5, pan * .62, .017, .176);
       } else if (kind === 'glint' || kind === 'pop') {
-        this._play(kind === 'glint' ? 4 : 2, pan, interval < .24 ? .019 : .033,0,'pop');
+        // A linked pop walks up the existing pentatonic scale, at the
+        // instant each bubble breaks. No extra scheduled voices.
+        const index=kind==='glint'?4:2+link;
+        this._play(index, pan, interval < .24 ? .019 : .033,0,'pop');
         if (kind === 'glint') this._play(6, pan * .55, .014, .115);
       } else if (kind === 'seed') {
         this._play(0, -0.2, .032);
@@ -3684,6 +3687,7 @@ body:not(.immersive) .plate:before {display:none}
   class WaterPlay {
     constructor(sound){this.sound=sound;this.reset();}
     reset(){
+      this.lastCluster=-8;
       this.boat=null;this.bubbles=[];this.last=-1;this.birth=-8;this.trace=0;
       this.lastTap=null;this.count=0;
     }
@@ -3693,11 +3697,35 @@ body:not(.immersive) .plate:before {display:none}
       const gold=this.count%5===0;this.count++;
       const r=Math.min(.061,Math.max(11/side,(gold ? .048 : .033)+Math.random()*.011));
       const d=Math.hypot(dx,dy)||1;
-      let x=p.x+offset*dx/d,y=p.y+offset*dy/d;
+      this.bead(p.x+offset*dx/d,p.y+offset*dy/d,r,dx,dy,gold,t);
+    }
+    bead(x,y,r,dx,dy,gold,t,cluster=false){
       const n=Math.max(1,Math.hypot(x-.5,y-.5)/(.48-r));
       x=.5+(x-.5)/n;y=.5+(y-.5)/n;
       this.bubbles.push({x,y,r,vx:dx,vy:dy,hit:.77,axis:Math.atan2(dy,dx),
-        born:t,life:gold?10.5:7.3+Math.random()*2.4,phase:Math.random()*tau,gold});
+        born:t,life:gold?10.5:7.3+Math.random()*2.4,phase:Math.random()*tau,gold,cluster});
+    }
+    // A closed curl leaves a star to tap. The smaller bubbles inherit
+    // the turn, then drift, collide and pop like ordinary ones.
+    cluster(loop,t,side,mirror){
+      const pair=mirror&&Math.abs(loop.x-.5)>.14;
+      const slots=Math.floor((7-this.bubbles.length)/(pair?2:1));
+      if(!slots||t-this.lastCluster<1.45)return;
+      const count=Math.min(slots-1,loop.r<.125?2:3);
+      const centre=Math.min(.061,Math.max(.053,16/side));
+      const radius=Math.min(.12,Math.max(.094,loop.r*.53));
+      const phase=.38+Math.random()*tau;
+      this.lastCluster=t;this.birth=t;
+      for(const sign of pair?[1,-1]:[1]){
+        const x=sign===1?loop.x:1-loop.x,y=loop.y;
+        this.bead(x,y,centre,0,.009,true,t,true);
+        for(let i=0;i<count;i++){
+          const angle=phase+i*tau/count,dx=Math.cos(angle),dy=Math.sin(angle);
+          const r=Math.min(.039,Math.max(10/side,.029+.003*i));
+          this.bead(x+sign*dx*radius,y+dy*radius,r,
+            -sign*dy*loop.dir*.092,dx*loop.dir*.092,false,t,true);
+        }
+      }
     }
     sweep(a,p,time,t,side){
       const dx=p.x-a.x,dy=p.y-a.y,d=Math.hypot(dx,dy);
@@ -3739,7 +3767,9 @@ body:not(.immersive) .plate:before {display:none}
       const a=from||p,dx=p.x-a.x,dy=p.y-a.y;
       const hits=[];
       for(const b of this.bubbles){
-        if(t-b.born<(from ? .43 : .105))continue;
+        // A fresh press may pick the centre immediately. Keep the stroke
+        // that formed the circle from sweeping its new bubbles away.
+        if(t-b.born<(from ? .43 : b.cluster ? 0 : .105))continue;
         const u=clamp(((b.x-a.x)*dx+(b.y-a.y)*dy)/(dx*dx+dy*dy||1));
         const d=Math.hypot(b.x-a.x-dx*u,b.y-a.y-dy*u);
         if(d<Math.max((from?14:23)/side,b.r*1.22))hits.push({b,u,d});
@@ -3757,14 +3787,14 @@ body:not(.immersive) .plate:before {display:none}
         for(let n=0;n<3;n++){
           let next=null,distance=.27;
           for(const b of this.bubbles){
-            if(b===first||b.due||t-b.born<.23||b.born+b.life<t+.7)continue;
+            if(b===first||b.due||(!b.cluster&&t-b.born<.23)||b.born+b.life<t+.7)continue;
             const d=Math.hypot(b.x-last.x,b.y-last.y);
             if(d<distance){next=b;distance=d;}
           }
           if(!next)break;
           delay+=.119+distance*.31;
           next.due=t+delay;
-          next.from={x:last.x,y:last.y,at:t+delay-.16};
+          next.from={x:last.x,y:last.y,at:t+delay-.16,step:n+1};
           last=next;
         }
       }
@@ -3833,10 +3863,16 @@ body:not(.immersive) .plate:before {display:none}
         if(hidden){b.due=null;b.from=null;continue;}
         if(b.from&&b.due&&b.from.at<t){
           const u=clamp((t-b.from.at)/.16);
-          const x=b.from.x+(b.x-b.from.x)*u,y=b.from.y+(b.y-b.from.y)*u+.025*Math.sin(Math.PI*u);
+          // Follow the moving next bubble, even when pushed by the first pop.
+          const x0=b.from.x*s,y0=(1-b.from.y)*s;
+          const dx=(b.x-b.from.x)*s,dy=(b.from.y-b.y)*s;
+          const x=x0+dx*u,y=y0+dy*u-.18*s*u*(1-u);
           g.save();g.globalAlpha=Math.sin(Math.PI*u);
-          orb(g,x*s,(1-y)*s,s*.018,'#ffb04453');
-          orb(g,x*s,(1-y)*s,s*.006,'#ffe6a2');g.restore();
+          g.beginPath();g.moveTo(x0,y0);
+          g.quadraticCurveTo(x0+dx*u*.5,y0+(dy-.18*s)*u*.5,x,y);
+          g.lineWidth=Math.max(1,s*.004);g.strokeStyle='#ffdb8ccc';g.stroke();
+          orb(g,x,y,s*.022,'#ffb04464');
+          orb(g,x,y,s*.008,'#fff4be');g.restore();
         }
         lens(g,b,s,t);
       }
@@ -5942,7 +5978,7 @@ window.setupSoundPanel=function setupSoundPanel(sound,notice){
       lights.luckyAt=lights.time;lights.fireworks(1,null,'star');
     }
     if(primaryTouch&&!echo)tactile(7);
-    sound.drop(b.x,b.y,b.gold?'glint':'pop');
+    sound.drop(b.x,b.y,b.gold?'glint':'pop',.5,echo?b.from?.step:0);
     const jets=[];
     for(let i=0;i<6;i++){
       const a=i*Math.PI/3,c=Math.cos(a),s=Math.sin(a);
@@ -6060,8 +6096,8 @@ window.setupSoundPanel=function setupSoundPanel(sound,notice){
     lights.touch.begin(0,p,lights.time,pressure);
     if(mail){lights.mail.pressed=true;return;}
     if(performance.now()>=wishUntil&&!lights.welcomed&&!stroke.caught&&!lights.year&&lights.koi.kiss===lights.time)cue('它来和你拜年了。',2400);
-    const popped=lights.playful&&!stroke.caught&&touchBubble(p,null);
-    if(!stroke.caught&&!popped)sound.drop(p.x,p.y,lights.koi.kiss===lights.time?'kiss':'tap',pressure);
+    stroke.popped=lights.playful&&!stroke.caught&&touchBubble(p,null);
+    if(!stroke.caught&&!stroke.popped)sound.drop(p.x,p.y,lights.koi.kiss===lights.time?'kiss':'tap',pressure);
     lights.scatter(p,10,.43);
     if(mirror&&Math.abs(p.x-.5)>.04)lights.scatter({x:1-p.x,y:p.y},10,.43);
   }
@@ -6167,6 +6203,8 @@ window.setupSoundPanel=function setupSoundPanel(sound,notice){
           lights.water.whirl(other,r,-dir);
           lights.touch.curl(other,lights.time);
         }
+        // Apply both currents to the old bubbles before seeding the mirrored pair.
+        lights.rest.cluster(loop,lights.time,size,mirror);
       }
       if(!stroke.lit){lights.circle(stroke.caught);stroke.lit=true;}
     }else if(!motion.matches&&launch.power>.04&&stroke.path.length>.075){
@@ -6207,7 +6245,7 @@ window.setupSoundPanel=function setupSoundPanel(sound,notice){
         flower(anchor,clamp((elapsed-(stroke.dragged&&!stroke.carried?restDelay:holdDelay))/1080,0,1),now,launch);
       }else if(!stroke.dragged){
         dropAt(anchor,stroke.pressure);
-        if(lights.playful)lights.rest.tap(anchor,lights.time,size);
+        if(lights.playful&&!stroke.popped)lights.rest.tap(anchor,lights.time,size);
       }else{
         const loop=stroke.path.loop();
         wakeOfHand(anchor,launch,loop);

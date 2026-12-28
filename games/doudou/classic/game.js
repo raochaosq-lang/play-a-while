@@ -63,6 +63,10 @@ function layout(){
     x=(W-w)/2;y=(H-h)*.58;
   }
   box={w,h,x,y};
+  if(pose==='catch'){
+    const [cx,cy]=center(.485,.467),d=Math.max(48,h*.158);
+    Object.assign($('offer').style,{left:cx+'px',top:cy+'px',width:d+'px',height:d+'px'});
+  }
   Object.assign(frame.style,{width:w+'px',height:h+'px',left:x+'px',top:y+'px'});
   const feather=h<H?'to bottom':w<W?'to right':'';
   const fade=feather?'linear-gradient('+feather+',transparent,#000 6%,#000 94%,transparent)':'';
@@ -116,7 +120,7 @@ function show(key,ms=255){
   }
   img.alt=scenes[key][2];
   img.src=pic(key);
-  stage.setAttribute('aria-label',scenes[key][2]+'，轻触互动');
+  stage.setAttribute('aria-label',scenes[key][2]+(key==='catch'?'，拿球再扔':'，轻触互动'));
   game.dataset.pose=key;
   layout();
 }
@@ -573,7 +577,12 @@ const toys=makeToys({
     else{audio.impact('heart',.7,x/innerWidth);say(k==='bone'?'叼给你～':hitBubbles?'啪！泡泡碎啦！':style)}
     sparks(x,y,3);
     starlight(food?'heart':'spark',x,y);
-    later(food?1750:2460,()=>{
+    if(k==='ball'){
+      const [bx,by]=center(.485,.467);
+      bubbles.spray(bx,by);
+      later(1260,()=>{if(pose==='catch')say('拿球再扔吧～')});
+    }
+    later(food?1750:k==='ball'?8200:2460,()=>{
       if(!contacts.size&&!toys.busy()){
         show(food?'wag':'play',160);
         say(food?'还想来一块～':'再来一次？');
@@ -581,11 +590,11 @@ const toys=makeToys({
     });
   }
 });
-function launchDrag(id,kind,x,y,recapture=false){
+function launchDrag(id,kind,x,y,recapture=false,fromDog=false){
   if(!recapture){ready(kind);hitBubbles=0}
   toss=id;
   say('');
-  toys.begin(kind,x,y,id);
+  toys.begin(kind,x,y,id,fromDog);
   tick(4);audio.impact(kind,.2,x/innerWidth);
 }
 
@@ -650,6 +659,13 @@ function routeDown(e){
   idleTime=Date.now();
   let kind=btn?.dataset.toy||toys.hit(x,y),type=kind?'toy':'touch';
   const recapture=!btn&&!!kind;
+  let fromDog=false;
+  if(!kind&&!btn&&mode==='play'&&pose==='catch'){
+    const [cx,cy]=center(.485,.467);
+    if(Math.hypot(x-cx,y-cy)<=Math.max(26,box.h*.082)){
+      kind='ball';type='toy';fromDog=true;
+    }
+  }
   if(btn&&!kind){kind=btn.dataset.act==='feed'?'treat':'ball';type='pending'}
   if(mode==='night'&&!btn)type='wish';
   if(type==='touch'&&(bubbles.probe(x,y,x,y)||mode==='play'&&zone(x,y)==='air'))type='soap';
@@ -658,7 +674,7 @@ function routeDown(e){
   e.preventDefault();
   const el=btn||stage;
   el.setPointerCapture(id);
-  if(type==='toy')launchDrag(id,kind,x,y,recapture);
+  if(type==='toy')launchDrag(id,kind,x,y,recapture,fromDog);
   else if(type==='wish')wishes.begin(id,x,y);
   else if(type==='touch')tipDown(id,x,y,e.pressure||.5);
   else if(type==='soap'){grip.set(id,x,y,'air');bubbles.breathe(id,x,y)}
@@ -722,7 +738,9 @@ function interrupt(){
 window.addEventListener('blur',interrupt);
 window.addEventListener('pagehide',interrupt);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)interrupt()});
-stage.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();if(mode==='night'){wishes.begin(99,innerWidth*.5,innerHeight*.28);wishes.end(99,innerWidth*.5,innerHeight*.28,false)}else pet()}};
+stage.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();if(mode==='night'){wishes.begin(99,innerWidth*.5,innerHeight*.28);wishes.end(99,innerWidth*.5,innerHeight*.28,false)}else if(mode==='play'&&pose==='catch'){
+  const [x,y]=center(.485,.467);launchDrag(-1,'ball',x,y,false,true);toys.end(-1,x,y);toss=null;
+}else pet()}};
 $('haptic-label').hidden=typeof navigator.vibrate!=='function';
 $('haptic').checked=!$('haptic-label').hidden&&get('vibe','1')==='1';
 $('haptic').onchange=()=>{save('vibe',$('haptic').checked?1:0);tick()};

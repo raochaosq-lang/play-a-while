@@ -764,10 +764,29 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
   border:1px solid #ffbb6473}
 .ascend:before{content:"";position:absolute;inset:0 19%;border-radius:50%/21%;border-inline:1px solid #ffdb945e}
 .ascend:after{content:"";position:absolute;inset:86% 14% -6%;border-radius:50%;background:#fff3bc;border:1px solid #c44e2d;box-shadow:0 0 5px #ffcf63}
-@media(prefers-reduced-motion:no-preference){
-  .turning .wish-note{animation:letter-in .88s 1.62s ease-out backwards}
-  @keyframes letter-in{from{opacity:0;transform:translateY(5px)}}
+/* Use the existing line above the tools. A word never moves the tray. */
+#cut-word{
+  position:absolute;pointer-events:none;white-space:nowrap;opacity:0;
+  display:flex;align-items:center;gap:.46em;
+  font:700 clamp(20px,2.8vh,28px)/1.14 "Songti SC","STSong",serif;
+  letter-spacing:.16em;color:#913d28;
+  text-shadow:0 1px #fff8db,0 0 6px #fff9e6,0 0 15px #ffeda2;
+  transition:opacity .22s;
 }
+#cut-word:before,#cut-word:after{
+  content:"✦";font-size:.61em;letter-spacing:0;color:#d98736;
+  width:2.15em;text-align:right;background:linear-gradient(90deg,transparent,currentColor) left center/48% 1px no-repeat;
+}
+#cut-word:before{margin-right:.16em}
+#cut-word:after{transform:scaleX(-1)}
+#cut-word.offered{opacity:1}
+.midnight #cut-word{font-size:clamp(16px,2.3vh,21px);color:#fff3c9;text-shadow:0 0 10px #ffc168,0 1px 5px #21163a}
+.midnight #cut-word:before,.midnight #cut-word:after{color:#ffce7b}
+#wish-note{transition:opacity .52s}
+#wishes:has(.offered) #wish-note,.instructions:has(.offered) :is(.guide,.keyboard-help){opacity:0!important}
+.instructions:has(.status.visible) #cut-word{opacity:0}
+@media(max-height:540px){#cut-word{font-size:17px}}
+
 
 </style>
 <style data-arcade-gestures>
@@ -1043,6 +1062,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     <footer>
       <div class="instructions">
         <div class="guide" id="guide" aria-live="polite">划过 2026，松手迎接 2027</div>
+        <span id="cut-word" aria-hidden="true"></span>
         <div id="little-wish" aria-live="polite"></div>
         <div class="keyboard-help" id="keyboard-help">方向键移动 · 按住空格操作</div>
         <div class="status" id="status" role="status" aria-live="polite"></div>
@@ -7830,6 +7850,17 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
 (function(root){
   'use strict';
   const lines={
+    // Shuffled separately from longer card greetings. Never stored.
+    cut:[
+      '欢喜','自在','心安','晴朗','如意','圆满','好梦','甜蜜',
+      '安然','相逢','好运','轻盈','温柔','春意','暖阳','平安',
+      '慢慢来','有盼头','睡个饱','甜一点','好心情','春风来','有回音','遇见你',
+      '小确幸','暖洋洋','笑盈盈','好消息','有花开','好时光','福气到','好光景',
+      '万事胜意','花开有时','眉眼含笑','有人惦记','岁岁常安','一夜好眠','好事将近','心愿开花',
+      '晴空万里','顺心顺意','三餐四季','灯火可亲','春暖花开','久别重逢','闲来听雪','得偿所愿',
+      '风和日暖','一路生花','好梦成真','平安喜乐','橘子很甜','小满即安','月光正好','新年如意',
+      '春日可期','喜乐长安','清风入怀','所遇皆暖','花好月圆','日子有光','万物可爱','常有惊喜'
+    ],
     hello:[
       '新的一年，想先送你一个懒觉','留一个下午，什么也不用赶',
       '愿你常有空，坐在阳光里','有些答案，晚一点来也好',
@@ -8167,6 +8198,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       this.answers=new Set();this.turn=0;this.holds=0;this.flights=[];this.echoes=[];this.bubbles=[];this.art=new Map();
       this.lucky=document.querySelector('#lucky');
       this.note=document.querySelector('#wish-note');
+      this.word=document.querySelector('#cut-word');
       this.lucky.addEventListener('click',()=>this.catchStar());
       this.show.onDrawing=()=>{
         const button=document.querySelector('#keepsake');
@@ -8174,11 +8206,12 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         if(!this.motion.matches)button.animate([{transform:'none'},{transform:'translateY(-4px)'},{transform:'none'}],{duration:740,delay:460});
         if(!this.note.offsetHeight)this.shortWish('这一朵，画进了贺卡里');
       };
-      this.show.onSkip=()=>{this.festival.skip();this.wake();};
+      this.show.onSkip=()=>{this.festival.skip();this.clearWord();this.wake();};
       this.show.onCharm=heart=>this.bless(heart);
       this.show.onLaunch=()=>{
         // Leave the patch of sky clear until all of this gesture's shells fade.
         if(!this.night)return;
+        this.clearWord();
         clearTimeout(this.festival.surprise);
         this.festival.stow();
         this.lucky.hidden=true;
@@ -8260,7 +8293,11 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     }
     resize(renderer){
       this.renderer=renderer;
-      if(this.note.offsetHeight)document.querySelector('#little-wish').classList.remove('shown');
+      const twoLines=!!this.note.offsetHeight;
+      if(twoLines)document.querySelector('#little-wish').classList.remove('shown');
+      // Rotating can replace the two-line greeting with a single shared line.
+      if(this.night&&this.word.classList.contains('offered')&&
+         twoLines!==this.word.classList.contains('wish-note'))this.clearWord();
       const dawn=document.querySelector('#dawn'),base=dawn.getBoundingClientRect(),dpr=Math.min(1.6,renderer.dpr);
       dawn.width=Math.round(base.width*dpr);dawn.height=Math.round(base.height*dpr);
       const c=dawn.getContext('2d');c.setTransform(dpr,0,0,dpr,0,0);
@@ -8336,15 +8373,55 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       if(this.guide.textContent!==tidy||!this.base)return;
       clearTimeout(this.restore);this.guide.textContent=this.base;this.base=null;
     }
-    whisper(text){
+    clearWord(){
+      clearTimeout(this.wordTimer);
+      clearTimeout(this.nextWord);
+      this.word.classList.remove('offered');
+      this.word.setAttribute('aria-hidden','true');
+      this.wordMotion?.cancel();
+      this.wordAt=0;
+    }
+    cutWord(){
+      // Keep at most one pending change during a flurry of short cuts.
+      clearTimeout(this.nextWord);
+      const short=this.night&&!this.note.offsetHeight;
+      const delay=short&&!this.motion.matches?1540:Math.max(0,(this.wordAt||0)-performance.now());
+      const offer=()=>{
+        clearTimeout(this.wordTimer);
+        const word=this.word;
+        const continuing=word.classList.contains('offered');
+        const aboveButtons=this.night&&this.note.offsetHeight>0;
+        const slot=aboveButtons?this.note.parentNode:this.guide.parentNode;
+        if(word.parentNode!==slot)slot.append(word);
+        word.classList.toggle('wish-note',aboveButtons);
+        word.textContent=this.festival.letters.take('cut',word.textContent);
+        word.removeAttribute('aria-hidden');
+        word.classList.add('offered');
+        this.wordAt=performance.now()+680;
+        this.wordMotion?.cancel();
+        if(!this.motion.matches){
+          // Consecutive words settle in place. Only the first rises into view.
+          const frames=continuing
+            ? [{transform:'scale(.97)'},{transform:'scale(1.025)'},{transform:'none'}]
+            : [{transform:'translateY(6px) scale(.92)'},{transform:'translateY(-1px) scale(1.035)'},{transform:'none'}];
+          this.wordMotion=word.animate(frames,{duration:continuing?260:380,easing:'ease-out'});
+        }
+        const nightDuration=this.motion.matches?1620:aboveButtons?3160:1700;
+        this.wordTimer=setTimeout(()=>this.clearWord(),this.night?nightDuration:2170);
+      };
+      if(delay>0)this.nextWord=setTimeout(offer,delay);
+      else offer();
+    }
+    whisper(text,afterCut=false){
+      if(!afterCut)this.clearWord();
       clearTimeout(this.restore);
       const tip=this.base||this.guide.textContent;
       this.base=tip;this.temporary=text;this.guide.textContent=text;
-      if(!this.motion.matches)this.guide.animate([{opacity:.48,transform:'translateY(2px)'},{opacity:1,transform:'none'}],{duration:380});
+      if(!afterCut&&!this.motion.matches)this.guide.animate([{opacity:.48,transform:'translateY(2px)'},{opacity:1,transform:'none'}],{duration:380});
       this.restore=setTimeout(()=>{
         if(this.guide.textContent===text)this.guide.textContent=tip;
         this.base=null;
-      },3250);
+      },afterCut?4800:3250);
     }
     ripple(p,size,large=false){
       if(this.motion.matches)return;
@@ -8491,19 +8568,20 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
           }
         }
       }
+      if(cut&&!complete)this.cutWord();
       if(cut&&!complete&&discoveries[this.design]){
         this.strokes++;
         if(this.strokes===9&&!this.year&&!this.refillHint){
-          this.refillHint=true;this.whisper('按住「换一块」，让这块皂长回来');
+          this.refillHint=true;this.whisper('按住「换一块」，让这块皂长回来',true);
         }else if(this.strokes===2||this.strokes%12===0){
           const n=Math.floor(this.strokes/12);
-          this.whisper(n?wishes[(this.wishIndex+n)%wishes.length]:discoveries[this.design][1]);
+          this.whisper(n?wishes[(this.wishIndex+n)%wishes.length]:discoveries[this.design][1],true);
           if(tool)this.ripple(this.renderer.project(tool.x,tool.y,tool.z),44,true);
         }else if(pieces>=20&&!this.tidyHint&&this.strokes>=9&&!this.base){
           clearTimeout(this.tidyTimer);
           this.tidyTimer=setTimeout(()=>{
             if(this.base||this.night||this.push)return;
-            this.tidyHint=true;this.whisper(tidy);
+            this.tidyHint=true;this.whisper(tidy,true);
           },840);
         }
       }
@@ -8531,15 +8609,13 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         this.answers.add(i);
       }else line=this.festival.letters.take('hello',this.lastGreeting);
       this.lastGreeting=line;this.note.textContent=line;
-      this.valley.welcome();this.festival.midnight();
+      this.valley.welcome();this.festival.midnight();this.cutWord();
       // Short landscape has one line. Let the greeting finish first, then
       // show the same message that portrait displays below the year.
       const wish=this.note.textContent;
-      if(!this.note.offsetHeight){
-        this.readLater=setTimeout(()=>{
-          if(this.night&&this.note.textContent===wish&&!this.note.offsetHeight)this.shortWish(wish);
-        },this.motion.matches?950:2300);
-      }
+      this.readLater=setTimeout(()=>{
+        if(this.night&&this.note.textContent===wish&&!this.note.offsetHeight)this.shortWish(wish);
+      },this.motion.matches?1860:3500);
       this.lucky.hidden=true;
       this.returnStar(this.motion.matches?0:4100);
     }
@@ -8576,12 +8652,13 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       }while(text===this.note.textContent);
       this.variant=variant;
       // One source of truth for portrait, landscape and the souvenir.
-      this.note.textContent=text;this.onWish?.();
+      this.clearWord();this.note.textContent=text;this.onWish?.();
       if(this.note.offsetHeight){
         if(!this.motion.matches)this.note.animate([{opacity:0,transform:'translateY(4px)'},{opacity:1,transform:'none'}],{duration:660});
       }else this.shortWish(text);
     }
     shortWish(text){
+      this.clearWord();
       const sub=document.querySelector('#little-wish');
       sub.textContent=text;sub.classList.add('shown');
       clearTimeout(this.fade);this.fade=setTimeout(()=>sub.classList.remove('shown'),3600);
@@ -8598,7 +8675,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       lucky.hidden=true;this.returnStar(4200);this.festival.starCaught();
     }
     pause(){
-      this.valley.clear();this.festival.stop();
+      this.clearWord();this.valley.clear();this.festival.stop();
       clearTimeout(this.readLater);clearTimeout(this.restore);
       if(this.base&&this.guide.textContent===this.temporary)this.guide.textContent=this.base;
       this.base=null;this.slide();
@@ -10029,6 +10106,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
   }
   function setArmed(value){
     if(value===armed)return;
+    if(value)gift?.clearWord();
     armed=value;studio?.ready(value);
   }
   function celebrate(){
@@ -10188,6 +10266,9 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
   }
   function finish(cancel=false){
     const complete=!cancel&&canWelcome();
+    if(cancel)gift?.clearWord();
+    // The board drops its contact record in end(), including after auto-refill.
+    else if(!complete&&!welcomed&&gestureMode==='cubes'&&(board.hold?.stored||board.rejoin))gift?.cutWord();
     // An interrupted last pop must not leave an empty, unplayable board.
     if(cancel&&mode==='cubes'&&canWelcome())board.undo();
     if((space||activePointer!==null)&&!welcomed&&gestureMode==='cut')gift?.release(cancel,hasRemoved,tool,complete,shavings.pieces.length);

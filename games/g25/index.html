@@ -2768,6 +2768,7 @@ window.Shiba = (() => {
         const flat=r.rest*.033 + pet*.022 + (d.sink||0)*.011;
         c.scale(1+flat-u*.1,1-flat);
         const relax=.008+.19*(d.sleep||0)+happy*.19-d.awake*.14+(d.earSwing||0);
+        const twitch=.13*(d.squeeze||0);
         const turnEar=(d.listen||0)*.17;
         const side=yaw<0?-1:1;
         const retreat=smooth(away/.84);
@@ -2781,8 +2782,8 @@ window.Shiba = (() => {
             c.restore();
         }
         if(away>0&&retreat<1)snout();
-        ear(c,-1,relax+.29*max(0,-(d.earFold||0))+(d.flickL||0)+lean*.2+d.ear-turnEar,earTurn,away);
-        ear(c,1,relax+.29*max(0,d.earFold||0)+(d.flickR||0)-lean*.2-d.ear*.35+turnEar*.72,earTurn,away);
+        ear(c,-1,relax+(d.facing<0?twitch:0)+.29*max(0,-(d.earFold||0))+(d.flickL||0)+lean*.2+d.ear-turnEar,earTurn,away);
+        ear(c,1,relax+(d.facing>0?twitch:0)+.29*max(0,d.earFold||0)+(d.flickR||0)-lean*.2-d.ear*.35+turnEar*.72,earTurn,away);
         const outline='M-41 6L-39 -2L-41 1C-36 -19 -25 -31 -5 -32L-7 -33Q-1 -33 3 -32L2 -33C22 -32 35 -20 39 -3L38 -6L42 6L41 5L43 10L40 10L41 12Q38 18 30 21L32 21Q25 28 12 29Q4 32 -8 30Q-26 29 -35 20L-33 20Q-40 16 -42 10L-40 10L-43 8Z';
         c.save();
         c.clip(path(c,outline,wash(c,-10,-28,59,'#ffca74','#ec8e3c','#c35d25','#8f421d'),'#b56430',.6));
@@ -3017,12 +3018,15 @@ window.Shiba = (() => {
     }
     // Interpolate paw yaw continuously through a head-on view. The center
     // toes bear first and spread slightly before the ankle takes the weight.
-    function paw(c,foot,f,far,reach) {
+    // A rolled forepaw exposes its underside from the lower edge up.
+    // The wrist and the pads use the same moving end point as the contact solver.
+    function paw(c,foot,f,far,reach,roll=0,grip=0) {
         const {x,y,lift}=foot, load=(1-smooth(lift/4))*(.36+.64*clamp((foot.load??.25)*2.6));
-        const toe=f*(2.15+lift*.15);
+        const toe=f*(2.15+lift*.15)*(1-roll);
+        grip*=roll;
         c.save();c.translate(x,y);
         c.rotate(f*(lift*.025-reach*.075));
-        c.scale(1+.077*load,1-.09*load);
+        c.scale(1+.077*load-.23*roll,1-.09*load-.088*grip);
         const coatColor=far?['#ddae7e','#f4d9ae','#bd885d']:['#f9d9a5','#fff6da','#edc493'];
         const pad=shade(c,-11,1,...coatColor);
         path(c,`M-8 -6Q-8 -11 ${-f*3} -12 Q8 -11 8 -6
@@ -3030,12 +3034,40 @@ window.Shiba = (() => {
             Q${toe} 2 ${-3+toe} .8 Q${-5+toe} 1.4 ${-7+toe} .7
             Q${-12+toe} .4 -8 -6Z`,pad,'#9c67382a',.45);
         coat(c,'toes',0,-6,8,4,50,(x,y)=>1.46-x*.12,2.9,.79);
+        c.globalAlpha*=1-roll;
         for(const i of [-1,1]){
             const u=3*i+toe*1.42;
             path(c,`M${u-f*2} -5.4Q${u-f*.12} -3.6 ${u} .57`,null,'#955c3687',.62);
             path(c,`M${u-f*2-1} -4.8Q${u-1} -3 ${u-1} -.8`,null,'#fff9d7aa',.63);
         }
         c.restore();
+        if(roll>.01){
+            c.save();
+            c.translate(x+f*(1+1.7*roll),y-4*roll);
+            c.globalAlpha*=smooth(roll*2);
+            c.scale(f*(.69+.18*roll),roll*.94);
+            c.rotate(.93+.24*grip);
+            c.scale(1+.064*grip,1-.105*grip);
+            const sole=wash(c,-4,-6,16,'#fff8df','#ffe6bc','#ebba83');
+            path(c,'M-9 0Q-11 -7 -6 -7Q-4 -12 .2 -9Q6 -11 7 -6Q12 -6 9.5 1Q8 8 .5 8Q-7 8 -9 0Z',
+                sole,'#be7a475e',.52);
+            const pad=shade(c,-.8,7,'#956357','#69403a','#402831');
+            path(c,'M-5 4Q-4.6 2 -2 1Q0 -2 2.2 .9Q6 3 4.6 5.4Q4 6.6 .3 5.6Q-5.5 7 -5 4Z',pad);
+            path(c,'M-2.7 2.7Q-1.8 1.3 -.4 1.3',null,'#e4a58894',.62);
+            for(const side of [-1,1]){
+                c.save();c.scale(side,1);
+                for(let j=0;j<2;j++){
+                    c.save();
+                    c.translate((j?6.4:2.46)*(1-.13*grip),(j?-1.5:-5)+grip*(j?.3:1));
+                    c.rotate(j?.48:.18);
+                    ellipse(c,0,0,2.05,2.68,shade(c,-2.4,2.4,'#905c50','#603b38','#452a2d'));
+                    ellipse(c,-.4,-1.3,.93,.41,'#edb4967d');
+                    c.restore();
+                }
+                c.restore();
+            }
+            c.restore();
+        }
     }
 
     // Continuous tapered sweep from the elbow/hock to the wrist. The
@@ -3074,7 +3106,8 @@ window.Shiba = (() => {
             // dependent elbow hanging above a planted paw on a soft surface.
             const lie=smooth(fold);
             const swing=clamp(lift*.13);
-            const ex=(-5.6-6*lie)*a+x*(.34-.28*lie)-lift*.35;
+            const brace=i===3 ? (d.holdPaw||0)*lie : 0;
+            const ex=(-5.6-6*lie+4.6*brace)*a+x*(.34-.28*lie)-lift*.35;
             const ey=mix(22-lift*.59,Math.max(11,y+lift-8.3),lie);
             const wx=x-a*(3.2+.54*lift),wy=y-7.7-swing*.82;
             const span=10.2-fold*.48;
@@ -3142,7 +3175,7 @@ window.Shiba = (() => {
             }
         }
         c.restore();
-        paw(c,foot,f,far,i===3?d.pawOffer||0:0);
+        if(i!==3 || !foot.roll) paw(c,foot,f,far,i===3?d.pawOffer||0:0);
     }
     function pose(d,s,fw,fh) {
         const f=d.facing, p=d.posture, turn=d.pivot||0;
@@ -3166,7 +3199,7 @@ window.Shiba = (() => {
         let hy=-35.3-10*chin-abs(cheek)*3-abs(rub)*3-(d.seek||0)*5*(1-(d.seekLazy||0))+3.38*rest+(d.sleep||0)*.96+d.poseChin*1.4+d.poseTuck*.55+pet*.84
             -chest*53-awake*(1-chest)*14-d.yawn*12-nuzzle*7-d.petBack*3.7
             +base+.69*bob+.59*(d.shoulderRoll||0)-(d.breath||0)*(d.reduced?0:1.21-rest*.83)+(d.exhale||0)*1.5
-            -7.3*max(depth,0)*chest+(d.handRest||0)*1.38+1.25*(d.snug||0)-(d.listenLift||0)*5-(d.peek||0)*4-(d.chinLift||0)*4+depth*8;
+            -7.3*max(depth,0)*chest+(d.handRest||0)*1.38+1.25*(d.snug||0)-3.35*(d.holdPaw||0)-1.4*(d.squeeze||0)-(d.listenLift||0)*5-(d.peek||0)*4-(d.chinLift||0)*4+depth*8;
         if(nod>0){
             const t=d.noseTarget||{x:76*f,y:base-4,weight:nod};
             const nx=45*yaw*(1-.1*abs(yaw)),ny=10-2*abs(yaw)+nod*2;
@@ -3180,7 +3213,8 @@ window.Shiba = (() => {
             const a=d.contacts?.[i]||d.paws?.[i],side=i<2?-1:1;
             const x=a?(a.x-d.x)*fw/s:(ax+(i%2?24*(1-chest)**2:7*(1-hip)))*f+side*5;
             const y=a?(a.y-d.y)*fh/s:side*5,lift=a?.lift||0;
-            return {x,y:y-lift-(d.footHeights?.[i]??-base),lift,load:d.pawLoads?.[i]};
+            const roll=i===3 && d.padRoll>.01 && p<.04 ? d.padRoll : 0;
+            return {x,y:y-lift-(d.footHeights?.[i]??-base),lift,load:d.pawLoads?.[i],roll};
         });
         return {pet,lean,happy,chest,hip,bob,base,shift,hx,hy,pitch,yaw,nod,feet,rest,away};
     }
@@ -3225,6 +3259,8 @@ window.Shiba = (() => {
             shadow(c,r.hx+2*d.facing,r.hy+31.1,26,3,.45*r.rest);
             face(c,d,r);
         }
+        const offered=r.feet[3];
+        if(offered.roll) paw(c,offered,d.facing,false,d.pawOffer,offered.roll,d.squeeze);
         c.restore();
     }
     return {dog,pose};
@@ -4333,7 +4369,12 @@ window.NookWorld = class {
         d.dream = d.sleep*motion*(pulse(d.dreamAt,.33)+.7*pulse((d.dreamAt ?? -10)+.38,.31));
         const age=now-(d.offerAt??-20);
         const reach=ramp(age/.41)*(1-ramp((age-.69)/.87));
-        follow('pawOffer',rest?reach*(d.offerExtent||0)*motion:0,20);
+        // A tap gets a short reach. A steady hand can support the paw for
+        // as long as it stays, without restarting the automatic stretch.
+        const tapAge=now-(d.pawTapAt??-10);
+        const tap=ramp(tapAge/.22)*(1-ramp((tapAge-.29)/.5))*(d.tapGain||0);
+        const offer=Math.max(reach*(d.offerExtent||0),tap,d.holdPaw||0);
+        follow('pawOffer',rest?offer*motion:0,20);
         const lickSide = d.look > 0 ? 1 : -1;
         if(!d.lick) d.lickSide=lickSide;
         d.chinLift = motion * pulse(d.touchAt,1.28)*(1-d.petBack*.8);
@@ -4453,9 +4494,11 @@ window.NookWorld = class {
                 return this.pawPoint({x:from.x+(a.x-from.x)*h,y:from.y+(a.y-from.y)*h},lift);
             }
             if(i===3 && resting && d.pawOffer>.001){
-                a.x+=d.facing*d.pawOffer*10;
-                a.y+=d.pawOffer*4;
-                return this.pawPoint(a,Math.sin(Math.PI*d.pawOffer)*3.4);
+                const cup=d.holdPaw||0, flex=d.squeeze||0;
+                a.x+=d.facing*d.pawOffer*10+cup*(d.facing*(-1.8-1.7*flex)+(d.pawSlide||0));
+                a.y+=d.pawOffer*4+cup*(4.7+(d.pawSink||0));
+                const lift=Math.sin(Math.PI*d.pawOffer)*3.4+cup*(4.6+1.6*flex);
+                return this.pawPoint(a,lift);
             }
             const press=fore ? Math.max(0,d.nest*side) : 0;
             const knead=press*press*(3-2*press);
@@ -5213,10 +5256,15 @@ window.NookTouch = class {
         const prev=this.hand;
         // Hold a small anchor on the first patch of fur. The head moves
         // into the player's hand and should not retrigger the nose or toes.
-        if(!initial && prev?.pressure && this.anchor && hit.pressure){
+        if(!initial && prev?.pressure && this.anchor){
             const {x:ox,y:oy,zone,side}=this.anchor;
-            const radius=zone==='head'||zone==='back'?6:10.5;
-            if(Math.hypot(x-ox,y-oy)<radius){
+            // Keep the initial hold while the paw rolls away from a still
+            // fingertip. Moving up to the chin still releases the grip.
+            const paw=zone==='paw' && y>=oy-8;
+            const radius=paw ? 17 : zone==='head'||zone==='back'?6:10.5;
+            const distance=Math.hypot(x-ox,y-oy);
+            if(paw)hit.pressure=Math.max(hit.pressure,Math.min(.71,(radius-distance)/7));
+            if(hit.pressure && distance<radius){
                 hit.zone=zone;
                 hit.side=side;
             }
@@ -5251,16 +5299,21 @@ window.NookTouch = class {
             this.zoneAt=t;
             this.anchor=hit;
             if(zone==='left'||zone==='right')d[zone+'At']=t;
-            if(zone==='paw' && d.posture<.04 && t-(d.offerAt??-15)>1.7){
-                d.offerAt=t;
-                d.offerExtent=.56+.44*(1-d.sleep);
-                w.audio.play('step',.38,d.occupied||'floor');
+            if(zone==='paw'){
+                this.knead=0;
+                this.lastFlex=t;
+                if(d.posture<.04 && t-(d.pawTapAt??-15)>.31){
+                    d.pawTapAt=t;
+                    d.tapGain=.81-.28*d.sleep;
+                    w.audio.play('step',.32,d.occupied||'floor');
+                }
             }
             if(zone==='muzzle' && t-(d.noseAt??-9)>3.25){
                 d.noseAt=t; d.lickAt=t+.34; d.lickSide=side;
                 w.audio.play('sniff',.42);
             }
         }
+        if(zone==='paw' && !zoneChanged) this.knead+=segment;
         if(segment>.35){
             this.travel+=segment;
             this.turnDistance+=segment;
@@ -5310,7 +5363,7 @@ window.NookTouch = class {
             }
         } else if(cancel){
             this.trace=[];
-            d.seekAt=d.scritchAt=d.wagAt=-20;
+            d.seekAt=d.scritchAt=d.wagAt=d.pawTapAt=-20;
         }
         this.hand=null;this.anchor=null;
     }
@@ -5335,10 +5388,22 @@ window.NookTouch = class {
         d.scritch=pulse(d.scritchAt,1.65);
         d.tailSwish=pulse(d.wagAt,1.78)*Math.sin((t-d.wagAt||0)*8.5);
         d.noseTest=pulse(d.noseAt,.58);
-        if(zone==='paw' && t-this.zoneAt>1.24 && t>(this.nextOffer||0)){
-            this.nextOffer=t+12;
-            d.offerAt=t; d.offerExtent=1;
+        const holding=zone==='paw' && d.state==='rest' && d.posture<.04;
+        const contact=holding && !w.reduced;
+        const open=Math.min(1,Math.max(0,(held-.10)/.45));
+        const cup=follow('holdPaw',contact?open*open*(3-2*open):0,contact?14:9);
+        const clamp5=v=>Math.max(-5,Math.min(5,v));
+        follow('pawSlide',contact?clamp5((hand.x-this.anchor.x)*.51):0,16);
+        follow('pawSink',contact?.63*clamp5(hand.y-this.anchor.y):0,16);
+        follow('padRoll',holding?(w.reduced?.64:cup):0,holding?12:14);
+        // A soft answering curl on settling, then only on deliberate rubs.
+        // Clear it on cancellation and avoid a metronome under a resting hand.
+        if(contact && cup>.64 && t-this.lastFlex>.61 && (this.knead>=15 || this.lastFlex===this.zoneAt)){
+            this.knead=0;this.lastFlex=t;
+            w.audio.play('press',.25,'fur');
         }
+        const reply=contact && this.lastFlex>this.zoneAt ? pulse(this.lastFlex,.62) : 0;
+        follow('squeeze',reply,19);
         if((d.noseTest||0)>0 && !d.blink) d.eyes=Math.max(d.eyes,d.noseTest*(.28+.38*(1-d.sleep)));
         if(d.seek>0 && d.pet<.8 && !d.blink){
             d.eyes=Math.max(d.eyes,d.seek*(.79-.24*d.seekLazy));
@@ -5359,7 +5424,7 @@ window.NookTouch = class {
         const carry=follow('tailCarry',d.rear||0,10.6);
         d.tailLag=(d.rear||0)-carry;
         const motion=w.reduced?0:1;
-        d.tipFlick=motion*(.55*(d.dream||0)+.76*d.tailSwish+.26*(d.nuzzle||0)
+        d.tipFlick=motion*(.93*d.squeeze+.55*(d.dream||0)+.76*d.tailSwish+.26*(d.nuzzle||0)
             +d.tail*.51+.115*Math.sin((d.gait||0)-1.4)*d.posture);
     }
 };

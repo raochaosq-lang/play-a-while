@@ -243,7 +243,7 @@ body.letter-open footer,body.letter-open .ball-hint{opacity:0}
       <div class="help-panel" id="helpPanel" role="dialog" aria-label="玩法与恢复" hidden>
         <button id="closeHelp" class="close-help" type="button" aria-label="关闭玩法说明">×</button>
         <span class="eyebrow">✧　2027 新岁小院</span><h2>陪它玩一会儿</h2>
-        <p>轻点红球颠一颠，拖近了滚，拖远了抛。也可以轻点雪地投球。</p><p>按住揉耳朵或后背。画在雪上的烟花，也会印在贺卡上。</p><p>点数字灯笼听铃声，点信封读新年信。再点信封就能合上。键盘也可以用 1–4 点灯，N 打开信。</p><p>用方向键选落点，<kbd>Enter</kbd> / <kbd>Space</kbd> 抛球，<kbd>P</kbd> 摸摸头，<kbd>Esc</kbd> 取消。</p>
+        <p>轻点颠球，按一会儿再松手，看它用鼻尖顶回来。拖近了滚，拖远了抛。也可以轻点雪地投球。</p><p>按住揉耳朵或后背。画在雪上的烟花，也会印在贺卡上。</p><p>点数字灯笼听铃声，点信封读新年信。再点信封就能合上。键盘也可以用 1–4 点灯，N 打开信。</p><p>用方向键选落点，<kbd>Enter</kbd> / <kbd>Space</kbd> 抛球，<kbd>P</kbd> 摸摸头，<kbd>Esc</kbd> 取消。</p>
         <label class="quiet"><input type="checkbox" id="calm"> 减少动态效果</label>
         <button id="recover" class="recover" type="button">球卡住了？重新放好</button>
       </div>
@@ -536,6 +536,9 @@ body.letter-open footer,body.letter-open .ball-hint{opacity:0}
     }
     c.restore();
   }
+  function noseTip(g){
+    return mat(g.head.x,g.head.y,g.head.tilt,39*g.hf,6.5+max(0,g.hz)*2.3);
+  }
   function nose(p,g){
     const {c,path,oval,grad}=p;
     c.save();c.translate(39*g.hf,6.5+max(0,g.hz)*2.3);c.scale(1-.08*abs(g.hf),1);
@@ -697,7 +700,7 @@ body.letter-open footer,body.letter-open .ball-hint{opacity:0}
   function drawLip(c,d){
     c.save();c.lineCap='round';c.lineJoin='round';head(painter(c),d,geometry(d),true);c.restore();
   }
-  window.Shiba={draw,drawLip,geometry,legs,targets,mouth:d=>geometry(d).mouth};
+  window.Shiba={draw,drawLip,geometry,legs,targets,noseTip,mouth:d=>geometry(d).mouth};
 })();
 
 </script>
@@ -1716,14 +1719,14 @@ body.letter-open footer,body.letter-open .ball-hint{opacity:0}
   function breath(c,g){
     const d=g.dog;
     if(d.reduced||!g.ready)return;
-    const {head,hf,hz}=Shiba.geometry(d);
-    const {x,y,tilt}=head,nx=39*hf,ny=6.5+max(0,hz)*2.3;
+    const pose=Shiba.geometry(d),{x,y}=pose.head;
+    const nose=Shiba.noseTip(pose);
     const side=g.restFace;
     const u=(d.breathPhase/tau+.2)%1,exhale=(g.clock-(g.exhale??-9))/.68;
     const v=exhale<1?exhale:u*2.54;
     if(v<1){
       c.save();
-      c.translate(x+nx*cos(tilt)-ny*sin(tilt),y+nx*sin(tilt)+ny*cos(tilt));
+      c.translate(nose.x,nose.y);
       for(let i=0;i<3;i++){
         const a=clip(v-i*.07);
         c.globalAlpha=pulse(a)*.52;
@@ -1767,7 +1770,22 @@ body.letter-open footer,body.letter-open .ball-hint{opacity:0}
   const valid=p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.y);
   const reduced=g=>g.dog?.reduced||g.reduced;
 
-  function reset(g){states.delete(g);g.sketchAt=null}
+  function reset(g){states.delete(g);g.sketchAt=null;g.furrow=null}
+  // Keep the last ground roll separate from finger drawings. A returning
+  // nose can extend this track, but never overwrite a postcard drawing.
+  function roll(g){
+    const b=g.ball;
+    if(reduced(g)||b.loft>1.2)return;
+    const p={x:b.x+b.lean*Garden.scale/Garden.sx,y:b.y};
+    const m=g.furrow??={points:[],dust:[],ended:null,rolling:true};
+    const a=m.points[m.points.length-1];
+    if(a&&hypot((p.x-a.x)*Garden.sx,(p.y-a.y)*Garden.sy)<2.1)return;
+    m.points.push(p);m.cache=null;m.ended=g.clock;
+    if(m.points.length>120)m.points.shift();
+    if(!a||m.points.length%3||m.dust.length>=40)return;
+    const side=m.points.length%2?1:-1;
+    m.dust.push({...p,at:g.clock,nx:side,ny:-.33,lift:4+g.flight.power*5,size:1.6});
+  }
   function cancel(g){
     const s=states.get(g);
     if(s)s.pen=null;
@@ -1865,8 +1883,10 @@ body.letter-open footer,body.letter-open .ball-hint{opacity:0}
   function snow(c,m,w,h,now,quiet){
     if(!m.cache||m.cache.w!==w||m.cache.h!==h)m.cache=groove(m,w,h);
     const {path,ridge}=m.cache;
-    const opacity=m.ended===null?1:1-smooth((now-m.ended-2.3)/(life-2.3));
-    const size=limit(min(w,h)/630,.83,1.32);
+    const rolling=!!m.rolling;
+    const opacity=rolling ? .76*(1-smooth((now-m.ended-.9)/2.2)):
+      m.ended===null?1:1-smooth((now-m.ended-2.3)/(life-2.3));
+    const size=rolling?limit(Garden.scale*.84,.72,1.55):limit(min(w,h)/630,.83,1.32);
     c.save();c.globalAlpha=opacity;
     // White lip facing the warm windows. Blue reflected sky along the cut.
     function layer(width,y,tint){
@@ -1960,8 +1980,16 @@ body.letter-open footer,body.letter-open .ball-hint{opacity:0}
   }
 
   function draw(c,g,w,h){
-    const s=states.get(g);if(!s||w<=0||h<=0)return;
     const now=g.clock,quiet=reduced(g);
+    const track=g.furrow;
+    if(track){
+      if(quiet||now-track.ended>=3.1)g.furrow=null;
+      else if(track.points.length>1){
+        c.save();c.lineCap='round';c.lineJoin='round';
+        snow(c,track,w,h,now,false);c.restore();
+      }
+    }
+    const s=states.get(g);if(!s||w<=0||h<=0)return;
     while(s.marks.length&&now-s.marks[0].ended>=life)s.marks.shift();
     if(quiet){s.sky=s.previous=null;g.sketchAt=null}
     if(!s.pen&&!s.marks.length&&!s.sky&&!s.previous)return;
@@ -1986,7 +2014,7 @@ body.letter-open footer,body.letter-open .ball-hint{opacity:0}
     }
     c.restore();
   }
-  window.SnowPlay={begin,move,end,cancel,reset,draw};
+  window.SnowPlay={begin,move,end,cancel,reset,draw,roll};
 })();
 
 </script>
@@ -2831,7 +2859,7 @@ body.letter-open footer,body.letter-open .ball-hint{opacity:0}
   function available(){
     if(!game.ready)return false;
     if(game.state==='settle')setState('ready');
-    game.idleEvent=null;quietHint();return true;
+    game.idleEvent=null;game.volley=null;quietHint();return true;
   }
   function cancelAim(){game.aim=null;game.preview=null;game.hold=false;game.heldAt=null;game.lastPull=null;game.sweep=null}
   function hover(point){
@@ -2848,12 +2876,33 @@ body.letter-open footer,body.letter-open .ball-hint{opacity:0}
   function holdBall(){
     if(!available())return;
     if(!game.hold){
+      game.caughtHeight=b.spring?b.loft:0;
+      b.spring=0;
       sound('squeeze',.83,b);
       b.press=Math.max(b.press||0,.52);
       game.lastPull=null;
     }
     game.heldAt=game.clock;game.hold=true;game.petting=null;game.yawned=false;game.elapsed=0;
     if(game.cycles<4)say('拖近一点让它滚，拖远一点抛出去');
+  }
+  const gravity=875, noseHeight=26;
+  // A long squeeze or several short taps give the Shiba one chance to
+  // volley. Predict the downward crossing to prepare the shoulders, but
+  // only change the ball's velocity when the nose actually touches it.
+  function meetBall(){
+    const v=game.volley;
+    if(!v)return;
+    const t=game.clock-v.at;
+    if(t>.58||d.reduced){game.volley=null;return}
+    if(v.hit||t<-.08||t>.066||b.spring>=0)return;
+    const nose=Shiba.noseTip(Shiba.geometry(d));
+    const x=(home.x-d.x)*Garden.sx/Garden.scale+(b.lean||0);
+    if(hypot(x-nose.x,-12-b.loft-nose.y)>18.5)return;
+    v.hit=true;v.at=game.clock;
+    b.spring=min(186,132-.24*b.spring);
+    b.press=.57;
+    game.exhale=game.clock;
+    sound('nudge',.68,b);
   }
   // A tap keeps the ball within reach. It can be caught or thrown again
   // during either bounce without waiting for the dog to finish reacting.
@@ -2869,9 +2918,14 @@ body.letter-open footer,body.letter-open .ball-hint{opacity:0}
     game.interest=null;
     // Catching an airborne toy preserves height. Cap the next impulse so
     // repeated taps cannot pump the ball out of reach.
-    const impulse=148+clamp(held/.72)*90+(repeat?46:0);
+    const invite=!d.reduced&&(held>=.4||repeat);
+    const impulse=max(invite?232:0,148+clamp(held/.72)*118+(repeat?46:0));
     const headroom=max(0,(d.reduced?3:49)-(b.loft||0));
-    b.spring=min(d.reduced?66:impulse,Math.sqrt(2*875*headroom));
+    b.spring=min(d.reduced?66:impulse,Math.sqrt(2*gravity*headroom));
+    if(invite){
+      const downSpeed=Math.sqrt(max(0,b.spring**2+2*gravity*(b.loft-noseHeight)));
+      game.volley={at:game.clock+(b.spring+downSpeed)/gravity,hit:false};
+    }
     b.press=.88;b.spin+=.16*game.restFace;
     game.juggle=repeat?min(4,(game.juggle||1)+1):1;
     if(game.juggle===3)window.NewYear?.luckyBounce();
@@ -2925,6 +2979,10 @@ body.letter-open footer,body.letter-open .ball-hint{opacity:0}
     game.target=Garden.safe(point);game.juggle=0;game.tappedAt=null;
     const f=game.flight={...BallMotion.plan(home,game.target,style),time:0,airDist:0,lastHit:-1,spin:b.spin,lean:b.lean||0,loft:b.loft||0};
     game.near=f.near;
+    if(f.kind==='roll'){
+      game.furrow=null;
+      window.SnowPlay?.roll(game);
+    }
     // Slow rolls invite a nose touch. A familiar spot, a long wait with
     // the ball or a series of sprints change that decision on the next turn.
     const familiar=game.previous&&hypot(game.previous.x-f.to.x,game.previous.y-f.to.y)<65;
@@ -3045,13 +3103,17 @@ body.letter-open footer,body.letter-open .ball-hint{opacity:0}
     const pounce=sin(PI*clamp(play/.59))**2;
     const eager=hop<1.05&&!pet&&!aim?clamp(((game.juggle||0)-1)/2)*(1-smooth((hop-.54)/.51)):0;
     const invite=kind==='invite'&&t<13?wave:0;
+    const volley=game.volley;
+    const beat=volley?now-volley.at:1;
+    const dip=smooth((beat+.278)/.247)*(1-smooth((beat+.004)/.276));
+    const flick=volley?.hit?sin(PI*clamp(beat/.31))**2:0;
     d.pet=damp(d.pet,pet&&(pet.held||now<pet.until)?1:0,pet&&pet.held?12:8,dt);
     if(pet&&!pet.held&&now>=pet.until&&d.pet<.025){game.petting=null;instruction()}
     d.rest=damp(d.rest,resting?1:0,resting?1.5:8,dt);
     d.nap=damp(d.nap,asleep?1:0,3.1,dt);
-    d.sit=damp(d.sit,(1-d.rest)*(aim?.28-.14*change:(1-invite)*(1-eager*.84)),7,dt);
-    d.bow=damp(d.bow,max(invite,d.reduced?0:eager*(.16+.37*pounce)),11,dt);
-    d.bend=damp(d.bend,0,10,dt);
+    d.sit=damp(d.sit,(1-d.rest)*(aim?.28-.14*change:(1-invite)*(1-eager*.84)*(volley ? .14 : 1)),7,dt);
+    d.bow=damp(d.bow,max(invite,d.reduced?0:max(eager*(.16+.37*pounce),dip*.54)),11,dt);
+    d.bend=max(dip,damp(d.bend,0,13,dt));
     d.crouch=damp(d.crouch,aim?.23+.34*change:eager*.18,14,dt);
     d.shift=damp(d.shift,aim?2.8-5*change:eager*3,11,dt);
     let head=side*.07,tilt=side*.035,ear=0,gazeY=0,lift=0,blink=d.nap*.975;
@@ -3089,7 +3151,11 @@ body.letter-open footer,body.letter-open .ball-hint{opacity:0}
       const glance=sin(PI*clamp((still-2.2)/1.3))**2;
       head*=1-glance;tilt+=glance*.19*side;
       gazeY*=1-glance;tail*=1-.67*smooth((still-1.6)/2.5);
-      if(!game.aim){head=side*.76;tilt=.13*side;lift=-4;gazeY=1;pupil=side*.81}
+      if(!game.aim){
+        const raised=clamp(b.loft/49);
+        head=side*(.76+.26*raised);tilt=side*(.13-.14*raised);
+        lift=-4+10*raised;gazeY=1-.81*raised;pupil=side*.81;
+      }
 
     }else if(!game.cycles&&!pet&&!e&&t<6.8&&!d.reduced){
       // An ear catches a sound. The dog checks the toy, then looks back up.
@@ -3111,6 +3177,12 @@ body.letter-open footer,body.letter-open .ball-hint{opacity:0}
       const focus=clamp((game.interest.x-d.x)/280,-1,1);
       head+=focus*k*.46;tilt-=focus*.068*k;tail=max(tail,.26*k);
       gazeY=clamp((game.interest.y-d.y+90)/205,-1,1)*k;
+    }
+    if(volley){
+      head=side*(1.09+.2*dip);tilt=side*(.07-.23*flick);
+      gazeY=clamp(.96-b.loft/66-.36*dip-.33*flick,-1,1);pupil=side*.78;
+      tail=.86+.14*flick;ear-=.19*dip;lift+=6*flick;
+      blink=max(blink,.65*sin(PI*clamp((beat+.032)/.14)));
     }
     const rubbing=pet?.held?clamp(1-(now-pet.changed)/.36)*(pet.rate||0):0;
     const deep=pet?clamp((now-pet.start-.48)/.8):0;
@@ -3153,7 +3225,7 @@ body.letter-open footer,body.letter-open .ball-hint{opacity:0}
     }
     const paw=aim?sin(PI*clamp((waiting-.38)/1.42))**2*(1-change*.9):eager*pounce*.91;
     if(d.paw<.02)d.pawSide=-game.restFace;
-    d.paw=damp(d.paw,d.reduced?0:paw,12,dt);
+    d.paw=damp(d.paw,d.reduced?0:paw*(1-dip),12,dt);
     const greeting=t<2.5&&!game.cycles&&!aim&&hop>1.1;
     const exhale=sin(PI*clamp((now-(game.exhale??-5))/.34));
     const smile=greeting?.78+.07*sin(d.breathPhase*3):pant?.58+.28*exhale:0;
@@ -3161,7 +3233,7 @@ body.letter-open footer,body.letter-open .ball-hint{opacity:0}
     d.jaw=damp(d.jaw,max(yawn,lick*.37,smile*(1-d.pet)),12,dt);
     d.tongue=damp(d.tongue,max(greeting?1:pant?.85+.15*exhale:0,yawn*.65),16,dt);
     d.blink=max(d.blink,blink,d.pet,yawn);
-    const chest=side*(.80+.39*d.rest+.18*invite);
+    const chest=side*(.80+.39*d.rest+.18*invite+.22*dip);
     d.sway=damp(d.sway||0,aim?head*3+turnSide*change*4:0,11,dt);
     d.yaw=rotate(d.yaw,aim?mix(chest,head,.56):chest,1-Math.exp(-(aim?5.2:4)*dt));
     const neck=diff(d.look,head);
@@ -3172,6 +3244,15 @@ body.letter-open footer,body.letter-open .ball-hint{opacity:0}
     d.tilt=damp(d.tilt,d.reduced?0:tilt,9,dt);
     d.headLift=damp(d.headLift,lift+4*yawn,9,dt);d.tailMood=damp(d.tailMood,tail,5,dt);
     d.reach=damp(d.reach,0,12,dt);d.walkWeight=damp(d.walkWeight,0,14,dt);
+    if(dip>0){
+      // Keep the nose on the near edge rather than drawing through the ball.
+      const g=Shiba.geometry(d);
+      const rim=(home.x-d.x)*Garden.sx/Garden.scale-side*(21-5.5*dip**3);
+      if(side*g.hf>.45){
+        const reach=d.reach+(rim-Shiba.noseTip(g).x)/g.hf;
+        d.reach=mix(d.reach,clamp(reach,-18,7),smooth(dip/.34));
+      }
+    }
   }
 
   // Route duration is based on both screen distance in body lengths and lawn depth.
@@ -3420,7 +3501,10 @@ body.letter-open footer,body.letter-open .ball-hint{opacity:0}
     const lean=pulling?(game.aim.x-home.x)*Garden.sx/Garden.scale*amount:0;
     if(game.ready)b.lean=damp(b.lean||0,lean,32,dt);
     if(game.hold){
-      const lift=pulling?min(135,(home.y-game.aim.y)*Garden.sy/Garden.scale*amount+min(18,pull*.14)):0;
+      // A roll stays in the powder, even on a tall, narrow display.
+      const lift=pulling
+        ? min(135,(home.y-game.aim.y)*Garden.sy/Garden.scale*amount+min(18,pull*.14))*smooth((pull-135)/75)
+        : game.caughtHeight;
       // Lift over the brow on a lateral sweep so the player can keep
       // seeing which way the dog's eyes and ears are pointing.
       const separation=abs((home.x-d.x)*Garden.sx/Garden.scale+lean-43*sin(d.look));
@@ -3428,10 +3512,10 @@ body.letter-open footer,body.letter-open .ball-hint{opacity:0}
       const raise=over*smooth((lift-32)/58)*max(0,144-lift);
       b.loft=damp(b.loft||0,lift+raise,32,dt);
       b.spring=0;
-    }else if(b.spring&&game.ready){
-      b.spring-=875*dt;
-      b.loft+=b.spring*dt;
-      b.spin+=dt*game.restFace*2.9;
+    }else if((b.spring||game.volley&&b.loft>0)&&game.ready){
+      b.loft+=(b.spring-gravity*dt*.5)*dt;
+      b.spring-=gravity*dt;
+      b.spin+=dt*game.restFace*(game.volley?.hit?-4.6:2.9);
       if(b.loft<=0){
         b.loft=0;b.press=clamp(-b.spring/227);
         if(b.spring< -74){
@@ -3532,6 +3616,8 @@ body.letter-open footer,body.letter-open .ball-hint{opacity:0}
     }
     d.carry=b.owner==='mouth';
     d.joy=damp(d.joy??1,game.ready&&d.nap<.05&&d.rest<.2&&!game.aim&&!game.hold&&now-(game.tappedAt??-5)>.95 ? .82 : 0,7,dt);
+    if(b.owner==='ground'&&game.flight?.kind==='roll')window.SnowPlay?.roll(game);
+    meetBall();
     Footing.step(game,dt,contact);
     syncAttachment();
     if(![d.x,d.y,d.look,d.yaw,b.x,b.y,b.z].every(Number.isFinite)||game.cycleTime>13&&!game.ready){
@@ -3541,7 +3627,7 @@ body.letter-open footer,body.letter-open .ball-hint{opacity:0}
   function reset(){
     Footing.reset(d);game.tracks=[];
     window.SnowPlay?.reset(game);
-    game.playAt=null;game.glance=null;game.tappedAt=null;game.juggle=0;game.bellAt=null;game.calledAt=null;
+    game.volley=null;game.caughtHeight=0;game.playAt=null;game.glance=null;game.tappedAt=null;game.juggle=0;game.bellAt=null;game.calledAt=null;
     cancelAim();Object.assign(b,home,{press:0,lean:0,loft:0,spring:0,owner:'ready',z:0,spin:0,squash:0});
     Object.assign(d,baseDog(),Garden.pickupPose(home,1));
     Object.assign(game,{restFace:1,cycleTime:0,flight:null,route:null,target:null,petting:null,
@@ -3581,7 +3667,7 @@ body.letter-open footer,body.letter-open .ball-hint{opacity:0}
   }
   function reduce(){
     d.reduced=motion.matches||!!calm?.checked;
-    if(d.reduced){game.tracks=[];game.blades=[];game.celebrateAt=null}
+    if(d.reduced){game.volley=null;game.furrow=null;game.tracks=[];game.blades=[];game.celebrateAt=null}
   }
   motion.addEventListener('change',reduce);
   calm?.addEventListener('change',reduce);

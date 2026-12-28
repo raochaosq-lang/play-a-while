@@ -1340,6 +1340,21 @@ function makeFlower(p,s,v){
     c.quadraticCurveTo(1,-10,14,-12);c.quadraticCurveTo(14,-1,0,1);c.fill();
     curve(c,0,1,4,-4,12,-10,1.12,p.leaf[4]);c.restore();
   }
+  // A separate, low, cupped bloom lets the water show between floating leaves.
+  const lotus=head.lotus=sheet(44,32,2),bud=lotus.c;
+  bud.translate(22,27);
+  for(const i of [0,-1,1,-2,2]){
+    bud.save();bud.rotate(i*.52);
+    bud.beginPath();bud.moveTo(0,0);bud.bezierCurveTo(-9,-6,-5,-14,0,-21);
+    bud.bezierCurveTo(5,-14,9,-6,0,0);
+    bud.fillStyle=linear(bud,-21,20,'#fffef2',head.colors[1],head.colors[0]);bud.fill();
+    bud.restore();
+  }
+  disk(bud,0,-6,6,4,'#ffb735');disk(bud,0,-7,4,2.6,'#fff699');
+  for(const side of [-1,1]){
+    disk(bud,side*7,-4,9,3.6,head.colors[0],-side*.27);
+    disk(bud,side*7,-5,8,2.3,head.colors[1],-side*.27);
+  }
   return head;
 }
 function makeGrass(p,s,variant){
@@ -4213,6 +4228,24 @@ function drawMeadowWind(c){
     }
   }
 }
+function floatingBloom(c,o){
+  const age=reduced.matches?2:t-o.born;
+  if(age<0)return;
+  const a=o.z*growCurve(age/.22),wave=sin(motionT*1.64+o.y*.05);
+  c.save();c.translate(o.x,o.y);c.scale(a,a/stretch);
+  disk(c,0,3,22,8,'#24436170');
+  c.rotate(wave*.093);
+  c.beginPath();c.moveTo(0,0);c.ellipse(0,0,21,10,0,.89,6.53);c.closePath();
+  c.fillStyle='#368777';c.fill();
+  disk(c,-6,-3,13,5,'#92c96d',-.23);
+  disk(c,-12,0,2.4,1.7,'#e2fffc');
+  const open=growCurve((age-.05)/.31),bounce=sproutBounce((age-.18)/.56);
+  const size=echo.blossom(o)*open;
+  c.translate(0,1+wave*1.3);
+  c.scale(size*(.46+.54*open+.18*bounce),size*(1-.14*bounce));
+  stamp(c,cache.flowers[o.v].lotus,-22,-27);
+  c.restore();
+}
 function meadow(c,dt){
   const sorted=[];
   for(let kind of ['trees','flowers','grass'])for(const o of world[kind]){
@@ -4220,18 +4253,10 @@ function meadow(c,dt){
     if(!o.lily&&river.hit(o.x,o.y))continue;
     o.kind=kind;
     if(kind==='trees')shadow(c,o);
-    if(o.lily){
-      let a=o.z*growCurve((t-o.born)/.29);
-      const wave=sin(motionT*1.26+o.y*.05);
-      disk(c,o.x-1,o.y+2,23*a,10*a,'#24436170');
-      c.save();c.translate(o.x,o.y-1);c.rotate(wave*.13);c.scale(a,a*.51);
-      c.beginPath();c.moveTo(0,0);c.arc(0,0,20,.8,6.51);c.closePath();
-      c.fillStyle='#499876';c.fill();
-      disk(c,-5,-5,12,6,'#97ca79',-.41);
-      disk(c,8,-8,3,3,'#e2f9d4');c.restore();
-    }
+    if(o.lily){floatingBloom(c,o);continue}
     sorted.push(o);
   }
+  boats.paint(c,dt); // The lantern and its fish pass above the lily pads.
   drawMeadowWind(c);echo.bed(c);
   if(world.streams[0]?.original)stamp(c,cache.bridge,-25,-188);
   discovery.garland(c);
@@ -4307,7 +4332,7 @@ function frame(dt){
   breezeField.advance(dt);breezeField.sunlight(c);
   stamp(c,props,-530,-310);
   stamp(c,river,-512,-269);
-  waterMotion(c,river,p,motionT,low);boats.paint(c,dt);
+  waterMotion(c,river,p,motionT,low);
   if(!reduced.matches)wildlifeFrame(dt);
   meadow(c,dt);
   edgeLight(c);festival.reflected(c);atmosphere(c);effects(c,dt);echo.paint(c,dt);discovery.paint(c);planting.paint(c);
@@ -4406,6 +4431,10 @@ const discovery=(()=>{
         invite('pull','左右轻拉树梢，松手试试');
         return;
       }
+    }
+    if(a.skips?.length>1){learned.add('skim');return}
+    if(!reduced.matches&&a.mode==='pending'&&world.flowers.at(-1)?.lily&&!learned.has('skim')&&!shown.has('skim')){
+      invite('skim','顺着小溪划，让水珠跳起来');return;
     }
     if(a.mode==='stroke'&&a.fast)learned.add('grow');
     if(a.mode==='stroke'&&!a.fast&&!strokes)invite('grow','快扫一下，看看花开');
@@ -5132,10 +5161,10 @@ const boats=(()=>{
 const echo=(()=>{
   const rng=noise((Date.now()^0x2027)>>>0);
   let heads=new WeakMap(),picked=new WeakMap(),specks=[],seeds=[],field=[],sparkles=[];
-  let nextPluck=0,nextSound=0,sketch=null;
+  let nextPluck=0,nextSound=0,sketch=null,skip=null;
   function clear(){
     heads=new WeakMap();picked=new WeakMap();seeds=[];field=[];specks=[];sparkles=[];sketch=null;
-    nextPluck=nextSound=0;
+    nextPluck=nextSound=0;skip=null;
     boats.clear();friends.clear();
   }
   function cancel(a){
@@ -5175,7 +5204,7 @@ const echo=(()=>{
     const near=[];
     for(const o of world.flowers){
       if(t-o.born<.22||t-(picked.get(o)??-9)<1.43||o.y<min(from.y,end.y)-r||o.y>max(from.y,end.y)+r+40)continue;
-      const y=o.y-26*o.z/stretch;
+      const y=o.y-(o.lily?10:26)*o.z/stretch;
       const d=distance(o.x,y,from,end);
       if(d>=r2||(!o.lily&&river.hit(o.x,o.y)))continue;
       near.push({o,d,y});
@@ -5278,8 +5307,61 @@ const echo=(()=>{
     }
     brush(a,prev,cur);
   }
+  // One travelling drop at a time. Use the actual wet samples of one reach,
+  // so an interrupted stroke or two separate ponds cannot form a bridge.
+  function skipWater(c){
+    if(!skip)return;
+    const {path,step,start}=skip;
+    const progress=(t-start)/step,i=min(path.length-1,floor(progress));
+    const q=path[i];
+    if(i!==skip.last){
+      skip.last=i;
+      mark(q,t,1.05);
+      waterImpulse(q.x,q.y,1.1);
+      if(i===path.length-1){
+        boats.float(q.x,q.y,'lily');
+        audio.play('drop',.42,season,q.x);
+        shower(q.x,q.y,'lily',.65,q.v);
+        skip=null;return;
+      }
+      if(i)audio.play('water',.32,season,q.x);
+    }
+    const u=progress-i,to=path[i+1],arc=4*u*(1-u);
+    const x=lerp(q.x,to.x,u),y=lerp(q.y,to.y,u);
+    const lift=42+19*(1-i/path.length),height=arc*lift;
+    c.save();c.translate(x,y);c.scale(1,1/stretch);
+    disk(c,0,2,7-3*arc,2.6,'#34618481');
+    // The drop stretches in flight and flattens as it meets each leaf.
+    const size=clamp(.6/unit,1,1.72);
+    if(!low){
+      for(let j=1;j<=4;j++){
+        const f=max(0,u-j*.047);
+        const dx=(to.x-q.x)*(f-u),dy=(to.y-q.y)*(f-u)*stretch;
+        disk(c,dx,dy-4*f*(1-f)*lift-9,6-j,6-j,'#dcffffbc');
+      }
+    }
+    c.translate(0,-height-9);
+    c.scale(size*(1.28-.28*arc),size*(.66+.34*arc));
+    blurDot(c,0,0,27,27,'#fff3aecc');
+    disk(c,0,0,8.6,9.1,'#2b94bb');disk(c,0,-1,7.8,8,'#8ee2f6');
+    disk(c,-1,-3,6.6,5.5,'#cbfbff');disk(c,-2,-4,3.5,3.4,'#ffffff');
+    flare(c,6,-7,7,'#fff8ca');
+    c.restore();
+  }
   function release(a){
     const {mode,pos,sapling}=a;
+    if(mode==='stroke'&&a.skips){
+      const path=a.skips;
+      if(path.length>1&&!reduced.matches){
+        // Bounce upstream so even a downward swipe leaves a long ride
+        // back to the falls for the light and its accompanying fish.
+        if(path[0].y+26<path.at(-1).y)path.reverse();
+        skip={path,start:t,last:-1,step:a.rush?.178:.228};
+      }else if(river.hit(pos.x,pos.y)){
+        const q=path.at(-1);
+        boats.float(q.x,q.y,'lily');
+      }
+    }
     if(mode==='pending'||mode==='stroke'&&!a.trail.length){
       const o=world.flowers.at(-1);if(!o||!a.changed)return;
       const kind=o.lily?'lily':'tap';
@@ -5429,7 +5511,7 @@ const echo=(()=>{
     }
   }
   function paint(c,dt){
-    seedsInAir(c);
+    skipWater(c);seedsInAir(c);
     for(let i=specks.length-1;i>=0;i--){
       const m=specks[i],u=t-m.born,age=m.release==null?0:t-m.release;
       if(u>2.64||age>1.08){specks.splice(i,1);continue}
@@ -6586,7 +6668,7 @@ function addPlant(kind,x,y,z,v,delay=0){
   // Repainting an occupied patch renews the plants there.
   for(let i=arr.length-1;i>=0;i--){
     const o=arr[i];
-    if(kind==='flowers'&&o.hand&&o.born>t-2)continue;
+    if(kind==='flowers'&&(o.lily||o.hand&&o.born>t-2))continue;
     if(abs(o.x-x)<space&&abs(o.y-y)<space&&(o.x-x)**2+(o.y-y)**2<space*space)arr.splice(i,1);
   }
   arr.push({x,y,z,v,born:t+delay,kind});
@@ -6641,7 +6723,7 @@ const palette=(()=>{
     let best=39**2,color;
     for(const o of world.flowers){
       if(t-o.born<.32)continue;
-      const d=(q.x-o.x)**2+((q.y-o.y)*stretch+19*o.z)**2;
+      const d=(q.x-o.x)**2+((q.y-o.y)*stretch+(o.lily?10:19)*o.z)**2;
       if(d<best&&(o.lily||!river.hit(o.x,o.y))){best=d;color=o.v}
     }
     return color??floor(rand()*6);
@@ -6678,16 +6760,34 @@ function tapFlower(q){
   ring(x,y,wet,wet?1:.76);scatter(x,y-6,10,.87);audio.play(wet?'drop':'flower',clamp(.38+active.pressure*.55+(performance.now()-active.start)*.00055),season,x);
   focusPoint={x,y,born:t};
 }
-function growAt(a,x,y,ux,uy,delay){
-  if(!inside(x,y,1))return;
-  if(river.hit(x,y)){
-    if(a.fast&&random()<.48) {
-      addPlant('flowers',x,y,.68+random()*.21,a.color);
-      Object.assign(world.flowers.at(-1),{lily:true,burst:true});
-    }
-    if(t-(a.splash??-1)>.085){ring(x,y,true,.61);audio.play('water',.38,season,x);a.splash=t}
-    return;
+function skim(a,x,y,ux,uy){
+  const path=a.reachWater??=[];
+  const prev=path.at(-1);
+  if(t-(a.splash??-1)>.092){
+    waterImpulse(x,y,.62+clamp(a.speed)*.4,ux,uy);
+    audio.play('water',clamp(.24+a.speed*.45),season,x);a.splash=t;
   }
+  if(prev&&hypot(x-prev.x,(y-prev.y)*stretch)<52)return;
+  // Skimming a familiar route bounces the same petals again, without
+  // crowding the water or taking another undo step.
+  let pad=world.flowers.find(o=>o.lily&&hypot(x-o.x,(y-o.y)*stretch)<42&&
+    river.hit((x+o.x)*.5,(y+o.y)*.5));
+  if(!pad){
+    pad={x,y,z:.88+random()*.13,v:a.color,born:t,kind:'flowers',lily:true,burst:true};
+    world.flowers.push(pad);a.changed=true;
+  }
+  if(!reduced.matches&&t-(a.lastDrop??-1)>.11){
+    ring(pad.x,pad.y,true,.94);a.lastDrop=t;
+  }
+  path.push(pad);
+  if(path.length>7)path.shift();
+  if(!a.skips||path.length>=a.skips.length)a.skips=path;
+  if(a.fast)a.rush=true;
+}
+function growAt(a,x,y,ux,uy,delay){
+  if(!inside(x,y,1)){a.reachWater=null;return}
+  if(river.hit(x,y)){skim(a,x,y,ux,uy);return}
+  a.reachWater=null;
   if(a.fast){
     // A stroke has a dominant hue. The opening order follows the sweep from the centre out.
     for(let j=0;j<5;j++){
@@ -6799,7 +6899,10 @@ function resolveHold(a,stamp,dist,released,X,Y){
   if((a.mode==='pending'||a.mode==='tree'||a.mode==='wet')&&a.touch&&age<HOLD){
     const s=a.slip;
     if(!s&&dist>2)a.slip={x:X-a.baseX,y:Y-a.baseY,d:dist};
-    if(s&&dist>=9&&dist-s.d>3.4&&s.x*(X-a.baseX)+s.y*(Y-a.baseY)>.95*s.d*dist)a.creeping=true;
+    // A slow, aligned start on a narrow bend should skim the water before
+    // a long press plants a tree on the bank. Keep the usual jitter guard.
+    if(s&&dist-s.d>3.4&&dist>=(river.hit(a.origin.x,a.origin.y)?6.5:9)&&
+      s.x*(X-a.baseX)+s.y*(Y-a.baseY)>.95*s.d*dist)a.creeping=true;
   }
   if((a.mode==='tree'||a.mode==='wet')&&elapsed>=0&&age<HOLD&&(released||a.creeping||dist>=tolerance)){
     if(a.mode==='tree'){
@@ -6959,7 +7062,7 @@ function finish(cancel=false){
     }
     if(a.mode==='stroke'&&!a.changed){
       for(const [start,end] of a.lead)laySegment(a,start,end);
-      if(!a.changed)tapFlower(a.origin);
+      if(!a.changed&&!a.skips)tapFlower(a.origin);
     }
     if(a.changed){
       if(a.mode==='stroke')afterStroke={born:t,trail:a.trail,fast:a.fast};

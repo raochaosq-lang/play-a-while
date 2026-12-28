@@ -651,7 +651,7 @@ h1 { white-space:nowrap }
       <button class="tool" data-tool="pour" aria-pressed="false" title="按住倒砂"><svg><use href="#i-pour"/></svg>倒砂</button>
       <button class="tool" data-tool="rake" aria-pressed="false" title="在砂堆上拖动"><svg><use href="#i-rake"/></svg>拨砂</button>
       <button class="tool" data-tool="wind" aria-pressed="false" title="按住扬砂，左右拖动"><svg><use href="#i-wind"/></svg>吹砂</button>
-      <button class="tool" data-tool="drain" aria-pressed="false" title="按住砂堆，让砂从指尖漏走"><svg><use href="#i-drain"/></svg>漏砂</button>
+      <button class="tool" data-tool="drain" aria-pressed="false" title="滑入砂堆收砂，提到空中撒砂，来回画出色带"><svg><use href="#i-drain"/></svg>漏砂</button>
     </div>
     <span class="rule" aria-hidden="true"></span>
     <div class="colors" role="group" aria-label="选择烟花或砂色">
@@ -827,19 +827,24 @@ h1 { white-space:nowrap }
       for(const id of ids)this.pool[start[(id-1)>>4]++]=id;
       this.head=this.stored%this.capacity;this.needsSort=false;
     }
-    returnSand(x,y,requested=12){
+    returnSand(x,y,requested=12,sway=0){
       if(!this.stored || ![x,y,requested].every(Number.isFinite) || requested<1 || x<0 || x>=this.width || y<this.top || y>=this.height)return 0;
       this.separate();
       let added=0;
       const tries=Math.min(100,Math.floor(requested));
+      const spread=8+Math.abs(sway)*18;
       for(let i=0;i<tries && this.stored;i++){
-        const px=Math.floor(x+(this.random()+this.random()-1)*8);
+        const px=Math.floor(x+(this.random()+this.random()-1)*spread+sway*5);
         const py=Math.floor(y+this.random()*5);
         // Pop only after a free destination was found. The rim and a full
         // dune cannot consume the contents of the hourglass.
         if(!this.add(px,py))continue;
         this.head=(this.head+this.capacity-1)%this.capacity;
-        this.cells[py*this.width+px]=this.pool[this.head];
+        const index=py*this.width+px;
+        this.cells[index]=this.pool[this.head];
+        // The outside of a fast-moving stream arcs out in the direction of travel.
+        if(Math.abs(sway)>.35 && py<this.height-1 && i%3===0)
+          this.velocity[index]=8+(15-Math.floor(4*Math.abs(sway)))*4+Number(sway>0);
         this.stored--;added++;
       }
       return added;
@@ -4609,6 +4614,43 @@ h1 { white-space:nowrap }
       }
       if (cursor && cursor.visible) this.drawCursor(ctx, cursor);
     }
+    drawGlass(ctx,cursor,sx,sy,scale) {
+      // Read six grains without sorting or copying the entire reservoir.
+      const p=this.physics, n=p.stored, drop=cursor.returning;
+      const room=cursor.y*sy/scale, x=cursor.x*sx/scale;
+      const shift=Math.max(15-x,Math.min(0,this.canvas.width/scale-15-x));
+      ctx.save();ctx.translate(shift,room<54?34:-34);
+      ctx.rotate((cursor.sway||0)*.17);
+      ctx.lineJoin='round';ctx.lineWidth=1.2;
+      ctx.shadowColor='#20143266';ctx.shadowBlur=5;
+      ctx.fillStyle='#282a50bb';ctx.strokeStyle='#fff1ce';
+      ctx.beginPath();
+      for(const s of [1,-1]){
+        ctx.moveTo(-10,s*15);ctx.quadraticCurveTo(-10,s*6,0,0);
+        ctx.quadraticCurveTo(10,s*6,10,s*15);ctx.closePath();
+      }
+      ctx.fill();ctx.stroke();ctx.shadowBlur=0;
+      if(n){
+        ctx.save();ctx.clip();
+        const fill=3+11*(1-Math.exp(-n/1850));
+        for(let i=0;i<6;i++){
+          const cell=(p.head-1-Math.floor(i*n/6)+p.capacity)%p.capacity;
+          ctx.fillStyle=this.colorStrings[(p.pool[cell]-1)>>4]||'#ffdaa1';
+          const y=drop?-1-(i+1)*fill/6:14-(6-i)*fill/6;
+          ctx.fillRect(-9,y,18,fill/6+.5);
+        }
+        ctx.fillStyle='#fff6bf';ctx.fillRect(-.74,0,1.48,11);
+        ctx.restore();
+      }
+      for(const s of [-1,1]){
+        const y=s*15;
+        ctx.fillStyle='#d98647';this.rounded(ctx,-12,y-1.5,24,3.3,1.5);ctx.fill();
+        ctx.fillStyle='#ffe3a2';ctx.fillRect(-10,y-1,20,1.2);
+      }
+      ctx.strokeStyle='#fff4dca8';ctx.beginPath();
+      ctx.moveTo(-7,-12);ctx.lineTo(-6,-8);ctx.moveTo(-7,12);ctx.lineTo(-6,8);ctx.stroke();
+      ctx.restore();
+    }
     drawCursor(ctx, cursor) {
       const x = cursor.x + this.insetX, y = cursor.y + this.insetY;
       ctx.save();
@@ -4653,6 +4695,7 @@ h1 { white-space:nowrap }
         ctx.fillStyle='#ce8054';this.rounded(ctx,-7.8,-32.5,15.6,3,1.5);ctx.fill();ctx.strokeStyle='rgba(255,252,232,.65)';ctx.lineWidth=.6;ctx.beginPath();ctx.moveTo(-5.5,-32);ctx.lineTo(5.5,-32);ctx.stroke();
       } else if (cursor.tool === 'wind' || cursor.tool === 'drain') {
         const wind = cursor.tool === 'wind', radius = (wind ? 13 : 11) - cursor.pressure;
+        if(!wind && cursor.down)this.drawGlass(ctx,cursor,sx,sy,scale);
         // Inward flows and wisps appear only during contact.
         if(cursor.down && (!cursor.returning || cursor.stored) && !this.festival.reduced.matches){
           const t=cursor.flowTime||0;
@@ -4737,8 +4780,9 @@ h1 { white-space:nowrap }
   // Choose one gesture at contact. A drawing that crosses the dune stays a drawing.
   let hand = null;
   let strokeCarry=0,returning=false,lastLayer=-1;
+  let drainPivot=0, drainSway=0;
   function sprinkle(x,y,amount) {
-    const n=physics.returnSand(x,y,amount);
+    const n=physics.returnSand(x,y,amount,festival.reduced.matches?0:drainSway);
     if(!n)return 0;
     if(physics.stored){
       const top=(physics.head+physics.capacity-1)%physics.capacity;
@@ -4887,9 +4931,9 @@ h1 { white-space:nowrap }
       pour: cursor.auto ? '按住倒砂，流彩会自动换色。' : '轻点落下一撮砂，按住让细砂慢慢堆高。',
       rake: '轻按揉松砂子，划快一点再松手。',
       wind: '按住扬砂，左右滑动改变风向。',
-      drain: physics.stored?'砂里收，空中撒。颜色会一层一层落下来。':'按住砂面收砂，再去空中撒回来。'
+      drain: physics.stored?'提起撒砂，滑回砂里再收一捧。快划能撒得更开。':'按住收砂，不松手，提到空中撒回来。'
     };
-    const compact = { spark:'画烟花，揉彩砂', pour:'按住倒砂，滑动铺开', rake:'按住揉砂，划快甩出', wind:'按住吹，滑动转向', drain:'砂里收，空中撒' };
+    const compact = { spark:'画烟花，揉彩砂', pour:'按住倒砂，滑动铺开', rake:'按住揉砂，划快甩出', wind:'按住吹，滑动转向', drain:'按住收，提起撒' };
     const small = window.innerWidth <= 665 && festival.enabled;
     $('[data-tool=drain]').classList.toggle('filled',!!physics.stored);
     hint.textContent = !physics.count && !(cursor.tool==='drain' && physics.stored) && !['pour','spark'].includes(cursor.tool) ? '选个颜色倒一点砂吧。' : (small ? compact : hints)[cursor.tool];
@@ -4925,7 +4969,7 @@ h1 { white-space:nowrap }
     }
     if (hand && keepAudioWindow) releaseSand();
     if (cursor.tool==='drain')updateHint();
-    returning=false;
+    returning=false;drainSway=drainPivot=0;
     hand=null;strokeCarry=0;
     if (keepAudioWindow && cursor.tool === 'spark' && valid) {
       finishSpark();
@@ -4951,7 +4995,7 @@ h1 { white-space:nowrap }
     // Near the bottom, move beside the finger so even a very shallow layer remains reachable.
     const rise = offset ? Math.max(0, Math.min(1, (physics.height - y) / (offset + 6))) : 1;
     const side = offset ? (1 - rise) * 22 * scale * Math.sin(Math.PI * Math.max(0, Math.min(physics.width, x)) / physics.width) : 0;
-    return { x: Math.max(5, Math.min(physics.width - 6, x - side)), y: Math.max(physics.top + 1, Math.min(physics.height - 1, y - offset * rise)), inside };
+    return { x: Math.max(5, Math.min(physics.width - 6, x - side)), y: Math.max(physics.top + 1, Math.min(physics.height - 1, y - offset * rise)), rawY:y, inside };
   }
   function supportedTop(column) {
     // Find the supported bed from below. Falling grains must never lift the nozzle.
@@ -4998,7 +5042,7 @@ h1 { white-space:nowrap }
     const sandGesture=cursor.tool==='spark' && inBed;
     returning=cursor.tool==='drain' && physics.stored>0 && cursor.y<edge-11;
     festival.pulse(x,y,returning?'pour':sandGesture?'rake':cursor.tool);
-    outlet = cursor.y; windGift = false;
+    outlet = drainPivot = cursor.y; drainSway=0; windGift = false;
     if (sandGesture) {
       grip();
     } else if (cursor.tool === 'spark') {
@@ -5035,12 +5079,44 @@ h1 { white-space:nowrap }
     }
     soundPosition = cursor.x / physics.width;
   }
+  // A mode change needs both finger travel and a bed crossing. Falling
+  // grains and a collapsing dune alone cannot flip the hourglass.
+  function turnGlass(x,y) {
+    const top=supportedTop(x);
+    drainPivot=returning?Math.min(drainPivot,y):Math.max(drainPivot,y);
+    const collect=returning && y-drainPivot>15 && y>=top-3 && top<physics.height-1;
+    const release=!returning && physics.stored && drainPivot-y>16 && y<=top-20;
+    if(!collect && !release)return false;
+    returning=!returning;
+    outlet=drainPivot=y;
+    lastLayer=-1;
+    blockedTime=strokeCarry=drainTime=0;
+    const source=Math.max(physics.top,Math.min(y,top-11));
+    if(returning){
+      const n=sprinkle(x,source,32);
+      if(n){pressAdded+=n;changed();}
+    } else {
+      const n=physics.drain(x,y,.52);
+      if(n){pressDrain+=n;changed();}
+    }
+    lastPourX=x;lastPourY=returning?source:y;
+    festival.pulse(x/physics.width,y/physics.height,returning?'pour':'drain');
+    void sound.chime(returning?'sift':'touch',x/physics.width);
+    if(lastNotice && !lastNotice.startsWith('这里暂时'))announce();
+    updateHint();
+    return true;
+  }
   function placePointer(event) {
     clearTimeout(cursorTimer); cursorTimer = 0;
-    const p = point(event), wasValid = valid;
+    const wasValid=valid;
+    let p=point(event);
+    const draining=cursor.down && wasValid && p.inside && cursor.tool==='drain';
+    const turned=draining && turnGlass(p.x,p.rawY);
+    if (turned) p=point(event);
     const dx = p.x - cursor.x, dy = p.y - cursor.y;
     const elapsed = Math.max(8, event.timeStamp - lastPointerTime); lastPointerTime = event.timeStamp;
     cursor.speed = Math.min(1, Math.hypot(dx, dy) / elapsed / .55);
+    if(draining)drainSway=drainSway*.38+.62*Math.max(-1,Math.min(1,dx*2/elapsed));
     if (cursor.down && wasValid && cursor.tool === 'wind' && Math.abs(dx) > .2) {
       wind = .35 * wind + .65 * Math.max(-1, Math.min(1, dx / elapsed * 4.5));
     }
@@ -5052,7 +5128,7 @@ h1 { white-space:nowrap }
       targetTilt = headingX / headingDistance * .26;
       headingX = headingY = 0;
     }
-    if(cursor.down && wasValid && p.inside && !hand) sweep(cursor.x,cursor.y,p.x,p.y);
+    if(cursor.down && wasValid && p.inside && !hand && !turned) sweep(cursor.x,cursor.y,p.x,p.y);
     if(hand && p.inside && wasValid && (dx || dy)){
       const now=event.timeStamp,d=Math.hypot(dx,dy);
       hand.distance+=d;
@@ -5071,7 +5147,7 @@ h1 { white-space:nowrap }
       if(sparkPress) sparkPress.drawing=true;
     }
     traceSpark();
-    if (!valid || !wasValid) { strokeCarry=0; headingX = headingY = 0; pourCredit = 0; lastRakeX = cursor.x; lastRakeY = cursor.y; lastPourX = cursor.x; lastPourY = cursor.y; }
+    if (!valid || !wasValid) { drainSway=0;drainPivot=p.rawY;strokeCarry=0; headingX = headingY = 0; pourCredit = 0; lastRakeX = cursor.x; lastRakeY = cursor.y; lastPourX = cursor.x; lastPourY = cursor.y; }
   }
   // Sample distance as soon as an input packet arrives. A down–move–up
   // sequence can finish inside a single frame, before the first physics step.
@@ -5445,7 +5521,7 @@ h1 { white-space:nowrap }
     festival.tool = cursor.tool;
     festival.skyTime = festival.reduced.matches ? 0 : performance.now()/1000;
     const recycle=cursor.tool==='drain' && (cursor.down?returning:physics.stored>0 && cursor.y<supportedTop(cursor.x)-11);
-    renderer.draw({ ...cursor, returning:recycle, stored:physics.stored, tool:hand?'rake':cursor.tool,y, anchor:cursor.y });
+    renderer.draw({ ...cursor, returning:recycle, stored:physics.stored, sway:festival.reduced.matches?0:drainSway, tool:hand?'rake':cursor.tool,y, anchor:cursor.y });
   }
   function frame(time) {
     raf = 0; if (hidden) return;
@@ -5458,6 +5534,10 @@ h1 { white-space:nowrap }
       if (dx && cursor.tool === 'wind') wind = dx;
       cursor.x = Math.max(6, Math.min(physics.width - 7, cursor.x + dx * dt * 130));
       cursor.y = Math.max(physics.top + 1, Math.min(physics.height - 1, cursor.y + dy * dt * 130)); rakeAtCursor();
+      if(cursor.down && cursor.tool==='drain') {
+        turnGlass(cursor.x,cursor.y);
+        drainSway=dx*.45;
+      }
     }
     festival.update(dt);
     if (keys.size) traceSpark();
@@ -5499,6 +5579,7 @@ h1 { white-space:nowrap }
     if (pouring) pourElapsed += dt;
     if (draining || blowing) drainTime += dt;
     wind *= Math.exp(-dt * 6);
+    drainSway *= Math.exp(-dt * 7);
     let steps = 0;
     while (accumulator >= fixedStep && steps < 5) {
       if (running) {

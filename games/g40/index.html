@@ -152,6 +152,46 @@ h1 {
   user-select:none;
   -webkit-user-select:none
 }
+/* Water sits on the face of the stone, away from the number below. */
+.rain-drop,.splash,.splash i {
+  position:absolute;
+  pointer-events:none;
+  opacity:0
+}
+.rain-drop,.splash {
+  left:var(--contact-x,50%);
+  top:clamp(15%,calc(var(--contact-y,50%) - 15%),65%);
+  z-index:2
+}
+.rain-drop,.splash i {
+  width:15px;
+  height:15px;
+  margin:-7.5px;
+  background:radial-gradient(circle at 29% 23%,white 0 11%,transparent 17%),
+    radial-gradient(circle at 61% 71%,#dcffff,#85c9cb 47%,#528989);
+  box-shadow:inset 0 1px 2px #fff9,0 1px 2px #28636555;
+  border:1px solid #f5ffffcb;
+  border-radius:2px 55% 55% 55%
+}
+.splash {
+  width:0;
+  height:0;
+  opacity:1
+}
+.splash i {
+  width:10px;
+  height:10px;
+  margin:-5px;
+  border-radius:50%
+}
+.splash i:first-child {
+  width:42px;
+  height:20px;
+  margin:-10px -21px;
+  background:radial-gradient(ellipse,#ffffff59,transparent 65%,#ffffffbc);
+  border:1.5px solid #fbffff;
+  box-shadow:0 1px 2px #2f787991,inset 0 1px 2px #2f787980
+}
 .stone-key {
   position:relative;
   width:100%;
@@ -892,7 +932,7 @@ footer {
     <main>
       <div class="introduction">
         <h1>让思绪，慢慢落下。</h1>
-        <p class="hint" id="hint">不用会弹，随手就好。</p>
+        <p class="hint" id="hint">轻点或划过琴石，按住落一阵雨。</p>
       </div>
       <section class="instrument" aria-label="八颗琴石，按编号由低到高" aria-describedby="keyboard-help">
         <div class="tray" aria-hidden="true"><div class="water-mark"></div></div>
@@ -911,7 +951,7 @@ footer {
         </div>
       </div>
       <p class="status" id="status" role="status" aria-live="polite">声音尚未开启，也可以先轻触琴石。</p>
-      <p class="sr-only" id="keyboard-help">八颗琴石按编号从低到高。方向键选择，Enter 或空格弹奏。Tab 可前往声音和音量控制。</p>
+      <p class="sr-only" id="keyboard-help">八颗琴石按编号从低到高。方向键选择，Enter 或空格弹奏，按住听连绵的雨滴。Tab 可前往声音和音量控制。</p>
     </main>
     <footer><span class="footer-line"></span><span>没有对错，只有此刻。</span><span class="footer-line"></span></footer>
   </div>
@@ -1101,7 +1141,8 @@ footer {
       voice.nodes.push(voice.gate);
       const note = notes[id];
       const pitchScale = Math.pow(notes[0].frequency / note.frequency, 0.22);
-      const articulation = gesture.kind === 'glide' ? tone.glideGain : 1;
+      const rain = gesture.kind === 'rain';
+      const articulation = rain ? gesture.level : gesture.kind === 'glide' ? tone.glideGain : 1;
       const centerCompensation = ctx.createStereoPanner ? Math.SQRT2 : 1;
       const level = tone.voice * articulation * centerCompensation * Math.pow(notes[0].frequency / note.frequency, 0.16);
       for (const [ratio, strength, decay] of tone.partials) {
@@ -1110,7 +1151,7 @@ footer {
         const end = onset + tone.duration * pitchScale;
         osc.type = 'sine';
         osc.frequency.setValueAtTime(note.frequency * ratio, onset);
-        const peak = level * strength;
+        const peak = level * strength * (rain && ratio > 1 ? 0.52 : 1);
         envelope.gain.setValueAtTime(0, onset);
         envelope.gain.linearRampToValueAtTime(peak, onset + tone.attack);
         envelope.gain.setTargetAtTime(0, onset + tone.attack, decay * pitchScale);
@@ -1344,8 +1385,46 @@ footer {
       this.animations = new Map();
     }
     press(id, down) { this.buttons[id].classList.toggle('is-held', down); }
+    // Each press has its own tempo and at most one pending drop. Releasing
+    // either a key or the last finger cancels it before the next downbeat.
+    rain = new Map();
+    hold(id, down, ring) {
+      const active = this.rain.get(id);
+      if (!down) {
+        clearTimeout(active?.timer);
+        active?.drop?.cancel();
+        this.rain.delete(id);
+        return;
+      }
+      if (active) return;
+      const track = { x:0, y:0, pan:0, count:0 };
+      this.rain.set(id, track);
+      const fall = () => {
+        if (this.rain.get(id) !== track || document.hidden) return;
+        const span = track.count ? Math.round(620 + 225 * track.y + 38 * Math.sin(track.count*2.1+id)) : 610;
+        const duration = Math.min(350, span - 55);
+        const bead = this.buttons[id].querySelector('.rain-drop');
+        if (!this.reduced.matches) track.drop = bead.animate([
+          { opacity:0, transform:'translateY(-49px) rotate(45deg) scale(.35)' },
+          { opacity:1, transform:'translateY(-45px) rotate(45deg) scale(1.06)', offset:.38 },
+          { opacity:1, transform:'translateY(-32px) rotate(45deg) scale(.94)', offset:.7 },
+          { opacity:.85, transform:'translateY(0px) rotate(45deg) scale(.85)' }
+        ], { delay:span-duration, duration, easing:'ease-in' });
+        track.timer = setTimeout(() => {
+          if (this.rain.get(id) !== track || document.hidden) return;
+          const level = (.57 + .065 * Math.cos(track.count++ * 2.2)) / Math.sqrt(1+.33*(this.rain.size-1));
+          const gesture = { kind:'rain', x:track.x, y:track.y, pan:track.pan, level };
+          this.hit(id, gesture);
+          ring(gesture);
+          fall();
+        }, span);
+      };
+      fall();
+    }
     contact(id, { x = 0, y = 0 } = {}) {
       const button = this.buttons[id];
+      const track = this.rain.get(id);
+      if (track) { track.x=x; track.y=y; }
       button.style.setProperty('--contact-x', `${50 + x * 24}%`);
       button.style.setProperty('--contact-y', `${50 + y * 24}%`);
       button.style.setProperty('--touch-tilt', `${x * 1.3}deg`);
@@ -1355,12 +1434,13 @@ footer {
     hit(id, gesture = {}) {
       const button = this.buttons[id];
       this.contact(id, gesture);
+      if (this.rain.has(id)) this.rain.get(id).pan = gesture.pan || 0;
       this.animations.get(id)?.forEach(a => a.cancel());
       const reduced = this.reduced.matches;
       const glow = button.querySelector('.stone-light');
       const ripple = button.querySelector('.ripple');
       const carrier = button.querySelector('.stone-carrier');
-      const gentle = gesture.kind === 'glide';
+      const gentle = gesture.kind === 'glide' || gesture.kind === 'rain';
       const animations = [glow.animate([{ opacity: gentle ? 0.48 : 0.66 }, { opacity: 0 }], { duration: reduced ? 220 : 820, easing: 'ease-out' })];
       if (!reduced) animations.push(ripple.animate([
         { opacity: gentle ? 0.35 : 0.5, transform: 'translate(var(--ripple-x),var(--ripple-y)) scale(0.96)' },
@@ -1371,12 +1451,29 @@ footer {
         { transform: 'translateY(1.5px) scale(1.006,.988)', offset: 0.18 },
         { transform: 'translateY(0) scale(1)' },
       ], { duration: 220, easing: 'cubic-bezier(.2,.65,.3,1)' }));
+      if (!reduced) {
+        const [ring, ...spray] = button.querySelectorAll('.splash i');
+        animations.push(ring.animate([
+          {transform:'scale(.25)',opacity:1}, {transform:'scale(1)',opacity:.88,offset:.26},
+          {transform:'scale(1.9)',opacity:0}
+        ], {duration:610,easing:'ease-out'}));
+        spray.forEach((dot,i) => {
+          const dx = (i-1.5) * (gentle ? 17 : 21);
+          const lift = (i===0 || i===3 ? 16 : 27) * (gentle ? .85 : 1);
+          animations.push(dot.animate([
+            {transform:'translate(0,0) scale(.3)',opacity:0},
+            {transform:`translate(${dx*.49}px,${-lift}px) scale(${i%2 ? .8 : 1})`,opacity:.97,offset:.42},
+            {transform:`translate(${dx}px,4px) scale(.33)`,opacity:0}
+          ], {duration:435+(i%2)*64,easing:'ease-out'}));
+        });
+      }
       this.animations.set(id, animations);
       Promise.all(animations.map(a => a.finished.catch(() => {}))).then(() => {
         if (this.animations.get(id) === animations) this.animations.delete(id);
       });
     }
     reset() {
+      for (const id of this.rain.keys()) this.hold(id, false);
       this.buttons.forEach(b => b.classList.remove('is-held'));
       for (const animations of this.animations.values()) animations.forEach(a => a.cancel());
       this.animations.clear();
@@ -1407,6 +1504,7 @@ footer {
     button.style.setProperty('--shape', shapes[i % shapes.length]);
     button.innerHTML = `<span class="ripple" aria-hidden="true"></span><span class="stone-carrier" aria-hidden="true"><span class="stone"><span class="stone-light"></span><span class="stone-number">0${i + 1}</span></span></span>`;
     stage.append(button);
+    button.insertAdjacentHTML('beforeend','<span class="rain-drop" aria-hidden="true"></span><span class="splash" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>');
   });
   const buttons = [...stage.querySelectorAll('button')];
   const visual = new RainPiano.StoneVisual(buttons);
@@ -1417,7 +1515,7 @@ footer {
     document.body.dataset.sound = state;
     toggle.disabled = state === 'starting';
     if (state === 'on') hasStarted = true;
-    hint.textContent = hasStarted ? '轻点，或划过几颗琴石。' : '不用会弹，随手就好。';
+    hint.textContent = hasStarted ? '按住落雨，往上滑雨点更密。' : '轻点或划过琴石，按住落一阵雨。';
     const messages = {
       off: ['开启声音，开始弹奏', '声音尚未开启，也可以先轻触琴石。', '开启声音，开始弹奏'],
       starting: ['正在开启…', '马上就好。', '正在开启声音'],
@@ -1435,7 +1533,10 @@ footer {
   });
   input = new RainPiano.StoneInput(stage, buttons, {
     hit(id, offset, gesture) { audio.play(id, offset, gesture); visual.hit(id, gesture); },
-    press(id, down) { visual.press(id, down); },
+    press(id, down) {
+      visual.press(id, down);
+      visual.hold(id, down, gesture => audio.play(id, 0, gesture));
+    },
     contact(id, gesture) { visual.contact(id, gesture); },
   });
   const controller = new AbortController();
@@ -1464,7 +1565,7 @@ footer {
     voices: audio.voices.size, peakVoices: audio.peakVoices, played: audio.playCount,
     activeVoices: [...audio.voices].filter(voice => !voice.releasing).length,
     pointers: input.pointers.size, held: input.owners.map(owners => owners.size),
-    animations: visual.animations.size, frequencies: RainPiano.notes.map(note => note.frequency),
+    animations: visual.animations.size, rain:visual.rain.size, frequencies: RainPiano.notes.map(note => note.frequency),
   });
   RainPiano.destroy = async () => { controller.abort(); input.destroy(); visual.reset(); await audio.destroy(); };
 })();
