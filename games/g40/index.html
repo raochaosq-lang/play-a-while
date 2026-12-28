@@ -280,12 +280,22 @@ h1 {
   left:0;
   right:0;
   text-align:center;
-  font-size:10px;
-  letter-spacing:2px;
-  color:#36564d60;
+  font: 17px/1.1 "Helvetica Neue",sans-serif;
+  color:#36564d;
   text-shadow:0 1px #ffffff70;
-  font-family:Georgia,serif;
   pointer-events:none
+}
+/* The dot above 1 marks the upper octave in numbered musical notation. */
+.stone-key:last-child .stone-number::before {
+  content:"";
+  position:absolute;
+  left:50%;
+  bottom:calc(100% + 2px);
+  transform:translateX(-50%);
+  width:3px;
+  height:3px;
+  background:currentColor;
+  border-radius:50%
 }
 .ripple {
   position:absolute;
@@ -580,7 +590,7 @@ footer {
   }
   .stone-number {
     bottom:19%;
-    font-size:9px
+    font-size:15px
   }
   .stone-key:nth-child(odd) {
     transform:rotate(-3deg)
@@ -767,7 +777,7 @@ footer {
     gap:8px 24px
   }
   .stone-number {
-    font-size:8px
+    font-size:14px
   }
   .sound-toggle {
     min-height:42px;
@@ -934,7 +944,7 @@ footer {
         <h1>让思绪，慢慢落下。</h1>
         <p class="hint" id="hint">轻点或划过琴石，按住落一阵雨。</p>
       </div>
-      <section class="instrument" aria-label="八颗琴石，按编号由低到高" aria-describedby="keyboard-help">
+      <section class="instrument" aria-label="C 大调，八颗琴石从 Do 到高音 Do" aria-describedby="keyboard-help">
         <div class="tray" aria-hidden="true"><div class="water-mark"></div></div>
         <div class="play-area" id="play-area" role="group" aria-label="琴石演奏区"></div>
         <div class="register" aria-hidden="true"><span>低</span><i></i><span>高</span></div>
@@ -951,7 +961,7 @@ footer {
         </div>
       </div>
       <p class="status" id="status" role="status" aria-live="polite">声音尚未开启，也可以先轻触琴石。</p>
-      <p class="sr-only" id="keyboard-help">八颗琴石按编号从低到高。方向键选择，Enter 或空格弹奏，按住听连绵的雨滴。Tab 可前往声音和音量控制。</p>
+      <p class="sr-only" id="keyboard-help">八颗琴石按简谱从低到高，最后一颗是高音 Do。方向键选择，Enter 或空格弹奏，按住听连绵的雨滴。Tab 可前往声音和音量控制。</p>
     </main>
     <footer><span class="footer-line"></span><span>没有对错，只有此刻。</span><span class="footer-line"></span></footer>
   </div>
@@ -961,22 +971,23 @@ footer {
 (() => {
   'use strict';
   window.RainPiano = {};
+  // One C major octave, in twelve-tone equal temperament (A4 = 440 Hz).
   RainPiano.notes = Object.freeze([
-    { midi: 62, color: '#aec7b8', label: '雨芽' },
-    { midi: 64, color: '#c1cebc', label: '浅苔' },
-    { midi: 67, color: '#d9d5ba', label: '暖砂' },
-    { midi: 69, color: '#cad5cb', label: '薄雾' },
-    { midi: 71, color: '#adc8c6', label: '青涟' },
-    { midi: 74, color: '#adc5d0', label: '晴水' },
-    { midi: 76, color: '#c2ccd7', label: '云影' },
-    { midi: 79, color: '#d4d5da', label: '微光' },
+    { midi: 60, solfege: 'Do', color: '#aec7b8', label: '雨芽' },
+    { midi: 62, solfege: 'Re', color: '#c1cebc', label: '浅苔' },
+    { midi: 64, solfege: 'Mi', color: '#d9d5ba', label: '暖砂' },
+    { midi: 65, solfege: 'Fa', color: '#cad5cb', label: '薄雾' },
+    { midi: 67, solfege: 'Sol', color: '#adc8c6', label: '青涟' },
+    { midi: 69, solfege: 'La', color: '#adc5d0', label: '晴水' },
+    { midi: 71, solfege: 'Si', color: '#c2ccd7', label: '云影' },
+    { midi: 72, solfege: '高音 Do', color: '#d4d5da', label: '微光' },
   ].map((n, id) => Object.freeze({ ...n, id, frequency: 440 * 2 ** ((n.midi - 69) / 12) })));
   RainPiano.tone = Object.freeze({
     attack: 0.006, duration: 1.65, maxVoices: 8, maxReleasing: 8,
     release: 0.028, muteFade: 0.035, master: 0.68, voice: 0.29,
     glideGain: 0.89, stereoWidth: 0.14,
-    // Ratios, relative amplitudes, exponential decay time constants.
-    partials: Object.freeze([[1, 1, 0.30], [2, 0.19, 0.15], [3.96, 0.045, 0.065], [2.76, 0.035, 0.042]]),
+    // Harmonic multiples, relative amplitudes, exponential decay time constants.
+    partials: Object.freeze([[1, 1, 0.30], [2, 0.19, 0.15], [3, 0.035, 0.042], [4, 0.045, 0.065]]),
   });
 })();
 
@@ -1497,12 +1508,12 @@ footer {
   RainPiano.notes.forEach((note, i) => {
     const button = document.createElement('button');
     button.type = 'button'; button.className = 'stone-key'; button.tabIndex = i === 0 ? 0 : -1;
-    button.setAttribute('aria-label', `第 ${i + 1} 颗琴石，${note.label}`);
+    button.setAttribute('aria-label', `第 ${i + 1} 颗琴石，${note.solfege}，${note.label}`);
     button.dataset.note = String(i);
     button.style.setProperty('--stone-color', note.color);
     button.style.setProperty('--turn', `${turns[i]}deg`);
     button.style.setProperty('--shape', shapes[i % shapes.length]);
-    button.innerHTML = `<span class="ripple" aria-hidden="true"></span><span class="stone-carrier" aria-hidden="true"><span class="stone"><span class="stone-light"></span><span class="stone-number">0${i + 1}</span></span></span>`;
+    button.innerHTML = `<span class="ripple" aria-hidden="true"></span><span class="stone-carrier" aria-hidden="true"><span class="stone"><span class="stone-light"></span><span class="stone-number">${i % 7 + 1}</span></span></span>`;
     stage.append(button);
     button.insertAdjacentHTML('beforeend','<span class="rain-drop" aria-hidden="true"></span><span class="splash" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>');
   });
