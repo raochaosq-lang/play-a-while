@@ -3,9 +3,6 @@ const $=selector=>document.querySelector(selector);
 const all=selector=>Array.from(document.querySelectorAll(selector));
 const items=all('.game');
 const featured=$('#featured');
-const picks=all('#picks .game');
-const newGames=all('.game[data-release="new"]');
-const grid=$('#grid');
 const input=$('#q');
 const likes=$('#likes');
 const storage='play-a-while/hearts/v1';
@@ -21,48 +18,42 @@ function note(text){
  clearTimeout(timer); timer=setTimeout(()=>$('#note').hidden=true,2300);
 }
 function show(store=true){
- const fav=group==='favorites', latest=group==='latest';
+ const fav=group==='favorites';
  likes.setAttribute('aria-pressed',String(fav));
  const tokens=input.value.trim().split(/\s+/).map(normal).filter(Boolean);
- // Keep a single copy of each card while switching between shelves and results.
  const filtering=!!group||tokens.length>0;
- if(featured&&featured.hidden!==filtering){
-  if(filtering)grid.prepend(...picks);
-  else $('#picks').append(...picks);
-  featured.hidden=($('#more-top')||$('#more')).hidden=filtering;
- }
- if(latest!==document.body.classList.contains('latest')){
-  document.body.classList.toggle('latest',latest);
-  if(latest)grid.prepend(...newGames);
-  else if(filtering)grid.prepend(...picks);
- }
  let count=0;
  items.forEach((game,i)=>{
-  const liked=saved.has(game.id), visible=(!group||(fav?liked:latest?!!game.dataset.release:game.dataset.group===group))&&tokens.every(t=>terms[i].includes(t));
+  const liked=saved.has(game.id), visible=(!group||(fav?liked:game.dataset.group===group))&&tokens.every(t=>terms[i].includes(t));
   game.hidden=!visible;
   if(visible)count++;
   const btn=game.querySelector('.save');
   btn.setAttribute('aria-pressed',String(liked));
   btn.setAttribute('aria-label',(liked?'取消收藏':'收藏')+game.dataset.name);
  });
+ featured.hidden=!count;
+ $('.featured-top').hidden=filtering;
  all('.cat').forEach(btn=>btn.setAttribute('aria-pressed',String(btn.dataset.key===group)));
  $('#clear').hidden=!input.value;
  $('#empty').hidden=count>0;
  $('#results').hidden=!count||!filtering;
- $('#results span').textContent=(fav?'我的收藏':latest?'本次更新':group||'搜索结果')+' · '+count+' 款';
- const noFav=fav&&!saved.size;
+ $('#results span').textContent=(fav?'我的收藏':group||'搜索结果')+' · '+count+' 款';
+ const noFav=fav&&!items.some(game=>saved.has(game.id));
  $('#empty h2').textContent=noFav?'还没有收藏游戏':'没有找到匹配的游戏';
  $('#empty p').textContent=noFav?'点游戏名旁的爱心，把喜欢的游戏留在这台设备上。':'换个关键词，或切换到全部游戏试试。';
  $('#random').disabled=!count;
  if(store)try{
   const url=new URL(location.href);
-  if(!latest)url.searchParams.delete('view');
+  url.searchParams.delete('view');
   history.replaceState({group,q:input.value},'',url);
  }catch{}
 }
 function filter(key){group=key;input.value='';show()}
 function restore(){
- group=history.state?.group??(new URL(location.href).searchParams.get('view')==='latest'?'latest':'');input.value=history.state?.q||'';show(false)
+ const state=history.state||{};
+ group=state.group==='favorites'||all('.cat').some(c=>c.dataset.key===state.group)?state.group:'';
+ input.value=typeof state.q==='string'?state.q:'';
+ show(new URL(location.href).searchParams.get('view')==='latest')
 }
 function modal(el){
  if(el.showModal)el.showModal();else el.setAttribute('open','');
@@ -77,12 +68,7 @@ likes.onclick=()=>filter(group==='favorites'?'':'favorites');
 input.oninput=()=>show();
 $('#clear').onclick=()=>{input.value='';input.focus();show()};
 $('#reset').onclick=$('#restore').onclick=()=>filter('');
-$('#skip-picks')?.addEventListener('click',()=>{
- const more=$('#more');
- more.focus({preventScroll:true});
- more.scrollIntoView({block:'start'});
-});
-($('#catalog')||grid).addEventListener('click',e=>{
+$('#catalog').addEventListener('click',e=>{
  const btn=e.target.closest('.save');if(!btn)return;
  const card=btn.closest('.game'),id=card.id, was=saved.has(id);
  if(was)saved.delete(id);else saved.add(id);
