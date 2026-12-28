@@ -2,7 +2,7 @@
 const $=selector=>document.querySelector(selector);
 const all=selector=>Array.from(document.querySelectorAll(selector));
 const items=all('.game');
-const featured=$('#featured');
+const catalog=$('#catalog');
 const input=$('#q');
 const likes=$('#likes');
 const storage='play-a-while/hearts/v1';
@@ -31,8 +31,10 @@ function show(store=true){
   btn.setAttribute('aria-pressed',String(liked));
   btn.setAttribute('aria-label',(liked?'取消收藏':'收藏')+game.dataset.name);
  });
- featured.hidden=!count;
- $('.featured-top').hidden=filtering;
+ catalog.hidden=!count;
+ $('#total').hidden=filtering;
+ $('footer').hidden=!count;
+ $('#celebration').hidden=!!input.value.trim()||fav;
  all('.cat').forEach(btn=>btn.setAttribute('aria-pressed',String(btn.dataset.key===group)));
  $('#clear').hidden=!input.value;
  $('#empty').hidden=count>0;
@@ -40,7 +42,7 @@ function show(store=true){
  $('#results span').textContent=(fav?'我的收藏':group||'搜索结果')+' · '+count+' 款';
  const noFav=fav&&!items.some(game=>saved.has(game.id));
  $('#empty h2').textContent=noFav?'还没有收藏游戏':'没有找到匹配的游戏';
- $('#empty p').textContent=noFav?'点游戏名旁的爱心，把喜欢的游戏留在这台设备上。':'换个关键词，或切换到全部游戏试试。';
+ $('#empty p').textContent=noFav?'点游戏旁的爱心，就能收藏到这台设备。':'换个关键词，或切换到全部游戏试试。';
  $('#random').disabled=!count;
  if(store)try{
   const url=new URL(location.href);
@@ -67,19 +69,33 @@ all('.cat').forEach(el=>el.onclick=()=>filter(el.dataset.key));
 likes.onclick=()=>filter(group==='favorites'?'':'favorites');
 input.oninput=()=>show();
 $('#clear').onclick=()=>{input.value='';input.focus();show()};
-$('#reset').onclick=$('#restore').onclick=()=>filter('');
+$('#reset').onclick=$('#restore').onclick=e=>{
+ filter('');
+ if(e.detail===0) $('.cat[data-key=""]').focus();
+};
 $('#catalog').addEventListener('click',e=>{
  const btn=e.target.closest('.save');if(!btn)return;
  const card=btn.closest('.game'),id=card.id, was=saved.has(id);
  if(was)saved.delete(id);else saved.add(id);
  try{localStorage.setItem(storage,JSON.stringify([...saved]));saveFailed=false}catch{saveFailed=true}
  show();
- note(was?'已取消收藏':saveFailed?'浏览器未允许保存，本次打开期间可用':'已收藏到此浏览器');
+ if(saveFailed) note('浏览器未允许保存，本次更改仅在当前页面有效');
+ else note(was?'已取消收藏':'已收藏到此浏览器');
+ if(card.hidden && e.detail===0) {
+  const next = items.find(item=>!item.hidden);
+  (next ? next.querySelector('.save') : $('#restore')).focus();
+ }
 });
 $('#random').onclick=()=>{
  const pool=items.filter(i=>!i.hidden);if(pool.length)pool[Math.floor(Math.random()*pool.length)].querySelector('.open').click();
 }
-const homepage=new URL('./',location.href).href;
+// File previews open each entry explicitly and never share a private file path.
+const localPreview = location.protocol === 'file:';
+if(localPreview){
+ $('.brand').href = 'index.html';
+ all('.open, .version').forEach(link=>link.href = new URL('index.html',link.href).href);
+}
+const homepage = localPreview ? 'https://raochaosq-lang.github.io/play-a-while/' : new URL('./',location.href).href;
 $('#url').value=homepage;
 $('#url').onclick=e=>e.target.select();
 $('#copy').onclick=async()=>{
@@ -89,8 +105,9 @@ $('#copy').onclick=async()=>{
  }catch{$('#url').focus();$('#url').select();$('#sharebox p').textContent='链接已选中，请长按或使用复制快捷键。'}
 }
 $('#share').onclick=async()=>{
- if(navigator.share)try{await navigator.share({title:document.title,url:homepage});return}catch(e){if(e.name==='AbortError')return}
- if(/MicroMessenger/i.test(navigator.userAgent))$('#sharebox p').textContent='点微信右上角的「···」发送给朋友，或复制链接。';
+ if(localPreview)$('#sharebox p').textContent='这里分享的是线上游戏厅，与你正在看的本地预览可能不同。';
+ if(!localPreview&&navigator.share)try{await navigator.share({title:document.title,url:homepage});return}catch(e){if(e.name==='AbortError')return}
+ if(!localPreview&&/MicroMessenger/i.test(navigator.userAgent))$('#sharebox p').textContent='点微信右上角的「···」发送给朋友，或复制链接。';
  modal($('#sharebox'));
 }
 $('#up').onclick=()=>window.scrollTo(0,0);
@@ -98,3 +115,133 @@ addEventListener('scroll',()=>$('#up').hidden=scrollY<600,{passive:true});
 addEventListener('storage',ev=>{if(ev.key===storage){remember();show(false)}});
 addEventListener('pageshow',()=>{if(!saveFailed)remember();restore()});
 restore();
+
+// The canvas is idle until the visitor lights a firework.
+;(() => {
+  const banner = document.getElementById('celebration');
+  const button = document.getElementById('spark');
+  const canvas = document.getElementById('sky');
+  if (!banner || !button || !canvas) return;
+  let ctx;
+  try { ctx = canvas.getContext('2d'); } catch {}
+  button.hidden = !ctx;
+  if (!ctx) return;
+
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  const colors = ['#ffc16c', '#ff8fad', '#87dfff', '#ffb483'];
+  const bursts = [];
+  let frame = 0, timeout = 0, index = 0, last = -Infinity;
+  const clamp = (n, min, max) => Math.max(min, Math.min(n, max));
+  const spread = t => 1 - Math.exp(-5 * t);
+
+  function stop() {
+    cancelAnimationFrame(frame);
+    clearTimeout(timeout);
+    frame = 0;
+    bursts.length = 0;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+  }
+
+  function draw({ x, y, radius, color, sparks }, age) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.lineCap = 'round';
+    const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, radius);
+    glow.addColorStop(0, '#fff1cf');
+    glow.addColorStop(.18, color + '6b');
+    glow.addColorStop(1, color + '00');
+    ctx.globalAlpha = .78 * (1 - age) ** 3;
+    ctx.fillStyle = glow;
+    ctx.fillRect(-radius, -radius, radius * 2, radius * 2);
+
+    // Drag slows the expansion while gravity bends each fading tail.
+    const fall = radius * 1.06;
+    const tail = Math.max(0, age - .19);
+    const mid = (tail + age) / 2;
+    const start = spread(tail), half = spread(mid), end = spread(age);
+    const intensity = Math.min(radius / 54, 1);
+    for (const p of sparks) {
+      const fade = clamp((p.life - age) * 2.1, 0, 1);
+      if (!fade) continue;
+      const size = p.size * intensity;
+      const px = p.x * end, py = p.y * end + fall * age * age;
+      ctx.beginPath();
+      ctx.moveTo(p.x * start, p.y * start + fall * tail * tail);
+      ctx.quadraticCurveTo(p.x * half, p.y * half + fall * tail * mid, px, py);
+      ctx.strokeStyle = color;
+      ctx.globalAlpha = fade * .15;
+      ctx.lineWidth = size * 3.6;
+      ctx.stroke();
+      ctx.globalAlpha = fade * .56;
+      ctx.lineWidth = size * .7;
+      ctx.stroke();
+      ctx.globalAlpha = fade * (.76 + .24 * Math.sin(p.phase + age * 34));
+      ctx.fillStyle = '#fff2d0';
+      ctx.beginPath();
+      ctx.arc(px, py, size, 0, 2 * Math.PI);
+      ctx.fill();
+      ctx.globalAlpha = fade * .67;
+      for (let i = 1; i <= 5; i++) {
+        const t = age - i * p.delay;
+        if (t <= 0) break;
+        const scale = spread(t);
+        ctx.fillRect(p.x * scale + Math.sin(p.phase * i) * 1.7,
+          p.y * scale + fall * (t * t + .24 * (age - t)), size, size);
+      }
+    }
+    ctx.restore();
+  }
+
+  function paint(now) {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    while (bursts.length && now - bursts[0].born >= 1500) bursts.shift();
+    for (const burst of bursts) draw(burst, (now - burst.born) / 1500);
+    frame = bursts.length ? requestAnimationFrame(paint) : 0;
+  }
+
+  banner.addEventListener('click', event => {
+    const now = performance.now();
+    if (now - last < 130 || document.hidden) return;
+    const { width: w, height: h, left, top } = canvas.getBoundingClientRect();
+    if (!w || !h) return;
+    last = now;
+    const ratio = Math.min(devicePixelRatio || 1, 2);
+    if (!bursts.length) {
+      canvas.width = Math.round(w * ratio);
+      canvas.height = Math.round(h * ratio);
+      ctx.scale(ratio, ratio);
+    }
+    // Protect the greeting and the dog's face, even on narrow screens.
+    const radius = Math.min(h * .39, w * .104);
+    const minX = (w / h < 3.6 ? .46 : .34) * w + radius;
+    const maxX = .72 * w - radius;
+    const [u, v] = [[.08, .42], [.94, .31], [.34, .26], [.76, .5]][index];
+    const auto = button.contains(event.target) || !event.detail;
+    const x = auto ? minX + u * (maxX - minX) : clamp(event.clientX - left, minX, maxX);
+    const y = auto ? h * v : clamp(event.clientY - top, .25 * h, .55 * h);
+    const count = radius > 60 ? 60 : 40;
+    const sparks = Array.from({ length: count }, (_, i) => {
+      const angle = (i + Math.random() * .6) * 2 * Math.PI / count;
+      const r = radius * (i % 3 ? .82 + Math.random() * .22 : .45 + Math.random() * .26);
+      return { x: r * Math.cos(angle), y: r * Math.sin(angle) - radius * .09, phase: angle * 9,
+        size: .65 + Math.random() * .84, life: .55 + Math.random() * .45, delay: .06 + Math.random() * .07 };
+    });
+    const burst = { x, y, radius, color: colors[index], sparks, born: now - 30 };
+    index = (index + 1) % colors.length;
+    if (reduced.matches) {
+      stop();
+      draw(burst, .29);
+      timeout = setTimeout(stop, 1300);
+      return;
+    }
+    if (bursts.length === 3) bursts.shift();
+    bursts.push(burst);
+    if (!frame) paint(now);
+  });
+
+  addEventListener('pagehide', stop);
+  addEventListener('resize', stop);
+  document.addEventListener('visibilitychange', stop);
+  reduced.addEventListener?.('change', stop);
+})();
