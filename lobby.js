@@ -122,13 +122,25 @@ restore();
   const button = document.getElementById('spark');
   const canvas = document.getElementById('sky');
   if (!banner || !button || !canvas) return;
+  const lettering = banner.querySelector('.lettering');
+  const useText = () => lettering.replaceWith(lettering.alt);
+  lettering.addEventListener('error', useText, { once: true });
+  if (lettering.complete && !lettering.naturalWidth) useText();
+
+  const landscape = banner.querySelector('.landscape');
+  const night = landscape.querySelector('img');
+  const showNight = () => { night.hidden = !night.naturalWidth };
+  night.addEventListener('error', showNight);
+  night.addEventListener('load', showNight);
+  if (night.complete) showNight();
+  const compact = matchMedia(landscape.querySelector('source').media);
   let ctx;
   try { ctx = canvas.getContext('2d'); } catch {}
   button.hidden = !ctx;
   if (!ctx) return;
 
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-  const colors = ['#ffc16c', '#ff8fad', '#87dfff', '#ffb483'];
+  const colors = ['#ff92aa', '#95e7ff', '#ffcf76', '#ffac91'];
   const bursts = [];
   let frame = 0, timeout = 0, index = 0, last = -Infinity;
   const clamp = (n, min, max) => Math.max(min, Math.min(n, max));
@@ -149,18 +161,18 @@ restore();
     ctx.lineCap = 'round';
     const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, radius);
     glow.addColorStop(0, '#fff1cf');
-    glow.addColorStop(.18, color + '6b');
+    glow.addColorStop(.16, color + 'a0');
     glow.addColorStop(1, color + '00');
-    ctx.globalAlpha = .78 * (1 - age) ** 3;
+    ctx.globalAlpha = .95 * (1 - age) ** 3;
     ctx.fillStyle = glow;
     ctx.fillRect(-radius, -radius, radius * 2, radius * 2);
 
     // Drag slows the expansion while gravity bends each fading tail.
     const fall = radius * 1.06;
-    const tail = Math.max(0, age - .19);
+    const tail = Math.max(0, age - .24);
     const mid = (tail + age) / 2;
     const start = spread(tail), half = spread(mid), end = spread(age);
-    const intensity = Math.min(radius / 54, 1);
+    const intensity = clamp(radius / 54, .72, 1);
     for (const p of sparks) {
       const fade = clamp((p.life - age) * 2.1, 0, 1);
       if (!fade) continue;
@@ -170,10 +182,10 @@ restore();
       ctx.moveTo(p.x * start, p.y * start + fall * tail * tail);
       ctx.quadraticCurveTo(p.x * half, p.y * half + fall * tail * mid, px, py);
       ctx.strokeStyle = color;
-      ctx.globalAlpha = fade * .15;
+      ctx.globalAlpha = fade * .21;
       ctx.lineWidth = size * 3.6;
       ctx.stroke();
-      ctx.globalAlpha = fade * .56;
+      ctx.globalAlpha = fade * .84;
       ctx.lineWidth = size * .7;
       ctx.stroke();
       ctx.globalAlpha = fade * (.76 + .24 * Math.sin(p.phase + age * 34));
@@ -212,14 +224,19 @@ restore();
       canvas.height = Math.round(h * ratio);
       ctx.scale(ratio, ratio);
     }
-    // Protect the greeting and the dog's face, even on narrow screens.
-    const radius = Math.min(h * .39, w * .104);
-    const minX = (w / h < 3.6 ? .46 : .34) * w + radius;
-    const maxX = .72 * w - radius;
-    const [u, v] = [[.08, .42], [.94, .31], [.34, .26], [.76, .5]][index];
+    // Each composition leaves a different patch of sky between the greeting and the faces.
+    const art = landscape.getBoundingClientRect();
+    const start = Math.max(...Array.from(banner.querySelector('.greeting').children,
+      el => el.getBoundingClientRect().right)) - left + 4;
+    const end = w - (compact.matches ? .4 * art.width : .47 * Math.max(art.width, h * 3));
+    const radius = Math.max(8, Math.min(h * .38, (end - start) / 2.12));
+    const minX = start + radius;
+    const maxX = Math.max(minX, end - radius);
+    const [u, v] = [[.08, .39], [.57, .51], [.29, .32], [.86, .42]][index];
     const auto = button.contains(event.target) || !event.detail;
     const x = auto ? minX + u * (maxX - minX) : clamp(event.clientX - left, minX, maxX);
-    const y = auto ? h * v : clamp(event.clientY - top, .25 * h, .55 * h);
+    // On phones the painted gold burst already fills the upper sky.
+    const y = auto ? h * (compact.matches ? v + .18 : v) : clamp(event.clientY - top, .25 * h, .62 * h);
     const count = radius > 60 ? 60 : 40;
     const sparks = Array.from({ length: count }, (_, i) => {
       const angle = (i + Math.random() * .6) * 2 * Math.PI / count;
