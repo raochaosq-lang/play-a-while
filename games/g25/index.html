@@ -327,6 +327,84 @@ const NookStock = (() => {
         c.drawImage(coat,a[0],a[1],a[2],a[3],-w,-h,w*2,h*2);
         c.restore();
     };
+    // Small patches in coat coordinates. A rest surface is sampled once
+    // per piece, never from the live screen. Only the previous and current
+    // finger footprints are updated. A second pass (e.g. photo) is identical.
+    const materials=new Map();
+    function prepare(cell){
+        const [x,y,width,height]=cell;
+        const field=document.createElement('canvas');
+        field.width=width;field.height=height;
+        const b=field.getContext('2d',{willReadFrequently:true});
+        b.drawImage(coat,x,y,width,height,0,0,width,height);
+        const base=b.getImageData(0,0,width,height);
+        const result=b.createImageData(width,height);
+        return {b,base,result,left:0,top:0,w:0,h:0};
+    }
+    function indent(m,u,v,rx,ry,tx,ty,load){
+        const {b,base,result}=m;
+        const {width:W,height:H,data:src}=base,dst=result.data;
+        const x0=Math.max(0,Math.floor(u-rx)),x1=Math.min(W,Math.ceil(u+rx)+1);
+        const y0=Math.max(0,Math.floor(v-ry)),y1=Math.min(H,Math.ceil(v+ry)+1);
+        // A resting finger is often motionless at the texture's resolution.
+        if(m.w && Math.abs(u-m.u)+Math.abs(v-m.v)<.39 &&
+            Math.abs(tx-m.tx)+Math.abs(ty-m.ty)<.24 && Math.abs(load-m.load)<.009)return;
+        m.u=u;m.v=v;m.tx=tx;m.ty=ty;m.load=load;
+        if(m.w)b.putImageData(base,0,0,m.left,m.top,m.w,m.h);
+        m.w=0;
+        if(x1<=x0||y1<=y0)return;
+        const stride=W*4,ix=1/rx,iy=1/ry;
+        for(let j=y0;j<y1;j++){
+            const y=(j-v)*iy;
+            for(let i=x0,k=(j*W+x0)*4;i<x1;i++,k+=4){
+                const x=(i-u)*ix,f=1-x*x-y*y;
+                if(f<=0){
+                    dst[k]=src[k];dst[k+1]=src[k+1];dst[k+2]=src[k+2];dst[k+3]=src[k+3];
+                    continue;
+                }
+                // Compression spreads the coat around the fingertip, then
+                // draws a ridge up on the trailing side. The alpha boundary
+                // moves too, so a fingertip can really depress the silhouette.
+                const q=f*f,crush=.21*q*load;
+                const X=Math.max(0,Math.min(W-1.001,i-q*tx-crush*(i-u)));
+                const Y=Math.max(0,Math.min(H-1.001,j-q*ty-crush*(j-v)));
+                const l=X|0,h=Y|0,ax=X-l,ay=Y-h;
+                const p=(l+h*W)*4;
+                const tl=(1-ax)*(1-ay),tr=ax*(1-ay),bl=(1-ax)*ay,br=ax*ay;
+                const light=1+load*q*(.49*y+.134*x-.161*f);
+                for(let n=0;n<4;n++){
+                    const a=p+n;
+                    const value=src[a]*tl+src[a+4]*tr+src[a+stride]*bl+src[a+stride+4]*br;
+                    dst[k+n]=n===3?value:value*light;
+                }
+            }
+        }
+        m.left=x0;m.top=y0;m.w=x1-x0;m.h=y1-y0;
+        b.putImageData(result,0,0,x0,y0,m.w,m.h);
+    }
+    stock.soft=(c,key,x,y,sx,sy,angle,site,tx,ty,dx,dy)=>{
+        if(!site||site.load<.018||!Number.isFinite(tx+ty+dx+dy))
+            return stock.render(c,key,x,y,sx,sy,angle);
+        const cell=cells[key],w=cell[4],h=cell[5];
+        const a=Math.cos(angle),b=Math.sin(angle);
+        const px=((tx-x)*a+(ty-y)*b)/sx,py=((ty-y)*a-(tx-x)*b)/sy;
+        const face=key==='crown',radius=(face?17:21)+4*site.load;
+        if(Math.abs(px)>w+radius||Math.abs(py)>h+radius)return stock.render(c,key,x,y,sx,sy,angle);
+        if(!materials.has(key)){
+            try{materials.set(key,prepare(cell));}catch{materials.set(key,null);}
+        }
+        const mat=materials.get(key);
+        if(!mat)return stock.render(c,key,x,y,sx,sy,angle);
+        const pw=cell[2]/(2*w),ph=cell[3]/(2*h);
+        const normal=site.load*(face?.16:.105);
+        const mx=(face?3.65:5.3)*(a*dx+b*dy)/sx-normal*px;
+        const my=(face?3.6:4.3)*(a*dy-b*dx)/sy-normal*py;
+        indent(mat,(w+px)*pw,(h+py)*ph,radius*pw,radius*.89*ph,mx*pw,my*ph,site.load);
+        c.save();c.translate(x,y);c.rotate(angle);c.scale(sx,sy);
+        c.drawImage(mat.b.canvas,-w,-h,w*2,h*2);
+        c.restore();
+    };
+
     return stock;
 })();
 
@@ -2549,27 +2627,39 @@ window.Shiba = (() => {
         c.quadraticCurveTo(x+dx*.64,y+dy*.59,x-w,y+w);
         c.fillStyle=col;c.fill();
     }
-    function brushed(c,d,back,ox,oy,rot,scaleX,scaleY=1){
-        if(!d.strokes?.length)return;
-        c.save();
+    // Short guard hairs part to either side of the path. Their roots
+    // stay attached to the original patch as the head turns into the hand.
+    function brushed(c,d,back,scaleX,scaleY=1){
+        if(!d.strokes?.length||d.reduced||back&&d.tucked)return;
         const alpha=c.globalAlpha;
+        const sign=back?Math.sign(scaleX):1;
+        c.save();
         for(const mark of d.strokes){
-            if((mark.zone==='back')!==back || mark.zone==='paw')continue;
-            const age=clamp((d.traceClock-mark.t)/.59);
-            const x=mark.x-ox,y=mark.y-oy;
-            if(back?Math.abs(x)>62||y>0||y< -63:Math.hypot(x/42,y/36)>1)continue;
-            c.save();
-            c.translate((x*cos(rot)+y*sin(rot))/scaleX,(y*cos(rot)-x*sin(rot))/scaleY);
-            c.rotate(-rot+mark.direction*.26);
-            c.globalAlpha=alpha*(1-age)**2*(.55+.45*mark.speed);
-            for(let i=-3;i<4;i++){
-                const l=4+1.81*cos(2*i);
-                wisp(c,i*.98,cos(i)*2,mark.direction*l,3+i*.31,i%3?'#fff5bdcc':'#a04b27a3',.64);
+            if((mark.zone==='back')!==back||!mark.fibre)continue;
+            const age=clamp((d.traceClock-mark.t)/.84);
+            const x=mark.u/scaleX,y=mark.v/scaleY;
+            if(back?abs(x+6)>57||y> -11||y< -61:Math.hypot(x/36,y/31)>1)continue;
+            const flow=(1-age)**2*(.58+.42*mark.speed);
+            const dx=mark.direction*sign,dy=mark.slope;
+            const side=x<0?-1:1;
+            const furX=back?-.87:side*(.58+.29*clamp(abs(x)/34));
+            const furY=back?.51:y< -7?-.67:.61;
+            const pressure=(dx*furX+dy*furY);
+            const len=(back?5.7:4.3)*(1-.29*pressure);
+            const splay=.78+.42*flow;
+            c.globalAlpha=alpha*flow*(.56-.21*pressure);
+            for(let i=-5;i<=5;i++){
+                const k=i*.91*mark.jitter,dx0=-dy*k,dy0=dx*k;
+                const ox=x+dx0+.75*cos(mark.seed+3*i);
+                const oy=y+dy0+.87*sin(mark.seed+5*i);
+                const vx=furX*len*(1-flow*.71)+dx*flow*len-dy*k*.56*splay;
+                const vy=furY*len*(1-flow*.71)+dy*flow*len+dx*k*.56*splay;
+                wisp(c,ox,oy,vx,vy,i%3===0?'#662609ad':i%3===1?'#fff0c0b3':'#e69a549e',.34);
             }
-            c.restore();
         }
         c.restore();
     }
+
     function caress(c,d,r,x,y) {
         const load=d.pressure??r.pet;
         if(load<.025||!Number.isFinite(x+y)||d.zone==='paw'||d.zone==='muzzle')return;
@@ -2641,11 +2731,12 @@ window.Shiba = (() => {
     function eye(c,side,turn,d,r) {
         const u=abs(turn),far=side*turn>0,half=smooth((u-.45)/.36);
         const xx=25.8*turn+side*(16.62-6.3*u*u);
-        const pinch=side*max(-1,min(1,(d.softCheek||0)+.64*(d.earFold||0)));
+        const pinch=side*max(-1,min(1,(d.softCheek||0)+.6*(d.earFold||0)+.48*(d.eyeSide||0)));
+        const brow=(d.browPress||0)*(.65+.35*side*(d.eyeSide||0));
         const lazy=(d.seek||0)*(d.seekLazy||0)*(side===d.seekSide?.11:.63);
-        const lift=d.lidLag||0;
-        const open=smooth(((d.eyes||0)+side*.155*lift-.025)/.953*(1-lazy)*(1-.38*max(0,pinch)));
-        const y=-3.84+(d.gazeY||0)*.46+(far?1.38:0)*u+r.nod*1.5;
+        const lift=clamp((d.lidLag||0)*.5+.5)*2-1;
+        const open=smooth(((d.eyes||0)+side*.155*lift-.025)/.953*(1-lazy)*(1-.58*max(0,pinch)-.34*brow));
+        const y=-3.84+.91*brow-.66*max(0,pinch)+(d.gazeY||0)*.46+(far?1.38:0)*u+r.nod*1.5;
         c.save();c.translate(xx,y);c.scale(side*(1-(far?.81:.17)*half)*1.059,1.097);
         c.globalAlpha*=far?1-half:1;
         ellipse(c,0,0,11,8,wash(c,0,-.4,9,'#4a1c13cd','#6829146c','#8f462300'));
@@ -2869,7 +2960,11 @@ window.Shiba = (() => {
         const x=45*u,y=10-4*(d.underChin||0)-2*u+r.nod*2+(d.snuffle||0)*.86;
         c.save();c.scale(r.yaw<0?-1:1,1);c.translate(x,y);
         const away=smooth((u-.27)/.63),left=-15-12*away,right=15-11*away;
-        const chin=18-4*away+21.66*g+4.3*o, jawX=-u*(6+g*4);
+        const slack=1-smooth(lift/.25);
+        const press=slack*(d.underChin||0);
+        const shear=slack*(d.jawSlide||0)*(r.yaw<0?-1:1);
+        const chin=18-4*away+21.66*g+4.3*o-1.35*press+1.45*slack*(d.jowl||0);
+        const jawX=-u*(6+g*4)+1.71*shear;
         const roll=smooth(g/.93), hinge=roll*2.26;
         shadow(c,-u*15,10+lift*3,24,12,.32);
         shadow(c,-u*9,13+lift*7,19,7,.23);
@@ -2899,7 +2994,7 @@ window.Shiba = (() => {
                 c.restore();
             }
             c.restore();
-            furNode(c,'jaw',jawX,chin-6.54,1.04-.19*roll,1.063);
+            furNode(c,'jaw',jawX,chin-6.54,1.04-.19*roll+.081*press,1.063-.057*press);
             if(roll>.012){
                 c.save();c.globalAlpha*=.47*roll;
                 ellipse(c,jawX-1,chin-5,16,9,wash(c,jawX,chin-5,13,'#40160fc7','#3a1e117b','#39230e00'));
@@ -2911,7 +3006,9 @@ window.Shiba = (() => {
         const angle=mix(10.37,7.26,r.happy)+.52*r.rest+.48*(d.exhale||0)-1.7*away-.15*g+1.28*o;
         const high=11.97+r.rest*.41+r.happy*.48-1.09*o+.45*roll;
         const strain=(r.yaw<0?-1:1)*(d.lickSide||1)*(d.lick||0)*.059;
-        const near=1+.59*away+.074*g-.12*o-strain,far=1-.76*away+.052*g-.12*o+strain;
+        const flatten=(r.yaw<0?-1:1)*slack*(d.softCheek||0);
+        const near=1+.59*away+.074*g-.12*o-strain-.122*max(0,-flatten)-.062*shear;
+        const far=1-.76*away+.052*g-.12*o+strain-.122*max(0,flatten)+.062*shear;
         const a=-12.66*near,b=12.57*far,corner=angle-.56+1.29*roll;
         const pinch=angle+1.69-1.86*roll;
         // Each whisker pad makes a separate scallop. The two corners roll
@@ -2921,7 +3018,7 @@ window.Shiba = (() => {
         // The lower jowl descends; the pads above it stay attached to the nose.
         if(NookStock.ready){
             c.save();
-            c.translate(-3.7*u,1.49-.8*roll);
+            c.translate(-3.7*u+.91*shear-.96*flatten,1.49-.8*roll+slack*(d.jowl||0)-.51*press);
             c.scale((r.yaw<0?-1:1)*(1-.1*u+.08*roll),1-.1*lift);
             furNode(c,'pads',0,0,1.11,.929);c.restore();
         }
@@ -2938,7 +3035,10 @@ window.Shiba = (() => {
                 c.restore();
             }
             for(const [px,py] of [[10,.6],[13,2.9],[8.2,4.7],[11,5.2]])ellipse(c,px,py,.44,.41,'#90572f94');
-            const whisk=(d.whisk||0)*(side===1?1:.68)*3.82-(d.softCheek||0)*2.2*side;
+            const nearPad=side*(r.yaw<0?-1:1);
+            const at=clamp(nearPad*(d.softCheek||0));
+            const whisk=(d.whisk||0)*(side===1?1:.68)*3.82-1.48*at
+                +(d.whiskerLag||0)*(.61+2.92*at)-.92*(d.chinScratch||0);
             c.save();c.translate(9.8,3.2);c.rotate(.071*(d.alar||0)+.055*whisk);
             path(c,`M1 -1Q11 -4 22 ${-.42+whisk} M1 1Q13 -1 21 ${5.4+whisk} M0 2Q7 3 14 ${9.7+.55*whisk}`,null,'#6f402096',.32);
             path(c,`M4 1Q15 1.2 23 ${7.68+whisk} M2 -2Q9 -6 15 ${-3.7+whisk}`,null,'#fff9daa3',.34);
@@ -3232,7 +3332,7 @@ window.Shiba = (() => {
         path(c,`M${yaw*25-5} -5Q${yaw*26} 3 ${yaw*25+5} -5L${yaw*37+12} 12H${yaw*37-12}Z`,shade(c,-4,11,'#fff4cd00','#ffe0ab9a','#fff2d3'));
         eye(c,-1,yaw,d,r);eye(c,1,yaw,d,r);
         c.restore();
-        brushed(c,d,false,hx,hy,pitch,1+flat-u*.1,1-flat);
+        brushed(c,d,false,1+flat-u*.1,1-flat);
         c.restore();
         edgeFur(c,d,r,retreat);
         if(retreat<.65){
@@ -3476,7 +3576,7 @@ window.Shiba = (() => {
         c.restore();
         const axis=side*(.535+.465*a);
         if(d.zone==='back')caress(c,d,r,(d.touchX-r.shift)/axis,d.touchY-r.base-r.bob);
-        brushed(c,d,true,r.shift,r.base+r.bob,0,axis);
+        brushed(c,d,true,axis);
         c.translate(-9,(hip+chest)*.5-inhale*.56);c.rotate(Math.atan2(chest-hip,90));
         coat(c,'back',0,-3,77,44,1730,(u,v)=>2.55-v*.83+u*.54,7.2,.85);
         c.restore();
@@ -3824,20 +3924,24 @@ window.Shiba = (() => {
         const rub=(d.backRub||0),dx=clamp(((d.backX??d.touchX)*s+58)/75)||0;
         const hip=-37-38*r.hip+d.hipRoll-6*away,rib=-35-37*r.chest+d.shoulderRoll+5*away;
         const low=-(d.reduced?0:(d.abdomen||0)*1.58);
-        const settle=bent*(d.curl||0),press=9*rub;
+        const settle=bent*(d.curl||0),press=5.8*rub;
         const left=hip+low+press*(1-dx),right=rib+press*dx-inhale*2.41;
         c.save();c.translate(x,r.base+r.bob);
         c.scale(s*(.56+.44*abs(f)),1);
         const axis=Math.atan2(right-left,89);
-        const rise=(d.arch||0)*.48;
+        const rise=(d.arch||0)*.48+3.2*(d.reachBack||0);
         // The lower ribs rise separately from the flank. Their shared seam
         // remains under the outer layer of hair on the closer hip.
-        furNode(c,'flank',2,(left+right)*.5-rise,1.08-.04*settle,1.04+.046*inhale+.014*rise,axis);
+        const hit=d.bodyTouch;
+        const tx=((hit?.x??x)-x)*s,ty=(hit?.y??0)-r.base-r.bob;
+        const dx0=(hit?.dx||0)*s,dy0=hit?.dy||0;
+        NookStock.soft(c,'flank',2,(left+right)*.5-rise,1.08-.04*settle,
+            1.04+.046*inhale+.014*rise,axis,hit,tx,ty,dx0,dy0);
         shadow(c,-23,hip+4,29,33,.48*bent);
-        furNode(c,'croup',-30+5*settle,hip+3+press*(1-dx)*.44,
-            .78+.21*bent,.98+.1*bent-.074*rub*(1-dx),-.19+.24*r.hip);
-        if(d.zone==='back')caress(c,d,r,(d.touchX-x)*s,d.touchY-r.base-r.bob);
-        brushed(c,d,true,x,r.base+r.bob,0,s);
+        NookStock.soft(c,'croup',-30+5*settle+s*2.57*(d.strokeHip||0),
+            hip+3+press*(1-dx)*.48-2.2*(d.reachBack||0),.78+.21*bent,
+            .98+.1*bent-.074*rub*(1-dx),-.19+.24*r.hip,hit,tx,ty,dx0,dy0);
+        brushed(c,d,true,s);
         c.restore();
         if(r.away<.89){
             const jointX=x+33*f,jointY=r.base+r.bob+right;
@@ -3860,16 +3964,53 @@ window.Shiba = (() => {
             shadow(c,r.hx,r.hy+17,39,29,.83);
         }
     }
+    // Map touches to the most recently drawn ears and swept tail in dog
+    // coordinates. A head tilt or a folded tip changes the reachable area.
+    const contactMap=new WeakMap();
+    function surface(d){
+        let patch=contactMap.get(d);
+        if(!patch){
+            patch={left:{},right:{}};
+            contactMap.set(d,patch);
+        }
+        return patch;
+    }
+    function pinna(d,px,py,side){
+        const m=contactMap.get(d);
+        const ear=side<0?m?.left:m?.right;
+        if(!ear?.sx)return Math.hypot((abs(px)-32)/18,(py+36)/26);
+        const x=(px/m.sx-ear.x)/ear.sx,y=(py/m.sy-ear.y)/ear.sy;
+        const v=(y*ear.c-x*ear.s)/ear.h;
+        const u=x*ear.c+y*ear.s-ear.k*v;
+        return Math.hypot(u/20,(v+16)/25);
+    }
+    function onTail(d,x,y){
+        const m=contactMap.get(d);
+        if(!m?.ridge)return false;
+        const dx=(x-m.x)/m.scale,dy=y-m.y;
+        const u=dx*m.c+dy*m.s,v=dy*m.c-dx*m.s;
+        for(let j=5;j<m.ridge.length;j++){
+            const p=m.ridge[j];
+            if((p.x-u)**2+(p.y-v)**2<(p.width+3.5)**2)return true;
+        }
+        return false;
+    }
+
     function auricle(c,side,bend,yaw,d,r){
         const twist=side*yaw,fold=(side<0?d.leftEarBend:d.rightEarBend)||0;
         const x=side*(24.5-4*twist*twist)-8.4*yaw;
         const y=-20.8+max(0,-twist)*2.05;
         const pin=max(0,side*(d.earFold||0));
-        const theta=.229+bend*.76+pin*.22;
+        const theta=.229+bend*.59+pin*.19+.31*side*(d.earTip||0);
         c.save();c.translate(x,y);
-        c.scale(side*(1-.39*max(0,twist)),1-.076*abs(fold)-.124*pin);
-        c.rotate(theta-.26*max(0,-twist));
-        c.transform(1,0,-.092*fold,1,0,0);
+        const ear=side<0?surface(d).left:surface(d).right;
+        const angle=theta-.26*max(0,-twist);
+        ear.x=x;ear.y=y;ear.c=cos(angle);ear.s=sin(angle);
+        ear.sx=side*(1-.39*max(0,twist));ear.sy=1-.076*abs(fold)-.124*pin;
+        ear.k=-.092*fold-.09*side*(d.earTip||0);ear.h=1-.09*pin;
+        c.scale(ear.sx,ear.sy);
+        c.rotate(angle);
+        c.transform(1,0,ear.k,ear.h,0,0);
         furNode(c,side===1?'right':'left',0,-12,1.14,1.01);
         const glow=.6+.4*(d.lamplight||0);
         c.globalAlpha*=glow*(1-r.away);
@@ -3888,16 +4029,25 @@ window.Shiba = (() => {
         const lift=smooth((r.hip-.04)/.89);
         const curve=1-lift;
         c.save();
-        c.translate(-49*d.facing+r.shift,r.base+r.bob+d.hipRoll-31-r.hip*48);
-        c.scale(s*(.52+.48*abs(d.facing)),1);
-        c.rotate(d.tail*(.11+.29*lift));
-        const tip=d.tipFlick||0,tuck=(d.curl||0);
+        const map=surface(d);
+        map.x=-49*d.facing+r.shift;map.y=r.base+r.bob+d.hipRoll-31-r.hip*48;
+        map.scale=s*(.52+.48*abs(d.facing));
+        const angle=d.tail*(.11+.29*lift);
+        map.c=cos(angle);map.s=sin(angle);
+        c.translate(map.x,map.y);
+        c.scale(map.scale,1);
+        c.rotate(angle);
+        const touch=d.tailTouch||0;
+        const tip=(d.tipFlick||0)+touch*.51-(d.tailCurl||0)*.99,tuck=(d.curl||0);
+        const drag=touch*(d.dragX||0)*s;
         const A=[-5,-11,-33,-15,-39,9,-23,18,-7,27,5,27,19,24-3*tuck];
         const B=[-4,-7,-24,-31,-19,-50,1,-47,20,-44,28,-24,23,-16];
         const points=[];
         for(let i=0;i<A.length;i+=2){
             const dx=i/12;
-            points.push(mix(A[i],B[i],lift)+tip*dx*dx*3,mix(A[i+1],B[i+1],lift)-7*tip*dx*dx);
+            const pull=dx*(2-dx);
+            points.push(mix(A[i],B[i],lift)+tip*dx*dx*3+drag*pull*5.7,
+                mix(A[i+1],B[i+1],lift)-7*tip*dx*dx+touch*3.1*sin(dx*PI));
         }
         const ridge=[];
         for(let n=0;n<=36;n++){
@@ -3905,9 +4055,10 @@ window.Shiba = (() => {
             const at=i=>u**3*points[i]+3*t*u*u*points[i+2]+3*t*t*u*points[i+4]+t**3*points[i+6];
             const tangent=i=>u*u*(points[i+2]-points[i])+2*u*t*(points[i+4]-points[i+2])+t*t*(points[i+6]-points[i+4]);
             const a=Math.atan2(tangent(j+1),tangent(j));
-            const width=(11.53+3.15*sin(q*PI)-1.81*lift)*(1-.84*smooth((q-.59)/.43))*(.06+.94*smooth(q/.25));
+            const width=(11.53+3.15*sin(q*PI)-1.81*lift-2.2*(d.tailTouch||0)*sin(q*PI))*(1-.84*smooth((q-.59)/.43))*(.06+.94*smooth(q/.25));
             ridge.push({x:at(j),y:at(j+1),q,nx:sin(a),ny:-cos(a),width});
         }
+        map.ridge=ridge;
         shadow(c,-7,27,43,10,.61*curve);
         const t=ridge[30];
         shadow(c,t.x+4,t.y+4,28,13,.7);
@@ -3982,6 +4133,8 @@ window.Shiba = (() => {
         const retire=smooth(away/.79);
         c.save();c.translate(hx,hy);c.rotate(pitch);
         c.scale(sx,sy);
+        const map=surface(d);
+        map.sx=sx;map.sy=sy;
         const twitch=.108*(d.squeeze||0),listen=(d.listen||0)*.19;
         auricle(c,-1,relax+(d.facing<0?twitch:0)+(d.flickL||0)+r.lean*.21+d.ear-listen,yaw,d,r);
         auricle(c, 1,relax+(d.facing>0?twitch:0)+(d.flickR||0)-r.lean*.21-d.ear*.35+listen*.72,yaw,d,r);
@@ -3990,7 +4143,11 @@ window.Shiba = (() => {
         const mid=1-smooth((u-.068)/.92);
         const reach=(11+15*mid)*yaw;
         const px=reach*.39,compression=1-.069*u;
-        furNode(c,'crown',px,-.56,compression,1);
+        const hit=d.faceTouch,co=cos(pitch),si=sin(pitch);
+        const ax=(hit?.x??hx)-hx,ay=(hit?.y??hy)-hy;
+        const dx=hit?.dx||0, dy=hit?.dy||0;
+        NookStock.soft(c,'crown',px,-.56,compression,1,0,hit,
+            (ax*co+ay*si)/sx,(ay*co-ax*si)/sy,(dx*co+dy*si)/sx,(dy*co-dx*si)/sy);
         if(u>.26||away){
             c.save();c.globalAlpha*=max(away,smooth((u-.26)/.58));
             furNode(c,'croup',-4*yaw,-2,1.026+.18*away,1.065,.04*sign);
@@ -4002,10 +4159,7 @@ window.Shiba = (() => {
             ellipse(c,-6,24,31,10,wash(c,-6,28,24,'#2a130f67','#23160d00'));
             c.restore();
         }
-        const tx=d.touchX-hx,ty=d.touchY-hy;
-        if(d.zone!=='back'&&abs(tx)<42&&abs(ty)<36)
-            caress(c,d,r,(tx*cos(pitch)+ty*sin(pitch))/sx,(ty*cos(pitch)-tx*sin(pitch))/sy);
-        brushed(c,d,false,hx,hy,pitch,sx,sy);
+        brushed(c,d,false,sx,sy);
         if(retire<1){
             c.save();c.globalAlpha*=1-retire;
             eye(c,-1,yaw,d,r);eye(c,1,yaw,d,r);
@@ -4029,7 +4183,7 @@ window.Shiba = (() => {
         const nod=d.sniff||0, nuzzle=(d.nuzzle||0)*(d.reduced?.15:1);
         const chest=clamp((d.front??p)-d.stretch*.5-nod*.28),hip=d.rear??p;
         const bob=d.stepBob||0,base=-(d.supportHeight||0),depth=d.depth||0;
-        const shift=(d.balanceX||0)+f*(3.8*(chest-hip)-d.poseTuck*3+d.stretch*3)+turn*2;
+        const shift=(d.balanceX||0)+2.28*(d.sway||0)+f*(3.8*(chest-hip)-d.poseTuck*3+d.stretch*3)+turn*2;
         const awake=d.awake||0,rest=(1-smooth(chest*3))*(1-awake)*(1-nuzzle);
         const glance=d.yaw*(1.08-.08*d.yaw*d.yaw)+(d.softCheek||0)*.124+(d.seek||0)*(d.seekSide||0)*.13 - f*(d.curl || 0)*.14;
         // The line of sight wraps past the profile as the shoulder turns
@@ -4038,11 +4192,11 @@ window.Shiba = (() => {
         const away=smooth((-depth-.45)/.5)*chest*(1-nod);
         const yaw=mix(glance,f<0?-1:1,profile);
         const chin=d.underChin||0, cheek=d.softCheek||0, rub=(d.scritch||0)*(d.scritchSide||0);
-        const pitch=(d.listen||0)*.072+cheek*.137+rub*.12-chin*.13*f+(.04+.07*rest+pet*.065-nuzzle*.1)*f+lean*.14+(d.tilt||0)
+        const pitch=(d.listen||0)*.072+.051*(d.sway||0)+cheek*.146+rub*.12-chin*.13*f+(.04+.07*rest+pet*.065-nuzzle*.1)*f+lean*.14+(d.tilt||0)
              + (d.neckPitch??nod*.82)*Math.tanh(yaw*3.8) - (d.inhale||0)*f*.19 - (d.lick||0)*f*.06;
         let hx=.72*(d.balanceX||0)+cheek*6+rub*3+(d.seek||0)*(d.seekSide||0)*3+(45+chest*11-d.poseTuck*10-(d.curl||0)*6+d.poseReach*4+d.stretch*7)*f
-            +lean*4+d.look*2+nuzzle*(d.nuzzleDirection||0)*6+turn*4;
-        let hy=-35.3-1.25*rest-10*chin-abs(cheek)*3-abs(rub)*3-(d.seek||0)*5*(1-(d.seekLazy||0))+3.38*rest+(d.sleep||0)*.96+d.poseChin*1.4+d.poseTuck*.55+pet*.84+2.71*(d.cheekLoad||0)
+            +lean*2.8+d.look*1.4+3*(d.sway||0)+nuzzle*(d.nuzzleDirection||0)*5.6+turn*4;
+        let hy=-35.3+2.62*(d.crownPress||0)-1.25*rest-10*chin-3*(d.chinScratch||0)-abs(cheek)*3-abs(rub)*3-(d.seek||0)*5*(1-(d.seekLazy||0))+3.38*rest+(d.sleep||0)*.96+d.poseChin*1.4+d.poseTuck*.55+pet*.84+2.71*(d.cheekLoad||0)
             -chest*53-awake*(1-chest)*14-(d.inhale||0)*19-(d.part||0)*6-nuzzle*7-d.petBack*3.7
             +base+.69*bob+.59*(d.shoulderRoll||0)-(d.breath||0)*(d.reduced?0:.43*(1-rest))+(d.exhale||0)*1.5
             -7.3*max(depth,0)*chest+(d.handRest||0)*1.38+1.25*(d.snug||0)-3.35*(d.holdPaw||0)-1.4*(d.squeeze||0)-(d.listenLift||0)*5-(d.peek||0)*4-(d.chinLift||0)*4+depth*8;
@@ -4123,12 +4277,12 @@ window.Shiba = (() => {
         }
         const offered=r.feet[3];
         if(offered.roll){
-            if(NookStock.ready)holdFoot(c,offered,d.facing,d.pawOffer,d.squeeze);
+            if(NookStock.ready)holdFoot(c,offered,d.facing,d.pawOffer,.78*d.squeeze+.18*(d.toePress||0)+.14*(d.kneading||0));
             else paw(c,offered,d.facing,false,d.pawOffer,offered.roll,d.squeeze);
         }
         c.restore();
     }
-    return {dog,pose};
+    return {dog,pose,pinna,onTail};
 })();
 
 </script>
@@ -4333,9 +4487,10 @@ window.NookAudio = (() => {
             const pan=Math.min(.82,Math.max(-.82,this.pan+.0028*x));
             const intensity=(.56+.44*unit(force))*unit(.46+(t-previous)*.55);
             const cheek=zone==='cheek'||zone==='chin';
-            const pitch=(wool?177:cheek?266:204)*random(.92,1.07);
+            const ear=zone==='left'||zone==='right';
+            const pitch=(wool?177:cheek?266:ear?290:zone==='tail'?164:204)*random(.92,1.07);
             const pad=softBand(pitch,1.01);
-            const pile=softBand((wool?1090:cheek?680:812)*random(.91,1.09),.96);
+            const pile=softBand((wool?1090:cheek?680:ear?1080:zone==='tail'?715:812)*random(.91,1.09),.96);
             const relax=random(.064,.099);
             // The fingertip parts the guard hairs before meeting the denser
             // undercoat. No pitched note or release chime on an ordinary tap.
@@ -4346,7 +4501,7 @@ window.NookAudio = (() => {
             },pan,softRate);
         }
 
-        rub(material = 'round', energy = .3, direction = 0, x=0) {
+        rub(material = 'round', energy = .3, direction = 0, x=0, zone='') {
             if (!this.live) return;
             const t = this.ctx.currentTime, e = unit(energy);
             const [body, brush, rough] = fabric[material] || fabric.round;
@@ -4365,10 +4520,14 @@ window.NookAudio = (() => {
             const distance = (this.grain || 0) + e * Math.min(.09,t-(this.lastRub ?? t));
             this.lastRub = t; this.grain = distance;
             const ridge = .77 + .17 * Math.sin(distance * 49) + .12 * Math.sin(distance * 78);
+            // Reuse one pair of voices across the whole stroke. Soften
+            // close facial fur, lift the ear fringe, deepen the tail pile.
+            const grain=zone==='left'||zone==='right'?1.19:zone==='tail'?.79:
+                zone==='cheek'||zone==='chin'||zone==='muzzle'?.88:1;
             const texture = wool ? ridge : fur ? .68+.096*direction+.061*Math.sin(distance*32) : .88;
             low.filter.frequency.setTargetAtTime(body * (1.42 + e * .45), t, .044);
             low.gain.gain.setTargetAtTime((fur ? .019 : .028) + e * (fur ? .029 : .043), t, .046);
-            high.filter.frequency.setTargetAtTime(brush * (.64 + .34 * e + (fur ? .13*direction : 0)), t, .041);
+            high.filter.frequency.setTargetAtTime(brush * (fur?grain:1) * (.64 + .34 * e + (fur ? .13*direction : 0)), t, .041);
             high.filter.Q.setTargetAtTime(wool ? 1.8 : 1.15,t,.045);
             high.gain.gain.setTargetAtTime((.031 + .086 * e) * rough * texture, t, .047);
             clearTimeout(this.rubTimer);
@@ -5239,7 +5398,7 @@ window.NookWorld = class {
         const lying=1-Math.min(1,d.posture*1.6);
         const press=d.pet*(1-d.petBack)*(1-(d.underChin||0));
         const roll=d.facing*((d.softCheek||0)*.67+(d.earFold||0)*.46+
-            (d.petLean||0)*.3+(d.tilt||0)*.86+(d.scritch||0)*(d.scritchSide||0)*.24);
+            .26*(d.sway||0)+(d.petLean||0)*.3+(d.tilt||0)*.86+(d.scritch||0)*(d.scritchSide||0)*.24);
         const moment=lying*Math.max(-1,Math.min(1,roll+.18*(d.petContact||0)*press))*(this.reduced?.21:1);
         const w=d.leanWeight||0,rate=dt*17;
         const v=((d.leanRate||0)+(moment-w)*rate)/(1+1.69*rate+rate*rate);
@@ -5518,7 +5677,8 @@ window.NookWorld = class {
         const greeting = this.returning && rest && d.time < 1.9 && now<2;
         const glance = now<d.attentionUntil && rest ? .75*d.attentionGain : 0;
         const amount = Math.max(d.awake*1.34,d.peek*.95,glance,watch ? .92:0,greeting ? .82:0);
-        const lids = Math.min(1,amount) * (1-.995*(d.squint||0))*(1-.86*(d.lick||0)) * (1-d.pet*.98) * (d.blink?0:1) * (1-.55*d.sniff);
+        const lids = Math.max(d.attentionEye||0,Math.min(1,amount)*(1-d.pet*.98))
+            *(1-.995*(d.squint||0))*(1-.86*(d.lick||0))*(d.blink?0:1)*(1-.55*d.sniff);
         const prev=d.eyes;
         follow('eyes',lids,d.blink?41:d.pet>.15?16:10.2);
         follow('lidLag',(d.eyes-prev)/Math.max(dt,.001)*.15,21);
@@ -5549,16 +5709,16 @@ window.NookWorld = class {
         const follow=(key,to,rate) => d[key]+=(to-d[key])*(1-Math.exp(-dt*rate));
         const attentive=now<d.attentionUntil, watching=now<d.followUntil && !this.active && d.state==='rest';
         const gaze=attentive ? d.lookTarget : watching ? d.followLook : 0;
-        const gazeY=attentive ? d.lookY : watching ? (d.followY || 0) : 0;
+        const gazeY=(attentive ? d.lookY : watching ? (d.followY || 0) : 0)+.58*(d.lookHeight||0);
         // Acquire with the eyes first; do not continuously chase a finger.
         const approach=now-(d.nearAt??-10);
         const glance=d.nearLook||0, track=d.seek||0;
         const look = d.posture>.7 && !attentive ? d.facing*.18 : gaze
             +glance*(approach<.96?-.43:.08)*d.facing+track*(d.seekSide||0)*.58;
-        const goal=Math.max(-1,Math.min(1,look-d.yaw*.13));
+        const goal=Math.max(-1,Math.min(1,look-d.yaw*.13+.79*(d.lookHand||0)));
         if(d.lockX===undefined||now>=(d.holdUntil||0)||nod>.01){
             d.lockX=goal;
-            d.holdUntil=now+(.123+.069*(1-d.posture))*(d.sniff?0:1);
+            d.holdUntil=now+(this.petHolding?.089:.123+.069*(1-d.posture))*(d.sniff?0:1);
         }
         if(d.faceGuide===undefined)d.faceGuide=0;
         follow('faceGuide',glance*.053*d.facing+track*(d.seekSide||0)*.1,5.26);
@@ -5888,7 +6048,7 @@ window.NookWorld = class {
         d.petWave = strokeFresh * (d.petEnergy || 0) * d.pet;
         const quietHand = this.petHolding && strokeFresh < .5 && d.pet > .5;
         d.handRest = (d.handRest || 0) + ((quietHand ? 1 : 0) - (d.handRest || 0)) * Math.min(1, dt * 1.4);
-        const welcoming = this.petHolding && d.petTarget > .7 && d.pet > .6 && d.state === 'rest'
+        const welcoming = !['paw','muzzle','tail'].includes(d.zone)&&this.petHolding && d.petTarget > .7 && d.pet > .6 && d.state === 'rest'
             && (d.petBackTarget || 0) < .45 && (quietHand || d.petEnergy < .7);
         d.gentleTouch = welcoming ? (d.gentleTouch || 0) + dt : 0;
         // The first still palm gets a definite, small lean. Further caresses
@@ -6390,20 +6550,145 @@ window.NookTouch = class {
         const foot=r.feet[3];
         const toe=Math.hypot((x-foot.x)/17,(y-foot.y+4)/11);
         const head=Math.hypot(px/47,py/39);
-        const ear=Math.hypot((Math.abs(px+8*r.yaw)-25)/17,(py+34)/25);
+        const ear=Shiba.pinna(d,px,py,px>0?1:-1);
         const back=Math.hypot((x+19*d.facing)/72,(y-r.base+36+r.hip*30)/39);
         const side=px>0?1:-1;
         const pressure=Math.min(1,Math.max(0,(1.30-Math.min(head,ear,back,toe))*3.35));
         let zone='back';
         if(toe<1.08 && y>r.hy+23 && (Math.abs(u)>12||py>28))zone='paw';
-        else if(ear<1.04 && py<-17)zone=side>0?'right':'left';
+        else if(ear<1.08 && py<-17 && (head>.989||Math.abs(px+8*r.yaw)>26))zone=side>0?'right':'left';
         else if(head<1.13){
             if(py>17 && Math.abs(u)<21)zone='chin';
             else if(Math.hypot(u/13.8,v/8.2)<1.04)zone='muzzle';
             else if(py>-3 && Math.abs(px)>16)zone='cheek';
             else zone='head';
         }
+        if(zone==='back'&&r.hip<.16&&!d.tucked&&Shiba.onTail(d,x,y)){
+            zone='tail';
+            return {zone,side,pressure:Math.max(.84,pressure),x,y,muzzleX:u};
+        }
         return {zone,side,pressure,x,y,muzzleX:u};
+    }
+    // Integrate finger motion in dog space. Tangential traction is limited
+    // by slip through the guard coat. Turning the finger also matters for
+    // vertical strokes and circles, where horizontal velocity alone fails.
+    traction(x,y,entering){
+        const d=this.w.dog;
+        if(entering){
+            this.stickX=this.stickY=this.work=0;
+            this.tx=this.ty=0;
+            this.arc=0;
+            this.gripX=x;this.gripY=y;
+            this.lastPull=performance.now();
+            d.touchSleep=d.tucked?1:d.sleep;
+            return;
+        }
+        // Sub-pixel movement is common on high refresh panels. Collect
+        // it in dog space before testing direction or exciting the brush.
+        const dx=x-this.gripX,dy=y-this.gripY,dist=Math.hypot(dx,dy);
+        if(dist<.34)return;
+        this.gripX=x;this.gripY=y;
+        const step=Math.min(18,dist);
+        const now=performance.now();
+        const dt=Math.min(.12,(now-this.lastPull)*.001);
+        this.lastPull=now;
+        const ax=dx/dist,ay=dy/dist;
+        const grain=1-Math.exp(-step*.21);
+        const extent=Math.hypot(this.tx,this.ty);
+        const turn=extent<.28?0:1-Math.max(-1,Math.min(1,(this.tx*ax+this.ty*ay)/extent));
+        this.arc+=step;
+        if(this.arc>7)this.work=Math.min(1,this.work+turn*grain*.53);
+        this.tx+=(ax-this.tx)*grain;
+        this.ty+=(ay-this.ty)*grain;
+        const slip=Math.exp(-step/7-dt*.75);
+        this.stickX=slip*this.stickX+(1-slip)*ax;
+        this.stickY=slip*this.stickY+(1-slip)*ay;
+        return {dx,dy,step,dist};
+    }
+    // Analytic damped response. The ear tips keep travelling for an instant
+    // after the base has settled. A finger leaving the screen cannot kick
+    // the solver even on a slow frame or during an interruption.
+    spring(d,key,goal,rate,drag,dt){
+        const z=d[key]||0,v=d[key+'V']||0;
+        const damp=rate*drag, omega=rate*Math.sqrt(1-drag*drag);
+        const a=Math.exp(-damp*dt),b=Math.cos(omega*dt),c=Math.sin(omega*dt)/omega;
+        d[key]=goal+a*((z-goal)*b+(v+damp*(z-goal))*c);
+        d[key+'V']=a*(v*b-(damp*v+rate*rate*(z-goal))*c);
+    }
+    contact(dt,hand,zone,press,follow,held){
+        const w=this.w,d=w.dog,now=w.clock;
+        const active=!!hand&&!!zone;
+        const quiet=w.reduced?0:1;
+        const rest=1-d.posture;
+        const speed=active?hand.speed||0:0;
+        const idle=now-(d.lastStroke??-10);
+        const cheek=zone==='cheek',ear=zone==='left'||zone==='right';
+        const head=zone==='head',back=zone==='back',chin=zone==='chin';
+        const dragging=active&&idle<.09;
+        if(!dragging){
+            const slide=Math.exp(-dt*(active?6:15));
+            this.stickX=(this.stickX||0)*slide;
+            this.stickY=(this.stickY||0)*slide;
+        }
+        this.work=(this.work||0)*Math.exp(-dt*(dragging?1.2:3.6));
+        const work=follow('kneading',this.work*quiet,10);
+        const travel=follow('strokeSpeed',speed*quiet,17);
+        const side=hand?.side??this.imprint?.side??1;
+        const slip=press*(.73+.27*(1-speed));
+        this.spring(d,'dragX',(this.stickX||0)*slip,35,.77,dt);
+        this.spring(d,'dragY',(this.stickY||0)*slip,35,.77,dt);
+        // Pressure reaches the skin a little later than the coat. On a
+        // stationary hand the surface yields and the shoulders relax.
+        this.spring(d,'sink',press*(1-.19*Math.min(1,held*.42)),25,.75,dt);
+        const awake=quiet*rest*(d.tucked?0:1-.84*(d.touchSleep||0));
+        const onFace=head||cheek||ear||chin;
+        const handAge=Math.max(0,now-(this.holdAt??-9));
+        const linger=Math.exp(-((handAge/(back?.98:.62))**2));
+        const eyeOpen=active?(.052+.9*linger+.16*travel)*(1-.78*work):0;
+        const lids=back?.91:ear?.76:cheek?.73:chin?.54:head?.46:.86;
+        const interest=eyeOpen*lids*awake;
+        follow('attentionEye',interest,active?18:5.8);
+        const lateral=head||chin?Math.tanh((d.touchX-44*d.facing)/18):side;
+        follow('eyeSide',onFace?lateral*press:0,17);
+        const gx=active?Math.tanh((hand.x-44*d.facing)*.035):0;
+        const gy=active?Math.tanh((hand.y+38+(d.supportHeight||0))*.052):0;
+        follow('lookHand',gx*awake*(.38+.41*linger),active?19:5.2);
+        follow('lookHeight',gy*awake*(.47+.35*linger),active?15:5);
+        follow('browPress',head?press:0,head?17:9);
+        follow('earContact',ear?side*press:0,ear?20:8);
+        // An upstroke combs the folded pinna up; a downstroke lets it
+        // fold into the guard coat before the base starts to rebound.
+        this.spring(d,'earTip',quiet*(d.earContact*(.88+.54*d.dragY)+.46*d.dragX*(ear?1:.22)),21,.56,dt);
+        this.spring(d,'jowl',quiet*(cheek||chin?d.dragY:0),26,.66,dt);
+        this.spring(d,'jawSlide',quiet*(cheek||chin?d.dragX:0),22,.76,dt);
+        const cheekDrag=cheek||chin?d.dragY:0;
+        this.spring(d,'whiskerLag',quiet*(cheekDrag*.91-.34*Math.abs(d.softCheek)),26,.49,dt);
+        const tuck=d.tucked?.42:1;
+        const leaning=back?press*(.44+.56*travel):0;
+        this.spring(d,'reachBack',quiet*rest*tuck*leaning,10,.83,dt);
+        follow('strokeHip',quiet*rest*tuck*(back||zone==='tail'?d.dragX:0),8);
+        follow('sway',quiet*rest*tuck*(onFace?d.dragX*.81:back?d.dragX*.58:0),10);
+        follow('chinScratch',quiet*rest*(chin||cheek?work:0),8);
+        follow('tailTouch',zone==='tail'?press:0,active?14:6.8);
+        follow('tailCurl',quiet*rest*tuck*(zone==='tail'?d.dragY:0),12);
+        follow('toePress',zone==='paw'?press:0,15);
+        // Keep both contact sites while crossing from cheek to shoulder:
+        // the first patch releases instead of jumping to the second.
+        for(const name of ['faceTouch','bodyTouch']){
+            const a=d[name]??={x:0,y:0,load:0,dx:0,dy:0};
+            const applies=name==='faceTouch'?(head||cheek||chin):back&&!d.tucked;
+            const k=1-Math.exp(-dt*(applies?28:9.6));
+            const place=applies&&(a.load<.035||Math.hypot(d.touchX-a.x,d.touchY-a.y)>32);
+            if(applies){
+                a.x+=(d.touchX-a.x)*(place?1:k);
+                a.y+=(d.touchY-a.y)*(place?1:k);
+            }
+            const power=applies?Math.max(0,.54*press+.46*d.sink):0;
+            a.load+=(power-a.load)*k;
+            a.dx+=((applies?d.dragX:0)-a.dx)*k;
+            a.dy+=((applies?d.dragY:0)-a.dy)*k;
+            if(!applies&&a.load<.007)a.load=0;
+        }
     }
     touch(x,y,initial=false,force=.5){
         const w=this.w,d=w.dog,t=w.clock,r=Shiba.pose(d,w.ds,w.fw,w.fh);
@@ -6416,7 +6701,10 @@ window.NookTouch = class {
             // Keep the initial hold while the paw rolls away from a still
             // fingertip. Moving up to the chin still releases the grip.
             const paw=zone==='paw' && y>=oy-8;
-            const radius=paw ? 17 : zone==='head'||zone==='back'?6:10.5;
+            // A small circle stays on the cheek as the pup nuzzles
+            // closer. Broader strokes are free to pass onto the nose.
+            const soft=zone==='cheek'||zone==='chin';
+            const radius=paw?17:soft?14+6*this.work:zone==='head'||zone==='back'?6:10.5;
             const distance=Math.hypot(x-ox,y-oy);
             if(paw)hit.pressure=Math.max(hit.pressure,Math.min(.71,(radius-distance)/7));
             if(hit.pressure && distance<radius){
@@ -6427,28 +6715,31 @@ window.NookTouch = class {
         // Most touch screens report 0.5 at every pressure. Velocity and dwell
         // still shape the contact on those devices and with a mouse.
         const {zone,side}=hit;
-        const pressure=hit.pressure*=Math.min(1,.81+.28*(force||.5));
+        // Preserve the upper end of stylus / force touch input. Conventional
+        // screens report 0, 0.5 or 1, so dwell is evaluated independently.
+        const pressure=hit.pressure*=Math.min(1,.555+.59*(force||.5));
         const dist=prev?Math.hypot(x-prev.x,y-prev.y):0;
-        const seconds=Math.max(.012,(performance.now()-(prev?.at||0))*.001);
+        const seconds=Math.max(.005,Math.min(.12,(performance.now()-(prev?.at||0))*.001));
         const rawSpeed=Math.min(1,dist/(226*seconds));
         const speed=initial?0:(prev?.speed||0)+(rawSpeed-(prev?.speed||0))*(1-Math.exp(-seconds*20));
         hit.speed=speed;
         const entering=initial||!prev||prev.pressure<.05;
-        const segment=entering?0:Math.min(18,dist);
+        const pull=pressure?this.traction(x,y,entering):null;
+        const segment=pull?.step||0;
         this.hand={...hit,at:performance.now()};
         if(!pressure){
             d.petTarget=0;
             if(prev?.pressure)w.audio.endRub?.();
             return;
         }
-        const direction=entering?0:(x-prev.x)/Math.max(4,dist);
+        const direction=pull?pull.dx/Math.max(.82,pull.dist):0;
         const zoneChanged=entering||d.zone!==zone;
         if(zone==='back') d.backX=x;
         d.touchX=x; d.touchY=y; d.zone=zone;
         const oneWay=entering?0:(prev?.flow||0);
         const flow=this.hand.flow=oneWay+(direction-oneWay)*(1-Math.exp(-seconds*17));
         d.strokeFlow=flow;
-        if(entering||zoneChanged){
+        if(zoneChanged){
             // Even a tap released between two frames leaves an indentation.
             this.imprint={...hit,t,pressure:pressure*.72};
         }
@@ -6467,7 +6758,10 @@ window.NookTouch = class {
         if(zoneChanged){
             this.zoneAt=t;
             this.anchor=hit;
-            if(zone==='left'||zone==='right')d[zone+'At']=t;
+            if(zone==='left'||zone==='right'){
+                d[zone+'At']=t;
+                d[zone==='left'?'rightAt':'leftAt']=t+.19;
+            }
             if(zone==='paw'){
                 this.knead=0;
                 this.lastFlex=t;
@@ -6477,14 +6771,14 @@ window.NookTouch = class {
                     w.audio.play('step',.32,d.occupied||'floor');
                 }
             }
-            if(zone==='muzzle' && !d.tucked && !d.mouth && d.state==='rest'){
+            if(zone==='muzzle' && (initial||speed<.43&&this.work<.22) && !d.tucked && !d.mouth && d.state==='rest'){
                 d.noseAt=t;
                 w.mouthCue(initial?'nose':'sweep',.21,Math.abs(hit.muzzleX)>6?Math.sign(hit.muzzleX):0);
                 w.audio.play('sniff',.42);
             }
         }
         if(zone==='paw' && !zoneChanged) this.knead+=segment;
-        if(segment>.35){
+        if(pull){
             this.travel+=segment;
             this.turnDistance+=segment;
             if(Math.abs(direction)>.45){
@@ -6493,17 +6787,31 @@ window.NookTouch = class {
                 }
                 this.lastDir=direction;
             }
-            if(!w.reduced && (!this.trace.length || Math.hypot(this.trace[0].x-x,this.trace[0].y-y)>2)){
-                this.trace.unshift({x,y,t,zone,direction,speed});
-                if(this.trace.length>12)this.trace.pop();
+            const back=zone==='back';
+            const fibre=back||zone==='head'||zone==='chin'||zone==='cheek';
+            if(!w.reduced&&fibre){
+                const ox=back?r.shift-11*d.facing:r.hx,oy=back?r.base+r.bob:r.hy;
+                const a=back?1:Math.cos(r.pitch),b=back?0:Math.sin(r.pitch);
+                const du=pull.dx/pull.dist,dv=pull.dy/pull.dist;
+                const count=Math.min(4,Math.ceil(pull.dist/3.6));
+                for(let n=1;n<=count;n++){
+                    const px=x-pull.dx*(1-n/count),py=y-pull.dy*(1-n/count);
+                    const last=this.trace[0];
+                    if(last&&Math.hypot(last.x-px,last.y-py)<2.32)continue;
+                    const seed=px*.37+py*.43;
+                    this.trace.unshift({x:px,y:py,t,zone,fibre,speed,seed,jitter:1+.14*Math.sin(seed),
+                        u:(px-ox)*a+(py-oy)*b,v:(py-oy)*a-(px-ox)*b,
+                        direction:du*a+dv*b,slope:dv*a-du*b});
+                }
+                if(this.trace.length>20)this.trace.length=20;
             }
-            w.audio.rub?.(d.tucked && zone==='back' ? 'blanket' : 'fur',pressure*(.09+.63*speed),flow*Math.sign(d.facing),x);
-            this.rubAt=t;
+            w.audio.rub?.(d.tucked && zone==='back' ? 'blanket' : 'fur',pressure*(.09+.63*speed),flow*Math.sign(d.facing),x,zone);
+
         }
-        if(this.sweeps>=3 && this.travel>34 && t>this.cooldown){
-            this.cooldown=t+4.7;
+        if((this.sweeps>=3||this.work>.57) && this.travel>30 && t>this.cooldown&&!d.tucked){
+            this.cooldown=t+3.6;
             this.sweeps=0;
-            if(zone==='back')d.wagAt=t;
+            if(zone==='back'||zone==='tail')d.wagAt=t;
             else if(zone!=='paw'&&zone!=='muzzle'){
                 d.scritchAt=t;
                 d.scritchSide=side;
@@ -6511,7 +6819,7 @@ window.NookTouch = class {
             }
         }
         const strength=(zone==='paw'?.59:zone==='muzzle'?.65:1)*pressure*(1-.31*speed);
-        w.stroke(strength,flow*.39+(zone==='cheek'?side*.25:0),zone==='back'?1:0,
+        w.stroke(strength,flow*.39+(zone==='cheek'?side*.25:0),zone==='back'||zone==='tail'?1:0,
             Math.min(1,.16+speed*.65),x/88*Math.sign(d.facing));
     }
     release(cancel){
@@ -6522,8 +6830,8 @@ window.NookTouch = class {
             const familiarity=this.memory[d.zone]||0;
             this.memory[d.zone]=Math.min(5,familiarity+1);
             if(age>.55 && d.zone==='back' && this.travel>42 && (d.wagAt??-10)<w.clock-2.4)d.wagAt=w.clock;
-            if(!d.tucked && w.clock>(this.nextGlance||0) && age<1.3 && d.zone!=='muzzle' && d.zone!=='paw'){
-                d.seekAt=w.clock+.12;
+            if(!d.tucked && w.clock>(this.nextGlance||0) && age<2.3 && d.zone!=='muzzle' && d.zone!=='paw'){
+                d.seekAt=w.clock-.09;
                 d.seekSide=this.hand.side;
                 d.seekGain=(1-this.startedAsleep*.72)*(.79+.04*familiarity);
                 // A familiar voice or touch might get a one-eyed glance
@@ -6532,8 +6840,9 @@ window.NookTouch = class {
                 this.nextGlance=w.clock+2.7;
             }
         } else if(cancel){
-            this.trace=[];
+            this.trace.length=0;
             this.imprint=null;
+            this.stickX=this.stickY=this.work=0;
             d.petLeanTarget=0;d.lookTarget=0;
             d.seekAt=d.scritchAt=d.wagAt=d.pawTapAt=-20;
         }
@@ -6552,9 +6861,10 @@ window.NookTouch = class {
             return p<0||p>1||w.reduced?0:Math.sin(Math.PI*p)**2;
         };
         const follow=(key,v,hz)=>d[key]=(d[key]||0)+(v-(d[key]||0))*(1-Math.exp(-dt*hz));
-        while(this.trace.length&&t-this.trace.at(-1).t>.59)this.trace.pop();
+        while(this.trace.length&&t-this.trace.at(-1).t>.84)this.trace.pop();
         d.strokes=this.trace; d.traceClock=t;
         const heldForce=touch?.pressure||0;
+        if(!hand?.pressure)d.strokeFlow=(d.strokeFlow||0)*Math.exp(-dt*12);
         if(hand?.pressure && hand.speed && t-(d.lastStroke??t)>.068){
             hand.speed*=Math.exp(-dt*12);
             d.strokeFlow*=Math.exp(-dt*10);
@@ -6563,7 +6873,8 @@ window.NookTouch = class {
             if(hand.speed<.005)hand.speed=0;
         }
         const impulse=hand?1-.28*(touch.speed||0):Math.max(0,1-(dtTap/.115)**2);
-        const press=zone?heldForce*impulse*(w.reduced?.18:1):0;
+        const depth=hand?.62+.38*(1-Math.exp(-Math.max(0,t-this.holdAt)*5.4)):1;
+        const press=zone?heldForce*impulse*depth*(w.reduced?.19:1):0;
         follow('pressure',press,zone?25:8.4);
         const held=zone?Math.max(0,t-this.zoneAt):0;
         const relax=held<1?1:.66+.34*Math.exp(-(held-1)*.66);
@@ -6572,6 +6883,7 @@ window.NookTouch = class {
         follow('crownPress',zone==='head'&&d.touchY<-(d.supportHeight||0)-41?press:0,zone?14:7);
         follow('earFold',zone==='left'?-press:zone==='right'?press:0,zone?16:7.5);
         follow('backRub',zone==='back'?press:0,zone?11:4.5);
+        this.contact(dt,hand,zone,press,follow,held);
         d.seek=d.state==='rest'&&!w.active&&!hand?pulse(d.seekAt,1.82)*(d.seekGain||0):0;
         d.scritch=pulse(d.scritchAt,1.65);
         d.tailSwish=pulse(d.wagAt,1.78)*Math.sin((t-d.wagAt||0)*8.5);
@@ -6596,7 +6908,7 @@ window.NookTouch = class {
         if(d.seek>0 && d.pet<.8 && !d.blink){
             d.eyes=Math.max(d.eyes,Math.min(.98,d.seek*1.17)*(.965-.28*d.seekLazy));
         }
-        d.tail+=d.tailSwish*.36;
+        d.tail+=d.tailSwish*.36+.41*d.tailTouch+.21*d.tailCurl-.085*d.strokeHip;
         // The eyes catch a sound first. One ear follows with a small lag.
         // A familiar noise only stirs the ear of a deeply sleeping dog.
         const hearing=(d.chimeSide||0)*pulse(d.chimeAt,1.65)*(1-.67*d.sleep);
@@ -6611,7 +6923,7 @@ window.NookTouch = class {
         const carry=follow('tailCarry',d.rear||0,10.6);
         d.tailLag=(d.rear||0)-carry;
         const motion=w.reduced?0:1;
-        d.tipFlick=motion*(.93*d.squeeze+.55*(d.dream||0)+.76*d.tailSwish+.26*(d.nuzzle||0)
+        d.tipFlick=motion*(.34*d.reachBack+.24*d.kneading+.93*d.squeeze+.55*(d.dream||0)+.76*d.tailSwish+.26*(d.nuzzle||0)
             +d.tail*.51+.115*Math.sin((d.gait||0)-1.4)*d.posture);
     }
 };
