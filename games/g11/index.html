@@ -956,14 +956,19 @@ Momo.anatomy = (() => {
     // near the end of the arc and flatten again when they meet a hand.
     const free=offer*(1-paw*(1-caught)),arc=Math.sin(Math.PI*free);
     const swing=offer*offer*(3-2*offer),unroll=free*free;
-    const lift=Math.max(0,high*47+35*free+17*arc+caught*p.palmY-3.7*curl);
+    const stepping=clamp(side*p.step*4,0,1);
+    const toe=stepping*p.stepArc;
+    const advance=stepping*Math.abs(p.step);
+    const lift=Math.max(0,13*toe+high*47+35*free+17*arc+caught*p.palmY-3.7*curl);
     const press=clamp(side*weight+.85*paw+.24*p.flex,-1,1);
     const tuckedSide=side*(p.nestSide||0);
-    const x=palm?palm.x:(right?549:347)-side*(24*swing+5*paw-3*tuck+fold*(24+4*tuckedSide))+caught*p.palmX;
+    const reach=clamp(p.belly*(1+.2*tuckedSide),0,1);
+    const x=palm?palm.x:(right?549:347)-side*(24*swing+5*paw-3*tuck+
+      reach*(20+7*tuckedSide)+7*advance)+caught*p.palmX;
     const floor=clamp((right?654:664)+side*p.reach*3+press*3.4+4*tuck+
-      9*paw+5*swing+3*close+fold*(right?21:17),646,680);
-    const depth=1-.17*free-.091*press+.205*fold+.05*close;
-    const angle=(right?.042:-.066)-.27*swing+.13*arc+.132*paw-.043*press-.138*fold+side*caught*p.palmX*.006-.105*curl;
+      9*paw+5*swing+3*close+advance*20+reach*(right?41:31),646,705);
+    const depth=1-.17*free-.091*press+.27*reach+.05*close+.14*advance;
+    const angle=(right?.042:-.066)-.27*swing+.13*arc+.132*paw-.043*press-.107*advance-.16*reach+side*caught*p.palmX*.006-.105*curl;
     const spread=.975+.088*press+.026*tuck+.064*paw+.094*unroll;
     c.save();c.translate(x,floor);c.scale(-side,1);
     // A loaded forefoot depresses the woven cushion. The light catches
@@ -1144,16 +1149,16 @@ Momo.anatomy = (() => {
     soft(c,463,642,201,24,'#0d0604cd',0,.26);
 
     c.save();
-    c.translate(611+6*weight+4.3*breath,573+14*fold+3*p.flex-1.6*breath);c.rotate(.155*p.wag-.04*wary+.061*fold);
-    c.scale(.8-.034*p.wag,.86-.095*fold);c.translate(-620,-579);
+    c.translate(611+6*weight+4.3*breath,573+31*p.belly+3*p.flex-1.6*breath);c.rotate(.155*p.wag-.04*wary+.061*fold);
+    c.scale(.8-.034*p.wag,.86-.19*p.belly);c.translate(-620,-579);
     stamp(c,'tail');c.restore();
 
     c.save();c.translate(450+weight*9,637+2*tuck+3*fold+3.5*p.flex);
-    c.scale(1+breath*.025+.025*tuck+.043*fold,1+breath*.03-.1*tuck-.15*fold);c.translate(-450,-637);
+    c.scale(1+breath*.025+.025*tuck+.043*fold,1+breath*.03-.1*tuck-.22*p.belly);c.translate(-450,-637);
     stamp(c,'back');c.restore();
 
     c.save();c.translate(450+p.x*.24+weight*16,641+3.5*p.flex+3*p.doze+5*tuck+2*close+6*fold);
-    c.rotate(roll*.15+weight*.083);c.scale(1+breath*.047+.036*tuck+.028*close+.056*fold,1+breath*.056+lift*.024-.113*tuck-.196*fold);
+    c.rotate(roll*.15+weight*.083);c.scale(1+breath*.047+.036*tuck+.028*close+.056*fold,1+breath*.056+lift*.024-.113*tuck-.255*p.belly);
     c.translate(-450,-632);stamp(c,'chest');c.restore();
 
     front(c,p,-1,weight,close,tuck);
@@ -1168,6 +1173,8 @@ Momo.anatomy = (() => {
       c.save();c.globalAlpha=fold;
       soft(c,451+p.x,599+p.y*.22,163,48,'#6a391eca',roll,.15);
       soft(c,450+p.x,605+p.y*.09,106,25,'#41231994',roll,.34);
+      soft(c,450+p.x,522+p.y,103,24,'#2b140eb0',roll,.28);
+      soft(c,450+p.x,533+p.y,70,9,'#13080477',roll,.16);
       c.restore();
     }
     raisedArm(c,p,-1,weight);raisedArm(c,p,1,weight);
@@ -1249,7 +1256,7 @@ Momo.vision=(()=>{
     }
     hold-=dt;if(reflex<1)reflex=Math.max(0,reflex-dt);
     const near=s.active||p.watch>.15;
-    const available=1-Math.max(p.fold,p.cup,p.smile,p.drowsy);
+    const available=(1-Math.max(p.fold*(1-p.stir),p.cup,p.smile,p.drowsy))*(1-.79*h.focus);
     const first=!s.touched&&h.time<1.48&&!near&&!s.reduced;
     arrival=ease(arrival,first?1-sat((h.time-.26)/.73):0,.087);
     const targetX=p.gazeX+.08*p.snug+(mx*available+door*.26*arrival)*motion;
@@ -1263,7 +1270,7 @@ Momo.vision=(()=>{
     const pace=err>.23?.025:.049;
     eye.x=ease(eye.x,clamp(fixX,-1,1),pace);
     eye.y=ease(eye.y,clamp(fixY,-1,1),pace+.006);
-    eye.near=ease(eye.near,(.88*p.nuzzle+.37*p.touch+.4*p.lowerEyes)*motion,.13);
+    eye.near=ease(eye.near,(.88*p.nuzzle+.37*p.touch+.4*p.lowerEyes+.51*p.visit)*motion,.13);
     const light=Momo.winter.glow;
     const opening=13.76+.64*p.ask+.53*p.caution+.28*p.tuck+.55*p.hello+.36*arrival
       -.79*light-.46*eye.near+.24*p.breath;
@@ -1360,7 +1367,7 @@ Momo.mouth=(()=>{
   const sat=x=>clamp(x,0,1);
   const smooth=x=>{x=sat(x);return x*x*(3-2*x);};
   const mix=(a,b,t)=>a+(b-a)*t;
-  const lap={age:3,side:1,wing:0,lift:0,ready:0,gap:0,length:-15,sweep:0,tipTurn:0,wet:0,smear:0,press:0,reach:0,curl:0,drift:0,drop:0,roll:0};
+  const lap={age:3,yawn:0,side:1,wing:0,lift:0,ready:0,gap:0,length:-15,sweep:0,tipTurn:0,wet:0,smear:0,press:0,reach:0,curl:0,drift:0,drop:0,roll:0};
   let noseTouch=0,pending=0,auto=false,side=-1;
   let lateral=0,fall=0,turn=0,lastJaw=0,twist=0,cycle=0,warm=0;
   // Only a deliberate contact that starts on the nose counts. Passing
@@ -1425,12 +1432,15 @@ Momo.mouth=(()=>{
     const exhale=motion*energy*Math.sin(cycle+.27*Math.sin(cycle));
     const curious=easy*(1-.83*p.still)*(1-.54*p.pressure*(1-p.ask));
     const pant=curious*(.055+.56*p.ask+.032*p.breath)+.48*warm*easy*(1-.58*p.ask);
-    const gape=Math.max(p.mouth,pant)+exhale*.112;
+    // A yawn draws the lower jaw back, unlike the small pant after a
+    // rub. Wait for the jaw to clear before the tongue starts to arch.
+    const yawn=lap.yawn=p.yawn*(1-lead);
+    const gape=Math.max(p.mouth,pant,yawn)+exhale*.112;
     const out=Math.max(p.tongue,curious*(.025+.52*p.ask+.036*p.breath)+.47*warm*easy*(1-.65*p.ask));
     // Advance the mandible ahead of the tip. When startled, leave clearance
     // until the last of the tongue has slipped back inside the lower lip.
     ease('jawPart',sat(Math.max(mix(gape,.375-.105*lift,lead),.49*p.tongueOut,.22*lead)),.076);
-    const extension=sat(out+.11*exhale)*(1-lead);
+    const extension=sat(Math.max(out+.11*exhale,.54*yawn+.32*p.yawnCurl))*(1-lead);
     ease('tongueOut',Math.min(extension,p.jawPart*1.49),extension>p.tongueOut?.104:.057);
     // The free tip lags the jaw and swings with gravity, even when the
     // whole head rolls. Bounded substeps keep the spring stable at 20 Hz.
@@ -1448,7 +1458,7 @@ Momo.mouth=(()=>{
       lap.roll+=twist*step;
     }
     lap.length=mix(-15+p.tongueOut*(100-28*p.tongueOut*p.tongueOut),lap.reach*(reduced?73:93-11*lap.wing),lead);
-    lap.gap=40*p.jawPart+3.3*smooth(p.jawPart*9);
+    lap.gap=40*p.jawPart+3.3*smooth(p.jawPart*9)+43*yawn*p.jawPart;
     lap.lift=lift*motion;
     lap.ready=lead;
   }
@@ -1473,13 +1483,13 @@ Momo.mouth=(()=>{
     for(let i=0;i<=2*halves;i++){
       const u=i/halves-1,a=Math.abs(u),edge=a*a;
       const force=u<0?p.springL:p.springR;
-      const x=u*(57+10*p.jawPart+4*p.smile-5*force);
+      const x=u*(57+10*p.jawPart+4*p.smile-5*force-8*p.yawn);
       const h=4.2+2*p.jawPart-1.35*lap.lift;
       // The cheek carries the corner up only as the jaw opens. The lip
       // rolls inward *behind* the projecting moustache on either side.
       const corner=1.25-4*p.jawPart-.96*p.ask-1.3*p.smile-1.7*p.pleased+2*p.caution-4*force+2*p.skinY*force;
       const upper=h*Math.sin(Math.PI*Math.pow(a,.89))+corner*edge-dent*(1-edge)+1.7*edge;
-      const lower=upper+gape*(1-edge)**1.22-h*Math.sin(Math.PI*a)*smooth(gape/24)*.97;
+      const lower=upper+gape*(1-edge)**(1.22-.52*p.yawn)-h*Math.sin(Math.PI*a)*smooth(gape/24)*.97;
       const z=-41*edge+1.7*Math.sin(Math.PI*a);
       top[i]=project(g,x,upper,z,top[i]);
       bottom[i]=project(g,x*(1-.066*(1-edge)*p.jawPart),lower,
@@ -1491,9 +1501,14 @@ Momo.mouth=(()=>{
     soft(c,tip.x,tip.y+16,48,17,'#66362058');
     c.translate(tip.x-8*g.sin,tip.y-2-p.pitch*3);
     c.rotate(g.lift*g.sin*.76);
-    c.scale(g.cos*(1-.15*p.jawPart),1-.27*p.jawPart);
+    c.scale(g.cos*(1-.15*p.jawPart-.14*p.yawn),1-.27*p.jawPart-.09*p.yawn);
     c.globalAlpha=.92+.08*p.jawPart;
-    stamp(c,'jaw');c.restore();
+    stamp(c,'jaw');
+    if(p.yawn>.05){
+      c.globalAlpha=.72*p.yawn;
+      soft(c,0,1,95,54,'#301618dd');
+    }
+    c.restore();
   }
   function line(points,begin,end){
     const curve=new Path2D();
@@ -1521,6 +1536,16 @@ Momo.mouth=(()=>{
     path(c,rim,null,ramp(c,-58,2,57,0,'#100d10','#6a3530','#3c1b1f','#582628','#100b0f'),6.7);
     c.restore();
     soft(c,0,gape*.68,45,16,'#69333766');
+    if(p.yawn>.08){
+      c.save();c.globalAlpha*=p.yawn;
+      soft(c,0,gape*.34,54,37,'#0d0608e8');
+      soft(c,lower.x*.5,gape*.74,38,22,'#873a4283');
+      for(const d of [-1,1]){
+        const root=bottom[halves+d*10];
+        soft(c,root.x,root.y-8,8,22,'#ab64544a',d*.52);
+      }
+      c.restore();
+    }
 
     for(const d of [-1,1]){
       c.save();c.scale(d,1);
@@ -1611,8 +1636,9 @@ Momo.mouth=(()=>{
     const {length,curl,press,sweep,ready,drift,drop,roll}=lap;
     const start=-34;
     const gravity=sat((length+1)/37)*(1-curl);
-    const breadth=22.6+5.2*p.tongueOut+.4*ready;
-    const root=lap.gap*(.59-.105*curl);
+    const yawn=p.yawn*(1-ready);
+    const breadth=22.6+5.2*p.tongueOut+.4*ready+3.7*yawn;
+    const root=lap.gap*(.59-.105*curl+.151*yawn);
     let y=root,z=0;
     for(let i=0;i<=rows;i++){
       const t=i/rows,d=(length-start)*(1-t)**1.51,s=length-d;
@@ -1621,8 +1647,14 @@ Momo.mouth=(()=>{
       const hang=1.38*smooth((s-ds*.5+6)/33)
         +(.55+.15*roll)*gravity*smooth((s-25)/34);
       const lapUp=-1.41*smooth((s-ds*.5+2)/47)-.32*smooth((s-58)/31);
-      const bend=mix(hang,lapUp,curl);
-      if(s<=0){z=s;y=root+(.4*lap.gap+.5)*s/34;}
+      // The tongue is braced inside the lower arcade, its thin end
+      // rolling up towards the palate at the deepest part of the draw.
+      const rollUp=smooth((s-12)/31)*p.yawnCurl*(1-ready);
+      const bend=mix(hang*(1-.23*yawn)-1.95*rollUp,lapUp,curl);
+      if(s<=0){
+        const behind=-s/34;
+        z=s;y=root-(.4*lap.gap+.5)*behind*(1+.95*yawn);
+      }
       else{
         const step=Math.min(ds,s);
         if(z<=0)y=root;
@@ -1643,7 +1675,7 @@ Momo.mouth=(()=>{
       point.x=x;point.y=y+drop*free*gravity;
       const diff=front-z;
       point.z=z+.5*(diff+Math.sqrt(diff*diff+13))*contact;
-      const cap=sat(d/(19+6*press));
+      const cap=sat(d/(19+6*press+9*yawn));
       const arc=Math.sqrt(cap*(2-cap));
       const span=smooth((s+13)/41),pad=press*smooth((s-37)/36);
       const pinch=curl*(4.18-3.48*smooth((s-13)/63));
@@ -1651,8 +1683,9 @@ Momo.mouth=(()=>{
       point.h=(7.3+2*(1-span)+1.7*Math.sin(cap*Math.PI)-3.9*pad)*arc;
       // Against the inner lower lip the root flattens, then thickens
       // again on leaving the jaw. The free tip can still drape over it.
-      point.h*=1-.29*curl*(1-smooth(s/27));
-      point.bank=.34*roll*free+(.36*sweep*curl-.045*p.turn)*span
+      point.w*=1+.067*span*yawn+.12*yawn*smooth(-s/36);
+      point.h*=1-.29*curl*(1-smooth(s/27))-.26*rollUp;
+      point.bank=.34*roll*free+.093*yawn*(2*free-1)+(.36*sweep*curl-.045*p.turn)*span
         -.22*lap.side*curl*Math.sin(Math.PI*bendSide);
       point.d=d;
       point.gutter=arc*(1-.21*pad)*smooth(d/10);
@@ -1680,6 +1713,11 @@ Momo.mouth=(()=>{
         q.u=j*9;
         q.v=point.d*3.18;
         q.exposure=smooth((length-point.d+11)/(30+26*curl));
+        if(yawn>0){
+          // A broad falloff from palate shadow towards the moist tip.
+          const lit=smooth((length-point.d+30)/(60+lap.gap*.18));
+          q.exposure=mix(q.exposure,lit,yawn);
+        }
         q.apex=1-smooth(point.d/11);
         // A narrow wet meniscus on the raised rim. Its broken reflection
         // slides over the tissue as contact rolls across the nose.
@@ -1767,7 +1805,7 @@ Momo.mouth=(()=>{
         const micro=grain[((v>>1)&255)*256+((u>>1)&255)];
         const tissue=a.exposure*wa+b.exposure*wb+c.exposure*wc;
         const aperture=smooth((Math.max(under,0)+forward*.33+4)/19);
-        const shade=.16+.84*(.43*aperture+.57*tissue)
+        const shade=(.16+.84*(.43*aperture+.57*tissue))*(1-.77*lap.yawn*(1-tissue))
           -.14*lap.curl*smooth((y-lower[x]+11*scale)/(11*scale));
         const d=a.diffuse*wa+b.diffuse*wb+c.diffuse*wc;
         const l=d*shade;
@@ -2644,7 +2682,7 @@ Momo.display=(()=>{
   let scale;
   function size(){
     const matrix=svg.getScreenCTM(), box=canvas.parentElement.getBoundingClientRect();
-    const w=676, h=644, x=140, y=55;
+    const w=676, h=679, x=140, y=55;
     scale=Math.max(.65,Math.min(matrix.a*devicePixelRatio,2.6));
     canvas.width=Math.ceil(w*scale);canvas.height=Math.ceil(h*scale);
     Object.assign(canvas.style,{left:matrix.a*x+matrix.e-box.left+'px',top:matrix.d*y+matrix.f-box.top+'px',
@@ -2652,7 +2690,7 @@ Momo.display=(()=>{
     c.setTransform(scale,0,0,scale,-x*scale,-y*scale);c.lineCap='round';c.lineJoin='round';
   }
   function draw(p,h){
-    c.clearRect(139,54,680,648);
+    c.clearRect(139,54,680,683);
     Momo.anatomy.pose(c,p,h);
     c.save();c.translate(450+p.x,470+p.y);c.rotate(p.tilt*Math.PI/180);c.scale(p.sx,p.sy);c.translate(-450,-470);
     const g=Momo.headModel.geometry(p);
@@ -2927,7 +2965,9 @@ Momo.behavior=(()=>{
   const profiles={
     peek:[.24,.67,.81],lean:[.76,1.55,1.18],listen:[.41,1.56,1.03],
     settle:[.95,1.21,1.32],shift:[1,2.64,1.4],ear:[.086,.045,.39],
-    lick:[.13,.048,.265],nap:[3.6,8.3,2.5]
+    lick:[.13,.048,.265],nap:[3.2,14,2.75],
+    visit:[1.64,2.08,1.48],yawn:[1.43,.66,1.53],watch:[.51,1.66,1.04],
+    droop:[1.07,.37,.93],stretch:[1.12,.6,1.24]
   };
   let clock=0,beat=random(3.2,5.3), action=null, prev='', side=1;
   let nextBlink=random(1.62,2.54),blinkAt=-10,blinkRate=1;
@@ -2942,7 +2982,48 @@ Momo.behavior=(()=>{
     sniffEcho=Math.random()<interest?random(.48,.83):0;
   }
   let sniffAt=-20,sighAt=-20,wagAt=-20,earAt=-20,peekDue=Infinity;
-  let lastVisit=0,napAfter=random(36,53),nextLick=random(16,29);
+  let lastVisit=0,nextLick=random(16,29);
+  // Arousal, sleep pressure and interest in a hand have separate time
+  // scales. Only visible, undisturbed time counts towards approaching.
+  let tired=random(.012,.094),rate=random(.023,.032),drowsyAt=random(.46,.6);
+  let connection=0,interestRate=1/random(5.3,8.9),familiarity=0;
+  let footing=0,weight=0,lastVisitSide=0,restSide=0;
+  let yawnAfter=0,sleepAfter=0,stretchAfter=Infinity;
+  let settling=false,unanswered=0,rested=false;
+  function resetInterest(){
+    connection=0;
+    interestRate=1/(random(12,23)*(1+.37*unanswered));
+  }
+  function interrupted(){
+    // Preserve sleepiness through a brief pat. Actual play wakes the dog.
+    if(action?.kind==='visit'&&!action.fade&&clock-action.at>.8){
+      familiarity=1;unanswered=0;
+    }
+    if(action?.kind==='nap')sleepAfter=clock+random(7,12);
+    if(action?.kind==='yawn'&&sighAt>clock)sighAt=-20;
+    if(tired<.6)settling=false;
+    stretchAfter=Infinity;
+    resetInterest();
+  }
+  function mood(p,dt,free){
+    const sleeping=action?.kind==='nap'&&!action.fade&&clock>action.at+action.rise*.72;
+    const soothing=s.active&&p.still>.58;
+    // A long, quiet touch can put her to sleep, while a series of
+    // strokes or catching the paw buys a longer spell of alertness.
+    if(sleeping||p.drowsy>.6)tired-=dt*.044;
+    else if(free)tired+=dt*rate*(1+.27*p.trust);
+    else if(soothing)tired+=dt*.016;
+    else tired-=dt*(.079+.16*p.rush+.062*p.smile);
+    tired=clamp(tired,0,1.04);
+    if(tired<.23)settling=false;
+    familiarity*=Math.exp(-dt/77);
+    if(free&&!sleeping&&p.fold<.12&&action?.kind!=='visit'){
+      connection+=dt*interestRate*(1+.34*familiarity)*(1-.63*tired);
+    }
+    // The load stays over the new supporting shoulder after a shift.
+    const target=free&&!sleeping?footing:0;
+    weight+=(target-weight)*(1-Math.exp(-dt/(free?.55:.23)));
+  }
   let favorite=-1, nextNudge=0, inviteAt=-20;
 
   let tapCount=0, lastTap=-10, tapEar=0, earTipAt=-8, curiosity=0;
@@ -2954,9 +3035,52 @@ Momo.behavior=(()=>{
   function choose(kind,dir=0){
     const [rise,hold,fall]=profiles[kind];
     side=dir || (Math.random()<.55?-1:1);
-    action={kind,at:clock,rise,hold:hold*random(.83,1.34),fall,fade:0};
+    const speed=random(.89,1.17);
+    action={kind,at:clock,rise:rise*speed,hold:hold*random(.8,1.36),fall:fall*speed,fade:0};
+    const a=action;
+    if(kind==='shift')footing=side*random(.49,.91);
+    if(kind==='watch'){
+      a.height=random(-.65,.52);
+      a.tilt=random(3.3,8.2);
+      a.flit=random(.14,.38);
+      a.turn=random(.64,1);
+      if(clock-sniffAt>7&&Math.random()<.36)smell(.59,.25);
+    }
+    if(kind==='visit'){
+      lastVisitSide=side;
+      a.hold=random(1.57,3.21);
+      a.nose=Math.random()<.38;
+      a.strength=random(.84,1)+familiarity*.06;
+      a.nudge=Math.random()<.45+.25*familiarity;
+      if(clock-sniffAt>3.2)smell(a.rise*.68,.63);
+      if(clock-wagAt>4)wagAt=clock+random(.38,.72);
+      // Give someone who wants to watch plenty of room after this.
+      unanswered=Math.min(2,unanswered+1);
+      resetInterest();
+      footing=0;
+    }
+    if(kind==='yawn'){
+      a.strength=random(.91,1);
+      a.curl=random(.58,1);
+      a.hold=random(.38,.87);
+      yawnAfter=clock+random(42,81);
+      sleepAfter=Math.max(sleepAfter,clock+random(5.2,8.8));
+      sighAt=clock+a.rise+a.hold*.69;
+      settling=true;
+    }
+    if(kind==='nap'){
+      restSide=side;
+      a.hold=random(10,22)+tired*4;
+      a.nest=random(.67,1);
+      a.settleFor=random(1.7,4.2);
+      a.restEyes=random(.69,.96);
+      a.peekAt=Math.random()<.73?a.rise+a.hold*random(.3,.7):Infinity;
+      a.peekFor=random(.7,2.4);
+      a.alert=random(.63,.95);
+      footing=0;sighAt=clock+a.rise*.73;
+      resetInterest();settling=false;
+    }
     prev=kind;
-    if(kind==='nap'){sighAt=clock+1; napAfter=clock+random(24,37);}
     if(kind==='peek')peekDue=clock+random(7,12);
     if(kind==='lick')nextLick=clock+random(28,51);
     if(kind==='settle'&&clock-sighAt>8)sighAt=clock+.35;
@@ -2972,21 +3096,98 @@ Momo.behavior=(()=>{
       else if(prev!=='lean'&&r<.49)choose('lean',s.zone==='left'?-1:s.zone==='right'?1:favorite);
       else if(r<.78)choose('settle');
       else choose('ear');
-    }else if(clock>napAfter)choose('nap');
-    else if(clock>nextLick)choose('lick');
-    else if(prev!=='listen'&&r<.46)choose('listen');
-    else if(prev!=='shift'&&r<.74)choose('shift');
-    else if(r<.91)choose('ear');
-    else beat=clock+random(2.8,5.8);
+      return;
+    }
+    // Favour a familiar cheek but change sides as interest drifts. A
+    // missed invitation needs no response, reward, sound or reminder.
+    const flank=familiarity>.18&&r<.72?favorite:lastVisitSide&&r<.65?-lastVisitSide:0;
+    const firstMeeting=!lastVisitSide&&!lastVisit;
+    if(clock>=stretchAfter){
+      stretchAfter=Infinity;choose('stretch',-restSide);
+    }else if(tired>.91&&clock>=sleepAfter)choose('nap',footing?Math.sign(footing):flank);
+    else if(firstMeeting&&connection>=.99&&tired<.74)choose('visit',flank);
+    else if(firstMeeting&&connection>.76&&tired<.64)beat=clock+.92;
+    else if(tired>drowsyAt&&!settling&&clock>=yawnAfter)choose('yawn');
+    else if(connection>.99&&tired<.67&&!settling)choose('visit',flank);
+    else if(tired>.7&&prev!=='droop'&&r<.64)choose('droop',restSide);
+    else if(clock>nextLick&&prev!=='yawn')choose('lick');
+    else if(prev!=='watch'&&r<.45)choose('watch',Math.random()<.53?-side:0);
+    else if(prev!=='shift'&&r<.74)choose('shift',footing?-Math.sign(footing):0);
+    else if(prev!=='listen'&&r<.89)choose('listen');
+    else if(r<.97)choose('ear');
+    else beat=clock+random(2.1,4.2);
+  }
+  // Independent landmarks along each action allow the eyes, ears and
+  // feet to arrive in a different order from the chest and nose.
+  function voluntary(h,a,amp){
+    const t=clock-a.at,dir=side,up=t/a.rise,down=t-a.rise-a.hold;
+    const gate=a.fade?1-smooth((clock-a.fade)/.34):1;
+    const w=(start,span)=>smooth((t-start)/span);
+    const fade=(delay,span)=>1-smooth((down-delay)/span);
+    if(a.kind==='watch'){
+      const look=w(0,.17)*fade(-a.flit,.32)*gate;
+      h.browse=dir*look*(.84-.44*smooth((t-.46)/.55));
+      h.eyesY=a.height*look;
+      h.tip=dir*pulse(t-.06,.12,.14,.59)*gate;
+      h.listen=dir*a.turn*w(.18,a.rise)*fade(.03,a.fall*.77)*gate;
+      h.cock=dir*a.tilt*w(.39,.52)*fade(-.21,a.fall)*gate;
+      h.focus=look;
+    }else if(a.kind==='visit'){
+      const step=w(.24,.65)*fade(.24,a.fall*.78)*gate;
+      const nose=w(.44,a.rise-.36)*fade(0,a.fall)*gate;
+      const second=a.nudge?pulse(t-a.rise-.37,.51,.12,.74)*gate:0;
+      h.visit=nose*a.strength;
+      h.insist=second;
+      h.flank=dir;
+      h.step=dir*step;
+      h.browse=dir*pulse(t,.14,.27,.41)*.43*gate;
+      h.eyesY=.41*pulse(t,.22,.15,.42)*gate-.17*nose;
+      h.tip=dir*pulse(t-.11,.1,.03,.45)*gate;
+      h.cock=dir*(a.nose?3.7:7.3)*w(.56,.83)*fade(-.14,a.fall)*gate;
+      h.lean=dir*(a.nose?.44:1)*nose;
+      h.focus=nose;
+      h.soft=second*.37;
+    }else if(a.kind==='yawn'){
+      // Draw breath through the nose, hinge the jaw, curl and draw in
+      // the tongue, then let the chin drop with the end of the sigh.
+      h.inhale=smooth(up/.79)*fade(-.38,1.14)*gate;
+      h.yawn=smooth((up-.23)/.77)*fade(.02,a.fall*.7)*gate*a.strength;
+      h.curl=a.curl*pulse(t-a.rise*.77,.48,a.hold,.58)*gate;
+      h.soft=Math.min(1,1.25*smooth((up-.1)/.87))*fade(.11,a.fall*.94)*gate;
+      h.cock=dir*(3*amp-1.9*h.inhale);
+      h.droop=.39*pulse(down-.14,.64,.06,.74)*gate;
+    }else if(a.kind==='droop'){
+      h.soft=.79*amp;h.cock=dir*3.6*amp;h.eyesY=.32*amp;
+    }else if(a.kind==='nap'){
+      const check=pulse(t-a.peekAt,.54,a.peekFor,1.19);
+      const rising=1-fade(-.77,1.14);
+      const peek=check*a.alert;
+      // Stay awake for a little while after settling. A sleepy glance
+      // can briefly reopen the eyes without lifting the whole body.
+      const lookBack=a.restEyes*(1-smooth((t-a.rise-a.settleFor)/1.24));
+      h.alert=gate*Math.max(lookBack,peek,rising);
+      h.soft=.22*pulse(t-.34,.65,.11,.69)*gate;
+      h.tip=dir*pulse(t-a.peekAt+.22,.11,.15,.54)*gate;
+      h.eyesY=-.23*h.alert;
+      h.browse=-dir*(peek*.37+.29*lookBack)*gate;
+      h.bed=dir*a.nest*amp;
+    }else if(a.kind==='stretch'){
+      h.step=dir*amp;
+      h.soft=.68*amp;
+      h.cock=dir*3.75*amp;
+    }
   }
   function region(){
     if(s.ear){earAt=clock;favorite=s.ear;}
-    if(s.nose && clock-sniffAt>1.8)smell(random(.03,.12),clock-sniffAt>5?.8:.31);
+    if(s.nose){
+      if(clock-sniffAt>1.8)smell(random(.03,.12),clock-sniffAt>5?.8:.31);
+      nextLick=Math.max(nextLick,clock+random(15,28));
+    }
     if(s.zone==='left'||s.zone==='right') favorite=s.zone==='left'?-1:1;
   }
   function begin(){
     continuing=clock-lift<2.25;
-    contact=clock;lastVisit=clock;napAfter=clock+random(39,56);
+    contact=clock;lastVisit=clock;interrupted();
     if(clock-lastTap>2.45)tapCount=0;
     // A repeated feather-light pat can pass without breaking a comfortable pose.
     if(!continuing||action?.kind==='nap'||action?.kind==='lick')cancel();
@@ -3005,7 +3206,12 @@ Momo.behavior=(()=>{
     lift=gentle?clock:-20;
     const long=clock-contact>1.45;
     beat=clock+random(3,6.1);
-    napAfter=clock+random(30,49);
+    if(gentle){
+      unanswered=0;
+      familiarity=Math.min(1,familiarity+.28+(long?.48:0));
+      interestRate=1/random(8,17);
+      if(p.drowsy>.41){rested=true;settling=false;}
+    }
     if(!gentle)return;
     if(long && p.rush<.15 && p.calm>.24 && clock>nextNudge && !s.zone.startsWith('paw') && p.cup<.15 && p.drowsy<.12){
       inviteAt=clock+.39;nextNudge=clock+random(8,15);
@@ -3023,9 +3229,12 @@ Momo.behavior=(()=>{
   }
   function suspend(){
     tapCount=0;lastTap=tongueAt=earTipAt=glanceAt= -20;
-    action=null;beat=clock+random(2.8,5.4);wasNear=false;
+    // A paused or hidden tab cannot finish a yawn, drop the torso
+    // or wake the puppy. Resume from the same visible posture.
+    if(s.active||action?.fade)action=null;
+    beat=clock+random(2.8,5.4);wasNear=false;
     sniffAt=sighAt=wagAt=lift=attention=earAt=inviteAt=-20;
-    peekDue=Infinity;napAfter=clock+random(25,50);
+    peekDue=Infinity;
   }
   function tick(dt,p,near){
     clock+=dt;
@@ -3035,10 +3244,18 @@ Momo.behavior=(()=>{
         attention=clock;
         if(first && clock-sniffAt>6.5)smell(.48,.67);
       }
-      cancel();beat=clock+random(3.5,5);
+      interrupted();cancel();beat=clock+random(3.5,5);
     }
     wasNear=near;
-    if(near||s.active){lastVisit=clock;napAfter=Math.max(napAfter,clock+33);}
+    const occupied=s.active||near||Momo.highFive?.engaged||Momo.festival?.busy||p.drowsy>.17;
+    if(occupied){
+      lastVisit=clock;
+      if(!s.active&&action&&action.kind!=='nap')cancel();
+      if(rested)sleepAfter=clock+13;
+    }
+    const free=!occupied&&p.touch<.045&&Math.abs(p.invite)<.04&&p.offerL+p.offerR<.05;
+    if(free&&rested&&p.fold<.13){rested=false;resetInterest();}
+    mood(p,dt,free);
     if(p.drowsy>.38)peekDue=Math.max(peekDue,clock+4);
     // Tongue, lips and eyelids have different causes. A small exhale can
     // loosen the lips without a tongue. Only sustained comfort invites one.
@@ -3046,14 +3263,14 @@ Momo.behavior=(()=>{
        p.chin>.78 && p.caution<.1 && clock-contact>1.4){
       tongueAt=clock; tongueDue=clock+random(11,19);
     }
-    if(clock>nextInterest){
+    if(clock>nextInterest&&free){
       nextInterest=clock+random(4.3,9.6);
       if(!s.active && !near && !action&&p.fold<.23){
         glanceAt=clock;glanceX=(Math.random()<.5?-1:1)*random(.36,.84);
         if(clock>6&&Math.random()<.51){tapEar=Math.sign(glanceX);earTipAt=clock+.16;}
       }
     }
-    const awake=.16*p.ask+.103*p.calm+.19*p.tickle+.08*p.hello;
+    const awake=.16*p.ask+.103*p.calm+.19*p.tickle+.08*p.hello+.084*p.visit;
     const soothed=.18*p.still+.11*p.cup+.08*p.trust;
     pace+=(1+awake-soothed-pace)*(1-Math.exp(-dt/.83));
     phase+=dt*pace/(period+p.fold*.79);
@@ -3064,12 +3281,21 @@ Momo.behavior=(()=>{
     tidal+=(depth*(1+.079*p.still-.16*p.tickle)-tidal)*(1-Math.exp(-dt/.64));
     if(action && (clock>action.at+action.rise+action.hold+action.fall ||
        (action.fade&&clock-action.fade>.34))){
-      action=null;beat=Math.max(beat,clock+(s.active?random(1.4,3.6):random(2.5,5.4)));
+      if(action.kind==='nap'&&!action.fade){
+        // Rest can lead to stretching, listening, or just sitting quietly.
+        rate=random(.012,.023);drowsyAt=random(.46,.78);
+        if(Math.random()<.57)stretchAfter=clock+random(.8,2.4);
+        nextLick=clock+random(5,27);
+      }
+      action=null;beat=Math.max(beat,clock+(s.active?random(1.4,3.6):random(1.75,4.58)));
     }
     // Breathe out on the way into a voluntary rub, at most once per rest.
     if(p.scritch>.43&&s.active&&clock-sighAt>9&&clock-sniffAt>1.6)sighAt=clock;
-    if(!action && !near && (p.fold<.25||s.active) && (clock>=beat || (s.active&&clock>peekDue&&clock-contact>.65)))plan(p);
-    if(clock>=nextBlink && action?.kind!=='peek'){
+    const interested=connection>=1&&tired<.67&&!settling;
+    const ready=free&&p.fold<.17&&Momo.mouth.lap.age>1.07&&
+      (clock>=beat||interested||tired>=1&&clock>=sleepAfter||clock>=stretchAfter);
+    if(!action&&(ready||s.active&&(clock>=beat||clock>peekDue&&clock-contact>.65)))plan(p);
+    if(clock>=nextBlink&&action?.kind!=='peek'&&p.yawn<.34&&(p.fold<.6||p.stir>.67)){
       blinkAt=clock;blinkRate=random(.82,1.19)*(p.rest>.44?1.7:1);
       nextBlink=clock+random(3.4,7.2);
     }
@@ -3081,6 +3307,8 @@ Momo.behavior=(()=>{
       habit,tongue,browse,tip:tapEar*pulse(clock-earTipAt,.091,.027,.36),
       curious:curiosity*(1-habit),
       nap:0,ear:0,earSide:side,lick:0,continuing,
+      visit:0,step:0,insist:0,flank:0,eyesY:0,focus:0,cock:0,weight,
+      yawn:0,curl:0,inhale:0,soft:0,droop:0,stretch:0,alert:0,bed:0,
       sniff:pulse(dtSniff/sniffWidth,.092,.015,.135)+sniffEcho*pulse(dtSniff-sniffGap,.075,.012,.142),
       sniffScale:dtSniff>=sniffGap?sniffEcho:1,
       sigh:pulse(clock-sighAt,.29,.2,.98),breathPhase:phase,
@@ -3095,8 +3323,12 @@ Momo.behavior=(()=>{
       const a=action;
       const amp=pulse(clock-a.at,a.rise,a.hold,a.fall)*(a.fade?1-smooth((clock-a.fade)/.34):1);
       out[a.kind]=amp*(['lean','listen','shift'].includes(a.kind)?side:1);
+      voluntary(out,a,amp);
     }
-    if(s.reduced){out.wag=out.lick=out.flick=out.listen=out.ear=out.shift=out.tip=out.browse=0;}
+    if(s.reduced){
+      out.visit*=.48;
+      out.insist=out.cock=out.wag=out.lick=out.flick=out.listen=out.ear=out.shift=out.tip=out.browse=0;
+    }
     return out;
   }
   return {begin,region,release,suspend,tick};
@@ -3619,22 +3851,31 @@ Momo.company=(()=>{
   let nearAt=-1,side=0,approach=-1,earTime=-9,earSide=1,alertEnd=-1,alertX=0;
   let lastOffer=0,offerAt=-10,lookSide=0;
   let preferred=0,preferUntil=-1,settleSide=Math.random()<.5?-1:1;
-  let dreamAt=Infinity,dreamEar=0;
+  let dreamAt=Infinity,dreamEar=0,restHand=false;
+  let meetAt=-8,leanIn=0;
   const time=()=>Momo.habit.time;
   Momo.on((type,reason)=>{
     if(type==='begin'||type==='region'){
       restEnd=alertEnd=-1;
       if(type==='begin'){
+        restHand=Momo.pose.fold>.62&&s.zone==='head';
+        const cheek=s.zone==='left'?-1:s.zone==='right'?1:0;
+        const advance=Momo.pose.advance;
+        leanIn=cheek*advance>.39?clamp(advance,-1,1):0;
+        meetAt=time();
         first=Math.sign(s.worldX-450)||-1;
         settleSide=Math.abs(s.worldX-450)>39?first:
           preferred&&time()<preferUntil?preferred:Math.random()<.5?-1:1;
       }
+      if(type==='region')leanIn=0;
       earTime=time();earSide=s.worldX<450?-1:1;
     }else if(type==='end'){
       // The weight can remain on the blanket after a sleeping hand lifts.
-      restEnd=reason==='release'&&Momo.pose.drowsy>.49?time()+6+Math.random()*6:-1;
+      restEnd=reason==='release'?
+        (Momo.pose.drowsy>.49?time()+6+Math.random()*6:restHand?time()+1.8+Math.random()*2.4:-1):-1;
+      restHand=false;leanIn=0;
     }else if(type==='pause'||type==='visibility'){
-      alertEnd=restEnd=-1;approach=nearAt=cupAt=-1;
+      alertEnd=-1;approach=nearAt=cupAt=-1;restHand=false;leanIn=0;
     }
   });
   function listen(x){
@@ -3656,20 +3897,37 @@ Momo.company=(()=>{
       curious=.77+Math.random()*.23;
     }
     if(near&&restEnd>t&&Math.abs(dx)>115&&Math.abs(dy)<170)restEnd=Math.min(restEnd,t+.64);
-    const sleepy=Math.max(h.nap,p.drowsy,!s.active&&restEnd>t?1:0);
+    // The forefeet find their place before the head comes down.
+    // On waking, eyes open above the wrists while the ribs are still low.
+    if(restHand&&(!s.active||s.zone!=='head'||s.second||Math.hypot(s.gestureX,s.gestureY)>29)){
+      restHand=false;
+    }
+    const sleepy=Math.max(h.nap,p.drowsy,restHand||!s.active&&restEnd>t?1:0);
+    ease('belly',smooth((sleepy-.02)/.62)*motion,sleepy>p.belly?.58:.97);
+    ease('stir',Math.max(h.alert,restHand?.39*(1-p.still):s.active&&p.fold>.32?.84:0),s.active?.12:.24);
+    if(leanIn&&(s.second||p.rush>.19||Math.hypot(s.gestureX,s.gestureY)>35))leanIn=0;
+    const reply=leanIn*(1-smooth((t-meetAt-.54)/1.08));
+    const closeness=Math.max(h.visit,Math.abs(reply)*.78);
+    ease('visit',closeness,closeness>p.visit?.1:.24);
+    const approachSide=h.flank*(h.visit+.26*h.insist);
+    ease('advance',Math.abs(approachSide)>.43*Math.abs(reply)?approachSide:.43*reply,.18);
+    ease('step',h.step*motion,.126);
+    ease('stepArc',Math.sin(Math.abs(h.step)*Math.PI)*motion,.063);
+    ease('yawn',h.yawn*(s.reduced?.34:1),.084);
+    ease('yawnCurl',h.curl*p.yawn,.096);
     // Remember the cheek that supported the head, including a handover.
     const cheek=p.right-p.left;
     if(s.active&&Math.abs(cheek)>.64&&p.cup<.15&&p.caution<.12&&(p.still>.44||p.calm>.33)){
       preferred=settleSide=Math.sign(cheek);preferUntil=t+25;
     }
-    if(sleepy<.08&&p.fold<.04)restSide=settleSide;
+    if(sleepy<.08&&p.fold<.04)restSide=h.bed?Math.sign(h.bed):settleSide;
     if(p.fold<.74)dreamAt=Infinity;
     else if(dreamAt===Infinity||t>dreamAt+1){
       dreamAt=t+1.5+Math.random()*5;
       dreamEar=Math.random()<.76?-restSide:restSide;
     }
     ease('fold',smooth((sleepy-.11)/.81)*motion,sleepy>p.fold?1.03:s.active?.62:1.22);
-    ease('nestSide',restSide*p.fold,.54);
+    ease('nestSide',restSide*p.fold*(1-.26*p.stir-.35*(h.nap-Math.abs(h.bed))),.54);
     const reach=palm*curious*bell(t-nearAt-approach,.72,.85,1.29);
     if(s.second&&cupAt<0)cupAt=t;
     if(!s.second)cupAt=-1;
@@ -3682,11 +3940,11 @@ Momo.company=(()=>{
     const nearSide=s.active&&p.cup<.15&&p.still>.6?(p.right-p.left):0;
     // A quiet palm receives a slower second nudge under the cheek.
     const rub=nearSide*.41*(1-p.scritch)*bell((performance.now()-s.startedAt)/1000-1.16,.69,.32,1.35);
-    const lean=clamp(reach+cradle*.64+contact+rub,-1,1)*quiet;
+    const lean=clamp(reach+cradle*.64+contact+rub+.38*reply,-1,1)*quiet;
     ease('peer',lean*motion,lean?.17:.41);
     ease('palmRoll',clamp(cradle*.53+p.cradleRoll*1.18,-1,1)*motion,.145);
     ease('pawLook',lookSide*bell(t-offerAt,.16,.27,.46)*quiet,.093);
-    const twitch=dreamEar*bell(t-dreamAt,.09,.035,.36)*p.fold;
+    const twitch=dreamEar*bell(t-dreamAt,.09,.035,.36)*p.fold*(1-p.stir);
     ease('listen',(earSide*bell(t-earTime,.07,.095,.45)*quiet+twitch*.9)*motion,.05);
     ease('skyLook',alertX*bell(t-alertEnd+1.92,.26,.75,.83)*quiet*(s.active?0:1),.1);
   }
@@ -4007,7 +4265,7 @@ Momo.highFive=(()=>{
   'use strict';
   const {state:s,clamp,behavior} = Momo;
   const hit=document.getElementById('hitLayer'),ring=document.getElementById('keyboardRing');
-  const p=Momo.pose={accept:0,nest:0,restGrip:0,counter:0,flex:0,recoil:0,air:0,rib:0,scapula:0,throat:0,baseL:0,baseR:0,tipL:0,tipR:0,
+  const p=Momo.pose={visit:0,advance:0,step:0,stepArc:0,yawn:0,yawnCurl:0,stir:0,belly:0,accept:0,nest:0,restGrip:0,counter:0,flex:0,recoil:0,air:0,rib:0,scapula:0,throat:0,baseL:0,baseR:0,tipL:0,tipR:0,
     jawPart:0,tongueOut:0,fingers:[{x:334,y:424},{x:566,y:424}],touch:0,head:0,chin:0,left:0,right:0,nuzzle:0,rubEar:0,earSide:0,
     x:0,y:0,tilt:0,sx:1,sy:1,turn:0,pitch:0,lidLeft:0,lidRight:0,earLeft:0,earRight:0,
     calm:0,scratch:0,rush:0,rest:0,watch:0,followX:0,followY:0,gazeX:0,gazeY:0,
@@ -4109,9 +4367,9 @@ Momo.highFive=(()=>{
     const meet=1-.25*amount((wait-.6)/.53)*(1-amount((wait-1.07)/.4));
     const focus=s.active?.39+.46*h.check-.36*h.peek+.21*p.caution-.24*p.still:
       .47*(1-h.habit);
-    const scan=h.browse*(1-p.watch)*(1-p.doze);
-    const x=(finger?lastLookX*focus*cradle:h.listen*.91)+scan-p.retreat*.52+feet*.23-p.invite*.36;
-    const y=finger?lastLookY*focus+.29*Math.abs(feet)+p.chest*.23-h.peek*.24:.09*Math.abs(h.listen);
+    const scan=h.browse*(1-p.watch)*(1-p.doze*(1-p.stir));
+    const x=(finger?lastLookX*focus*cradle:h.listen*(.91-.67*h.focus)-.23*p.advance)+scan-p.retreat*.52+feet*.23-p.invite*.36;
+    const y=finger?lastLookY*focus+.29*Math.abs(feet)+p.chest*.23-h.peek*.24:.09*Math.abs(h.listen)+h.eyesY*motion;
     const eyeContact=p.ask*(1-p.lowerEyes);
     // For a slow approach the eyes lead the nose. Keep tracking after
     // a short tap without the repeated centre/finger/centre snap.
@@ -4143,7 +4401,8 @@ Momo.highFive=(()=>{
     const push=amount((p.padPress-lastPress)*3.8);
     const landing=lastLevel>.105&&level<=.105?amount((lastLevel-level)/dt*.96):0;
     const carry=(1-p.clasp)*amount(1.22*Math.max(p.high,p.ask));
-    const load=-p.fiveSide*(.84*carry+.19*p.padPress)+.65*(p.offerL-p.offerR);
+    const walk=motion*(.31*h.weight+.34*p.advance-.52*h.step*p.stepArc);
+    const load=walk-p.fiveSide*(.84*carry+.19*p.padPress)+.65*(p.offerL-p.offerR);
     p.counter=sway(load*motion);
     p.flex=settle((.56*carry+.82*p.clasp+.61*p.padPress)*motion,(16*landing+2.9*push)*motion);
     p.recoil=carpus(.61*p.padPress*motion,6*push*motion);
@@ -4152,8 +4411,8 @@ Momo.highFive=(()=>{
     // Inflow opens the nostrils first. Rib volume peaks as flow subsides,
     // then the shoulders and loose throat fur settle in sequence.
     const flow=h.breathPhase<.39?Math.sin(Math.PI*h.breathPhase/.39):0;
-    ease('air',s.reduced?0:flow*(.93-.24*p.doze)+.18*h.breath+.19*h.sniff,.089);
-    ease('rib',s.reduced?0:h.breath*(1+.2*p.fold)+.115*h.sniff-.29*h.sigh-.094*p.chest,.114);
+    ease('air',s.reduced?0:flow*(.93-.24*p.doze)+.18*h.breath+.38*h.inhale+.19*h.sniff,.089);
+    ease('rib',s.reduced?0:h.breath*(1+.2*p.fold-.49*h.inhale)+.76*h.inhale+.115*h.sniff-.29*h.sigh-.094*p.chest,.114);
     ease('scapula',p.rib,.155);
     ease('throat',p.scapula,.182);
     for(let i=0;i<2;i++){
@@ -4161,7 +4420,7 @@ Momo.highFive=(()=>{
       const pressure=i?p.springR:p.springL;
       const pull=drag?unit((s.gestureY+.37*side*s.gestureX)/53):0;
       const turn=drag?unit((side*s.gestureX+.22*s.gestureY)/46):0;
-      const root=earRoots[i](motion*(pull+.24*p.head+.49*pressure-.12*p.scapula));
+      const root=earRoots[i](motion*(pull+.24*p.head+.49*pressure-.12*p.scapula+.35*p.yawn+.27*p.visit));
       const tip=earTips[i](motion*(turn+.56*root-.23*Math.max(0,p.listen*side)));
       p[i?'baseR':'baseL']=root;
       p[i?'tipR':'tipL']=tip;
@@ -4175,12 +4434,14 @@ Momo.highFive=(()=>{
     ease('turnWatch',p.watch*unit((s.gazeX-450)/178),.153);
     const glance=unit((h.listen+p.turnWatch+h.browse*.29*(1-p.touch)+p.skyLook*.79)*(1-p.fold));
     ease('lean',h.lean*4*(1-p.drowsy)+h.invite*h.favorite*6+(h.continuing?direction*3:0),.31);
-    const tilt=cheek*(5.6+1.55*relax)+p.head*(side*1.3*(1-p.caution)+p.followX*2.1)+p.chin*p.followX*1.4+
-      p.earSide*5.7+glance*3.4+p.retreat*3+p.lean*.51+h.shift*2.6+h.hello*2.2+invited*3.4+feet*3.6+strokes*2.8+.8*p.twist+p.palmRoll*5.4+p.peer*4+p.nestSide*9+carried*(3.8+p.grip*2.7)+p.palmX*.05+p.rubSide*4.3;
-    const tx=cheek*(13+3*p.rest)+p.followX*(p.head*6+p.chin*3+3*Math.abs(cheek))+
+    const tilt=h.cock+cheek*(5.6+1.55*relax)+p.head*(side*1.3*(1-p.caution)+p.followX*2.1)+p.chin*p.followX*1.4+
+      p.earSide*5.7+glance*3.4+p.retreat*3+p.lean*.51+h.shift*2.6+h.hello*2.2+invited*3.4+feet*3.6+strokes*2.8+.8*p.twist+p.palmRoll*5.4+p.peer*4+p.nestSide*6.5+carried*(3.8+p.grip*2.7)+p.palmX*.05+p.rubSide*4.3;
+    const tx=p.advance*21+h.weight*7+cheek*(13+3*p.rest)+p.followX*(p.head*6+p.chin*3+3*Math.abs(cheek))+
       p.earSide*10+side*p.head*3.3+glance*7+p.lean+h.shift*6+p.retreat*12+invited*10+feet*6+strokes*5+p.skinX*2.6+p.peer*19+p.nestSide*22+p.palmRoll*6+p.palmX*.19+p.rubSide*15;
-    const ty=-p.chin*(14+relax*4+p.scratch*2)+p.head*(7+2*p.rest)*(1-p.fold*.82)+p.followY*p.touch*3.8-
-      Math.abs(cheek)*2+2*p.rush-6*p.caution-3.6*h.hello+p.fold*(87+3*p.rib)+h.settle*4.2*(1-p.fold)+h.sigh*3-h.sniff*1.5+p.tuck*20*(1-p.fold)+Math.abs(feet)*6-
+    const settle=p.fold*(94+66*p.fold+.77*p.rib-18*p.stir);
+    const seek=8*p.visit-9*h.insist+20*h.droop+17*h.stretch;
+    const ty=seek-14*h.inhale-9*p.yawn-p.chin*(14+relax*4+p.scratch*2)+p.head*(7+2*p.rest)*(1-p.fold*.82)+p.followY*p.touch*3.8-
+      Math.abs(cheek)*2+2*p.rush-6*p.caution-3.6*h.hello+settle+h.settle*4.2*(1-p.fold)+h.sigh*3-h.sniff*1.5+p.tuck*20*(1-p.fold)+Math.abs(feet)*6-
       p.cup*5-p.cradleLift*12+p.drowsy*1.5-p.chest*7-p.circle*3.3-p.nuzzle*h.sniff*3.1-p.still*p.chin*4+p.skinY*1.8+Math.abs(p.pawLook)*5-Math.abs(p.peer)*5-Math.abs(p.skyLook)*6-9*Math.abs(carried)-p.palmY*.16+4*p.grip-p.scritch*(10+7*p.chin);
     const asking=p.ask*p.fiveSide, nest=Math.abs(p.snug), pulling=1-.61*Math.max(p.ask,nest);
     const roll=p.twist*3.5+p.tickle*1.35*Math.sin(h.time*15);
@@ -4192,23 +4453,24 @@ Momo.highFive=(()=>{
     ease('y',(ty*pulling+nod+sink+p.clasp*(p.holdY*.26-13)-p.ask*10+p.lowerEyes*12+4.8*p.flex-3.35*p.scapula+3.9*p.recoil)*motion,p.nod>.12?.08:.177);
     ease('tilt',clamp((tilt+roll)*pulling+asking*(-10+14*p.lowerEyes)+p.snug*(compact?9:13)-p.hello*5.6,compact?-13:-18,compact?13:18)*motion,.16);
     ease('pitch',(.045*p.rib-.019*p.air+.14*Momo.mouth.lap.lift+p.chin*(.7+.24*relax)-p.head*.29-p.fold*.59-.39*Math.abs(feet)+.48*Math.abs(carried)+p.scritch*(.14+.17*p.chin)+p.chest*.32+.25*p.cup+.32*p.cradleLift-.16*p.drowsy+.20*Math.abs(p.skyLook)-.24*Math.abs(p.pawLook)-.49*p.watch*p.gazeY+.19*p.caution
+      +.72*h.inhale+.29*p.yawn-.42*h.droop-.24*h.stretch+.17*p.visit+.32*h.insist+.3*p.stir
       +.42*p.ask-.78*p.lowerEyes+.35*p.smile-.52*p.nod+.16*p.tickle)*motion,.17);
     // A cheek pushes into the palm while the muzzle turns slightly away.
     // A fingertip can roll the chin or the crown. Pressure against
     // a cheek pushes the nose away, while an outward stroke lets it follow.
     const guide=p.followX*(.25*p.head+.32*p.chin+.115*Math.abs(cheek))+.13*p.skinX*Math.abs(cheek);
     ease('turn',clamp(glance*(.98-.53*Math.abs(p.peer))-cheek*.42+p.nest*.167-p.rubSide*.21+p.pawLook*.18+p.nestSide*.29-p.palmRoll*.27+
-      feet*.37-carried*.47-invited*.21+p.head*side*.31-p.earSide*.41+p.nuzzle*side*.4+p.retreat*.48+guide,-.89,.89)*pulling*motion+
+      feet*.37-.33*p.advance-carried*.47-invited*.21+p.head*side*.31-p.earSide*.41+p.nuzzle*side*.4+p.retreat*.48+guide,-.89,.89)*pulling*motion+
       (p.fiveSide*p.lowerEyes*.41-p.snug*.44)*motion,.18);
     const closer=(.029*Math.abs(p.nest)+p.nuzzle*.054+Math.abs(p.peer)*.042+p.rest*.021+p.cup*.029+.033*p.scritch+.018*Math.abs(invited)+h.hello*.017+h.sniff*.009-p.caution*.046)*pulling*motion+
-      (.045*p.ask+.064*p.clasp+.051*p.smile+(compact?.047:.065)*nest+.026*p.hello)*motion;
+      (.094*p.visit+.023*h.insist+.027*h.stretch+.045*p.ask+.064*p.clasp+.051*p.smile+(compact?.047:.065)*nest+.026*p.hello)*motion;
     ease('sx',1+closer,.17);ease('sy',1+closer-Math.abs(p.pitch)*.032,.17);
     ease('reach',motion*(h.shift+p.lean*.09+p.doze*.66+invited*.84),.3);
     ease('breath',s.reduced?0:h.breath*(1+.24*p.fold)-.22*h.sigh,.13);
     ease('bob',s.reduced?0:-p.breath*1.44+.67*p.throat+relax*p.followY,.079);
     // Preserve angular phase when the tail changes speed.
     tailPhase=(tailPhase+dt*(8.9+3.7*p.smile+.72*p.air))%(Math.PI*2);
-    const greeting=(p.grip*.56+p.scritch*.42+p.pleased*.36+p.ask*.48+p.smile*(1.06-.7*p.still))*Math.sin(tailPhase);
+    const greeting=(p.visit*(.25+.23*h.insist)+p.grip*.56+p.scritch*.42+p.pleased*.36+p.ask*.48+p.smile*(1.06-.7*p.still))*Math.sin(tailPhase);
     if(s.reduced)p.wag=0;else ease('wag',unit(h.wag+greeting)*(1-.82*p.rush),.038);
   }
   function expression(h,motion){
@@ -4227,14 +4489,14 @@ Momo.highFive=(()=>{
       const eye=Momo.mouth.lap.lift*.235+base+near*(.28+comfort*.54)+far*(.105+comfort*.45)+rubbed*.42+
         earCup*.35+p.chest*(.21+comfort*.61)+shared+shield*(.11-.071*p.skinY)+
         Math.max(side*p.invite,0)*.14+
-        p.fold*1.14+p.doze*.72+p.drowsy*.46-watchful-h.peek*(.61-.4*p.drowsy)-h.check*.22;
+        (p.fold*1.14+p.doze*.72)*(1-.96*p.stir)+p.drowsy*.46+h.soft+.06*p.visit-watchful-h.peek*(.61-.4*p.drowsy)-h.check*.22;
       const lid=side<0?'lidLeft':'lidRight';
       const close=amount((eye+Math.max(0,side*p.peer)*.22+p.cup*.075-side*p.listen*.046+p.grip*.28+p.scritch*.24+side*p.rubSide*.12+p.pleased*.17+p.tickle*.29)*(1-p.ask*.96)
         +p.smile*.86+Math.max(0,p.snug*side)*.43+p.nod*.28);
       const caress=p.accept*(.37+.34*near+.085*Math.max(0,side*p.nest));
       const target=Math.max(protecting,close+(1-close)*caress);
       ease(lid,target,target>p[lid]?(protecting===1?.033:p.accept>.1?.067:.107):(s.active?.206:.35)+side*p.nestSide*.06);
-      const ear=p.head*(7+p.calm*4)+near*11+far*1.3+earCup*11+p.circle*(near*4+far*2)+p.chin*5+p.rest*3+
+      const ear=10*h.inhale+3.4*p.visit-6*p.stir+p.head*(7+p.calm*4)+near*11+far*1.3+earCup*11+p.circle*(near*4+far*2)+p.chin*5+p.rest*3+
         rubbed*(18+7*h.flick)+p.doze*13+p.drowsy*6+h.settle*3+p.caution*(9+side*roughSide*4)+Math.max(0,side*h.tip)*14+
         (h.earSide===side?h.ear*14:0)-h.hello*4+h.listen*side*4-Math.max(0,side*p.listen)*6+Math.max(0,-side*p.listen)*4+p.fold*(9+side*p.nestSide*4)+side*p.palmRoll*6+p.scritch*6+side*p.rubSide*5;
       const rustle=4.3*Math.max(0,p.nest*side)+rubbed*p.tickle*8+near*p.circle*(6+5*p.twist*side)+p.head*p.pleased*6;
@@ -4272,7 +4534,8 @@ Momo.highFive=(()=>{
     if(s.paused||s.hidden){last=0;return;}
     // Return to full cadence on the first input or expression. Quiet breathing
     // can run at half cadence on a 60 Hz display.
-    if(last && !Momo.highFive.engaged && !s.active && (!s.hovering||now-s.lookedAt>3000) && p.touch<.01 && Momo.habit.kind==='quiet'
+    if(last && !Momo.highFive.engaged && !s.active && (!s.hovering||now-s.lookedAt>3000) && p.touch<.01 && (Momo.habit.kind==='quiet'||
+      (Momo.habit.kind==='nap'&&p.fold>.97&&p.stir<.03&&Math.abs(p.listen)<.06))
       && Momo.mouth.lap.age>1.1 && Momo.habit.blink===0 && p.offerL+p.offerR<.025 && Math.abs(p.skyLook)<.03 && now-last<30){
       raf=requestAnimationFrame(frame);return;
     }
@@ -4371,8 +4634,10 @@ Momo.highFive=(()=>{
     for(const [x,y,z] of [[337,628,'pawL'],[557,617,'pawR']]){
       // Keep the pad and the travelling toes available during a paw offer.
       const sign=z==='pawL'?1:-1,reach=sign>0?Momo.pose.offerL:Momo.pose.offerR;
-      const rest=Momo.pose.fold;
-      if(rest>.25&&((w.x-x-sign*23*rest)/55)**2+((w.y-y-15*rest)/43)**2<1)return z;
+      const rest=Momo.pose.belly;
+      const step=Math.max(0,-sign*Momo.pose.step);
+      if(step>.16&&((w.x-x)/57)**2+((w.y-y-23*step)/51)**2<1)return z;
+      if(rest>.25&&((w.x-x-sign*23*rest)/55)**2+((w.y-y-33*rest)/47)**2<1)return z;
       if(reach>.12&&((w.x-x-sign*20*reach)/55)**2+((w.y-y+30*reach)/49)**2<1)return z;
       if(((w.x-x)/68)**2+((w.y-y)/56)**2<1.06)return z;
     }
@@ -4390,7 +4655,11 @@ Momo.highFive=(()=>{
       if(dy < -17 && dy > -142 && Math.abs(dx-5) < 58+(dy+17)*.32)return dir<0?'earL':'earR';
     }
     const body=bodyAt(w);
-    if(body&&(Momo.highFive.pawAt(w,pose)||w.y>=566||body===s.zone&&s.active&&body.startsWith('paw')))return body;
+    // With the chin on the wrists the projected muzzle may lie over the
+    // chest. Give the visible face precedence, not the bone behind it.
+    const onMuzzle=pose.fold>.24&&p.y<527&&Math.abs(p.x-450)<139;
+    if(body&&(Momo.highFive.pawAt(w,pose)||w.y>=566&&!onMuzzle||
+        body===s.zone&&s.active&&body.startsWith('paw')))return body;
     const nose=new DOMPoint(p.x-g.noseX+450,p.y-g.noseY+415);
     const chin=new DOMPoint(p.x-(g.chinX-450)*.78,p.y+pose.pitch*10);
     for(const path of paths){
@@ -5001,6 +5270,7 @@ Momo.highFive=(()=>{
     if(reply)lastReply=t;
     if(deep)lastSigh=t;
     const level=sniff ? .222*scale : reply ? .314 : deep ? .236 : .156;
+    const yawn=deep?pose.yawn:0;
     const pan=clamp(pose.x*.0039+pose.turn*.09,-.24,.24);
     air=voice(makeAir(sniff,deep,reply),level*between(.93,1.04),pan,sniff?2060:1730);
     if(!sniff)air.cutoff.exponentialRampToValueAtTime(1090,t+(deep?.94:.63));
@@ -5008,8 +5278,8 @@ Momo.highFive=(()=>{
       air.src.playbackRate.setValueAtTime(.87,t);
       air.src.playbackRate.linearRampToValueAtTime(1.16,t+.17);
     }else{
-      air.src.playbackRate.setValueAtTime(1.045-.055*pose.doze,t);
-      air.src.playbackRate.exponentialRampToValueAtTime(.907-.072*pose.doze,t+.83);
+      air.src.playbackRate.setValueAtTime(1.045-.055*pose.doze-.138*yawn,t);
+      air.src.playbackRate.exponentialRampToValueAtTime(.907-.072*pose.doze-.135*yawn,t+.83);
     }
     air.src.start(t);
     nextBreath=ctx.currentTime+between(7,14)-pose.doze*3;
@@ -5196,7 +5466,7 @@ Momo.highFive=(()=>{
       lastSniff=t;
     }else if(habit.sigh>.12 && !sighing && t-lastSniff>.22 && t-lastSigh>(pose.clasp>.34?.86:1.17)){
       breathe(false,true,pose);
-    }else if(habit.breathPhase>=.39 && prevPhase<.39 && t>=nextBreath && !air && pose.rush<.18
+    }else if(habit.breathPhase>=.39 && prevPhase<.39 && t>=nextBreath && !air && pose.rush<.18&&habit.inhale<.05
       && !(pose.caution>.1 || pose.tongue>.15 || pose.lick>.2)){
       breathe(false,false,pose);
     }
