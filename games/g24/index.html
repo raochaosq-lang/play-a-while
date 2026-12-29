@@ -277,7 +277,7 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
   let toastTimer, saveTimer, immersive = false;
   let latestSweep = -99, storageAvailable = true, restored = false, dirty = false;
   let activeLeaves = 0, hashDirty = true, renderOrder = [], orderDirty = true;
-  const stats = { frames: 0, offerSniffs:0, pursuits:0, diversions:0, returns:0, sleepEars:0, explorations:0, invitations:0, pawTouches:0, leans:0, petSweeps:0, gifts:0, handfuls:0, throws:0, taps:0, circles:0, pauses:0, misses:0, pets:0, paws:0, pounces:0, steps:0, naps:0, shakes:0, maxSpeed: 0, glances: 0, approaches: 0, sniffs: 0, digs: 0, pickups: 0, dislodged: 0, interrupted: 0, soundBursts: 0, resets: 0, undos: 0 };
+  const stats = { frames: 0, requests:0, cozyNaps:0, offerSniffs:0, pursuits:0, diversions:0, returns:0, sleepEars:0, explorations:0, invitations:0, pawTouches:0, leans:0, petSweeps:0, gifts:0, handfuls:0, throws:0, taps:0, circles:0, pauses:0, misses:0, pets:0, paws:0, pounces:0, steps:0, naps:0, shakes:0, maxSpeed: 0, glances: 0, approaches: 0, sniffs: 0, digs: 0, pickups: 0, dislodged: 0, interrupted: 0, soundBursts: 0, resets: 0, undos: 0 };
   let dog;
 
   function path(g, d, fill, stroke, width = 1) {
@@ -1476,18 +1476,32 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
       chest.y+=7*d.impact;chest.x+=5.5*d.dir*d.impact;
     }
     const c=d.coat;
-    chest.x+=c.lean;chest.y+=c.dip+2.9*c.reach;
+    const a=d.bond,load=(reduced?.36:1)*a.shift;
+    chest.x+=c.lean+9*load+d.dir*6*low;
+    chest.y+=c.dip+2.9*c.reach+3.2*a.reach-3.6*a.tuck+2.9*a.nod-3*low;
+    hip.x+=load*1.9;hip.y+=2.6*a.reach+9.5*low;
     hip.x+=c.lean*.34;hip.y+=c.hip-5.4*c.follow;
     chest.x+=m.roll*2.15+d.dir*(m.load*2.8-2.25*d.coil);
     hip.x-=m.roll*1.24+d.dir*m.rear*2.1;
     return {hip,chest,ha,sa,sway};
   }
-  function pawRest(i,at=dog){
+  function pawRest(i,at=dog,low=at.lie){
     const d=at,side=i%2?1:-1,front=i<2;
     const angle=front?d.shoulderAngle:d.hindAngle;
-    const offset=front?42-13*d.sitting+13*d.bend+(44+side*d.snoozeSide*9)*d.lie:-50+16*d.sitting+6*d.bend;
-    const p=along(angle,offset+side*Math.sin(angle)*4,side*(front?21+3*d.lie:21));
-    return {x:d.x+p.x,y:d.y-8+p.y+(front?d.lie*5:0)};
+    const offset=front?42-13*d.sitting+13*d.bend:-50+16*d.sitting+6*d.bend;
+    const p=along(angle,offset+side*Math.sin(angle)*4,side*21);
+    if(front&&low>0){
+      // Splay the wrists as the head nestles between them. The farther paw
+      // reaches a little more up the path; the near pastern stays bent.
+      const near=side*Math.sign(-angle);
+      const lead=side*d.snoozeSide;
+      const reach=89-near*17+4*lead;
+      const q=along(angle,reach,side*32);
+      p.x=lerp(p.x,q.x,low);p.y=lerp(p.y,q.y+7,low);
+    }else if(!front&&low>0&&side*angle<0){
+      p.x-=side*24*low;p.y+=23*low;
+    }
+    return {x:d.x+p.x,y:d.y-8+p.y};
   }
   function muzzleLocal(p){
     const profile=Math.abs(p.yaw);
@@ -1504,7 +1518,9 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
   function headPose(){
     const d=dog,b=d.bend;
     const c=d.coat;
-    const pitch=clamp(.98*b+d.nod*(1-b)+d.lie*.09+.11*d.drowsy,0,1)-.32*c.neck;
+    const a=d.bond,gain=reduced?.44:1;
+    const pitch=clamp(.98*b+d.nod*(1-b)+d.lie*.074+.11*d.drowsy,0,1)-.32*c.neck+
+      gain*((a.site?.pitch||0)*a.reach+.11*a.tuck);
     const rear=ease((-Math.cos(d.headAngle)-.10)/.78);
     const yaw=clamp(Math.sin(d.headAngle)*(1-.19*b)+d.shakeWave*.38,-1,1);
     const angle=d.tilt*(1-b)+c.roll+.053*d.motion.comb+d.weight*.059+d.shakeWave*.28-d.petSide*(d.pet*.12+d.nuzzle*.13)*(1-.87*c.ear)+d.chin*d.snoozeSide*.094-d.dir*b*.055;
@@ -1520,6 +1536,22 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
     const launch=d.seek?.phase==='leap'?ease((clock-d.seek.start)/.172):1;
     if(!hidden)p.y-=26*(1-b)*(1-d.lie)*launch;
     if(d.seek?.phase==='leap')p.y-=21*d.hop;
+    if(a.site&&a.look+a.tuck+a.reach>.001){
+      // Solve the muzzle against a stationary finger. The shoulder already
+      // carried part of this load, so only the residual belongs to the neck.
+      const h=a.site,k=h.side;
+      p.angle+=gain*k*(.27*a.tuck+.08*a.press);
+      p.scale*=1+gain*(.056*a.reach+.036*a.tuck);
+      const tip=nosePose(p);
+      const dx=h.x-tip.x,dy=h.y-tip.y;
+      const cheek=h.cheek;
+      const nx=clamp(dx-k*cheek*21,-27,27),ny=clamp(dy+cheek*24,-23,34);
+      p.x+=gain*(nx*a.reach+k*(12+8*cheek)*a.tuck);
+      p.y+=gain*(ny*a.reach-2.95*a.press-(11+3*cheek)*a.tuck+4.4*a.ear);
+    }
+    p.y+=a.nod*3.5+21*d.chin-2.2*a.stir;
+    p.x-=d.dir*4*d.lie;
+    p.angle+=gain*(.066*d.chin*d.snoozeSide+.058*a.stir*d.earSide);
     p.x+=d.mind.reachX;p.y+=d.mind.reachY+5*d.mind.poise;
     // Solve the neck from the same nose transform used to paint it. Sweep
     // the near edge before reaching into the heap. No independent face tween.
@@ -1575,6 +1607,7 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
     // A footprint behind the chest cannot lift a flat leaf in front of it.
     // Only the front wall of the pile can reach the dipped muzzle.
     if(Math.abs(l.x-p.x)<52&&edge<p.y+14*p.sy)return false;
+    if(dog.lie>.4&&!l.z&&(edge<dog.y+5||Math.abs(l.x-p.x)<49&&edge<p.y+43))return false;
     if(dog.depth>-.30&&dog.bend>.62&&dog.target&&Math.abs(l.x-p.x)<53&&dist(l,dog.target)<58){
       const lip=dog.target.y-6-11*ease((dog.bend-.72)/.26);
       if(l.y>=lip&&edge<p.y+48&&(edge>p.y+9||l.stack>3||l.z>3))return true;
@@ -1807,7 +1840,7 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
       }
       return;
     }
-    if(clock-d.wakeAt<2.6||clock<m.nextWander||brush.down||d.state!=='idle'||clock<d.attention||
+    if(d.bond.action||clock-d.wakeAt<2.6||clock<m.nextWander||brush.down||d.state!=='idle'||clock<d.attention||
       clock-d.quietSince<5.8||d.restAt-clock<3.8||d.lie>.09||d.headLeaf!==null||
       d.napEnd>clock||d.mind.tired>.64)return;
     m.nextWander=clock+18+random()*11;
@@ -1835,7 +1868,7 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
 
   function newDog(){
     return {
-      mind:newMind(),motion:newMotion(),coat:newCoat(),heading:-.85,hindAngle:-.85,shoulderAngle:-.85,depth:.66,pivot:0,headAngle:-.11,
+      mind:newMind(),motion:newMotion(),coat:newCoat(),bond:newBond(),heading:-.85,hindAngle:-.85,shoulderAngle:-.85,depth:.66,pivot:0,headAngle:-.11,
       contact:0,impact:0,searchOffset:0,hand:null,rubStart:-99,tapTime:.71,
       drowsy:0,wakeAt:-99,chin:0,snoozeSide:1,sleepTwitch:0,
       rubArea:'face',rubTravel:0,nuzzle:0,nuzzleAt:-99,answered:false,relax:0,chinRub:0,backRub:0,
@@ -1881,7 +1914,7 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
     m.cycle=(m.cycle+dt*(.304+.16*heat-.087*d.sleep-.067*d.pet*d.mind.comfort-.038*c.chin-.017*c.back+.026*c.scratch*c.ear+.019*Math.sin(clock*.82)))%1;
     if(prev<.38&&m.cycle>=.38){
       m.puff=0;
-      if(d.pet>.7&&d.mind.comfort>.42&&clock-d.rubStart>2.3&&clock-(m.sighAt??-20)>7){
+      if(!d.bond.nap&&!d.bond.action&&d.pet>.7&&d.mind.comfort>.42&&clock-d.rubStart>2.3&&clock-(m.sighAt??-20)>7){
         m.sighAt=clock;
         audio.cue(c.chin>.55?'content':'sigh',d.x/W,.43+.12*c.chin);
       }
@@ -1909,7 +1942,14 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
       y+=.21*c.ear-.45*c.chin;
     }
     if(c.after>.005){x*=1-c.after*.85;y=lerp(y,.05,c.after*.9);}
-    if(run){
+    const a=d.bond;
+    if(a.look>.001){
+      const meet=ease((clock-a.asked-1.02)/.48);
+      x=lerp(x,a.site.heading*.64*(1-meet),a.look);
+      y=lerp(y,lerp(a.site.pitch*2.1-.17,-.43,meet),a.look);
+    }
+    if(run&&d.seek.rise){x=-d.seek.facing*.42;y=.51;}
+    else if(run){
       const sign=-d.seek.facing;
       x=sign*(.22+.62*(1-ease(age/.37)))+.16*d.dir;
       y=.31+.43*d.bend+.16*d.hop;
@@ -1932,7 +1972,7 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
     if(d.state==='seek'){d.gaze=x;d.gazeY=y;}
     m.eyeX=smooth(m.eyeX,m.fixX,delta>.5?21:32,dt);
     m.eyeY=smooth(m.eyeY,m.fixY,23,dt);
-    m.near=smooth(m.near,d.mind.offer||d.pet>.32?1:0,10,dt);
+    m.near=smooth(m.near,d.mind.offer||d.pet>.32||a.look>.22?1:0,10,dt);
     m.pupil=smooth(m.pupil,5.52+.43*d.alert+.28*m.near+.46*sniff-.39*d.tongue.touch-.32*d.sleep,4,dt);
     let front=0,rear=0,lean=0;
     for(let i=0;i<4;i++){
@@ -2051,9 +2091,9 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
   }
   function coatStep(d,dt,social){
     const c=d.coat;
-    const down=social&&brush.rubbing&&brush.down&&handAction?.kind==='pet'&&!handAction.outside;
+    const down=social&&(!d.bond.nap||d.rubStart>d.bond.nap.at||d.lie<.04)&&brush.rubbing&&brush.down&&handAction?.kind==='pet'&&!handAction.outside;
     const active=down&&c.zone!=='paw';
-    const gain=reduced?.32:1;
+    const gain=(reduced?.32:1)*(1-d.lie*.76)*(1-.9*d.bond.look);
     const hand=active?handAction:null,velocity=hand?Math.exp(-14*Math.max(0,clock-hand.last-.024)):0;
     const speed=hand?Math.hypot(hand.vx,hand.vy)*velocity:0;
     const age=clock-c.at;
@@ -2090,6 +2130,190 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
     }
   }
 
+  // A request belongs to one pause, not to the idle timer. Keep the last
+  // place touched in courtyard coordinates even after the finger has lifted.
+  function newBond(){
+    return {warm:0,restNeed:4.65+Math.random()*.67,answered:0,ready:false,last:-20,
+      next:-1,asked:-20,still:-20,site:null,action:null,hold:0,look:0,startLie:0,startChin:0,startSleep:0,
+      press:0,reach:0,tuck:0,close:0,shift:0,tail:0,ear:0,
+      nap:null,soft:0,rouse:0,drift:0,nod:0,stir:0,stirAt:-20};
+  }
+  function feelHand(d,p,first){
+    const a=d.bond;
+    if(first){
+      // Petting him again as he leans in is an answer. Let the head settle
+      // into this hand rather than immediately asking for another stroke.
+      if(a.action&&a.look>.28){
+        a.answered=1;a.warm+=.53;
+        d.mind.wagAt=clock;d.mind.burst=.59;
+      }
+      a.action=null;a.ready=false;a.hold=0;
+      a.still=clock;a.sx=p.x;a.sy=p.y;
+      if(!a.nap&&d.state==='idle'){d.daydreamEnd=clock;d.focus=null;d.attention=0;}
+    }else if(Math.hypot(p.x-a.sx,p.y-a.sy)>3.6){
+      if(clock-a.still>.29)a.hold=0;
+      a.still=clock;a.sx=p.x;a.sy=p.y;
+      if(a.action&&dist(p,a.site)>7){
+        if(a.look>.26){a.answered=1;a.warm+=.39;}
+        a.action=null;
+      }
+    }
+  }
+  function askForMore(d){
+    const a=d.bond,p=d.hand,c=d.coat;
+    const dx=p.x-d.x-d.dir*34,dy=p.y-d.y+124;
+    const side=c.side||Math.sign(dx)||d.facing;
+    // A high ear or the far hip is out of reach of a seated dog's nose.
+    // Offer the side of the crown there, without overextending the neck.
+    const high=ease((-dy-24)/38),far=ease((Math.abs(dx)-59)/38);
+    const recent=clock-a.asked<22;
+    const recentRub=recent&&a.site?.style==='snuggle';
+    const cheek=Math.max(high,far,recentRub&&a.answered>.19 ? .79 : 0);
+    // If a previous invitation went unanswered, a small sniff and a look
+    // back are enough. A familiar hand can receive a lingering cheek rub.
+    const style=!recentRub?'snuggle':a.answered>.19?'nestle':'glance';
+    a.site={x:p.x,y:p.y,side,heading:clamp(dx/81,-.87,.87),
+      pitch:clamp(dy/100,-.35,.36),cheek,style};
+    a.action={at:clock,speed:.91+Math.random()*.17-.05*c.slow,
+      linger:style==='glance'?.11:style==='nestle'?.68:.22+Math.random()*.33,
+      nose:false,touched:false};
+    d.answered=true;a.asked=clock;a.ready=false;
+    a.next=clock+4.3+2.7*Math.random()+a.answered*2;
+    d.daydreamEnd=clock;d.mind.nextWander=Math.max(d.mind.nextWander,clock+4.7);
+    d.mind.inviteAt=d.lickAt=-30;
+    stats.requests++;
+  }
+  function companyStep(d,dt,pet){
+    const a=d.bond,c=d.coat,m=d.mind;
+    const pressing=pet&&d.rubArea!=='paw'&&!handAction.outside;
+    const still=clock-a.still,free=d.state==='idle'&&!m.ground&&!m.trail&&
+      !m.offer&&d.bend<.16&&d.shake<.13&&clock>d.attention;
+    a.answered*=Math.exp(-dt*.15);
+    if(pressing&&free&&!a.nap&&d.lie<.1&&clock-d.wakeAt>1.04){
+      a.hold+=dt;
+      const rest=clamp(.41+.53*c.slow+.23*c.chin+.18*c.back+.15*c.scratch,0,1.18);
+      a.warm=Math.min(8,a.warm+dt*rest*(still>1?.65:1));
+      if((a.hold>.32||d.rubTravel>16&&a.hold>.21)&&a.still>a.asked&&clock>=a.next-.37)a.ready=true;
+      a.last=clock;
+    }else a.warm=Math.max(0,a.warm-dt*(free&&clock-a.last<3?.079:.48));
+    const quiet=free&&!a.nap&&d.lie<.1&&clock-d.wakeAt>2&&
+      (!brush.down||pressing)&&m.invite<.06;
+    const sleepy=quiet&&d.headLeaf===null&&a.warm>a.restNeed-.69*a.answered&&m.comfort>.46;
+    if(sleepy&&!a.action&&clock-a.asked>1.44&&
+        (pressing?still>1.25:clock-a.last>.46)){
+      startRest(d,true);
+    }else if(a.ready&&quiet&&!sleepy&&clock>a.next&&!a.action&&d.hand&&
+        (pressing?still>(d.rubTravel>8?.39:.91):clock-a.last>.175)){
+      askForMore(d);
+    }
+    if(!quiet||clock-a.last>1.32)a.ready=false;
+    if(!quiet)a.action=null;
+    const act=a.action;
+    let look=0,reach=0,tuck=0,press=0,close=0,tail=0,ear=0;
+    if(act){
+      const t=(clock-act.at)*act.speed,s=act.linger;
+      const glance=a.site.style==='glance',nestle=a.site.style==='nestle';
+      // The eyes find the hand, one ear follows, the chest comes forward.
+      // Contact brakes the muzzle before the crown slides underneath.
+      look=ease(t/.14)*(1-ease((t-1.54-s)/.57));
+      reach=ease((t-.13)/.48)*(1-ease((t-.69-s*.32)/.54))*(nestle?.57:1);
+      press=ease((t-.49)/.14)*(1-ease((t-.72-s*.32)/.28))*(nestle?.31:1);
+      tuck=ease((t-(nestle?.39:.68+s*.32))/.53)*(1-ease((t-1.25-s)/.74))*(glance?.29:1);
+      ear=Math.sin(Math.PI*clamp((t-.065)/.39,0,1));
+      close=ease((t-.5)/.3)*(1-ease((t-1.02-s)/.61))*(glance?.36:1);
+      tail=Math.sin(Math.PI*clamp((t-.41)/1.33,0,1))*(glance?.22:nestle?.54:1);
+      if(!act.nose&&t>.31){
+        act.nose=true;d.sniffAt=clock;
+        audio.cue('sniff',a.site.x/W,.39);
+      }
+      if(!act.touched&&t>.62){
+        act.touched=true;
+        if(!glance){audio.cue('nuzzle',a.site.x/W,.68);stats.leans++;}
+      }
+      if(t>2.16+s)a.action=null;
+    }
+    const rate=act?32:9.4;
+    a.look=smooth(a.look,look,rate,dt);
+    a.reach=smooth(a.reach,reach,rate,dt);
+    a.tuck=smooth(a.tuck,tuck,rate,dt);
+    a.press=smooth(a.press,press,rate,dt);
+    a.ear=smooth(a.ear,ear,rate,dt);
+    a.close=smooth(a.close,close,rate,dt);
+    a.tail=smooth(a.tail,tail,12,dt);
+    a.shift=smooth(a.shift,(a.site?.side||0)*(reach*.79+tuck),9,dt);
+  }
+
+  function startRest(d,pet){
+    const a=d.bond;
+    const stretch=pet?.82+Math.random()*.24:1.09;
+    const yawn=!pet||d.motion.cycle<.34&&Math.random()<.68;
+    a.nap={pet,stretch,yawn,at:clock,fall:(yawn?1.02:.34)+Math.random()*.26,
+      twitch:4.9+Math.random()*4,dream:false,sigh:false};
+    a.action=null;a.ready=false;a.warm=a.answered=a.rouse=0;
+    d.snoozeSide=d.coat.side||Math.sign(d.petSide)||d.facing;
+    d.daydreamEnd=clock;d.mind.inviteAt=d.lickAt=-30;
+    d.napEnd=clock+(pet?16:11)+Math.random()*11;
+    d.restAt=d.napEnd+15+random()*14;
+    d.yawnAt=clock;stats.naps++;
+    if(pet)stats.cozyNaps++;
+  }
+  function restStep(d,dt,pet,watching,quiet){
+    const a=d.bond,m=d.mind,idle=d.state==='idle';
+    if(!a.nap&&idle&&quiet>10&&clock>d.restAt&&clock-d.shakeAt>3.5&&
+        d.headLeaf===null&&!watching&&clock>d.petUntil&&!brush.down&&!m.ground&&!a.action){
+      startRest(d,false);
+    }
+    let n=a.nap;
+    // A light stroke can pass over a sleeping animal. The near ear and
+    // nostrils move first. Sustained brisk rubbing or play wakes him.
+    const speed=pet?Math.hypot(handAction.vx,handAction.vy)*Math.exp(-15*(clock-handAction.last)):0;
+    a.rouse=clamp(a.rouse+dt*(pet?ease((speed-110)/190)*3.8-.27:-.72),0,1);
+    if(n&&(!idle||watching||clock>=d.napEnd||a.rouse>.86||
+        pet&&d.rubStart>n.at&&d.lie<.61||m.offer||d.shake>.15)){
+      a.nap=n=null;d.napEnd=0;d.wakeAt=clock;d.ear=.56;
+      d.restAt=clock+15+random()*11;
+      a.startLie=d.lie;a.startChin=d.chin;a.startSleep=d.sleep;
+      a.warm=0;a.rouse=0;
+    }
+    const t=n?(clock-n.at)*n.stretch:0;
+    const drop=n?t-n.fall:-10;
+    const waking=clock-d.wakeAt;
+    const stroke=pet&&n&&d.rubStart>n.at;
+    a.soft=smooth(a.soft,stroke?1:0,6,dt);
+    if(stroke&&clock-a.stirAt>3.4&&clock-d.rubStart<.15){
+      a.stirAt=clock;d.earSide=d.hand.x<headPose().x?-1:1;
+      d.twitch=clock;
+    }
+    a.stir=Math.sin(Math.PI*clamp((clock-a.stirAt)/1.4,0,1))*(n?1:0);
+    if(n&&!n.sigh&&drop>.54){
+      n.sigh=true;audio.cue('sigh',d.x/W,.61);
+    }
+    if(n&&!n.dream&&t>n.twitch&&!reduced){
+      n.dream=true;d.earSide=-d.snoozeSide;m.restEar=clock;
+    }
+    const curl=n&&n.dream?Math.sin(TAU*clamp((t-n.twitch-.08)/.43,0,1)):0;
+    d.sleepTwitch=curl*(1-a.soft);
+    const yawn=n?.yawn ? Math.sin(Math.PI*clamp(t/1.41,0,1)):0;
+    d.yawn=smooth(d.yawn,yawn,9,dt);
+    const waiting=idle&&!watching&&!pet&&quiet>6?ease((clock-d.restAt+3.4)/3.4):0;
+    const cozy=ease((a.warm-1.65)/3.75);
+    d.drowsy=smooth(d.drowsy,n?1-ease((drop-1.63)/.72):Math.max(waiting,cozy),3.4,dt);
+    const delay=idle?.32:.075;
+    // Fold the elbows before the jaw comes to rest. A second, smaller nod
+    // follows the first exhale. Waking always starts from the current height.
+    const thump=Math.sin(Math.PI*clamp((drop-.95)/.47,0,1));
+    const lift=Math.sin(Math.PI*clamp((drop-1.35)/.77,0,1));
+    const low=n?ease(drop/1.14):a.startLie*(1-ease((waking-delay)/.63));
+    const chin=n?ease((drop-.72)/1.35)-.23*lift-.14*a.stir:a.startChin*(1-ease(waking/.41));
+    d.lie=smooth(d.lie,low,11,dt);
+    d.chin=smooth(d.chin,Math.max(0,chin),9,dt);
+    const sleep=n?ease((drop-.89)/1.32)+.44*thump-.18*a.stir:a.startSleep*(1-ease(waking/.21));
+    d.sleep=smooth(d.sleep,clamp(sleep,0,1),8,dt);
+    a.nod=smooth(a.nod,reduced?0:thump+lift*.28,12,dt);
+    a.drift=smooth(a.drift,n?ease((drop-.08)/1.42):0,6,dt);
+  }
+
+
   function rubDog(p,travel=0){
     const d=dog,h=headPose();
     if(!underCoat(p.x,p.y,h)&&(!travel||!onPatch(d,p)))return;
@@ -2111,8 +2335,9 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
       m.pawRelease=Math.min(m.pawAt+1.5,clock+.9);
     }else d.rubArea=touchZone(d,h,p,first);
     strokeInput(d,h,p,travel,first);
+    if(!pad)feelHand(d,p,first);
     if(first){
-      m.booped=!handAction?.glided&&d.rubArea==='face'&&d.state==='idle'&&d.lie<.2&&dist(nosePose(h),p)<29;
+      m.booped=d.bond.look<.18&&!d.bond.nap&&!handAction?.glided&&d.rubArea==='face'&&d.state==='idle'&&d.lie<.2&&dist(nosePose(h),p)<29;
       if(m.booped&&clock-d.sniffAt>.5){
         d.sniffAt=clock;d.lickAt=clock+.2;d.focus=null;d.attention=0;
         audio.cue('sniff',p.x/W,.52);
@@ -2121,7 +2346,7 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
       m.touchCount=familiar?m.touchCount+1:1;
       m.lastArea=d.rubArea;m.lastStroke=clock;m.inviteAt=-30;
       m.willLean=d.rubArea!=='paw'&&d.rubArea!=='back'&&(!familiar||m.comfort<.32);
-      m.replyAt=d.rubArea==='chin'?.61:.97-.17*m.comfort;
+      m.replyAt=(d.rubArea==='chin'?.55:.88)-.16*m.comfort+.26*Math.random();
       m.warmth=m.comfort;
       if(d.sleep<.5)brighten(d,.17);
     }
@@ -2144,6 +2369,10 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
     d.coat.release=cancel||span<.3?-10:clock;
     if(!cancel&&span>.3&&d.rubArea!=='paw')d.petUntil=clock+.16;
     m.lastStroke=clock;
+    if(cancel||handAction?.outside||d.rubArea==='paw'||m.booped&&d.rubTravel<22&&span<.76){
+      d.bond.ready=false;d.bond.action=null;
+      if(cancel)d.bond.warm=Math.min(2,d.bond.warm);
+    }
     if(cancel){d.petUntil=clock;m.inviteAt=m.pawRelease=-30;return;}
     if(d.rubArea==='paw'){
       m.pawRelease=Math.min(m.pawRelease,clock+.49);
@@ -2154,17 +2383,14 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
     }
     if(span<.23||d.sleep>.43||d.pet<.25)return;
     m.afterTouch=clock;
-    // A sustained cheek or ear scratch earns a tiny invitation after the
-    // hand leaves. Back rubs and repeated strokes settle him instead.
     if(d.rubArea==='ear'&&span>.36){
       d.earSide=d.coat.side;d.twitch=clock+.15;
     }
-    if(d.state==='idle'&&span>.76&&m.willLean&&d.answered&&d.rubArea!=='chin'&&d.rubArea!=='back'){
-      invitePaw(d,.57);
-    }else if(span>1.24&&m.comfort>.34){
-      d.blinkAt=clock+.16;audio.cue('content',d.x/W,.53);
+    if(span>1.24&&m.comfort>.34&&!d.bond.ready&&!d.bond.action&&!d.bond.nap){
+      d.blinkAt=clock+.16;audio.cue('content',d.x/W,.47);
     }
   }
+
   function pileAt(x,y,radius=52){
     let density=0,speed=0,touched=0,effort=0,latest=-99,sx=0,sy=0,depth=0,count=0;
     for(const l of nearby(x,y,radius)){
@@ -2181,7 +2407,7 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
   }
   function findInterest(){
     const d=dog;
-    if(d.mind.trail||d.mind.ground||d.state!=='idle'||clock<d.cooldown||d.headLeaf!==null||clock<d.petUntil||
+    if(d.bond.action||d.bond.nap||d.mind.trail||d.mind.ground||d.state!=='idle'||clock<d.cooldown||d.headLeaf!==null||clock<d.petUntil||
         clock-latestSweep<.55||clock-latestSweep>14||brush.down)return;
     let best=null,score=-Infinity;
     for(const l of leaves){
@@ -2297,11 +2523,28 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
     const begging=d.state==='idle'&&d.mind.invite>.05&&d.lie<.1;
     const paw=d.mind.inviteSide>0?1:0;
     const rest=[0,1,2,3].map(i=>pawRest(i));
+    // The wrists unfurl one at a time. Keep each toe on its patch after it
+    // takes the weight, rather than taking tiny steps throughout the descent.
+    const nearHind=d.dir<0?3:2;
+    const foldLegs=(d.lie>.001||feet[0].resting||feet[1].resting)&&
+      (d.state==='idle'||d.state==='notice');
+    if(foldLegs){
+      for(let i=0;i<4;i++){
+        if(i>=2&&i!==nearHind)continue;
+        const f=feet[i],lead=(i===0)===(d.snoozeSide>0);
+        const u=ease((d.lie-(i>=2?.15:lead?0:.32))/.65);
+        const foot=pawRest(i,d,u);
+        f.x=foot.x;f.y=foot.y;f.swing=f.offer=null;
+        f.lift=(reduced?1:i>=2?3:7)*Math.sin(Math.PI*u);
+        f.resting=d.lie>.001;f.planted=f.lift<.001;
+        f.load=.42*ease((u-.8)/.2);
+      }
+    }
     let moving=feet.filter(f=>f.swing).length;
     if(!tapping&&moving<2){
       const need=feet.map((f,i)=>{
         const error=dist(f,rest[i]);
-        if(f.offer||f.swing||begging&&i<2||error<(walk?6:3.3))return -1;
+        if(foldLegs&&(i<2||i===nearHind)||f.offer||f.swing||begging&&i<2||error<(walk?6:3.3))return -1;
         const phase=(d.walkPhase/TAU+1-footPhase[i])%1;
         const onBeat=phase<.24;
         if(walk&&!onBeat&&error<24)return -1;
@@ -2329,6 +2572,7 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
     }
     for(let i=0;i<4;i++){
       const f=feet[i];f.launch=null;f.fold=0;
+      if(foldLegs&&(i<2||i===nearHind))continue;
       if(begging&&i===paw&&!f.swing&&!feet[1-i].swing){
         f.offer??={x:f.x,y:f.y};
         const u=ease((d.mind.invite-.05)/.87);
@@ -2623,12 +2867,17 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
     if(yieldToTouch&&brush.rubbing&&brush.down){
       affection.comfort=Math.min(1,affection.comfort+dt*(.27+.26*affection.rubSpeed));
     }
-    const sleeping=d.sleep>.48&&clock<d.napEnd;
-    if(yieldToTouch&&!sleeping&&age>affection.replyAt&&!d.answered&&brush.rubbing&&brush.down&&d.lie<.18){
+    const pet=yieldToTouch&&brush.rubbing&&brush.down&&handAction?.kind==='pet';
+    const bond=d.bond;
+    companyStep(d,dt,pet);
+    // A stationary palm already has a reply pending. Don't start a second
+    // chin lift or lick while the nose is on its way toward the fingertip.
+    const replying=bond.nap||bond.action||bond.look>.13||bond.ready&&clock-bond.still>.28;
+    if(yieldToTouch&&!replying&&age>affection.replyAt&&!d.answered&&brush.rubbing&&brush.down&&d.lie<.18){
       d.answered=true;d.ear=.37;
       if(affection.willLean&&d.rubArea!=='back'){
         d.nuzzleAt=clock;stats.leans++;
-        if(d.rubArea==='face'&&affection.warmth<.56)d.lickAt=clock+.79;
+        if(d.rubArea==='face'&&affection.warmth<.41&&!affection.booped&&d.rubTravel>18)d.lickAt=clock+.19;
         audio.cue('nuzzle',d.x/W,.59);
       }else{
         d.twitch=clock;d.earSide=d.petSide<0?-1:1;
@@ -2638,7 +2887,7 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
     }
     d.nuzzle=Math.sin(Math.PI*clamp((clock-d.nuzzleAt)/.87,0,1))*(social?1:0);
     d.exhale=Math.sin(Math.PI*clamp((clock-d.exhaleAt)/.29,0,1));
-    d.chinRub=smooth(d.chinRub,yieldToTouch&&d.rubArea==='chin'?1:0,9,dt);
+    d.chinRub=smooth(d.chinRub,yieldToTouch&&d.rubArea==='chin'?1-bond.look:0,9,dt);
     d.backRub=smooth(d.backRub,yieldToTouch&&d.rubArea==='back'?1:0,9,dt);
     // Let eyelids open between strokes, even if a hand stays in place.
     const easeIn=ease(age/.31),unwind=ease((age-.54)/.74);
@@ -2652,31 +2901,14 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
     const content=c.chin*(.27+.14*c.scratch-.12*d.motion.chest)+.22*c.ear*c.scratch+
       c.back*(.22+.19*c.grain)+.25*c.top*c.slow;
     d.relax=smooth(d.relax,yieldToTouch?clamp(comfort+content-back-restEyes,.08,d.rubArea==='paw'?.34:1):.19*affection.settle,14,dt);
-    d.pet=smooth(d.pet,yieldToTouch?1:0,yieldToTouch?13:5.8,dt);
+    d.pet=smooth(d.pet,yieldToTouch?1-bond.drift*.86:0,yieldToTouch?13:5.8,dt);
     d.enthusiasm*=Math.exp(-dt*.49);
     const watching=d.focus&&clock<d.attention?leaves[d.focus.id]:null;
     const seek=d.target&&!['recover','rise'].includes(d.state);
-    if(idle&&quiet>10&&clock>d.restAt&&clock-d.shakeAt>3.5&&d.headLeaf===null&&!stroke){
-      d.snoozeSide=d.facing*(d.visits%2?1:-1);d.yawnAt=clock;d.napEnd=clock+10+random()*9;
-      d.restAt=d.napEnd+14+random()*16;
-      audio.cue('sigh',d.x/W,.59);stats.naps++;
-    }
-    const lull=stroke&&d.lie>.72&&d.rubTravel<32&&age<1.45;
-    if(!idle||watching||stroke&&!lull){
-      if(d.napEnd>clock&&d.lie>.51){d.wakeAt=clock;d.ear=.86;d.restAt=clock+16+random()*8;}
-      d.napEnd=0;
-    }
-    const nap=clock<d.napEnd,napTime=clock-d.yawnAt;
-    if(!nap&&d.napEnd>0){d.napEnd=0;d.wakeAt=clock;d.ear=.42;}
-    const yawn=nap?Math.sin(Math.PI*clamp(napTime/1.34,0,1)):0;
-    d.yawn=smooth(d.yawn,yawn,10,dt);
-    d.drowsy=smooth(d.drowsy,idle&&quiet>6&&!watching&&!stroke&&!nap?ease((clock-d.restAt+3.4)/3.4):0,3,dt);
-    const waking=clock-d.wakeAt;
-    d.lie=smooth(d.lie,nap?ease((napTime-1.05)/1.13):1-ease((waking-.39)/.69),4.4,dt);
-    d.chin=smooth(d.chin,nap?ease((napTime-1.69)/1.25):1-ease((waking-.09)/.45),6.8,dt);
-    d.sleepTwitch=nap&&!reduced?Math.sin(TAU*clamp((napTime-5.1)/.42,0,1)):0;
-    d.sleep=smooth(d.sleep,nap&&d.lie>.85||waking<.07?1:0,nap?2.25:6.1,dt);
-    if(idle&&!nap&&!d.mind.ground&&clock>d.daydreamAt&&!watching&&!stroke){
+    restStep(d,dt,pet,watching,quiet);
+    const nap=!!bond.nap,waking=clock-d.wakeAt;
+    const lull=nap||bond.look>.12;
+    if(idle&&!nap&&!d.mind.ground&&clock>d.daydreamAt&&!watching&&!stroke&&!lull&&!bond.ready&&quiet>2.8){
       d.daydream=(random()-.55)*1.65;d.daydreamEnd=clock+1.4+random()*1.96;
       d.daydreamAt=d.daydreamEnd+2+random()*5;d.ear=.23+random()*.39;
       if(random()<.44)d.lickAt=clock+.68;
@@ -2715,7 +2947,7 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
       else if(inspect)intent=d.target.angle+.015*d.searchOffset;
       else intent=bearing(dx,dy);
     }else if(d.state==='lost')intent=d.heading+.37*Math.sin(d.t*4.9);
-    else if(nap)intent=d.heading*.48+.17*d.chin*d.snoozeSide;
+    else if(nap)intent=d.heading*.33+.125*d.chin*d.snoozeSide;
     else if(d.state==='rise')intent=turnTo(d.heading,0,ease((d.t-.09)/.79));
     // From a sit he first peers over a shoulder. Avoid an owl-like rear
     // view above a forward-facing chest when a sound comes from behind.
@@ -2725,6 +2957,11 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
     if(glance>0&&glance<1.17&&!hand&&!brush.down){
       const weight=ease(glance/.29)*(1-ease((glance-.66)/.51));
       intent=turnTo(intent,0,weight);
+    }
+    if(bond.look>.001){
+      const site=bond.site;
+      const turn=site.heading*(.87-.28*bond.tuck-.47*ease((clock-bond.asked-1.26)/.47))+.06*site.side*bond.tuck;
+      intent=turnTo(intent,turn,bond.look);
     }
     const twist=arc(intent-d.heading);
     const reach=idle||d.state==='notice'?1.55:Math.max(1.63,Math.abs(d.heading)+.7);
@@ -2737,7 +2974,7 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
     const vertical=hand&&d.pet>.45?-.32+.6*c.back+.17*c.chin:aim?.held?clamp((aim.y-aim.z-d.y+108)/92,-1,1):
       aim?clamp((dy-(aim.z||0)+(hand?116:68))/116,-1,1):.16;
     d.gazeY=smooth(d.gazeY,vertical,20,dt);
-    d.headAngle=arc(turnTo(d.headAngle,wanted,1-Math.exp(-(active?7.8:4.85)*dt)));
+    d.headAngle=arc(turnTo(d.headAngle,wanted,1-Math.exp(-(bond.look>.13?8.3:active?7.8:4.85)*dt)));
     d.look=Math.sin(d.headAngle);
     d.nod=smooth(d.nod,active?.32*d.gazeY:dreaming?.08:0,6,dt);
     const balance=Math.sin(Math.PI*clamp((clock-d.giftAt-.25)/1.6,0,1));
@@ -2752,7 +2989,8 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
         .35*Math.sin(Math.PI*clamp((clock-m.restEar)/.37,0,1)):0;
       const greeting=d.pet*Math.max(0,s*d.petSide)*.17*(1-c.ear);
       const turn=greeting-.15*d.alert+d.ear*(toward>.06?-.29:.32)-.13*toward+.11*d.bend;
-      d[key]=smooth(d[key],turn+twitch,18,dt);
+      const listen=bond.site?.side===s?-.21*bond.ear+.28*bond.tuck:.09*bond.ear;
+      d[key]=smooth(d[key],turn+twitch+(reduced?.32:1)*listen+.12*bond.drift,18,dt);
     }
     const span=idle?.235:.145;
     if(clock-d.blinkAt>span)d.blinkAt=clock+2.7+random()*4.7;
@@ -2761,13 +2999,13 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
     if(idle&&clock>d.pantUntil){
       d.pant=!d.pant;d.pantUntil=clock+(d.pant?1.5+random()*3:4.25+random()*6);
     }
-    const smile=idle&&!active&&d.bend<.18&&!nap&&(d.pant||balance>.45)&&waking>2&&d.drowsy<.25;
+    const smile=idle&&!active&&d.bend<.18&&!nap&&bond.look<.06&&!bond.ready&&quiet>1.7&&(d.pant||balance>.45)&&waking>2&&d.drowsy<.25;
     const trot=d.state==='walk'?.42*ease(d.walkSpeed/54):0;
     const parted=c.chin*(.18+.042*c.scratch)+c.ear*.104+c.back*.12;
-    d.gape=Math.max(smile?.56:trot,d.pet*.044,parted,1.12*d.yawn);
+    d.gape=Math.max(smile?.56:trot,(1-bond.look)*(1-bond.drift)*Math.max(d.pet*.044,parted),1.12*d.yawn);
     const wagAge=clock-m.wagAt;
     const burst=m.burst*ease(wagAge/.19)*(1-ease((wagAge-.42)/1.19));
-    const delight=Math.max(d.pet*(.19+m.rubSpeed*.66),d.backRub*.67,d.nuzzle,burst,
+    const delight=Math.max(d.pet*(.19+m.rubSpeed*.66),d.backRub*.67,d.nuzzle,burst,bond.tail*.62,
       d.alert*.28,d.state==='rise'?.92:0,m.invite*.68);
     const rhythm=clamp(1-.38*c.chin-.25*c.slow+.13*c.ear*c.scratch,.36,1.16);
     d.wagPhase+=dt*(1.68+delight*9.3*rhythm+m.spark*2.26);
@@ -3483,6 +3721,8 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
     path(g,'M0 1L0 '+rim,null,'#492a1f',1.45);
     path(g,'M.92 4 Q1.53 6 1.11 '+(rim-.9),null,'#be946a78',.76);
     g.save();g.translate(yaw*3,-5+d.sniff*1.2-.67*t.touch);
+    const press=d.bond.press*(1-(d.bond.site?.cheek||0));
+    g.scale(1+.073*press,1-.094*press);
     g.scale(1.015+d.sniff*.07+d.exhale*.055+.033*t.touch+d.motion.air*.049,1.13+d.sniff*.055-.04*t.touch);
     ellipse(g,1,6,14,6,halo(g,1,5,13,'#7f402c77','#c9855456','#d8772200'));
     path(g,'M-12-2 C-11-8 8-9 12-4 Q15 1 5 7 Q0 10-5 7 Q-12 4-12-2',ramp(g,0,-7,0,8,'#484547','#201d1d','#0c0b0b'));
@@ -3628,8 +3868,9 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
   }
   function drawHead(g,d,p){
     const soft=d.state==='idle'||d.state==='listen'||d.state==='recover';
-    const closed=Math.max(d.blink,d.sleep,d.drowsy*.51,ease(d.yawn*1.3),.135*d.tongue.touch,
-      soft?Math.max(d.relax,d.mind.settle*.32,.25*d.mind.inhaling):0,d.shake*.97,ease((p.pitch-.81)/.17));
+    const {look,close,soft:petting}=d.bond;
+    const closed=Math.max(d.blink,d.sleep,d.drowsy*.59,ease(d.yawn*1.3),.135*d.tongue.touch,
+      soft?Math.max(d.relax*(1-.81*look)*(1-.23*petting),close*.91+.08*look,d.mind.settle*.32,.25*d.mind.inhaling):0,d.shake*.97,ease((p.pitch-.81)/.17));
     g.save();g.translate(p.x,p.y);g.rotate(p.angle);g.scale(p.scale,p.scale*p.sy);
     for(const s of [-1,1]){
       const side=s<0?d.leftEar:d.rightEar;
@@ -3763,7 +4004,8 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
       ellipse(g,.21,1.52,11.8,8.04*raised,ramp(g,2,-3,3,10,'#bea180','#c7a486','#8c6343'));
     }
     g.rotate(dir*(fold*.59+.21*clamp(f.lift/14,0,1)));
-    g.scale(.967+load*.17+.11*reach,.964-load*.21+.18*reach);
+    if(front)g.rotate(.23*dir*dog.lie);
+    g.scale(.967+load*.17+.11*reach+(front?.16*dog.lie:0),.964-load*.21+.18*reach);
     ellipse(g,-1.05*dir,-1.56,12.6,8.82,ramp(g,-6,-10,5,8,shade,near?'#e2c59f':'#b79574','#673316'));
     for(let i=-1.5;i<=1.5;i++){
       const u=i*(5.08+.46*load)+.71*dir,v=(Math.abs(i)>.6?-.88:1.03)-raised*3;
@@ -3867,6 +4109,13 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
       softShadow(g,x+1.5,y+6.8,18,6.3,.95*contact);
       if(f.lift<5)softShadow(g,x,y+6.4,13,3.1,.93*contact);
     }
+    if(low>.05){
+      softShadow(g,p.x-d.x,p.y-d.y+39,46,10,.88*d.chin,p.angle*.27);
+      softShadow(g,hip.x+33*Math.sign(-d.dir),hip.y+36,46,14,.81*low);
+      softShadow(g,hip.x-4,hip.y+39,43,10,.95*low);
+      softShadow(g,chest.x+13,chest.y+44,74,21,.76*low);
+      softShadow(g,hip.x+22,hip.y+39,47,11,.84*low);
+    }
     if(d.bend+low>.06)softShadow(g,p.x-d.x,p.y-d.y+26,62,31,(low+d.bend)*.67);
   }
 
@@ -3924,9 +4173,9 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
       const root=along(angle,-26,back*9+Math.sin(d.motion.tail)*10+Math.cos(ha)*11);
       const reverse=lerp(ease((skew+.24)/.48),1,back);
       const curl=1-2*reverse;
-      g.save();g.translate(hip.x+root.x+curl*18*low,hip.y+root.y-28+6*s+35*low);
+      g.save();g.translate(hip.x+root.x+curl*18*low,hip.y+root.y-28+6*s+30*low);
       g.rotate(d.motion.tail*.41+d.motion.tip*.37-.16*skew+curl*low*.86+curl*(d.mind.tired*.13+d.mind.settle*.18));
-      g.scale(.403+.45*Math.abs(skew),.81-low*.12);
+      g.scale(.403+.45*Math.abs(skew),.81-low*.14);
       // Keep the outer tuft solid as the curl passes edge-on. The cream
       // strand rolls from one side to the other behind the body.
       if(reverse>0&&reverse<1){
@@ -3999,8 +4248,8 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
       g.globalAlpha=.86;bodyHair(g);g.restore();
     }
     g.save();g.translate(hip.x,hip.y);
-    g.scale(dir*(1+.025*d.motion.belly),1+.037*d.motion.belly-.046*d.motion.rear);
-    g.globalAlpha=(1-.57*behind)*(.89+.105*width);
+    g.scale(dir*(1+.025*d.motion.belly+.12*low),1+.037*d.motion.belly-.046*d.motion.rear-.05*low);
+    g.globalAlpha=(1-.57*behind)*(.89+.105*width-.12*low);
     flankFur(g);
     // The root rests on the hip. When the spring unwinds the shadow opens.
     const release=clamp(Math.abs(d.motion.tip-d.motion.tail)*1.43+d.hop*.43,0,1);
@@ -4024,14 +4273,14 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
       // planted paw, it rolls over the loaded foreleg as the chest dips.
       const throat=lerp(chest.x,hx,.37),drop=chest.y-hy;
       const lean=clamp((hx-chest.x)/Math.max(25,drop),-.64,.64);
-      const under=chest.y+11;
+      const under=chest.y+11-16*low;
       const neck=new Path2D();
       neck.moveTo(hx-38,hy+14);
       neck.quadraticCurveTo(throat-48,under-22,chest.x-33,under+2);
       neck.quadraticCurveTo(chest.x,under+43,chest.x+35,under+2);
       neck.quadraticCurveTo(throat+49,under-25,hx+36,hy+14);
       neck.closePath();
-      g.save();g.globalAlpha=bib;
+      g.save();g.globalAlpha=bib*(1-.79*low);
       g.fillStyle=halo(g,throat-11,under-33,69,'#ffeab5','#b9753b','#a44a1c','#6f321b');g.fill(neck);
       g.translate(throat+4*k,chest.y-7);
       g.rotate(-k*.16+.61*lean+breath*.019);
@@ -4245,7 +4494,10 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
       r.feint=!reduced&&r.count>=2&&r.count%3===2;
       r.side=r.side<0?i:r.feint?r.side:1-r.side;
       const b=banks()[r.side];
-      r.phase='run';r.start=clock;r.progress=r.opening=0;
+      const waking=d.lie>.025||d.chin>.02||d.sleep>.02;
+      r.rise=waking?{start:clock,span:.18+.31*d.lie,lie:d.lie,chin:d.chin,
+        sleep:d.sleep,tilt:d.tilt,head:d.headAngle,earL:d.leftEar,earR:d.rightEar}:null;
+      r.phase='run';r.start=clock+(r.rise?.span||0);r.progress=r.opening=0;
       r.wrongAt=r.sniffAt=r.foundAt=-99;r.stride=-1;r.tossId=null;r.landed=false;
       r.from={x:d.x/W,y:d.y/H,angle:d.heading,head:d.headAngle,tilt:d.tilt,nod:d.nod,bend:d.bend};
       r.duration=reduced?1.18:clamp(.74+dist(d,b)/445,1.01,2.32);
@@ -4253,9 +4505,11 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
       r.strides=Math.max(2,Math.ceil(dist(d,b)/104))+(r.feint?1:0);
       r.facing=r.side===0?1:-1;
       d.coat=newCoat();
+      d.bond=newBond();
       d.target=d.focus=d.mind.ground=d.mind.trail=null;
       d.petUntil=d.napEnd=d.attention=d.shakeAt=-99;d.shakeDrop=false;
-      d.shake=d.shakeWave=d.contact=d.bendVelocity=d.pet=d.sleep=d.yawn=d.chin=0;
+      d.shake=d.shakeWave=d.contact=d.bendVelocity=d.pet=d.yawn=0;
+      if(!waking)d.sleep=d.chin=0;
       d.nuzzle=d.relax=d.mind.invite=d.mind.reachX=d.mind.reachY=0;
       d.walkSpeed=d.strideTravel=d.backRub=d.chinRub=d.exhale=0;
       if(d.feet)d.feet=d.feet.map(f=>({x:f.x,y:f.y,lift:f.lift,planted:f.planted}));
@@ -4567,6 +4821,27 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
     function step(d,dt){
       const r=round(),b=banks()[r.side],t=clock-r.start,sign=r.facing;
       const tucked=sign*.84,noise=clock-r.sniffAt;
+      if(r.rise){
+        const a=r.rise,u=clamp((clock-a.start)/a.span,0,1);
+        const open=ease(u/.33),up=ease((u-.14)/.86);
+        d.sleep=a.sleep*(1-open);d.chin=a.chin*(1-ease((u-.04)/.53));
+        d.lie=a.lie*(1-up);d.drowsy*=1-open;d.gazeY=.52*open;
+        d.headAngle=turnTo(a.head,d.heading*.39,ease(u/.77));
+        d.tilt=a.tilt*(1-up);d.leftEar=a.earL*(1-open);d.rightEar=a.earR*(1-open);
+        d.gape=.24*up;
+        if(d.feet)for(let i=0;i<4;i++){
+          const f=d.feet[i];
+          f.home??={x:f.x,y:f.y,lift:f.lift};
+          const lead=(i===0)===(d.snoozeSide>0);
+          const v=ease((u-(i>=2?.25:lead?.19:.38))/.59);
+          const end=pawRest(i,d,0);
+          f.x=lerp(f.home.x,end.x,v);f.y=lerp(f.home.y,end.y,v);
+          f.lift=f.home.lift*(1-v)+(reduced?1:i<2?8:3)*Math.sin(Math.PI*v);
+          f.planted=f.lift<.001;
+        }
+        if(u<1)return;
+        r.rise=null;r.from.head=d.headAngle;r.from.tilt=d.tilt;
+      }
       let angle=tucked,head=0,hop=0,phase=0;
       d.t+=dt;
       if(d.pickup){d.pickup.t+=dt;if(d.pickup.t>=.32)d.pickup=null;}
@@ -4779,6 +5054,10 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
     const a=handAction={x:p.x,y:p.y,start:clock,last:clock,kind:brush.rubbing?'pet':crown?'crown':'tap',
       distance:0,vx:0,vy:0,turn:0,items:[],first:null,energy:0,color:1};
     dog.lookHere=null;
+    if(!brush.rubbing){
+      dog.bond.ready=false;dog.bond.action=null;
+      dog.bond.warm=Math.min(dog.bond.warm,2);
+    }
     if(brush.rubbing){rubDog(p);return;}
     if(crown)return;
     const bank=hideAndSeek.onBank(a,seeking);
@@ -5292,11 +5571,16 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
   });
   window.addEventListener('keyup',e=>{keys.delete(e.code);if(e.code==='Space'){brush.headContact=false;brush.speed=0;}if(activePointer===null)brush.down=keys.has('Space');});
   canvas.addEventListener('blur',()=>{finishInput();canvas.classList.remove('pointer-focus');});
-  window.addEventListener('blur',()=>{finishInput();brush.visible=false;audio.suspend();});
+  function leaveGarden(){
+    finishInput();brush.visible=false;
+    dog.bond.action=null;dog.bond.ready=false;
+    audio.suspend();
+  }
+  window.addEventListener('blur',leaveGarden);
   window.addEventListener('focus',()=>{lastFrame=0;audio.resume();});
   document.addEventListener('visibilitychange',()=>{
-    finishInput();lastFrame=0;
-    if(document.hidden){cancelAnimationFrame(raf);raf=0;audio.suspend();saveScene();}
+    lastFrame=0;
+    if(document.hidden){leaveGarden();cancelAnimationFrame(raf);raf=0;saveScene();}
     else {audio.resume();if(!raf)raf=requestAnimationFrame(frame);}
   });
   matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change',e=>{reduced=e.matches;leafPair=null;hideAndSeek.settle();});
@@ -5330,6 +5614,8 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
           }
         }
         if(d.hand){d.hand.x*=rx;d.hand.y*=ry;}
+        d.bond.ready=false;d.bond.action=null;
+        if(d.bond.site){d.bond.site.x*=rx;d.bond.site.y*=ry;}
         d.lookHere=null;
         if(d.lastDig){d.lastDig.x*=rx;d.lastDig.y*=ry;}
         d.mind.trail=null;d.mind.lastCue=null;d.mind.ground=null;
@@ -5384,7 +5670,8 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
     raf=0;if(document.hidden)return;
     // Keep short licks smooth even after the finger leaves the screen.
     const licking=!reduced&&(dog.tongue.age<.64||Math.abs(clock-dog.lickAt)<.18);
-    const quiet=!licking&&clock-dog.lastRub>.54&&activePointer===null&&!keys.size&&activeLeaves===0&&(dog.state==='idle'||dog.seek?.phase==='hiding'&&clock-dog.seek.start>2)&&!dog.pickup&&clock-dog.shakeAt>.75;
+    const moving=dog.lie>.002&&dog.lie<.997||dog.bond.action||dog.bond.ready;
+    const quiet=!licking&&!moving&&clock-dog.lastRub>.54&&activePointer===null&&!keys.size&&activeLeaves===0&&(dog.state==='idle'||dog.seek?.phase==='hiding'&&clock-dog.seek.start>2)&&!dog.pickup&&clock-dog.shakeAt>.75;
     if(quiet&&lastFrame&&now-lastFrame<31){raf=requestAnimationFrame(frame);return;}
     const started=performance.now();
     const dt=lastFrame?Math.min((now-lastFrame)/1000,.05):.016;lastFrame=now;clock+=dt;stats.frames++;
