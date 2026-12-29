@@ -643,7 +643,7 @@ dialog p,#mix-panel p{color:#e7dfde}
       <div class="mix-line"><button id="mix-reset">恢复默认</button><button id="mix-toggle">开启声音</button></div>
     </section>
     <section class="stage" aria-label="玻璃雪景球">
-      <div class="object-wrap" id="interaction" role="button" tabindex="0" aria-keyshortcuts="Space Enter ArrowLeft ArrowRight F G B T L S" aria-label="拖动摇雪，点玻璃结晶，按住慢看。按 Enter 扬雪，按住空格慢看，F 逗狐狸，左右键换景。">
+      <div class="object-wrap" id="interaction" role="button" tabindex="0" aria-keyshortcuts="Space Enter ArrowLeft ArrowRight ArrowUp ArrowDown F G B T L S" aria-label="拖动摇雪，点玻璃结晶，按住慢看。按 Enter 扬雪，按住空格慢看，F 逗狐狸，左右键换景。">
         <canvas id="scene" width="600" height="640" aria-hidden="true"></canvas>
         <svg id="fallback" viewBox="0 0 600 640" aria-hidden="true" hidden></svg>
       </div>
@@ -731,7 +731,7 @@ dialog p,#mix-panel p{color:#e7dfde}
       <button class="close-dialog" data-close aria-label="关闭玩法">×</button><h2 id="guide-title">怎么玩</h2>
       <div class="guide-body" tabindex="0" role="region" aria-label="玩法与快捷键"><dl>
         <dt>摇雪</dt><dd>轻划玻璃，停一停，雪会慢下来。</dd>
-        <dt>冰晶</dt><dd>轻点连星，按住让冰花长大。</dd>
+        <dt>冰晶</dt><dd>轻点连星，按住让冰花长大。<span data-rich>轻划冰花变雪蝶，松手送给狐狸。</span></dd>
         <dt data-rich>狐狸</dt><dd>顺着耳朵摸到尾巴。往上提或按住拿雪球，松手抛出。<span class="star-guide">在天上画圈会有惊喜。</span></dd>
         <dt data-rich>金星</dt><dd>拖到左、中、右松手，分别遇见鲸鱼、狐狸、雪兔。再点金星合影。</dd>
         <dt data-rich>看雪</dt><dd>点月亮藏起按钮，点箭头<span class="esc-note">或按 Escape</span> 回来。</dd>
@@ -741,7 +741,7 @@ dialog p,#mix-panel p{color:#e7dfde}
         <dt data-rich>更多</dt><dd>画烟花、调窗灯或去跨年。松手跨年后，点年份放灯，点相机留影。</dd>
         <dt>听雪</dt><dd>扬声器开关声音，滑杆调音量。下次触碰时恢复。</dd>
       </dl>
-      <p class="key-guide">聚焦雪景球后，按 Enter 扬雪，长按空格慢看，<span class="fox-key">S 送星星，B 收信，F 逗狐狸，T 抛球，</span>按左右键换景。<span data-rich>按 G 拆礼物，按 L 在 2027 放灯。聚焦「换装」后按退格键可重堆。</span></p>
+      <p class="key-guide">聚焦雪景球后，按 Enter 扬雪，长按空格慢看，<span class="fox-key">按住空格后用方向键引雪蝶，S 送星星，B 收信，F 逗狐狸，T 抛球，</span>按左右键换景。<span data-rich>按 G 拆礼物，按 L 在 2027 放灯。聚焦「换装」后按退格键可重堆。</span></p>
       </div>
       <button class="primary" data-close>回去看雪</button>
     </dialog>
@@ -1777,6 +1777,22 @@ dialog p,#mix-panel p{color:#e7dfde}
     const variant=seed%4,thick=.64+r*.021;
     const length=r*growth;
     ctx.save();ctx.translate(x,y);ctx.rotate(turn);
+    if(r>=14&&length>1){
+      const half=length*(.103+.012*variant);
+      ctx.save();
+      for(let j=0;j<6;j++){
+        const lambert=Math.cos(turn+j*tau/6-.86);
+        for(let side=-1;side<=1;side+=2){
+          const facing=lambert*side;
+          ctx.beginPath();ctx.moveTo(0,0);
+          ctx.lineTo(side*half*1.3,-length*.29);ctx.lineTo(side*half*.61,-length*.48);
+          ctx.lineTo(side*half,-length*.76);ctx.lineTo(0,-length);ctx.closePath();
+          ctx.fillStyle=facing>.66?'#ffedbfad':facing>0?'#ccffff94':'#81c0f457';ctx.fill();
+        }
+        ctx.rotate(tau/6);
+      }
+      ctx.restore();
+    }
     ctx.lineCap='round';ctx.lineJoin='round';
     ctx.beginPath();
     for(let j=0;j<6;j++){
@@ -1860,6 +1876,20 @@ dialog p,#mix-panel p{color:#e7dfde}
       const seed=++this.seed;
       this.blooms.push({x,y,seed,held,alpha,age:0,r:large?36:14+(seed*7)%10,life:reduced?.74:large?3.35:2.2,large,reduced});
       if(this.blooms.length>9)this.blooms.shift();
+    }
+    pose(b){
+      const t=b.age/b.life,release=clamp(b.age/.36);
+      return {x:b.x+(b.reduced?0:Math.sin(t*4+b.seed)*t*24),
+        y:b.y+(b.reduced?0:b.large?64*t*t:48*t*t-6*Math.sin(t*Math.PI)),
+        r:b.r*(1-(b.reduced?0:t*t*.33)),
+        a:b.seed*.37+(b.reduced?0:t*(b.seed%2?1:-1)*.65),
+        growth:b.reduced?1:b.large?1-(1-clamp(b.held/1.55+release))**2:1-(1-clamp(t*5))**3};
+    }
+    catchAt(point){
+      for(let i=this.blooms.length-1;i>=0;i--){
+        const b=this.blooms[i],p=this.pose(b);
+        if(b.age<.69*b.life&&Math.hypot(p.x-point.x,p.y-point.y)<Math.max(19,p.r*.94))return b;
+      }
     }
     // Tiny ice rosettes catch a moment of finger motion before sinking.
     // These are surface marks; depth-tested flakes remain in the snow pool.
@@ -1958,14 +1988,11 @@ dialog p,#mix-panel p{color:#e7dfde}
       }
       for(const b of this.blooms){
         const t=b.age/b.life,fade=1-clamp((t-.44)/.56);
-        const x=b.x+(b.reduced?0:Math.sin(t*4+b.seed)*t*24);
-        const y=b.y+(b.reduced?0:b.large?64*t*t:48*t*t-6*Math.sin(t*Math.PI));
-        const r=b.r*(1-(b.reduced?0:t*t*.33));
-        const a=b.seed*.37+(b.reduced?0:t*(b.seed%2?1:-1)*.65);
+        const {x,y,r,a,growth}=this.pose(b);
         const release=clamp(b.age/.36);
         ctx.globalAlpha=fade*(b.large?.94:.94-.049*Math.max(0,this.blooms.length-4))*(b.alpha+(1-b.alpha)*release);
         P.glow(ctx,x,y,r*1.75,'#a2e5ff',.38);
-        crystal(ctx,x,y,r,a,b.seed,b.reduced?1:b.large?1-(1-clamp(b.held/1.55+release))**2:1-(1-clamp(t*5))**3);
+        crystal(ctx,x,y,r,a,b.seed,growth);
         if(!b.reduced){
           for(let j=0;j<12;j+=this.blooms.length>3?6:3){
             const d=tau*j/12+a*.4,rr=b.r*(.5+Math.sqrt(t)*(1.3+.58*Math.sin(j*3.5)));
@@ -1990,6 +2017,337 @@ dialog p,#mix-panel p{color:#e7dfde}
     }
   }
   Object.assign(P,{Frost,crystal});
+})();
+</script>
+  <script>(() => {
+  'use strict';
+  const P=window.Palm,{sin,cos,PI}=Math;
+  const unit=t=>P.clamp(t,0,1),ease=t=>.5-.5*cos(PI*unit(t));
+  const mix=(a,b,t)=>a+(b-a)*t;
+  const mineral=[
+    ['#4294d2','#90f1f9','#ffe4a0','#204877'],
+    ['#9967ce','#f8c1da','#ffebac','#513d87'],
+    ['#2798a0','#b7ffdf','#fff9b8','#155a6c'],
+    ['#ce7851','#ffdb93','#fffadf','#794053']
+  ];
+  // Fore- and hindwings have separate joints and veins. Bake scales
+  // into each membrane once, then articulate the four planes in depth.
+  const wings=new Map();
+  function membrane(kind,hind){
+    const id=kind*2+Number(hind);
+    if(wings.has(id))return wings.get(id);
+    const [tone,pearl,gold,edge]=mineral[kind],rnd=P.seeded(817+id);
+    const tile=document.createElement('canvas');
+    tile.width=192;tile.height=300;
+    const c=tile.getContext('2d');c.scale(4,4);c.translate(3,37);
+    const shape=new Path2D(hind?
+      'M0 -1 Q14 -13 30 -7 Q36 1 30 7 Q32 14 24 17 Q25 24 17 22 Q15 27 12 26 Q10 31 5 33 Q8 25 5 23 Q-1 18 0 -1Z':
+      'M0 3 C1 -10 7 -19 20 -25 Q31 -31 41 -32 Q43 -21 38 -16 Q39 -12 35 -9 Q36 -4 32 -2 Q31 3 23 4 Q17 8 0 3Z');
+    const g=c.createRadialGradient(3,1,0,4,0,hind?33:48);
+    g.addColorStop(0,'#fffada');g.addColorStop(.17,gold);g.addColorStop(.34,pearl);
+    g.addColorStop(.62,tone);g.addColorStop(.84,edge);g.addColorStop(1,pearl);
+    c.fillStyle=g;c.fill(shape);c.save();c.clip(shape);
+    const ribs=hind?[[6,32],[11,26],[18,23],[24,19],[30,12],[32,4],[33,-4]]:
+      [[39,-31],[42,-23],[39,-15],[37,-9],[34,-2],[28,4],[15,7]];
+    for(let j=0;j<ribs.length;j++){
+      const [x,y]=ribs[j],v=hind?3:-4;
+      c.beginPath();c.moveTo(0,0);c.quadraticCurveTo(x*.52,y*.47+v,x,y);
+      c.strokeStyle=edge+'9c';c.lineWidth=.94;c.stroke();
+      c.lineWidth=.39;c.strokeStyle='#e1ffffd1';c.stroke();
+      if(j===0)continue;
+      const [u,w]=ribs[j-1],mx=(x+u)*.5,my=(y+w)*.5;
+      const a=Math.atan2(my,mx),k=.75+.06*sin(3*j+kind);
+      c.save();c.translate(mx*k,my*k);c.rotate(a);
+      c.beginPath();c.moveTo(-8,0);c.quadraticCurveTo(-1,-4,3,0);c.quadraticCurveTo(-1,4,-8,0);
+      c.fillStyle=j%3?pearl+'a0':gold+'ec';c.fill();
+      c.beginPath();c.ellipse(3,0,2.1,1.24,0,0,PI*2);c.fillStyle=edge;c.fill();
+      c.beginPath();c.ellipse(3.2,.06,1.21,.78,0,0,PI*2);c.fillStyle='#fffbea';c.fill();
+      c.restore();
+    }
+    for(let i=0;i<560;i++){
+      const x=41*rnd(),y=(hind?31:-33)*rnd();
+      c.fillStyle=i%3?'#e7ffff77':edge+'55';c.fillRect(x,y,.38+.67*rnd(),.23+.43*rnd());
+    }
+    c.restore();c.strokeStyle='#e6fbff';c.lineWidth=.77;c.stroke(shape);
+    c.lineWidth=.48;c.strokeStyle='#fff0bd';c.beginPath();
+    c.moveTo(1,1);c.quadraticCurveTo(13,hind?20:-19,hind?26:39,hind?14:-30);c.stroke();
+    wings.set(id,tile);return tile;
+  }
+  function drawWings(c,b){
+    const [tone,pearl,gold,edge]=mineral[b.kind],rest=b.perch,beat=b.beat;
+    const bank=b.bank,turn=.67*bank+.08*sin(beat*.41)-(b.reduced?1.22:.74)*rest;
+    const lift=.58+.54*sin(beat),hush=b.hush||0;
+    c.save();c.rotate(turn);
+    P.glow(c,0,-2,55,pearl,.23+.11*rest,.84);
+    if(b.ring>.01)P.glow(c,0,0,64,gold,.49*b.ring,.9);
+    for(let side=-1;side<=1;side+=2){
+      const near=side*bank>0;
+      for(let layer=1;layer>=0;layer--){
+        const lag=layer*.48;
+        const fold=.1+(.53+.49*sin(beat-lag))*(.91-.49*rest-.35*hush)
+          +(.56+.19*side)*rest+.15*hush+.21*side*bank;
+        const span=Math.max(.16,cos(fold)),depth=sin(fold);
+        c.save();c.translate(side*.96,layer?2:-1);
+        c.transform(side*span,-depth*.34+side*.074*bank,side*depth*.061,.97-.09*depth,0,0);
+        c.rotate((layer?.13:-.04)+.075*sin(beat-lag+.71));
+        c.globalAlpha*=.87+.09*span+(near?.04:0);
+        c.drawImage(membrane(b.kind,!!layer),-3,-37,48,75);
+        if(!layer){
+          const hit=unit(.78*cos(beat+side*.55)+.3);
+          P.glow(c,25,-16,15,pearl,.6*hit);
+          P.star(c,32,-24,1.62+hit*1.9,'#fffce1');
+        }
+        c.restore();
+      }
+    }
+    c.beginPath();c.ellipse(0,3,2.44,11.31,0,0,2*PI);c.fillStyle=edge;c.fill();
+    const band=c.createLinearGradient(-2,0,2,0);
+    band.addColorStop(0,tone);band.addColorStop(.42,'#fffcdb');band.addColorStop(1,edge);
+    c.beginPath();c.ellipse(0,2,2.16,10.78,0,0,2*PI);c.fillStyle=band;c.fill();
+    c.beginPath();c.arc(0,-7,2.64,0,2*PI);c.fillStyle=edge;c.fill();
+    for(let side=-1;side<=1;side+=2){
+      const x=side*(8.5+lift);
+      c.beginPath();c.moveTo(0,-8);c.quadraticCurveTo(side*4,-18,x,-18+lift);
+      c.lineWidth=.72;c.strokeStyle='#fff6d3';c.stroke();
+      c.beginPath();c.arc(x,-18+lift,1.13,0,2*PI);c.fillStyle=gold;c.fill();
+    }
+    c.restore();
+  }
+  // A finite, distance-sampled flight path. If the hand has drawn a
+  // long curve, the butterfly retraces its final section on the way home.
+  class SnowButterfly{
+    constructor(p,ice,kind,reduced){
+      this.reduced=reduced;
+      this.x=p.x;this.y=p.y;this.kind=kind;
+      this.vx=this.vy=this.bank=this.age=this.beat=this.perch=this.ring=this.hush=this.mark=0;
+      this.seed=ice.seed;this.size=p.r||36;this.angle=p.a??this.seed*.37;
+      this.growth=p.growth??(1-(1-unit(ice.age/1.55))**2);
+      this.iceOpacity=ice.r?.94:1-Math.exp(-ice.age*4);
+      this.trail=[];this.scale=1;this.opacity=1;this.guide(p);
+      if(reduced){this.age=1;this.beat=-1.27;this.opacity=0;}
+    }
+    guide(p){
+      this.phase='hand';this.time=this.beatDistance=this.distance=this.perch=0;
+      this.px=this.py=null;this.lastPin=0;
+      this.track=[{x:this.x,y:this.y,s:0}];this.pin(p);
+      this.chimes=[];this.noteTime=0;this.still=0;
+    }
+    pin(p){
+      const dx=p.x-300,dy=p.y-269;
+      const k=Math.min(1,194/Math.max(1,Math.hypot(dx,dy)));
+      const x=300+dx*k,y=269+dy*k;
+      if(this.px!==null){
+        const movement=Math.hypot(x-this.px,y-this.py);
+        if(movement>.37){this.lastPin=this.time;this.beatDistance+=movement;}
+      }
+      this.px=x;this.py=y;
+      if(this.reduced){
+        const rx=x-300,ry=y-269-this.altitude,k=Math.min(1,166/Math.max(1,Math.hypot(rx,ry)));
+        this.x=300+rx*k;this.y=269+ry*k;
+      }
+    }
+    // Exact critically damped steering, independent of the number of
+    // pointer events delivered during a frame.
+    steer(x,y,w,dt){
+      const dx=this.x-x,dy=this.y-y,d=Math.exp(-dt*w);
+      const u=(this.vx+w*dx)*dt,v=(this.vy+w*dy)*dt;
+      this.x=x+(dx+u)*d;this.y=y+(dy+v)*d;
+      this.vx=(this.vx-w*u)*d;this.vy=(this.vy-w*v)*d;
+    }
+    record(){
+      const last=this.track.at(-1),dist=Math.hypot(this.x-last.x,this.y-last.y);
+      if(dist<6)return;
+      this.distance+=dist;
+      this.track.push({x:this.x,y:this.y,s:this.distance});
+      if(this.track.length>76)this.track.shift();
+    }
+    begin(phase){
+      this.phase=phase;this.time=0;this.fromX=this.x;this.fromY=this.y;this.touchdown=this.perch;
+      this.left=unit(this.vx/450+.5)*2-1;
+    }
+    get altitude(){return 19+Math.min(23,Math.max(0,this.py-120)*.24);}
+    release(){
+      if(this.reduced){this.begin('fade');return;}
+      // Pointer-up may arrive before the first painted frame. Finish
+      // rising out of the ice and carry the stroke past the last sample.
+      const x=this.px-this.x,y=this.py-this.altitude-this.y;
+      if(this.time<.32||Math.hypot(x,y)>22){
+        this.begin('coast');
+        this.endX=this.px+18*Math.tanh((x+this.vx*.08)/46);
+        this.endY=this.py-this.altitude+12*Math.tanh((y+this.vy*.08)/52);
+        this.duration=.22+.12*unit(Math.hypot(x,y)/188);
+      }else this.returnFlight();
+    }
+    returnFlight(){
+      this.record();
+      this.span=Math.min(392,this.distance-this.track[0].s);
+      this.reverse=this.track.length-1;this.note=this.chimes.length-1;
+      this.begin(this.span>114?'echo':'glide');
+      this.duration=.48+this.span/271;
+    }
+    follow(dt,sound){
+      const u=ease(this.time/this.duration),s=this.distance-u*this.span;
+      while(this.note>=0&&this.chimes[this.note].s>=s){
+        const bead=this.chimes[this.note--];
+        if(this.age-this.noteTime>.32){
+          this.noteTime=this.age;this.ring=1;
+          sound.wing('echo',bead.x,bead.y);
+        }
+      }
+      while(this.reverse>1&&this.track[this.reverse-1].s>s)this.reverse--;
+      const a=this.track[this.reverse-1],b=this.track[this.reverse];
+      const t=unit((s-a.s)/(b.s-a.s)),arch=sin(u*PI);
+      this.steer(mix(a.x,b.x,t)+8*arch*sin(6*u),mix(a.y,b.y,t)-12*arch,21,dt);
+      if(this.time>=this.duration)this.begin('glide');
+    }
+    home(dt,state,sound){
+      const fox=state.fox,tip=P.snout(fox.visiblePose||fox.pose);
+      const x=tip.x-10.4,y=tip.y-8.3;
+      if(fox.playing||fox.fetch||fox.chase||fox.petting||state.press){
+        this.begin('lift');return;
+      }
+      if(this.phase==='glide'){
+        const t=unit(this.time/1.61),u=ease(t),rise=sin(PI*t);
+        const dir=this.fromX<320?-1:1;
+        this.steer(mix(this.fromX,x,u)+rise*(21*dir+this.left*31+15*sin(PI*2*t)),
+          mix(this.fromY,y,u)-rise*(39+16*sin(PI*2*t)),18,dt);
+        this.perch=ease((t-.49)/.46);
+        if(this.time>=1.77){this.begin('rest');sound.wing('meet',this.x,this.y);}
+      }else{
+        this.steer(x,y,41,dt);this.perch=1;
+        if(this.time>1.36){this.begin('lift');sound.wing('breath',this.x,this.y);}
+      }
+    }
+    // Reduced motion retains the gift, without any automatic flight,
+    // flapping, moving trails, or background animation while held.
+    stepStill(dt,state,sound){
+      this.time+=dt;
+      if(this.phase==='hand'){
+        this.opacity=Math.min(1,this.opacity+dt*6);return true;
+      }
+      if(state.fox.touch||state.fox.playing||state.press)return false;
+      if(this.phase==='fade'){
+        this.opacity=Math.max(0,this.opacity-dt*5.2);
+        if(!this.opacity){
+          const tip=P.snout(state.fox.visiblePose||state.fox.pose);
+          this.x=tip.x-13;this.y=tip.y-2.2;this.perch=1;this.scale=.43;
+          this.begin('rest');sound.wing('meet',this.x,this.y);
+        }
+        return true;
+      }
+      this.opacity=ease(this.time/.24)*(1-ease((this.time-1.64)/.56));
+      return this.time<2.2;
+    }
+    step(dt,state,sound,snow){
+      if(this.reduced)return this.stepStill(dt,state,sound);
+      const ox=this.x,oy=this.y;
+      this.age+=dt;this.time+=dt;this.ring*=Math.exp(-dt*5);
+      if(this.phase==='hand'){
+        const float=ease(this.time/.38);
+        const offset=this.altitude;
+        const y=this.py-offset*float;
+        const settled=Math.hypot(this.x-this.px,this.y-y)<12;
+        this.still=settled?this.still+dt:0;
+        this.hush+=(Number(this.still>.47)-this.hush)*(1-Math.exp(-dt*(settled?3.2:10)));
+        this.steer(this.px+float*5*sin(4*this.age),y-3.3*float*sin(this.beat),24,dt);
+        this.opacity=Math.min(1,this.opacity+dt*2.8);
+        // Pitch follows height. Remember the distance, not the input
+        // sample count, so the reverse phrase stays aligned to the path.
+        if(this.time-this.lastPin<.31&&this.beatDistance>76&&this.time>.31&&this.age-this.noteTime>.52){
+          this.beatDistance=0;this.ring=1;this.noteTime=this.age;
+          this.chimes.push({x:this.x,y:this.y,s:this.distance});
+          if(this.chimes.length>6)this.chimes.shift();
+          sound.wing('sweep',this.x,this.y);
+        }
+      }else if(this.phase==='coast'){
+        this.steer(this.endX,this.endY,17,dt);
+      }else if(this.phase==='echo')this.follow(dt,sound);
+      else if(this.phase==='lift'){
+        const u=unit(this.time/2.42),up=ease(u);
+        this.perch=this.touchdown*(1-ease(u/.36));
+        this.steer(this.fromX-89*up+47*sin(u*PI*2.26)*sin(u*PI),this.fromY-191*up-41*sin(u*PI),14,dt);
+        this.opacity=1-ease((u-.65)/.35);
+        if(u===1)return false;
+      }else this.home(dt,state,sound);
+      // Bound the projected wingtips on the inside of the spherical wall.
+      const x=this.x-300,y=this.y-269,r=Math.hypot(x,y);
+      const max=168+14*this.perch+21*(1-ease(this.age/.35));
+      if(r>max){
+        const impact=Math.max(0,(x*this.vx+y*this.vy)/(r*r));
+        this.x=300+x*max/r;this.y=269+y*max/r;this.vx-=impact*x;this.vy-=impact*y;
+      }
+      if(this.phase==='coast'||(this.phase==='hand'&&this.time-this.lastPin<.39))this.record();
+      if(this.phase==='coast'&&this.time>=this.duration)this.returnFlight();
+      const v=Math.hypot(this.x-ox,this.y-oy),speed=unit(v/(dt*335));
+      this.bank+=(Math.tanh(this.vx/216)-this.bank)*(1-Math.exp(-dt*10));
+      if(this.phase!=='hand')this.hush*=Math.exp(-dt*6.6);
+      this.beat+=dt*(12.6+6*speed-7.44*this.perch-7.31*this.hush+1.52*sin(this.age*3.32));
+      let depth=1;
+      if(this.phase==='echo')depth=.93;
+      else if(this.phase==='glide')depth=1-.51*ease(this.time/1.78);
+      else if(this.phase==='rest')depth=.49;
+      else if(this.phase==='lift')depth=.49+.37*sin(PI*unit(this.time/2.42));
+      this.scale+=(depth-this.scale)*(1-Math.exp(-dt*8));
+      if(v>1.25&&this.perch<.55&&this.opacity>.42)snow.brush(this.x,this.y,(this.x-ox)*.57,(this.y-oy)*.57,.22,dt);
+      const end=this.trail.at(-1);
+      if(!end||Math.hypot(this.x-end.x,this.y-end.y)>5){
+        this.trail.push({x:this.x,y:this.y,t:this.age,spark:++this.mark%3===0});
+        if(this.trail.length>42)this.trail.shift();
+      }
+      while(this.trail[0]?.t<this.age-.86)this.trail.shift();
+      return true;
+    }
+    draw(c){
+      const [tone,pearl,gold]=mineral[this.kind];
+      c.save();c.beginPath();c.arc(300,269,204,0,2*PI);c.clip();
+      c.lineCap='round';
+      for(let j=1;j<this.trail.length;j++){
+        const p=this.trail[j],q=this.trail[j-1],t=unit((this.age-p.t)/.86);
+        c.globalAlpha=this.opacity*(1-t)**2*.73;
+        c.beginPath();c.moveTo(q.x,q.y);c.lineTo(p.x,p.y);
+        c.strokeStyle=tone+'69';c.lineWidth=5.3*(1-t)+.2;c.stroke();
+        c.strokeStyle=pearl;c.lineWidth=.97;c.stroke();
+        if(p.spark)P.star(c,p.x+7*sin(p.t*31)*t,p.y+12*t*t,1.7+sin(p.t*20),gold);
+      }
+      // The same specks of light mark the notes played by the hand.
+      const remaining=this.phase==='hand'||this.phase==='coast'?this.distance:
+        this.phase==='echo'?this.distance-ease(this.time/this.duration)*this.span:-999;
+      for(const note of this.chimes){
+        const d=remaining-note.s;
+        if(d<0||d>=392)continue;
+        c.globalAlpha=.62*unit(d/29)*unit((392-d)/103)*(1-this.hush);
+        P.glow(c,note.x,note.y,14,gold,.7);
+        P.star(c,note.x,note.y,3.8,gold);
+      }
+      c.translate(this.x,this.y);
+      const unfold=ease(this.age/.43);
+      if(unfold<1){
+        c.globalAlpha=(1-unfold)*mix(this.iceOpacity,1,unfold);
+        crystalSeed(c,this,unfold);
+      }
+      c.globalAlpha=this.opacity*ease(this.age/.24);
+      // On the curved sidewall the radial axis is foreshortened.
+      // Keep the wingtips inside the bevel without snapping the centre.
+      const radius=Math.hypot(this.x-300,this.y-269);
+      if(radius>126){
+        const a=Math.atan2(this.y-269,this.x-300);
+        c.rotate(a);c.scale(1-.41*ease((radius-126)/42),1);c.rotate(-a);
+      }
+      const k=this.scale*(.21+.79*unfold);
+      c.scale(k,k);drawWings(c,this);
+      if(this.phase==='lift'&&this.time>1.66){
+        const f=unit((this.time-1.66)/.76);
+        c.globalAlpha=sin(PI*f)**2*.89;
+        P.crystal(c,0,0,33,PI*f,this.seed);
+      }
+      c.restore();
+    }
+  }
+  function crystalSeed(c,b,u){
+    P.glow(c,0,0,55,'#a3f8ff',.36);
+    P.crystal(c,0,0,b.size,b.angle+u*.61,b.seed,mix(b.growth,1,u));
+  }
+  P.SnowButterfly=SnowButterfly;
 })();
 </script>
   <script>// An acoustic room for the globe. Music follows the Web Audio clock, even
@@ -2994,6 +3352,24 @@ dialog p,#mix-panel p{color:#e7dfde}
       const b=this.buffers.skin??=skinContact(this.ctx,this.buffers.snow);
       this._play(b,1.02-.14*unit(y),.022+.009*unit(pressure),0,pan);
     }
+    wing(action,x,y){
+      if(!this.settings.fx||!this._allow('wing',action==='sweep'?.47:.25))return;
+      const pan=(unit((x-90)/420)-.5)*.76;
+      if(action==='breath'){
+        this._play(this._foley('powder'),.69,.014,0,pan,.79,0,true);
+        this._note(2,.013,.12,pan,true);
+        this._note(4,.011,.37,pan-.15,true);
+      }else if(action==='meet'){
+        this._play(this._foley('rub'),.84,.013,0,pan);
+        this._note(0,.016,.05,pan,true);
+      }else{
+        const open=action==='open';
+        const chime=Math.round(1+unit((371-y)/252)*4);
+        this._play(this.grains(),open?.75:.95,.008,0,pan);
+        this._note(chime,open?.021:action==='echo'?.012:.017,.018,pan,true);
+        if(open)this._note(chime+2,.012,.18,pan,true);
+      }
+    }
     frost(x,y){
       if(!this.settings.fx||!this._allow('frost',1.45))return;
       const pan=(unit(x)-.5)*.7;
@@ -3063,7 +3439,7 @@ dialog p,#mix-panel p{color:#e7dfde}
       const speedCurve = Math.sqrt(v);
       const side = unit(x) - .5;
       this.last.listenUntil=this.ctx.currentTime+12;
-      const level = (.015 + .019 * speedCurve) * (.84 + .32 * unit(pressure));
+      const level = (.015 + .019 * speedCurve) * (.84 + .32 * unit(pressure))*(.65+.35*unit(v*3.2));
       // Smooth the timbre across neighboring grains as the hand turns.
       this.last.speed=(this.last.speed??speedCurve)*.45+.55*speedCurve;
       const rate=.43+.36*this.last.speed+Math.random()*.035;
@@ -7495,6 +7871,17 @@ dialog p,#mix-panel p{color:#e7dfde}
         const clock = !this.nestReduced && !companion?.reduced && Number.isFinite(companion?.time);
         p = nestPose(p, this.curl, clock ? companion.time : 0);
       }
+      const guest=companion?.butterfly;
+      if(guest?.perch&&!guest.reduced&&!this.playing&&!this.fetch&&!this.touch&&!this.chase){
+        const k=guest.perch,awake=1-(p.curl||0);
+        const sniff=guest.phase==='rest'?pulse(guest.time,.04,.49)+.71*pulse(guest.time,.48,.92):0;
+        const close=guest.phase==='rest'?lid(guest.time,.39,.86):0;
+        const puff=guest.phase==='lift'?pulse(guest.time,0,.51):0;
+        p={...p,look:p.look-1.93*k*awake,nod:p.nod-(1.62+.84*sniff+1.24*puff)*k*awake,
+          sniff:.69*k*awake+(p.sniff||0)*(1-k),sample:sniff*awake,
+          tilt:p.tilt+(.164+.08*puff)*k*awake,listenR:(p.listenR||0)-.18*k+.21*sniff,
+          blink:Math.max(p.blink,.96*close*k),gazeY:-1.14*k,gazeX:-.91*k};
+      }
       if (this.dusting) p = shakeOff(p, this.dusting);
       if (this.touch) p = this.cuddle(p);
       if(companion?.press){
@@ -7574,7 +7961,11 @@ dialog p,#mix-panel p{color:#e7dfde}
           alpha:ease(roll.amount/.21),mark:0},c.x,c.y+c.r);
       }
       if(companion?.press&&!companion.reduced)gathering(ctx,companion.press);
-      if (!companion?.reduced && !this.chase && !this.playing && !this.fetch) breath(ctx,p,this.touch);
+      if (!companion?.reduced && !this.chase && !this.playing && !this.fetch){
+        if(guest?.phase==='lift'&&guest.time<1.23&&!this.touch)
+          breath(ctx,p,{age:.23+guest.time,reduced:false});
+        else breath(ctx,p,this.touch);
+      }
       if (this.playing && this.trick === 0) {
         powder(ctx, this.age - .66, 372, 416, 26);
         powder(ctx, this.age - 1.4, 355, 411, 19);
@@ -10089,7 +10480,7 @@ dialog p,#mix-panel p{color:#e7dfde}
       if(visitorVisible&&nearFox)state.visitor?.draw(ctx,state.reduced,background);
       state.fox?.draw(ctx,state.light,{
         time:state.clock||0,reduced:state.reduced,leanRender:this.economy&&!background,
-        target:state.fox.gaze.weight?state.fox.gaze:null,roll:state.bank?.roll,press:background?null:state.press,festive:state.party?.visited&&state.party.phase!=='mix'
+        butterfly:state.butterfly,target:state.fox.gaze.weight?state.fox.gaze:null,roll:state.bank?.roll,press:background?null:state.press,festive:state.party?.visited&&state.party.phase!=='mix'
       });
       if(state.star.night&&!state.reduced)state.star.spray(ctx,true);
       // A short curl of chimney smoke after the fire is lit.
@@ -10143,6 +10534,7 @@ dialog p,#mix-panel p{color:#e7dfde}
         state.star.draw(ctx,state,background);
       state.quiet?.draw(ctx,state);
       state.frost?.draw(ctx,state);
+      state.butterfly?.draw(ctx);
       // A restrained trace on the glass makes the quiet hold discoverable.
       // It follows the finger, not the snow, and never covers the miniature.
       if(state.contact&&state.calm>.001){
@@ -10220,7 +10612,7 @@ dialog p,#mix-panel p{color:#e7dfde}
   const P=window.Palm,$=id=>document.getElementById(id);
   const interaction=$('interaction'),canvas=$('scene'),snow=new P.Snow(),renderer=new P.Renderer(canvas,$('fallback'));
   const media=matchMedia('(prefers-reduced-motion: reduce)');
-  const state={x:0,y:0,vx:0,vy:0,angle:0,va:0,light:1,lamp:true,smoke:.01,world:0,previous:0,blend:1,meteor:null,party:new P.Celebration(),visitor:new P.Visitor(),mist:new P.Mist(),gift:new P.Keepsake(),showGift:false,clock:0,lanes:new Float64Array(P.village.length).fill(-100),finger:null,press:null,bank:new P.Snowbank(),man:new P.Snowman(),fox:new P.Fox(),quiet:new P.Quiet(),frost:new P.Frost(),reduced:media.matches,tap:null,pace:1,calm:0,contact:null};
+  const state={x:0,y:0,vx:0,vy:0,angle:0,va:0,light:1,lamp:true,smoke:.01,world:0,previous:0,blend:1,meteor:null,party:new P.Celebration(),visitor:new P.Visitor(),mist:new P.Mist(),gift:new P.Keepsake(),showGift:false,clock:0,lanes:new Float64Array(P.village.length).fill(-100),finger:null,press:null,butterfly:null,bank:new P.Snowbank(),man:new P.Snowman(),fox:new P.Fox(),quiet:new P.Quiet(),frost:new P.Frost(),reduced:media.matches,tap:null,pace:1,calm:0,contact:null};
   let active=null,target={x:0,y:0,angle:0},lastTime=0,raf=0,hidden=document.hidden,frameCount=0,noticeTimer=0,blobURL=null;
   let pulseTime=0,pulseDirection=1,quietFrames=0,keyHold=false,keyHeldTime=0,gentleRecovery=false,watchTimer=0;
   const experience=document.querySelector('.experience');
@@ -10228,6 +10620,7 @@ dialog p,#mix-panel p{color:#e7dfde}
   const party=state.party,festival=$('festival'),panorama=festival.getContext('2d');
   let view={w:0,h:0,cx:0,cy:0,scale:1},showPaused=false;
   const {visitor,mist,quiet,bank}=state;
+  let wingIndex=0;
   const star=state.star=new P.Starfall(state.fox);
   const mount=state.mount={air:0,airSpeed:0,swing:0,speed:0,lastVX:0,
     wave:0,flow:0,swell:0,ripple:0};
@@ -10482,7 +10875,7 @@ dialog p,#mix-panel p{color:#e7dfde}
     if(mode==='mist'){
       try{mist.enter(state.reduced);}catch{notify('这里暂时画不了雾，试试按住玻璃结冰花。');return;}
     }
-    dismissNotice();quiet.clear();bank.clear();sound.stopShelter();
+    dismissNotice();quiet.clear();bank.clear();sound.stopShelter();state.butterfly=null;
     cancelInput();star.reset();visitor.reset();state.fox.cancelFetch();sound.stopSong();pulseTime=0;state.meteor=null;
     state.frost.clearSky();state.frost.flurry=[];state.frost.blooms=[];state.frost.trail=[];state.frost.hold=null;
     state.tap=null;state.contact=null;state.frost.touch=null;
@@ -10640,7 +11033,7 @@ dialog p,#mix-panel p{color:#e7dfde}
     document.querySelector('.fox-guide').hidden=simple;
     document.querySelector('.fox-key').hidden=simple;
     for(const el of document.querySelectorAll('.star-guide'))el.hidden=simple||state.reduced;
-    interaction.setAttribute('aria-label','拖动摇雪，点玻璃结晶，按住慢看。按 Enter 扬雪，按住空格慢看，'+(simple?'':'S 送金星给狐狸，F 逗狐狸，')+'左右键换景。');
+    interaction.setAttribute('aria-label','拖动摇雪，点玻璃结晶，按住慢看。按 Enter 扬雪，按住空格慢看，'+(simple?'':'按住空格再按方向键引雪蝶，S 送金星给狐狸，F 逗狐狸，')+'左右键换景。');
   }
   function changeWorld(direction){
     if(active)cancelInput();
@@ -10740,8 +11133,7 @@ dialog p,#mix-panel p{color:#e7dfde}
   const call=document.createElement('button');
   call.id='star-call';
   call.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1l3.35 7.1L23 9l-5.56 5.5 1.45 7.5L12 18.35 5.1 22l1.45-7.5L1 9l7.65-.9Z"/></svg><span></span>';
-  const starIntro='轻划摇雪，点金星看极光';
-  function starHint(text=starIntro){
+  function starHint(text=wingIndex?'轻划摇雪，点金星看极光':'按住轻划变雪蝶，点星看极光'){
     if(renderer.mode!=='canvas'){hint('拖动摇雪，轻点结晶，按住慢慢看');return;}
     if(call.isConnected&&call.lastChild.textContent===text)return;
     call.lastChild.textContent=text;
@@ -10775,7 +11167,7 @@ dialog p,#mix-panel p{color:#e7dfde}
   }
   function takeStar(point){
     if(!star.begin(state.reduced,point))return false;
-    attend();state.frost.clearSky();state.meteor=null;gentleRecovery=false;
+    attend();state.butterfly=null;state.frost.clearSky();state.meteor=null;gentleRecovery=false;
     sound.tap((star.pos.x-90)/420,.21);
     wake();
     return true;
@@ -10820,6 +11212,37 @@ dialog p,#mix-panel p{color:#e7dfde}
   }
   function restHint(){
     if(state.frost.hold&&party.mode==='snow'&&!sheltered)starHint();
+  }
+  const canFlutter=()=>renderer.mode==='canvas'&&party.mode==='snow'&&
+    (star.phase==='idle'||star.phase==='night')&&!visitor.letter&&!state.fox.fetch;
+  function openWings(p,ice,from){
+    const kind=(state.world+wingIndex++)%4;
+    state.butterfly=new P.SnowButterfly(from,ice,kind,state.reduced);
+    state.butterfly.pin(p);
+    state.frost.hold=state.frost.touch=null;
+    if(ice.r)state.frost.blooms=state.frost.blooms.filter(b=>b!==ice);
+    else state.frost.seed++;
+    sound.wing('open',from.x,from.y);
+    visitor.leave(false);bank.roll=null;
+    target={x:0,y:0,angle:0};gentleRecovery=true;
+    if(!sheltered)hint('');
+  }
+  function freeWings(release){
+    if(state.butterfly?.phase!=='hand')return;
+    if(release)state.butterfly.release();
+    else state.butterfly=null;
+    if(!sheltered&&star.phase==='idle')starHint();
+    else if(!sheltered&&star.phase==='night')nightHint();
+    wake();
+  }
+  function takeWing(a,p){
+    const b=state.butterfly;
+    if(!b||b.reduced||!canFlutter()||b.opacity<.52||b.perch>.6||a.fox||a.bird||a.window||a.man||a.gift||a.door||
+       Math.hypot(p.x-b.x,p.y-b.y)>35*Math.max(.84,b.scale))return false;
+    if(!sheltered)hint('');
+    b.guide(p);a.mode='wing';target={x:0,y:0,angle:0};
+    bank.roll=null;gentleRecovery=true;
+    return true;
   }
   function releaseFrost(){
     const p=state.contact;
@@ -10906,6 +11329,13 @@ dialog p,#mix-panel p{color:#e7dfde}
   function windowAt(p){return Math.hypot(p.x-271,p.y-319)<14||P.windows.some(w=>Math.hypot(p.x-w.x,p.y-w.y)<Math.max(w.radius,17));}
   function finish(allowClick,event){
     if(!active)return;
+    if(active.mode==='wing'){
+      if(allowClick&&event)state.butterfly?.pin(objectLocal(local(event.clientX,event.clientY)));
+      const id=active.id;active=null;
+      interaction.classList.remove('dragging');
+      if(interaction.hasPointerCapture?.(id))interaction.releasePointerCapture(id);
+      freeWings(allowClick);return;
+    }
     if(active.mode==='star'){
       const a=active;active=null;
       interaction.classList.remove('dragging');
@@ -10998,7 +11428,10 @@ dialog p,#mix-panel p{color:#e7dfde}
     if(active||keyHold||!e.isPrimary||(e.pointerType==='mouse'&&e.button!==0))return;
     const p=local(e.clientX,e.clientY),op=objectLocal(p);if(!onObject(op))return;
     tools(false);attend();interaction.classList.add('direct-input');
-    if(starAt(op,e.pointerType==='touch')&&!visitor.hit(op)&&takeStar(op)){
+    const flutter=state.butterfly;
+    const onWing=flutter&&!flutter.reduced&&flutter.opacity>.52&&flutter.perch<=.6&&
+      Math.hypot(op.x-flutter.x,op.y-flutter.y)<20*flutter.scale&&Math.hypot(op.x-star.pos.x,op.y-star.pos.y)>17;
+    if(!onWing&&starAt(op,e.pointerType==='touch')&&!visitor.hit(op)&&takeStar(op)){
       active={mode:'star',id:e.pointerId,startX:e.clientX,startY:e.clientY,point:op,
         touch:e.pointerType==='touch',offset:{x:star.pos.x-op.x,y:star.pos.y-op.y}};
       handSpeed(active,op,e.timeStamp);
@@ -11053,11 +11486,14 @@ dialog p,#mix-panel p{color:#e7dfde}
        !active.paper&&!active.man&&!active.gift&&!active.bird&&!active.door&&!active.window&&state.fox.fetchPhase==='idle')
       bank.start(op);
     if(party.phase==='mix')active.held=true;
+    if(active.mode==='snow'&&!active.fetch&&active.glass)takeWing(active,op);
     if(active.mode==='snow'&&active.glass&&renderer.mode==='canvas'){
       state.frost.nextStroke=true;
       if(!active.fox&&!active.man&&!active.fetch&&!active.bird&&!active.paper&&!active.gift&&!active.window&&!active.door){
         sound.contact((op.x-90)/420,(op.y-59)/420,active.pressure);
         if(!state.reduced)state.frost.touch={x:op.x,y:op.y,age:0,out:0,pressure:active.pressure};
+        // A flake left by a tap can be caught on the following stroke.
+        if(canFlutter())active.bud=state.frost.catchAt(op);
       }
     }
     interaction.setPointerCapture(e.pointerId);interaction.classList.add('dragging');pulseTime=0;wake();
@@ -11084,6 +11520,19 @@ dialog p,#mix-panel p{color:#e7dfde}
     }
     const a=active,p=local(e.clientX,e.clientY),r=interaction.getBoundingClientRect(),distance=Math.hypot(e.clientX-a.startX,e.clientY-a.startY);
     a.maxDistance=Math.max(a.maxDistance,distance);
+    if(a.mode==='wing'){
+      a.point=objectLocal(p);state.butterfly?.pin(a.point);wake();return;
+    }
+    if(a.mode==='snow'&&!a.fetch&&!a.pet&&canFlutter()){
+      const held=a.calm&&state.frost.hold;
+      const ice=held||(a.bud&&state.frost.blooms.includes(a.bud)&&a.bud);
+      if(ice){
+        const travel=Math.hypot(e.clientX-a.anchorX,e.clientY-a.anchorY);
+        if(travel<(held?4.4:7))return;
+        a.mode='wing';a.point=objectLocal(p);
+        openWings(a.point,ice,held?state.contact:state.frost.pose(ice));wake();return;
+      }
+    }
     if(a.fetch){
       a.point=objectLocal(p);
       const speed=handSpeed(a,a.point,e.timeStamp);
@@ -11211,26 +11660,33 @@ dialog p,#mix-panel p{color:#e7dfde}
       if(!a.moved&&star.phase==='idle'&&!call.isConnected&&!sheltered)starHint();
       a.moved=true;
       const dt=P.clamp((e.timeStamp-a.lastT)/1000,1/120,.08),dx=p.x-a.lastX,dy=p.y-a.lastY;
-      const speed=Math.min(1200,Math.hypot(physicalDX,physicalDY)/dt),energy=Math.min(.19,Math.hypot(physicalDX,physicalDY)*.0026)*(0.6+speed/1100);
+      // On a caress move only the powder beneath the glass. A flick
+      // still excites the whole globe, even on a sparsely sampled swipe.
       const stride=Math.hypot(dx,dy),travelSpeed=stride/dt;
+      const speed=Math.min(1200,Math.hypot(physicalDX,physicalDY)/dt);
+      const hand=Math.min(980,travelSpeed);
+      a.rate=hand+((a.rate??hand)-hand)*Math.exp(-dt*14);
+      const fast=P.clamp((a.rate-67)/375,0,1);
+      const coupling=.28+.72*fast*fast*(3-2*fast);
+      const energy=Math.min(.19,Math.hypot(physicalDX,physicalDY)*.0026)*(.6+speed/1100)*coupling;
       if(!state.reduced&&renderer.mode==='canvas'){
         const q=objectLocal(p);
         state.frost.trace(q.x,q.y);
         snow.brush(q.x,q.y,q.x-a.point.x,q.y-a.point.y,e.pressure||.5,dt);
-        if(travelSpeed<330&&stride<24&&Math.hypot(q.x-300,q.y-269)<195){
+        if(a.rate<330&&stride<24&&Math.hypot(q.x-300,q.y-269)<195){
           a.sweep=(a.sweep||0)+stride;
-          if(a.sweep>54&&e.timeStamp-(a.lastPetal??-Infinity)>.63*1000){
+          if(a.sweep>(a.lastPetal?70:33)&&e.timeStamp-(a.lastPetal??-Infinity)>.68*1000){
             a.sweep=0;a.lastPetal=e.timeStamp;
             state.frost.brush(q.x,q.y,dx,dy,visitor.info.serial+state.world+state.frost.seed++);
             sound.glide((q.x-90)/420);
           }
         }
       }
-      const grainSpeed=Math.max(speed,Math.min(340,travelSpeed)*.61);
+      const grainSpeed=Math.max(speed*(.48+.52*coupling),Math.min(340,a.rate)*.61);
       if(grainSpeed>12)sound.move(Math.min(1,grainSpeed/740),(p.x-90)/420,e.pressure||.5);
       if(Math.hypot(dx,dy)>.4&&Math.hypot(a.prevDX,a.prevDY)>.4){const turn=Math.atan2(a.prevDX*dy-a.prevDY*dx,a.prevDX*dx+a.prevDY*dy);if(Math.abs(turn)<.9)a.turnBudget+=turn;}
       a.wind=(a.wind||0)*Math.exp(-dt*1.15)+energy;
-      a.prevDX=dx;a.prevDY=dy;a.stirBudget+=energy;a.dxBudget+=physicalDX;a.dyBudget+=physicalDY;
+      a.prevDX=dx;a.prevDY=dy;a.stirBudget+=energy;a.dxBudget+=physicalDX*coupling;a.dyBudget+=physicalDY*coupling;
       if(a.stirBudget>=.012){
         a.turn+=a.turnBudget;
         if(!a.star&&Math.abs(a.turn)>4.65&&a.maxDistance>32&&!state.reduced&&renderer.mode==='canvas'){
@@ -11247,7 +11703,7 @@ dialog p,#mix-panel p{color:#e7dfde}
   interaction.addEventListener('pointercancel',e=>{if(active?.id===e.pointerId)finish(false);});
   interaction.addEventListener('lostpointercapture',e=>{if(active?.id===e.pointerId)finish(false);});
   interaction.addEventListener('pointerleave',()=>interaction.classList.remove('over-window'));
-  function cancelInput(){if(party.ready&&keyHold){party.charge=0;sound.stopSong();updateMode();}restHint();gentleRecovery=false;keyHold=false;keyHeldTime=0;finish(false);wake();}
+  function cancelInput(){if(keyHold)freeWings(false);if(party.ready&&keyHold){party.charge=0;sound.stopSong();updateMode();}restHint();gentleRecovery=false;keyHold=false;keyHeldTime=0;finish(false);wake();}
   window.addEventListener('blur',cancelInput);
   // Space provides the same quiet hold for keyboard users; Enter lifts a
   // small patch of snow. Repeated keydown events cannot create extra impulses.
@@ -11265,7 +11721,19 @@ dialog p,#mix-panel p{color:#e7dfde}
       }
       return;
     }
+    if(keyHold&&e.code.startsWith('Arrow')&&canFlutter()){
+      e.preventDefault();
+      if(state.butterfly?.phase!=='hand'){
+        if(!state.frost.hold)return;
+        openWings(state.contact,state.frost.hold,state.contact);
+      }
+      const b=state.butterfly,d=e.repeat?14:58;
+      b.pin({x:b.px+(e.code==='ArrowLeft'?-d:e.code==='ArrowRight'?d:0),
+        y:b.py+(e.code==='ArrowUp'?-d:e.code==='ArrowDown'?d:0)});
+      wake();return;
+    }
     if(!active&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&renderer.mode==='canvas'){
+      if(keyHold&&e.code!=='Escape'&&e.code!=='Space')return;
       if(e.code==='KeyS'&&party.mode==='snow'&&!sheltered){
         e.preventDefault();if(!e.repeat)offerStar();return;
       }
@@ -11315,8 +11783,11 @@ dialog p,#mix-panel p{color:#e7dfde}
     if(party.ready&&e.code==='Space'&&keyHold){
       e.preventDefault();keyHold=false;keyHeldTime=0;newYear();return;
     }
+    if(party.mode==='snow'&&e.code==='Space'&&keyHold&&state.butterfly?.phase==='hand'){
+      e.preventDefault();keyHold=false;freeWings(true);return;
+    }
     if(party.mode==='snow'&&e.code==='Space'){e.preventDefault();const short=keyHold&&keyHeldTime<.48;gentleRecovery=keyHold&&!short;if(gentleRecovery)releaseFrost();keyHold=false;if(short)tap({x:275,y:412});wake();}});
-  interaction.addEventListener('blur',()=>{interaction.classList.remove('direct-input');if(keyHold){restHint();gentleRecovery=false;if(party.ready){party.charge=0;sound.stopSong();updateMode();}}keyHold=false;keyHeldTime=0;wake();});
+  interaction.addEventListener('blur',()=>{interaction.classList.remove('direct-input');if(keyHold){freeWings(false);restHint();gentleRecovery=false;if(party.ready){party.charge=0;sound.stopSong();updateMode();}}keyHold=false;keyHeldTime=0;wake();});
   interaction.addEventListener('contextmenu',e=>e.preventDefault());
   // Resize only changes projection. Existing snow and light state remain in world space.
   function resize(){
@@ -11338,7 +11809,7 @@ dialog p,#mix-panel p{color:#e7dfde}
   window.addEventListener('resize',resize);
   media.addEventListener('change',e=>{
     star.reset();
-    bank.clear();state.reduced=e.matches;if(state.reduced&&mist.flight){mist.flight=null;syncUndo();}state.fox.nest(sheltered,state.reduced);state.frost.clearSky();state.frost.flurry=[];syncGuide();cancelInput();pulseTime=0;
+    bank.clear();state.butterfly=null;state.reduced=e.matches;if(state.reduced&&mist.flight){mist.flight=null;syncUndo();}state.fox.nest(sheltered,state.reduced);state.frost.clearSky();state.frost.flurry=[];syncGuide();cancelInput();pulseTime=0;
     if(party.mode==='snow')starHint();
     if(party.mode!=='snow'){
       sound.stopSong();party.clear();party.reduced=state.reduced;
@@ -11563,7 +12034,8 @@ dialog p,#mix-panel p{color:#e7dfde}
       }
       party.charge=level;
     }
-    const calm=Boolean(active?.calm)||(party.mode==='snow'&&keyHold&&keyHeldTime>=.48);
+    const flying=state.butterfly?.phase==='hand';
+    const calm=!flying&&(Boolean(active?.calm)||(party.mode==='snow'&&keyHold&&keyHeldTime>=.48));
     const heldBefore=quiet.hold;
     bank.step(elapsed);quiet.step(elapsed,state,calm);
     quiet.sceneTime=sheltered?quiet.sceneTime+elapsed:0;
@@ -11574,12 +12046,13 @@ dialog p,#mix-panel p{color:#e7dfde}
       if(!state.reduced&&renderer.mode==='canvas'&&state.frost.hold?.age>1&&!visitor.invited){
         visitor.invite(state.contact,false);sound.bird(visitor.info.index);
       }
-      if(!active?.moved&&!discoveries.has('crystal'))introduce('crystal','松手，冰花会慢慢飘落');
+      if(!active?.moved&&!discoveries.has('crystal')&&!sheltered)
+        introduce('crystal',canFlutter()?(keyHold?'用方向键轻移冰花':'轻划冰花，让它展翅'):'松手，冰花会慢慢飘落');
     }else if(visitor.invited)visitor.leave(state.reduced);
     state.calm+=(Number(calm)-state.calm)*(1-Math.exp(-dt*(calm?4:8)));
     if(calm&&1-state.calm<.001)state.calm=1;
     if(state.calm<.001&&!calm){state.calm=0;state.contact=null;}
-    const paceGoal=calm?.28:party.ready&&!state.reduced?1-party.charge*.72:1-.965*party.anticipation;
+    const paceGoal=calm?.28:flying?.58:party.ready&&!state.reduced?1-party.charge*.72:1-.965*party.anticipation;
     state.pace+=(paceGoal-state.pace)*(1-Math.exp(-dt*(calm?4:(gentleRecovery?2:8))));
     if(Math.abs(state.pace-paceGoal)<.001)state.pace=paceGoal;
     if(!calm&&state.pace===1)gentleRecovery=false;
@@ -11651,7 +12124,10 @@ dialog p,#mix-panel p{color:#e7dfde}
     }
     const lit=star.step(elapsed,sound);
     if(wasNight&&star.phase==='idle'&&call.isConnected&&!sheltered)starHint();
-    state.fox.lookAt(state.reduced?null:state.finger||(star.signal?star.pos:null),dt);
+    const b=state.butterfly;
+    if(b&&(!canFlutter()||!b.step(Math.max(.001,Math.min(.05,elapsed)),state,sound,snow)))state.butterfly=null;
+    const subject=state.butterfly&&(!active||active.mode==='wing')?state.butterfly:state.finger;
+    state.fox.lookAt(state.reduced?null:subject||(star.signal?star.pos:null),dt);
     paintNorthern();
     if(star.impact){
       const {x,y,force,dir}=star.impact;
@@ -11677,13 +12153,20 @@ dialog p,#mix-panel p{color:#e7dfde}
     // The next input event wakes it without losing capture or hold state.
     const busy=(!state.finger&&!star.signal&&state.fox.gaze.weight>0)||party.moving||bank.moving||quiet.moving||visitor.moving||(party.mode==='mist'&&mist.moving)||(active?.fox&&!active.window&&!active.held&&active.maxDistance<=active.threshold&&(party.card||party.mode==='snow'))||(state.showGift&&state.gift.moving)||state.man.moving||state.smoke>0||state.meteor||state.fox.moving||state.frost.moving||state.blend<1||waitingForHold||pulseTime>0||state.tap||poseMoving||state.calm!==Number(calm)||state.pace!==paceGoal||state.light!==goal;
     const swinging=Math.abs(mount.air)+Math.abs(mount.swing)+Math.abs(mount.speed)+Math.abs(mount.airSpeed)+Math.abs(mount.flow)+Math.abs(mount.ripple)>.001;
-    const moving=busy||swinging||star.moving||snow.particles.some(p=>!p.rest||snow.time-(p.landedAt??-10)<1);
+    const wingMoving=state.butterfly&&!(state.reduced&&flying&&state.butterfly.opacity===1);
+    const moving=busy||swinging||wingMoving||star.moving||snow.particles.some(p=>!p.rest||snow.time-(p.landedAt??-10)<1);
     // Once the shower settles, the curtain can drift at half rate.
     // Any gesture or active physics gets the normal schedule immediately.
     const gliding=star.phase==='night'&&!state.reduced&&star.time>3.5&&star.time<15&&
-      !busy&&!active&&!keyHold&&
+      !busy&&!state.butterfly&&!active&&!keyHold&&
       snow.particles.every(p=>p.rest||p.vx*p.vx+p.vy*p.vy+p.vz*p.vz<6);
-    if(gliding){
+    const perched=flying&&state.butterfly?.hush>.97&&snow.stir<.03&&!busy&&!swinging;
+    if(perched){
+      // A motionless hand needs only gentle wingbeats. Any pointer input
+      // clears this timer and resumes the normal cadence immediately.
+      clearTimeout(ambientTimer);
+      ambientTimer=setTimeout(()=>{if(!hidden&&!raf&&state.butterfly)raf=requestAnimationFrame(frame);},24);
+    }else if(gliding){
       clearTimeout(ambientTimer);
       ambientTimer=setTimeout(()=>{if(!hidden&&!raf&&star.phase==='night')raf=requestAnimationFrame(frame);},20);
     }else if(moving||quietFrames++<3)raf=requestAnimationFrame(frame);
@@ -11700,7 +12183,9 @@ dialog p,#mix-panel p{color:#e7dfde}
   // Read-only observations for local acceptance; no telemetry or stored user data.
   Object.defineProperty(window,'snowglobe',{value:Object.freeze({snapshot:()=>Object.freeze({...snow.snapshot(),mode:party.mode,
     star:{phase:star.phase,round:star.round,friends:star.friends.slice(),x:star.pos.x,y:star.pos.y,night:star.night,animal:star.palette.name},
-    spark:party.spark,lanterns:party.lights.flights.length,lit:party.lights.sent,drifting:!!mist.flight,sheltered,asleep:state.fox.curl,warmth:quiet.warmth,gust:!!quiet.gust,remember,day:visitor.info.key,bird:visitor.info.index,birdPos:visitor.pos.slice(),invited:visitor.invited,noteText:visitor.info.text,notePeriod:visitor.info.period,letter:visitor.letter,fetch:state.fox.fetchPhase,loop:!!state.fox.fetch?.ribbon,echo:bank.echo.moving,rolling:bank.roll?.amount||0,imprints:bank.marks.length,power:state.fox.fetch?.power??0,impact:state.fox.fetch?.impactX??null,ball:state.fox.ball,parked:state.fox.parked,brush:mist.brush,strokes:mist.history.length,yearPhase:party.phase,yearTime:party.time,charging:party.charge,showPaused,signature:!!party.signature,includeInk:party.includeInk,parcel:state.showGift&&state.gift.landed,opened:state.gift.opened,edition:party.edition,showing:party.showing,shells:party.shells.moving||party.ink.moving,style:party.style,ink:party.stroke.length,stage:state.man.stage,outfit:state.man.outfit,man:state.man.position,world:state.world,blend:state.blend,audio:sound.enabled,fox:state.fox.position,foxMoving:state.fox.moving,foxAction:state.fox.action,petting:state.fox.petting,tucked:state.fox.touch?.tuck||0,keepsake:state.fox.keepsake,meteor:!!state.meteor,links:state.frost.links,flurry:state.frost.flurry.length,blooms:state.frost.blooms.length,crystalAge:state.frost.hold?.age??0,lamp:state.lamp,light:state.light,pace:state.pace,gentleRecovery,watching:experience.classList.contains('watching'),calm:Boolean(active?.calm)||(party.mode==='snow'&&keyHold&&keyHeldTime>=.48),x:state.x,y:state.y,angle:state.angle,activePointer:active?.id??null,reducedMotion:state.reduced,renderMode:renderer.mode,hidden,frameCount,canvasWidth:canvas.width,canvasHeight:canvas.height,windows:P.windows.map(w=>({...w}))})}),writable:false});
+    butterfly:state.butterfly?{x:state.butterfly.x,y:state.butterfly.y,phase:state.butterfly.phase,
+      path:state.butterfly.track.length,kind:state.butterfly.kind}:null,
+    spark:party.spark,lanterns:party.lights.flights.length,lit:party.lights.sent,drifting:!!mist.flight,sheltered,asleep:state.fox.curl,warmth:quiet.warmth,gust:!!quiet.gust,remember,day:visitor.info.key,bird:visitor.info.index,birdPos:visitor.pos.slice(),invited:visitor.invited,noteText:visitor.info.text,notePeriod:visitor.info.period,letter:visitor.letter,fetch:state.fox.fetchPhase,loop:!!state.fox.fetch?.ribbon,echo:bank.echo.moving,rolling:bank.roll?.amount||0,imprints:bank.marks.length,power:state.fox.fetch?.power??0,impact:state.fox.fetch?.impactX??null,ball:state.fox.ball,parked:state.fox.parked,brush:mist.brush,strokes:mist.history.length,yearPhase:party.phase,yearTime:party.time,charging:party.charge,showPaused,signature:!!party.signature,includeInk:party.includeInk,parcel:state.showGift&&state.gift.landed,opened:state.gift.opened,edition:party.edition,showing:party.showing,shells:party.shells.moving||party.ink.moving,style:party.style,ink:party.stroke.length,stage:state.man.stage,outfit:state.man.outfit,man:state.man.position,world:state.world,blend:state.blend,audio:sound.enabled,fox:state.fox.position,foxMoving:state.fox.moving,foxAction:state.fox.action,petting:state.fox.petting,tucked:state.fox.touch?.tuck||0,keepsake:state.fox.keepsake,meteor:!!state.meteor,links:state.frost.links,flurry:state.frost.flurry.length,blooms:state.frost.blooms.length,crystalAge:state.frost.hold?.age??0,lamp:state.lamp,light:state.light,pace:state.pace,gentleRecovery,watching:experience.classList.contains('watching'),calm:state.butterfly?.phase!=='hand'&&(Boolean(active?.calm)||(party.mode==='snow'&&keyHold&&keyHeldTime>=.48)),x:state.x,y:state.y,angle:state.angle,activePointer:active?.id??null,reducedMotion:state.reduced,renderMode:renderer.mode,hidden,frameCount,canvasWidth:canvas.width,canvasHeight:canvas.height,windows:P.windows.map(w=>({...w}))})}),writable:false});
   // Use the existing geometric diorama for slow or unsupported WebP.
   // A late decode must never restart the play session or change the pose.
   for(const [key,im] of Object.entries(P.stock)){
