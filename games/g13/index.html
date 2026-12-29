@@ -1782,37 +1782,216 @@ window.makeShiba = function({ sprite, drawSprite, ellipse, path, fillPath, strok
     }
     c.restore();
   }
+  // One oral surface from the floor of the mouth through the lips. Coordinates
+  // are in the head frame, relative to the philtrum. +Z faces the player.
+  function mouth(f,m) {
+    const u=f.yaw, gape=f.jaw, smile=f.smile;
+    const seam=25.6+f.pitch*1.6-2.5*smile-2.4*gape;
+    const bow=u*6, skew=.12*f.cheek-.067*u, sx=1-.126*Math.abs(u), sy=1-f.pitch*.067;
+    return {bow,seam,skew,sx,sy, x:m.mx+sx*bow+skew*seam, y:m.my+.029*u*bow+sy*seam,
+      bottom:27+30*gape+9*f.yawn};
+  }
+  // The hinge opens first. The tip trails the base on the way out and stays
+  // rolled around the rhinarium while the base is already pulling back.
+  function tonguePose(f,m,lip) {
+    const a=f.tongue, out=a?.out || 0, turn=a?.turn || 0, load=a?.load || 0;
+    const side=a?.side||1, glide=a?.glide||0;
+    const gap=lip.bottom-lip.seam;
+    const dx=m.nx-lip.x;
+    const goalX=dx+(a?.targetX ?? side*(-12+31*glide));
+    const goalY=m.ny-lip.y+(a?.targetY ?? (-14+10*glide*glide));
+    const rest=gap-1.9+1.8*f.jaw;
+    const drop=5.7*out*(1-turn);
+    const tx=goalX*turn+(2.3*side+dx*.36)*out*(1-turn)+lip.skew*gap*(1-out);
+    const ty=(rest+drop)*(1-turn)+turn*goalY;
+    const tz=-6+37*out-(10+4*load)*turn;
+    // The tongue glides over the two whisker pads, then the nose. Protrusion
+    // and flexion are independent, including the short droop on withdrawal.
+    const base=gap*.59;
+    const bendX=side*(1.3*out+(a?.duck ? -3 : 13)*turn)+tx*.12;
+    const sweep=turn*(1-.68*glide)*(a?.duck ? -.52 : 1);
+    return {out,turn,load,gap,side,glide,tx,ty,
+      control:[
+        [0,-4,-19],
+        [lip.skew*gap*.38,base+1.1*out,-10],
+        [bendX,base+5*out+drop*.4,-6+15*out],
+        [tx*.27+side*19*sweep,ty*.32+base*.68+drop*.64,-6+22*out+10*turn],
+        [tx-side*2.7*turn,ty*.71+base*.29+drop*.4,-6+28*out+13*turn],
+        [tx,ty,tz]
+      ]};
+  }
+  // Small software depth buffer. Sweep closed sections along the centreline,
+  // interpolate vertex lighting and resolve self-occlusion at the rolled tip.
+  // Reuse the buffers and skip all mesh work on a closed mouth.
+  function makeTongue() {
+    const N=32, M=32, stride=8, scale=3, W=100*scale,H=108*scale;
+    const el=document.createElement("canvas");
+    el.width=W; el.height=H;
+    const c=el.getContext("2d"), img=c.createImageData(W,H);
+    const data=img.data, depth=new Float32Array(W*H);
+    const curve=new Float32Array(3*(N+1)), v=new Float32Array((N+1)*M*stride);
+    const cs=Array.from({length:M},(_,i)=>Math.cos(i*Math.PI*2/M));
+    const sn=cs.map((_,i)=>Math.sin(i*Math.PI*2/M));
+    const along=Array.from({length:N+1},(_,i)=>1-(1-i/N)**1.55);
+    const grain=new Float32Array(128*128);
+    let seed=423;
+    for(let i=0;i<grain.length;i++){
+      seed=(Math.imul(1664525,seed)+1013904223)>>>0;
+      grain[i]=(seed/4294967296-.5)*9;
+    }
+    // Tiny raised papillae in surface coordinates, with a warm lower rim.
+    for(let j=2;j<126;j+=4)for(let i=2;i<126;i+=4){
+      const u=i+(j%8?1:-1), k=j*128+u;
+      if(grain[k]>.2){
+        grain[k]+=9; grain[k+1]+=5;
+        grain[k+128]-=8;
+      }
+    }
+    function build(p,tilt) {
+      const points=p.control;
+      for(let i=0;i<=N;i++){
+        const t=along[i], h=1-t;
+        const a=h**5,b=5*t*h**4,d=10*t*t*h**3,e=10*t**3*h*h,g=5*t**4*h,r=t**5;
+        for(let k=0;k<3;k++) curve[3*i+k]=a*points[0][k]+b*points[1][k]+d*points[2][k]
+          +e*points[3][k]+g*points[4][k]+r*points[5][k];
+        // Depress the proximal third against the lower jaw. The tangent
+        // faces forward at the lip; only the free portion can curl upwards.
+        const floor=p.gap-3.38, q=(t-.36)/.64;
+        const supported=q<0 ? floor-(floor+4)*((t-.36)/.36)**2 :
+          floor+(p.ty-floor)*q**1.64+1.5*Math.sin(q*Math.PI)**2*(1-p.turn);
+        curve[3*i+1]+=(supported-curve[3*i+1])*smooth(p.out*2.1);
+      }
+      for(let i=0;i<=N;i++) {
+        const t=along[i], k=i*3, prev=Math.max(0,k-3), next=Math.min(N*3,k+3);
+        let dx=curve[next]-curve[prev],dy=curve[next+1]-curve[prev+1],dz=curve[next+2]-curve[prev+2];
+        const length=Math.sqrt(dx*dx+dy*dy+dz*dz)||1;
+        dx/=length;dy/=length;dz/=length;
+        // Width is the local lateral axis projected normal to the tangent.
+        const span=Math.sqrt(dy*dy+dz*dz)||1;
+        const ax=span,ay=-dx*dy/span,az=-dx*dz/span,by=dz/span,bz=-dy/span;
+        const tip=clamp((t-.83)/.17);
+        const round=Math.sqrt(Math.max(.0001,1-tip*tip));
+        const flare=smooth((t-.36)/.44);
+        const width=(13.7-4.65*p.out+1.95*flare+2.05*p.load*flare+2.1*p.turn*flare-1.95*Math.sin(t*Math.PI))*round;
+        const thick=(4.85-1.83*t-.79*p.load*flare+1.62*p.out*(1-p.turn)*flare)*round;
+        const roll=(.075*tilt+p.side*p.turn*(.19-.35*p.glide)*t)*width;
+        for(let j=0;j<M;j++){
+          const n=(i*M+j)*stride;
+          const u=cs[j], wall=sn[j], u2=u*u;
+          const groove=Math.exp(-u2*25)*smooth((t-.1)/.27)*(1-smooth((t-.74)/.17));
+          const cross=u*width;
+          const lift=wall*thick+roll*u+round*(3.2*u2-.7)*p.turn
+            -groove*1.33*wall+round*.53*Math.sin(u*5+.48)*u2;
+          v[n]=(curve[k]+ax*cross+50)*scale;
+          v[n+1]=(curve[k+1]+ay*cross+by*lift+58)*scale;
+          v[n+2]=curve[k+2]+az*cross+bz*lift;
+          v[n+3]=groove;
+          v[n+4]=63+u*57;
+          v[n+5]=t*126;
+        }
+      }
+      const row=M*stride;
+      for(let i=0;i<=N;i++)for(let j=0;j<M;j++){
+        const n=i*row+j*stride;
+        const a=n+(j? -stride:row-stride),b=n+(j===M-1?stride-row:stride);
+        const l=i?n-row:n, r=i===N?n:n+row;
+        const x=v[b]-v[a],y=v[b+1]-v[a+1],z=scale*(v[b+2]-v[a+2]);
+        const u=v[r]-v[l],w=v[r+1]-v[l+1],h=scale*(v[r+2]-v[l+2]);
+        let nx=h*y-w*z,ny=u*z-h*x,nz=w*x-u*y;
+        const inv=1/(Math.sqrt(nx*nx+ny*ny+nz*nz)||1);
+        nx*=inv;ny*=inv;nz*=inv;
+        const t=along[i], front=clamp(nz), groove=v[n+3];
+        const lit=clamp(-.48*nx-.64*ny+.6*front);
+        const shine=clamp(-.22*nx-.17*ny+.961*front);
+        const wet=shine**39*.41+shine**144*.59;
+        const rim=clamp(.43*nx-.25*ny+.866*front)**55;
+        const shade=.47+.3*lit+.25*front-.132*groove;
+        const root=smooth((v[n+2]+12)/19);
+        const exposed=smooth((t-.33)/.47);
+        v[n+3]=shade*(.68+.26*root+.06*exposed)+t*.06;
+        const glint=clamp(-.34*nx-.62*ny+.705*front)**44;
+        v[n+6]=(wet*85+rim*62+glint*107)*(.24+.76*root)*(1-.7*groove)*(.11+.89*p.turn);
+        v[n+7]=t*.9+root*.1;
+      }
+    }
+    function triangle(a,b,d) {
+      const x=v[a],y=v[a+1],bx=v[b]-x,by=v[b+1]-y,dx=v[d]-x,dy=v[d+1]-y;
+      const area=bx*dy-by*dx;
+      if(area<=.00001)return;
+      const x0=Math.max(0,Math.ceil(x+Math.min(0,bx,dx))),x1=Math.min(W-1,x+Math.max(0,bx,dx));
+      const y0=Math.max(0,Math.ceil(y+Math.min(0,by,dy))),y1=Math.min(H-1,y+Math.max(0,by,dy));
+      const inv=1/area;
+      for(let j=y0;j<=y1;j++)for(let i=x0;i<=x1;i++){
+        const q=((i-x)*dy-(j-y)*dx)*inv,r=((j-y)*bx-(i-x)*by)*inv,s=1-q-r;
+        if(q<-.00001||r<-.00001||s<-.00001)continue;
+        const k=j*W+i, z=v[a+2]*s+v[b+2]*q+v[d+2]*r;
+        if(z<=depth[k])continue;
+        depth[k]=z;
+        const u=(v[a+4]*s+v[b+4]*q+v[d+4]*r)|0,t=(v[a+5]*s+v[b+5]*q+v[d+5]*r)|0;
+        const micro=grain[t*128+u]*.78;
+        const l=v[a+3]*s+v[b+3]*q+v[d+3]*r;
+        const gloss=(v[a+6]*s+v[b+6]*q+v[d+6]*r)*(1+micro*.035);
+        const warmth=v[a+7]*s+v[b+7]*q+v[d+7]*r;
+        data[4*k]=(218+43*warmth)*l+gloss*.42+micro;
+        data[4*k+1]=(83+70*warmth)*l+gloss+micro;
+        data[4*k+2]=(94+45*warmth)*l+gloss+micro;
+        data[4*k+3]=255;
+      }
+    }
+    return (ctx,lip,p,tilt,outer=false)=>{
+      if(outer){
+        // Reuse the resolved front surface, keeping only the part that
+        // clears the lips. The inner part is clipped to the oral cavity.
+        for(let k=0;k<depth.length;k++)if(depth[k]<.5)data[4*k+3]=0;
+      }else{
+        build(p,tilt);
+        data.fill(0); depth.fill(-100);
+        for(let i=0;i<N;i++)for(let j=0;j<M;j++){
+          const a=(i*M+j)*stride,b=a+(j===M-1?1-M:1)*stride,d=a+M*stride;
+          triangle(a,b,d); triangle(b,b+M*stride,d);
+        }
+      }
+      c.putImageData(img,0,0);
+      ctx.drawImage(el,lip.x-50,lip.y-58,W/scale,H/scale);
+    };
+  }
+  const drawTongue=makeTongue();
   function face(c,f) {
     const m=landmarks(f),u=f.yaw;
     // Pale bridge and shaded socket tie the turning muzzle to the forehead.
     glow(c,m.mx,m.my-12,38,49,"#ffce889c",-u*.25);
     for(const s of sides)eye(c,s,s<0?f.left:f.right,f,m);
+    const lip=mouth(f,m), {seam,bow,bottom}=lip;
+    const surface=f.jaw>.074 ? tonguePose(f,m,lip) : null;
+    const headFrame=surface && c.getTransform();
     c.save();c.translate(m.mx,m.my);
-    const stretch=1-.126*Math.abs(u);
-    c.transform(stretch,.029*u,.12*f.cheek-.067*u,1-f.pitch*.067,0,0);
+    c.transform(lip.sx,.029*u,lip.skew,lip.sy,0,0);
     const smile=f.smile, gape=f.jaw, yawn=f.yawn;
     const width=39+smile*9+gape*7-11*yawn;
     const corner=22.8-9.2*smile-gape*8+f.guard*2.1+f.wary*1.25;
     const arch=27.6+3.9*smile+1.2*f.relax;
-    const seam=25.6+f.pitch*1.6-2.5*smile-2.4*gape;
-    const bow=u*6;
     glow(c,bow,seam+6,45,16,"#a066414f");
     c.save();c.translate(f.cheek*3.7,21.5+gape*23+yawn*8);
     glow(c,0,-1,60,25,"#8b4e2e6b");
     drawSprite(c,chin);c.restore();
     if(gape>.032){
-      const bottom=27+30*gape+9*yawn;
       const throat=path('M-'+width+' '+corner+'Q0 0 '+width+' '+corner+
         'C'+width*.63+' '+bottom+' '+(19+bow)+' '+bottom+' '+bow+' '+bottom+
         'S-'+width*.77+' '+bottom+' -'+width+' '+corner+'Z');
       fillPath(c,throat,linear(c,0,12,0,bottom,[[0,"#221215"],[.6,"#462328"],[1,"#6c3430"]]));
-      if(gape>.074) {
-        const dy=24+gape*30+yawn*6;
-        c.save();c.clip(throat);c.translate(bow*.62,0);
-        const tongue='M-17 21C-15 26 -20 '+dy+' 0 '+dy+'S16 28 16 21Z';
-        fillPath(c,tongue,linear(c,0,23,0,dy,[[0,"#9b403f"],[.54,"#df776e"],[1,"#ffac93"]]));
-        strokePath(c,'M0 27v'+Math.max(0,dy-33),"#a54b4a75",1.25);
+      if(surface) {
+        c.save();c.clip(throat);
+        // Only a wide, near frontal yawn exposes the lower canines.
+        if(gape>.69 && Math.abs(u)<.35)for(const s of sides){
+          c.save();c.translate(bow+s*20,bottom-3);c.scale(s,1);
+          c.globalAlpha=smooth((gape-.69)/.23)*smooth((.35-Math.abs(u))/.18)*.74;
+          fillPath(c,"M-2 3Q-2-5 1-7Q4-7 5 3Z",linear(c,0,-7,0,1,[[0,"#fff0ce"],[1,"#9b6450"]]));
+          c.restore();
+        }
+        c.setTransform(headFrame);
+        drawTongue(c,lip,surface,u);
         c.restore();
+        strokePath(c,'M'+(bow-18)+' '+(bottom-1.7)+'Q'+bow+' '+(bottom+2.2)+' '+(bow+18)+' '+(bottom-1.7),"#502329af",1.7);
       }
     }
     c.save();
@@ -1855,24 +2034,16 @@ window.makeShiba = function({ sprite, drawSprite, ellipse, path, fillPath, strok
       c.restore();
     }
     c.restore();
-    if(f.lick>.001) {
-      const phase=f.taste, k=f.lick;
-      const side=f.tasteSide;
-      const x0=m.mx+bow, y0=m.my+seam;
-      const tx=(m.nx-x0)*k+side*(6+47*(phase-.46))*k;
-      const ty=(m.ny-y0-6)*k;
-      const w=5.8+5.2*k;
-      c.save();c.translate(x0,y0);c.globalAlpha=smooth(k/.22);
-      const tongue='M-6 0C'+(-6+side*7*k)+' -7 '+(tx-w+side*4)+' '+(ty+6)+' '+(tx-w)+' '+ty+
-        'C'+(tx-w)+' '+(ty-8*k)+' '+(tx+w)+' '+(ty-9*k)+' '+(tx+w)+' '+ty+
-        'C'+(tx+w+side*5)+' '+(ty+8)+' '+(7+side*8*k)+' -4 6 1Q1 4 -6 0';
-      fillPath(c,tongue,linear(c,0,3,0,ty,[[0,"#ac5144"],[.64,"#ec8c7d"],[1,"#ffc6ac"]]));
-      strokePath(c,'M0 1Q'+side*9+' -6 '+tx*.86+' '+ty*.78,"#a33b3e66",.92);
-      ellipse(c,tx-3*k,ty-3*k,w*.3,k*1.1,"#fff4d59b");
+    if (surface && surface.out>.015) {
+      const p=surface;
+      c.save();c.globalAlpha=smooth(p.out*2.2);
+      glow(c,lip.x+p.tx*.64+3,lip.y+p.ty*.64+3,18,11+p.turn*17,"#541d249d",-.19*p.side);
+      glow(c,lip.x+p.tx+2,lip.y+p.ty+3,20,11,"#391021a8");
       c.restore();
+      drawTongue(c,lip,p,u,true);
     }
   }
-  return { head, skull, pinna, earPose, earHit, landmarks, tail, body, ruff, arm, wrist, paw, toes, face, glow, comb };
+  return { head, skull, mouth, tonguePose, pinna, earPose, earHit, landmarks, tail, body, ruff, arm, wrist, paw, toes, face, glow, comb };
 };
 
 </script>
@@ -4001,6 +4172,92 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
   const mood = companion.mood;
   const attention = makeAttention({clamp,smooth,pulse,audio});
   const watch = attention.focus;
+  // Keep a stroke independent of the current tool. A fresh touch draws the
+  // tongue back over its existing path instead of cutting it off at the lip.
+  let lap=null, noseWater=null;
+  function wetBridge(side) {
+    if(noseWater) return;
+    noseWater={start:state.time,side,x:0,y:0,r:0};
+  }
+  function advanceMouth() {
+    const f=pose.expression,t=state.time, toy=duck.flight;
+    const blocked=state.shake || state.hidden || state.active || state.bubbles.some(b=>snoutDistance(b)<b.r+48);
+    const kiss=toy?.mode==="kiss" ? toy : null;
+    const due=t-life.lick;
+    if(!lap && !blocked && due>=0 && due<.24 && (!toy || kiss)){
+      lap={start:life.lick, duration:kiss ? .96 : 1.04, side:kiss ? -kiss.dir : life.tasteSide||1,
+        duck:!!kiss, phase:0, out:0,turn:0,open:0,glide:0,load:0};
+      life.lick=-10;
+    }
+    life.lickValue=0;
+    if(!lap)return;
+    const a=lap;
+    if(!a.stop && (blocked || a.duck!==!!kiss)){
+      a.stop=t;
+      a.from={open:a.open,turn:a.turn,out:a.out,load:a.load};
+    }
+    if(a.stop){
+      const u=(t-a.stop)/.215;
+      a.turn=a.from.turn*(1-smooth(u/.56));
+      a.out=a.from.out*(1-smooth((u-.12)/.62));
+      a.open=a.from.open*(1-smooth((u-.38)/.62));
+      a.load=a.from.load*(1-smooth(u/.21));
+    }else{
+      const p=clamp((t-a.start)/a.duration);
+      a.phase=p;
+      a.open=smooth(p/.145)*(1-smooth((p-.79)/.21));
+      a.out=smooth((p-.07)/.22)*(1-smooth((p-.67)/.215));
+      a.turn=smooth((p-.14)/.295)*(1-smooth((p-.615)/.225));
+      a.glide=smooth((p-.34)/.405);
+      a.load=smooth((p-.35)/.11)*(1-smooth((p-.6)/.11));
+    }
+    if(a.stop ? t-a.stop>=.215 : t-a.start>a.duration){lap=null;return}
+    const focus=a.open;
+    f.tongue=a;
+    f.lick=life.lickValue=a.turn;
+    f.taste=a.phase; f.tasteSide=a.side;
+    f.yawn*=1-focus;
+    f.jaw=lerp(f.jaw,.43-.15*a.turn+.06*a.load,focus);
+    f.smile=lerp(f.smile,.42+.11*a.glide,focus);
+    f.left=Math.max(f.left,a.turn*(a.side<0?.38:.19));
+    f.right=Math.max(f.right,a.turn*(a.side>0?.38:.19));
+    f.pressNose+=a.load*(1-f.pressNose)*.33;
+    if(!reduced)pose.head.a+=a.side*(.037*a.turn-.014*a.glide*focus);
+    pose.landmarks=dog.landmarks(f);
+  }
+  // Track only a clear rinse bead. A lather bubble always bursts at the
+  // muzzle and never becomes a lick target.
+  function advanceWater() {
+    const drop=noseWater;
+    if(!drop)return;
+    const t=state.time-drop.start,m=pose.landmarks;
+    const run=smooth(t/.64), side=drop.side;
+    const x=m.nx+side*(4+run*5)+Math.sin(pose.head.a)*8;
+    const y=m.ny-21+run*17;
+    const a=pose.expression.tongue;
+    if(a && !a.duck && !a.stop){
+      a.targetX=x-m.nx+side*(a.glide*12-4);
+      a.targetY=y-m.ny-5+a.glide*6;
+      if(!drop.hit && a.turn>.69){
+        const lip=dog.mouth(pose.expression,m);
+        const tip=dog.tonguePose(pose.expression,m,lip);
+        if(Math.hypot(lip.x+tip.tx-x,lip.y+tip.ty-y)<8)drop.hit=state.time;
+      }
+    }
+    const sweep=drop.hit?smooth((state.time-drop.hit)/.255):0;
+    drop.x=x+side*sweep*18;
+    drop.y=y-5*sweep+8*sweep*sweep+Math.max(0,t-1.17)**2*154;
+    drop.r=(3.85+1.45*run)*smooth(t/.14)*(1-.36*sweep);
+    drop.stretch=1.1+.26*run-.52*sweep;
+    if(sweep>=1 || state.shake || t>1.58 || (a?.duck && a.turn>.1)){
+      if(drop.r>1.4) {
+        const w=toWorld("head",drop.x,drop.y);
+        if(!reduced)addParticle({type:"pearl",x:w.x,y:w.y,vx:side*(drop.hit?89:32),vy:drop.hit?-25:49,
+          r:drop.r,age:0,life:.84});
+      }
+      noseWater=null;
+    }
+  }
   function respond(h, kind) {
     const zone = h.zone || (h.part === "body" ? "chest" :
       Math.abs(h.x) > 71 && h.y>-38 ? "cheek" : h.y > 63 ? "chin" :
@@ -4025,11 +4282,11 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
       if(zone==="eye") {
         life.eyeAt=now;life.eyeSide=side;life.side=side;life.flick=now;
       }
-      if (kind === "sponge" && zone === "nose" && now - life.sniff > 1.6) {
+      if (kind === "sponge" && zone === "nose" && now - life.sniff > 1.25) {
         life.sniff = now;
-        if (now - (life.lastTaste ?? -10) > 4.4) {
-          life.tasteSide = Math.sign(h.x)||life.side;
-          life.lick = now + .52 + Math.random() * .075;
+        if (now - (life.lastTaste ?? -10) > 1.43) {
+          life.tasteSide = Math.sign(h.x-pose.landmarks.nx)||life.side;
+          life.lick = now + .32;
           life.lastTaste = now;
         }
         audio.sniff?.(h.world.x);
@@ -4234,7 +4491,6 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
         a.wary > .38 ? 13 : wetSide > 0 && waterAge < 1 ? 4.8 : 7.5);
     }
     a.sniffValue = sniff * safe;
-    a.lickValue = state.shake || cover ? 0 : pulse(t - a.lick, .41) * safe;
     const pant = clamp(.34 + .13 * Math.sin(state.breathPhase * 1.35) + .12 * f.chest);
     const content = (happy ? clamp((a.warmth - .58) * 1.8) : .53 * a.warmth)
       * (1 - .94 * mood.settle) * (1 - mood.tail) * (.7 + .3*Math.cos(t*2.13));
@@ -4358,13 +4614,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
   }
   function sniffBubble(b) {
     life.sniff=state.time;
-    // A first bubble is surprising. Repeated kisses leave the nose sniffing,
-    // without restarting a tongue cycle or making the jaw fight a new touch.
-    if(state.time-(life.lastTaste??-10)>4.4) {
-      life.tasteSide = Math.sign(b.x-pose.head.x)||life.side;
-      life.lick=state.time+.46+rand()*.08;
-      life.lastTaste=state.time;
-    }
+    life.lick=-10;
     life.flick=state.time+.07;life.side=b.x<pose.head.x?-1:1;
     life.boop=state.time;
     metrics.nosePops++;
@@ -4605,7 +4855,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     const blinkAge = t-state.blinkStart;
     const blink = Math.max(smooth(blinkAge/.071)*(1-smooth((blinkAge-.089)/.152)),clamp(flinch*1.34));
     pose.expression = {
-      taste:clamp((t-a.lick)/.41),tasteSide:a.tasteSide || a.side,
+      taste:1,tasteSide:a.tasteSide || a.side,
       mode: a.mode, yaw, pitch: k * (a.pitch + .64 * brace - .54 * recover + .15 * Math.abs(swing)),
       gx: clamp(f.gazeX + 1.6*mood.glance + 1.25*mood.tail, -4.9,4.9),
       gy: f.gazeY + mood.glanceY * 1.7, alert: a.alert, yawn:mood.yawn,
@@ -4616,7 +4866,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
       sniff: a.sniffValue || 0, lick: a.lickValue || 0,
       smile: clamp(.14 + f.calm * .7 + f.nuzzle * .14 - mood.settle*.46 - mood.tail*.56 - mood.snoot*.29 + a.jaw * .65 - .58*mood.yawn - .18*a.sleepy - a.avoid - close),
       soft: f.calm, guard: Math.max(close, a.guard, a.eyeGuard*.84), wary: a.wary, cheek: k * cheek,
-      jaw: a.jaw * (1 - (a.lickValue || 0)) * (1 - close)
+      jaw: a.jaw * (1 - close)
     };
     const joy = groom.joy * (1 - close) * (1 - a.guard) * (1 - pose.expression.lick);
     if (joy > .001) {
@@ -5355,6 +5605,17 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     if(released && mood.palm>.54 && mood.pawY < -6 && active?.petAnchor?.zone==="paw") {
       duck.landAt=state.time+.145;duck.landSide=mood.palmSide;
     }
+    if(active && !active.water && !active.tapOnly && !state.hidden){
+      if(released && active.tool==="shower" && active.hold>.11 && state.time-life.lastWater<.27){
+        wetBridge(life.waterSide);
+        life.tasteSide=life.waterSide;
+        life.lick=state.time+.21;
+      }
+      if(active.tool==="sponge" && active.petAnchor?.zone==="nose"){
+        if(!released)life.lick=-10;
+        else if(life.lick>0)life.lick=Math.max(state.time+.09,life.lick);
+      }
+    }
     endDip(released);
     letBubbleGo(released);
     if (released && active && !state.hidden && !liftFilm(active) && active.squeeze > .12) {
@@ -5956,6 +6217,8 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     state.curiosity=f; state.curiousUntil=state.time+2.1;
     if (f.near) {
       duck.kisses++;
+      life.lick=state.time+.31;
+      f.recoil=f.speed=0;
       life.flick=state.time+.1; life.side=-f.dir;
       life.paw=-f.dir; life.step=state.time+.35;
       f.pecked = f.replied = false;
@@ -5965,7 +6228,19 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
       cue("把小鸭拖到鼻尖，就能亲亲",2.8);
     }
   }
-  function updateDuckFlight() {
+  function reachBill(f,a,press) {
+    const px=(19+13*(1-.29*press))*(reduced?1:1-.069*press);
+    const py=(-6+1*(1+.25*press))*(reduced?1:1+.06*press);
+    const co=Math.cos(f.angle),si=Math.sin(f.angle);
+    const point=toLocal("head",f.x+f.dir*f.scale*(px*co-py*si),f.y+f.scale*(px*si+py*co));
+    const m=pose.landmarks;
+    a.targetX=point.x-m.nx+f.dir*(3-5.6*a.load);
+    a.targetY=point.y-m.ny+1.75-2.55*a.load;
+    const lip=dog.mouth(pose.expression,m);
+    const tip=dog.tonguePose(pose.expression,m,lip);
+    return Math.hypot(lip.x+tip.tx-point.x,lip.y+tip.ty-point.y);
+  }
+  function updateDuckFlight(dt) {
     if (duck.invite && state.time >= duck.invite) {
       duck.invite=0;
       if (!duck.kisses && !state.active && !state.shake && !cueUntil && state.tool==="towel")
@@ -5989,11 +6264,24 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
         f.replied = true;
         audio.peck?.(f.x,true);
       }
+      // Locate the outer edge of the same compressed bill painted below.
+      // A glancing push applies torque to the toy before it rocks back.
+      const a=pose.expression.tongue;
+      const stroking=a?.duck && !a.stop;
+      const distance=stroking ? reachBill(f,a,press) : Infinity;
+      f.touch=stroking ? smooth((8-distance)/5)*a.load : 0;
+      const strength=reduced ? .31 : 1;
+      const steps=Math.max(1,Math.ceil(dt*90));
+      for(let i=0;i<steps;i++) {
+        f.speed+=((f.touch-f.recoil)*286-f.speed*19)*dt/steps;
+        f.recoil+=f.speed*dt/steps;
+      }
+      f.x-=f.dir*7.8*f.recoil*strength;
+      f.y-=4.6*f.recoil*strength;
+      f.angle-=.127*f.recoil*strength;
+      if(stroking)reachBill(f,a,press);
       if(t<1.47 && !state.shake && !state.active) return;
       f.mode="back"; f.start=state.time; f.from={x:f.x,y:f.y};
-      if (!state.active && !state.shake) {
-        life.lick=state.time+.1; life.tasteSide=-f.dir;
-      }
       return;
     }
     const u=clamp(t/(reduced?.26:.64));
@@ -6566,6 +6854,11 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     windowLight(c);
     drawStyle(c);
     dog.face(c, pose.expression);
+    if(noseWater && noseWater.r>.01) {
+      const d=noseWater;
+      dog.glow(c,d.x+1,d.y+2,d.r*1.53,d.r*1.78,"#56282380");
+      bead(c,d.x,d.y,d.r,d.stretch);
+    }
     c.translate(pose.soak * 6.6, -Math.abs(pose.soak) * 1.9);
     c.rotate(pose.soak * .046);
     fields.head.paint(c, state.time, reduced);
@@ -7375,7 +7668,9 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
       physicsAccum -= 1 / 30;
     }
     advanceJaw(state.time,reduced,detachDrop,pose.head.a);
-    updateDuckFlight();
+    advanceMouth();
+    updateDuckFlight(dt);
+    advanceWater();
     updateToolVisual(elapsed);
     audio.rest?.(state.breathPhase, state.feel.calm, !state.active && !state.shake, life.lickValue, life.reach, life.paw, mood.rest, pose.head.x);
   }
@@ -7418,6 +7713,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     festiveAge: state.time - state.festiveStart,
     time: state.time,
     expression: { ...pose.expression },
+    noseWater:noseWater && {...noseWater},
     duck: { ...duck },
     water: {energy:water.energy, held:!!state.active?.water, toy:!!state.active?.water?.toy},
     tool: state.tool,

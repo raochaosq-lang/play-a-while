@@ -1947,6 +1947,9 @@ body[data-view=festival] .views [aria-pressed=true] {background:#ffcb7a19;border
       this.ribbon = [];
       this.bloom = 0;
       this.limit = 2450;
+      this.recycled=[];
+      this.roof=new Int16Array(physics.width);
+      this.impulse=0;
       this.next = this.flight = 0;
       this.first = true;
       this.colors=inks;
@@ -2179,6 +2182,8 @@ body[data-view=festival] .views [aria-pressed=true] {background:#ffcb7a19;border
       this.bloom = 0;
       this.reduced = reduced;
       this.form = this.throw = this.pitch = this.flight = 0;
+      this.ink=this.pressure=this.touchTime=this.pushCredit=0;
+      this.recycled.length=0;
       this.shift = 1;
       this.friends=this.traveled=this.lastBrush=0;this.brushX=x/this.p.width;
       this.joined=[];this.turnedAt=-1;
@@ -2189,6 +2194,7 @@ body[data-view=festival] .views [aria-pressed=true] {background:#ffcb7a19;border
       this.rx = Math.min(2.23, 1.56 / aspect);
       this.ry = this.rx * aspect;
       this.aim(x, y, 1);
+      this.squeeze(x,y,.016);
       return this.take(x, 155);
     }
     reenter(x, y) {
@@ -2226,12 +2232,97 @@ body[data-view=festival] .views [aria-pressed=true] {background:#ffcb7a19;border
         this.dx=this.dy=0;this.turnPage();
       }
     }
+    // An actual shallow scoop: grip takes the centre of a contact patch.
+    // Its shoulders roll out under the pad instead of joining the drawing.
+    squeeze(x,y,dt){
+      const p=this.p;
+      const floor=this.bed(x|0);
+      const contact=clamp((y-floor+12*this.ry)/(24*this.ry),0,1);
+      this.pressure+=(contact-this.pressure)*(1-Math.exp(-dt*24));
+      if(!contact || floor===p.height)return;
+      const width=this.rx*(16+8*this.pressure),motion=Math.abs(this.vx);
+      const rate=dt*(4100*Math.exp(-this.touchTime*8)+1200*motion+130);
+      this.touchTime+=dt;
+      this.pushCredit+=rate*contact*(this.reduced?.42:1);
+      const amount=Math.floor(this.pushCredit);
+      this.pushCredit-=amount;
+      for(let j=0;j<amount;j++){
+        const u=p.random()*2-1;
+        const col=Math.floor(x+width*u);
+        if(col<0 || col>=p.width)continue;
+        const row=this.bed(col);
+        if(row>=p.height || row<=p.top+3 || y+16*this.ry<row)continue;
+        const i=row*p.width+col, j0=i-p.width;
+        if(p.cells[j0])continue;
+        // The faster leading side ploughs a taller ridge. Keep the old
+        // byte (hue and grain variation) and use the grid's flight solver.
+        const right=u+this.vx*.74>0;
+        const lift=2+Math.floor((3.8+motion*3)*(1-u*u)+p.random()*2);
+        p.cells[j0]=p.cells[i];p.cells[i]=p.velocity[i]=0;
+        p.velocity[j0]=this.reduced?1:8+(15-lift)*4+2+Number(right);
+        p.loosen(col,11);p.wake(col,row-1);p.revision++;
+      }
+    }
+    // Detachment travels across the figure. Pieces leave at their current
+    // positions and carry the throw velocity, then gravity takes over.
+    shed(g,dt){
+      const p=this.p,w=p.width;
+      if(!g.falling){
+        const d=(g.y-this.y)/this.ry;
+        const lag=clamp(.52-d*.009+g.drift*.26,.04,1);
+        const delay=this.quick ? .018+.071*g.sparkle :
+          this.duration*(.39*lag+.099*g.sparkle);
+        if(this.elapsed<delay)return false;
+        g.falling=true;
+        const kick=this.quick?1.45:1;
+        g.mx=this.rx*(this.throw*98+g.drift*78+kick*(g.fanX||0)*2.58);
+        g.my=this.ry*(this.pitch*65+(g.fanY||0)*1.86+g.drift*34-8);
+        if(this.quick)g.my-=58*this.ry;
+        g.weight=.84+g.sparkle*.31;
+        g.bounced=false;
+      }
+      const viscous=1/(1+dt*1.74/g.weight);
+      g.mx*=viscous;
+      g.my=Math.min(p.height*2.1,g.my+dt*p.height*4.74*g.weight);
+      const tx=g.x+g.mx*dt,ty=g.y+g.my*dt;
+      if(tx<0 || tx>=w)g.mx*=-.28;
+      if(ty<p.top)g.my*=-.18;
+      g.x=clamp(tx,0,w-.01);
+      const col=g.x|0;
+      const roof=this.roof;
+      const bed=roof[col]===-1?(roof[col]=this.bed(col)):roof[col];
+      if(ty>=bed-1){
+        g.y=Math.max(p.top,bed-1);
+        const speed=g.my/p.height;
+        this.impulse+=Math.max(0,speed)*.11;
+        // Resolve the normal and tangent on the actual moving lip. Fine
+        // grains bury themselves; the heaviest skid or skip once.
+        const left=p.bank(col-4),right=p.bank(col+4);
+        const slope=clamp((right-left)*this.rx/(8*this.ry),-1,1);
+        p.loosen(col,17);
+        if(!g.bounced && speed>.74 && g.weight>1.036 && bed>p.top+4){
+          g.mx=clamp(g.mx*.62+slope*speed*68*this.rx,-285,285);
+          g.my=-Math.min(139,g.my*(.10+.09*g.sparkle));
+          g.bounced=true;
+        }else{
+          const tangent=g.mx+64*slope*this.rx;
+          this.put(g,Math.abs(tangent)>76 && speed>.5?tangent:0);
+          roof[col]=-1;
+          return true;
+        }
+      }else g.y=Math.max(p.top,ty);
+      // Wind-up or a new gesture cannot leave a grain outside the grid.
+      if(this.elapsed>this.duration+.32){this.put(g);return true}
+      return false;
+    }
     take(x, budget) {
       const p = this.p, before = this.count;
       const wanted = Math.min(budget, p.count, this.limit - before);
-      const spread = (43 + Math.min(1, this.time * 1.8) * 22) * Math.max(1,this.rx);
+      const width=Math.max(1,this.rx);
+      const spread=(27+24*Math.min(1,this.time*2.2)-this.pressure*14)*width;
       for (let i = 0; i < wanted * 3 && this.count < before + wanted; i++) {
-        const sx = Math.floor(x + (p.random() + p.random() - 1) * spread);
+        const reach=i>wanted*1.6?p.width*.93:spread;
+        const sx = Math.floor(x + (p.random() + p.random() - 1) * reach);
         if (sx < 0 || sx >= p.width) continue;
         const sy = this.bed(sx);
         if (sy >= p.height) continue;
@@ -2240,9 +2331,12 @@ body[data-view=festival] .views [aria-pressed=true] {background:#ffcb7a19;border
         p.count--; p.loosen(sx);p.wake(sx,sy);
         const t = Math.sqrt(p.random()), side = sx < x ? -1 : 1;
         const radius = 5 + t * 37 + (p.random() ** 8) * 11;
-        this.grains.push({ slot:this.count,
+        // A loose surface fraction slips out of the rising stream. The
+        // vacant slots are reused, so even a thin bed never duplicates a dot.
+        const weak=!this.reduced && this.time<.56 && p.random()<.27+.12*Math.abs(this.vx);
+        this.grains.push({ slot:this.recycled.length?this.recycled.pop():this.count,weak,
           id, ox: sx, oy: sy, x: sx, y: sy, born: this.time, side, radius,
-          flight: .19 + Math.abs(this.y-sy) * .00084 + p.random() * .15,
+          flight: .205 + Math.abs(this.y-sy) * .00085 + p.random() * .145,
           phase: (side > 0 ? 0 : Math.PI) - t * 5.4 + (p.random() + p.random() - 1) * 1.15,
           drift: p.random() - .5, sparkle: p.random()
         });
@@ -2254,8 +2348,9 @@ body[data-view=festival] .views [aria-pressed=true] {background:#ffcb7a19;border
       if (this.releasing || !this.valid(x,y) || !Number.isFinite(dt) || dt <= 0 || !this.rx) return 0;
       dt = Math.min(.1,dt);
       this.trace(x, y, dt);
+      this.squeeze(x,y,dt);
       this.aim(x, y, 1 - Math.exp(-30 * dt));
-      this.credit += dt * (2970 + 860 * Math.min(1, this.time * 2));
+      this.credit += dt * (this.reduced?3590:4530+630*Math.min(1,this.time*2));
       const budget = Math.floor(this.credit);
       this.credit -= budget;
       const taken = this.take(x, budget);
@@ -2320,11 +2415,8 @@ body[data-view=festival] .views [aria-pressed=true] {background:#ffcb7a19;border
         this.y=this.startY+(this.landingY-this.startY)*t-this.ry*(sway*4+lift*high);
       } else if (this.releasing) {
         this.elapsed += dt;
-        const drift = dt * 190 * Math.exp(-this.elapsed * 4);
-        const margin = 55 * this.rx;
-        this.x += this.throw * drift * this.rx * clamp((this.throw > 0 ? p.width - this.x : this.x) / margin - 1, 0, 1);
-        const gap = this.pitch > 0 ? this.bed(Math.floor(this.x)) - this.y : this.y - p.top;
-        this.y += this.pitch * drift * this.ry * clamp(gap / (48 * this.ry) - 1, 0, 1);
+        // Detached grains carry the gesture. Keep the remaining solid
+        // facets registered to the last complete pose as they break away.
       }
       this.spin += dt * (this.reduced ? .14 : 2.65);
       const trail = this.ribbon;
@@ -2346,10 +2438,17 @@ body[data-view=festival] .views [aria-pressed=true] {background:#ffcb7a19;border
       const flap=this.reduced?.12:.12+Math.pow(.5+.5*Math.sin(this.time*6.5),2)*.88;
       this.beat=beat;
       const yaw=this.reduced?-.12:.21*Math.sin(this.time*1.86)+.18*clamp(this.vx||0,-1,1);
-      const camera=this.camera=viewPose(this.shape,flap*morph,yaw,this.reduced?0:Math.sin(this.time*4)*morph);
+      const rain=this.releasing && !this.airborne && !this.reduced;
+      if(!rain || !this.camera)this.camera=viewPose(this.shape,flap*morph,yaw,this.reduced?0:Math.sin(this.time*4)*morph);
+      const camera=this.camera;
       this.ink=this.form*(1-dissolve);
+      if(rain)this.roof.fill(-1);
       let kept = 0;
       for (const g of this.grains) {
+        if(rain){
+          if(!this.shed(g,dt))this.grains[kept++]=g;
+          continue;
+        }
         const drop = this.releasing ? Math.min(1, this.elapsed / g.delay) : 0;
         const t = clamp((this.time - g.born) / g.flight, 0, 1);
         const arrived = ease(t);
@@ -2369,25 +2468,31 @@ body[data-view=festival] .views [aria-pressed=true] {background:#ffcb7a19;border
         g.ink=(morph>g.sparkle?target:source).ink;
         const dx = (ox+(u*beat-ox)*this.form)*contraction + g.drift*(1.25+open*42);
         const dy = (oy+(v*beat-oy)*this.form)*contraction;
-        const fan = this.bloom && this.releasing ? 1-(1-drop)*(1-drop) : 0;
-        const tx = this.x + this.rx * (dx + (fan ? g.fanX*fan : 0));
-        const fall=this.reduced?0:drop*drop*(13+14*g.sparkle+.22*camera.z);
-        const ty = this.y + this.ry * (dy + fall + (fan ? (g.fanY-18*(1-fan))*fan : 0));
-        // Two current lines rise out of the actual bank. Their loose edges
-        // unwind into the drawing, while the inner grains cross first.
-        const coil=arc?Math.sin(5.8*arrived+this.spin*.73+g.drift*.65):0;
-        const spread=arc*g.side*(coil*(25+g.radius*.46)+7+g.drift*9);
-        g.x=clamp(g.ox+(tx-g.ox)*arrived+spread*this.rx,0,p.width-.01);
-        g.y=clamp(g.oy+(ty-g.oy)*arrived-arc*(14+coil*11)*this.ry,p.top,p.height-.01);
+        const tx=this.x+this.rx*dx,ty=this.y+this.ry*dy;
+        // The scoop narrows into two converging seams. Each grain lags
+        // the hand, then overtakes its neighbour on the way up.
+        const wind=arrived*7.6+this.spin*.92;
+        const side=g.side*(15+g.radius*.21)*Math.cos(wind+g.drift*.28);
+        const centre=this.x+(side-this.vx*15+g.drift*8)*this.rx;
+        const pinch=arc*arc*.94;
+        const loose=g.weak?arc*(g.drift*26+g.side*12):0;
+        const tip=g.ox+(tx-g.ox)*arrived;
+        g.x=clamp(tip+(centre-tip)*pinch+loose*this.rx,0,p.width-.01);
+        g.y=clamp(g.oy+(ty-g.oy)*arrived-arc*(6+g.sparkle*8)*this.ry,p.top,p.height-.01);
+        if(g.weak && !this.releasing && arrived>.29+.32*g.sparkle){
+          this.recycled.push(g.slot);
+          this.put(g,(g.side+this.vx*.64)*48);
+          continue;
+        }
         const cell=(g.y|0)*p.width+(g.x|0);
         const contact=drop>.2 && p.cells[cell] && !p.velocity[cell];
-        if (drop === 1 || contact) this.put(g, !contact);
+        if (drop === 1 || contact) this.put(g);
         else this.grains[kept++] = g;
       }
       this.grains.length = kept;
       if (!kept) this.releasing = false;
     }
-    put(g, fling) {
+    put(g, skid=0) {
       const p = this.p, w = p.width, h = p.height;
       // Find a free cell close to the orbital position. If a column is
       // packed to its lip, search neighbours in increasing horizontal order.
@@ -2405,10 +2510,8 @@ body[data-view=festival] .views [aria-pressed=true] {background:#ffcb7a19;border
         const j = y*w+x;
         p.cells[j] = g.id;
         p.velocity[j] = y === h-1 ? 0 : 1;
-        if (fling && !this.reduced && y < h-1 && (this.quick || this.pitch < -.32 || Math.abs(this.throw) > .32 || g.sparkle > .86)) {
-          const right = g.drift + this.throw * .85 > 0;
-          const rise = this.quick ? 7 + Math.floor(7 * g.sparkle) : Math.floor(1 + g.sparkle * 4 + 9 * Math.max(0, -this.pitch));
-          p.velocity[j] = 8 + (15 - rise) * 4 + (Math.abs(this.throw) > .68 ? 2 : 0) + Number(right);
+        if(skid && y<h-1){
+          p.velocity[j]=8+14*4+(Math.abs(skid)>128?2:0)+Number(skid>0);
         }
         p.wake(x,y); p.revision++; p.count++;
         return;
@@ -2417,7 +2520,7 @@ body[data-view=festival] .views [aria-pressed=true] {background:#ffcb7a19;border
       throw new Error('No cell available for lifted sand');
     }
     finish() {
-      for (const g of this.grains) this.put(g, false);
+      for (const g of this.grains) this.put(g);
       this.ribbon.length = 0;
       this.grains.length = this.flight = 0;
       this.releasing = false;
@@ -7227,6 +7330,7 @@ body[data-view=festival] .views [aria-pressed=true] {background:#ffcb7a19;border
       this.raw=new Float32Array(p.cells.length);
       this.light=new Int16Array(p.cells.length);
       this.ridge=new Float32Array(this.w);
+      this.smoothBed=new Float32Array(this.w);
       this.ripple=new Float32Array(512);
       for(let i=0;i<512;i++)this.ripple[i]=Math.sin(i*Math.PI/256);
       for(let x=0;x<this.w;x++)this.ridge[x]=Math.sin(x*.036)+.35*Math.sin(x*.097);
@@ -7234,9 +7338,21 @@ body[data-view=festival] .views [aria-pressed=true] {background:#ffcb7a19;border
     shape(p,bank,dirty,aspect){
       const {raw,z,light,w,h,ridge,ripple}=this,a=p.cells;
       const stretch=Math.min(1.45,Math.max(.66,Math.sqrt(aspect)));
+      const smooth=this.smoothBed;
+      for(let x=0;x<w;x++){
+        let sum=0;
+        for(let k=-4;k<=4;k++)sum+=bank[Math.max(0,Math.min(w-1,x+k))]*(5-Math.abs(k));
+        smooth[x]=sum*.04;
+      }
       for(let x=0;x<w;x++){
         if(dirty && !dirty[x])continue;
         let start=bank[x];
+        const lipLeft=smooth[Math.max(0,x-18)],lipRight=smooth[Math.min(w-1,x+18)];
+        const bulge=Math.max(-9,Math.min(9,(lipLeft+lipRight-2*smooth[x])*.42));
+        // A newly cut rim leans into the trough, casting a shadow below
+        // its lip. Local curvature determines how far forward it projects.
+        const cap=9+bulge*.65;
+        const bankDepth=14+bulge*.47;
         while(start<h){
           let end=start+1;
           const hue=(a[start*w+x]-1)>>4;
@@ -7246,14 +7362,17 @@ body[data-view=festival] .views [aria-pressed=true] {background:#ffcb7a19;border
           // thicker swells. Hairline veins follow their neighbours.
           const lean=ripple[(x*2+hue*83)&511];
           const crest=.43+.16*lean+.052*ridge[x];
-          const depth=Math.min(n,51)*(.41+.09*ridge[x]+lean*.037);
+          const depth=Math.min(n,53)*(.49+.11*ridge[x]+lean*.046);
           for(let y=start,i=y*w+x;y<end;y++,i+=w){
             const t=(y-start+.5)*span, q=(t-crest)/(t<crest?crest:1-crest);
             const arch=1-q*q;
             const surface=y-bank[x];
-            const toe=Math.min(1,surface/26);
-            raw[i]=depth*arch*(1-.18*Math.abs(q)) + 8*toe*(2-toe)
-              + ridge[x]*1.95+3*ripple[(x*3+y*2)&511];
+            const toe=Math.min(1,surface/28);
+            const crown=surface<bankDepth?surface/bankDepth:1;
+            const crestVolume=cap*crown*(2-crown)+bulge*(1-toe*1.65);
+            const fold=ripple[(x*5+y*7+Math.round(10*lean))&511];
+            raw[i]=depth*arch*(1-.21*Math.abs(q))+crestVolume+5*toe*(2-toe)
+              +ridge[x]*2.12+3*ripple[(x*3+y*2)&511]+1.85*fold;
           }
           start=end;
         }
@@ -7287,9 +7406,13 @@ body[data-view=festival] .views [aria-pressed=true] {background:#ffcb7a19;border
           let occlusion=0;
           if(a0>4 && x>=2 && bank[x-2]<=y-4)occlusion=Math.max(0,z[i-4*w-2]-here-2.1);
           if(a0>10 && x>=5 && bank[x-5]<=y-10)occlusion=Math.max(occlusion,z[i-10*w-5]-here-5);
-          const edge=a0<7?(7-a0)*3.1:0;
-          light[i]=Math.round(69*(Math.max(-.42,direct)-.5)+28*s8*s8
-            -Math.min(24,occlusion*5)+edge);
+          const edge=a0<3?21-a0*5:0;
+          if(a0<23){
+            const dip=2*smooth[x]-smooth[Math.max(0,x-19)]-smooth[Math.min(w-1,x+19)];
+            occlusion+=Math.max(0,dip)*.29*(1-a0/23);
+          }
+          light[i]=Math.round(78*(Math.max(-.48,direct)-.51)+32*s8*s8
+            -Math.min(33,occlusion*5)+edge);
         }
       }
     }
@@ -7473,6 +7596,28 @@ body[data-view=festival] .views [aria-pressed=true] {background:#ffcb7a19;border
       image.dataset.motif=g.title;
       this.heart={image,sand,...g.pose()};
     }
+    // A small reusable atlas of cut quartz. Its bright facet, shaded flank
+    // and narrow occlusion are visible on the airborne grains at phone DPR.
+    sandChips(colors){
+      if(this.chips && this.chips.inks===colors && this.chips.scene===this.scene)return this.chips;
+      const surface=document.createElement('canvas');
+      const palette=this.colorStrings.concat(colors);
+      surface.width=palette.length*18;surface.height=36;
+      surface.inks=colors;surface.scene=this.scene;
+      const c=surface.getContext('2d');
+      for(let j=0;j<palette.length;j++)for(let k=0;k<2;k++){
+        c.save();c.translate(9+18*j,8.5+18*k);c.rotate(k?.51:-.22);
+        c.beginPath();c.moveTo(-7,-1);c.lineTo(-4,-6);c.lineTo(2,-6);
+        c.lineTo(6,-2);c.lineTo(6,3);c.lineTo(2,7);c.lineTo(-4,6);c.closePath();
+        c.lineWidth=1.68;c.strokeStyle='#25163583';c.stroke();
+        c.fillStyle=palette[j];c.fill();
+        c.fillStyle='#381c533e';c.beginPath();c.moveTo(6,-2);c.lineTo(6,3);c.lineTo(2,7);c.lineTo(-4,6);c.lineTo(2,3);c.fill();
+        c.fillStyle=k?'#ffffffb8':'#ffffe469';c.beginPath();c.moveTo(-7,-1);c.lineTo(-4,-6);
+        c.lineTo(2,-6);c.lineTo(-1,-2);c.fill();
+        c.restore();
+      }
+      return this.chips=surface;
+    }
     drawGather(ctx, live=false) {
       const cloud = this.gather;
       const still=cloud.reduced || this.festival?.reduced.matches;
@@ -7524,6 +7669,7 @@ body[data-view=festival] .views [aria-pressed=true] {background:#ffcb7a19;border
       ctx.save();
       ctx.translate(cloud.x,cloud.y); ctx.scale(cloud.rx,cloud.ry);
       if(live){cloud.follow(ctx);cloud.shine(ctx)}
+      ctx.globalAlpha=Math.max(0,1-drop*2.2);
       // A card pose is cropped to ±60 units. Fade both halos out inside
       // that square so the background stays clear at all four edges.
       const shade=ctx.createRadialGradient(0,0,0,0,0,live?size*1.27:Math.min(59,size*1.27));
@@ -7535,7 +7681,7 @@ body[data-view=festival] .views [aria-pressed=true] {background:#ffcb7a19;border
       ctx.fillRect(-size,-size,size*2,size*2);
       // Do not show a whole ornament when the box holds only a few grains.
       const litRatio=Math.min(1,cloud.count/1660);
-      const foil=litRatio*Math.max(0,(cloud.form-.69)/.31)*cloud.shift*(1-drop)**3;
+      const foil=litRatio*Math.max(0,(cloud.form-.69)/.31)*cloud.shift*Math.max(0,1-drop*1.95)**2;
       cloud.inlay(ctx,cloud.shape,foil,cloud.camera,cloud.beat);
       // Let the tiny gilt star in the zero reappear inside a complete
       // heart. The card stores this same little painting without a cursor.
@@ -7558,17 +7704,26 @@ body[data-view=festival] .views [aria-pressed=true] {background:#ffcb7a19;border
       }
       ctx.restore();
       const sx = cloud.rx, sy = cloud.ry;
-      const lit=cloud.ink>.995;
-      const changing=cloud.ink>0 && !lit;
-      const colors=lit?cloud.colors:changing?this.colorStrings.concat(cloud.colors):this.colorStrings;
-      for (let c = 0; c < colors.length; c++) {
-        ctx.fillStyle = colors[c];
-        for (const g of cloud.grains) {
-          const glow=changing && cloud.ink>g.sparkle;
-          if ((lit ? g.ink : glow ? 6+g.ink : (g.id-1) >> 4) !== c) continue;
-          const s = 1.08 + g.sparkle * .61 - .38 * cloud.ink;
-          ctx.fillRect(g.x - sx * .5,g.y - sy * .5,sx * s,sy * s);
+      const chips=this.sandChips(cloud.colors);
+      // A short exposure trail measures real travel, with a sharp head.
+      if(!still && cloud.releasing && !cloud.airborne){
+        ctx.save();ctx.lineCap='round';ctx.lineWidth=1.34;ctx.globalAlpha=.52;
+        for(let k=0;k<6;k++){
+          ctx.beginPath();ctx.strokeStyle=this.colorStrings[k];
+          for(const g of cloud.grains){
+            if(!g.falling || (g.id-1)>>4!==k || g.sparkle<.32)continue;
+            ctx.moveTo(g.x,g.y);ctx.lineTo(g.x-g.mx*.007,g.y-g.my*.007);
+          }
+          ctx.stroke();
         }
+        ctx.restore();
+      }
+      for (const g of cloud.grains) {
+        const shine=cloud.ink>g.sparkle && !g.falling;
+        const index=shine?6+(g.ink||0):(g.id-1)>>4;
+        const s=(1.33+g.sparkle*1.09)*(shine?.86:1);
+        const xt=s*sx,yt=(g.falling?s+.00056*Math.abs(g.my):s)*sy;
+        ctx.drawImage(chips,index*18,(g.id&1)*18,18,18,g.x-xt*.5,g.y-yt*.5,xt,yt);
       }
       // A narrow caustic travels across the facets, tied to the same
       // breathing phase as the wing beat. No extra particles or timers.
@@ -9286,7 +9441,7 @@ body[data-view=festival] .views [aria-pressed=true] {background:#ffcb7a19;border
       }
       if(!ebb?.comb){
         moved += physics.step();
-        audioImpacts += physics.impacts;
+        audioImpacts += physics.impacts+gather.impulse;gather.impulse=0;
       }
       accumulator -= fixedStep; steps++;
     }

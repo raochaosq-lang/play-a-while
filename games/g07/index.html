@@ -5586,11 +5586,57 @@ dialog p,#mix-panel p{color:#e7dfde}
     ctx.restore();
   }
 
-  function ear(ctx, side, tilt) {
+  // An arched brush around a line of four joints. Lag the white tip
+  // behind the root, rather than rotating the entire tail as one bone.
+  function brushTail(ctx,p){
+    const stretch=p.flight||0,lag=p.brushLag||0;
+    const a=P.clamp(p.tail,-.58,.21),w=1+.23*stretch;
+    ctx.save();ctx.translate(6,-5);
+    const edge=unit((p.x-370)/33)*(p.reverse?0:1);
+    ctx.scale((1-.24*edge)*(1-.83*(p.foreshorten||0)),1);
+    const center=[],rim=[],n=18;
+    let x=0,y=0;
+    for(let i=0;i<=n;i++){
+      const t=i/n;
+      const turn=a+.07-2.08*t*t+lag*t*t+.47*stretch*t;
+      const r=(2.9*(1-t)+7.9*Math.sin(PI*t)**.63)*(1-.11*stretch);
+      const dx=cos(turn),dy=sin(turn);
+      if(i){x+=dx*33*w/n;y+=dy*33*w/n;}
+      center[i]=[x,Math.min(y,4.7-r*Math.abs(dx))];
+      rim[i]=[-dy*r,dx*r];
+    }
+    const point=(i,k)=>[center[i][0]+k*rim[i][0],center[i][1]+k*rim[i][1]];
+    ctx.beginPath();
+    for(let i=0;i<=n;i++)ctx.lineTo(...point(i,-1));
+    for(let i=n;i>=0;i--)ctx.lineTo(...point(i,1));
+    ctx.closePath();ctx.fillStyle=shade(ctx,6,-15,9,5,['#ffd585','#ff9f3b','#df5a25','#81352c']);ctx.fill();
+    ctx.clip();
+    const tip=center[n];
+    ctx.beginPath();ctx.moveTo(...point(10,-1.3));
+    for(let j=0;j<=7;j++){
+      const k=-1+.3*j;
+      ctx.lineTo(...point(j%2?12:9,k));
+    }
+    for(let j=11;j<=n;j++)ctx.lineTo(...point(j,1.26));
+    ctx.lineTo(tip[0]+2,tip[1]-6);
+    for(let j=n;j>=10;j--)ctx.lineTo(...point(j,-1.26));
+    ctx.closePath();
+    ctx.fillStyle=shade(ctx,...tip,...point(9,.8),['#fffdf1','#fff1ce','#dbc2b6']);ctx.fill();
+    ctx.lineCap='round';
+    for(let j=0;j<22;j++){
+      const i=2+j*9%14,k=.91*sin(j*7.23);
+      ctx.beginPath();ctx.moveTo(...point(i,k));ctx.quadraticCurveTo(...point(i+1,k-.12),...point(i+3,k+.1));
+      ctx.strokeStyle=j%3?'#fff5c561':'#983d232e';ctx.lineWidth=j%4?.43:.88;ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function ear(ctx, side, tilt, flex) {
     ctx.save();
     ctx.translate(side * 6.9,-4.7);
     ctx.scale(side,1);
     ctx.rotate(tilt);
+    ctx.transform(1,0,-flex,1-Math.abs(flex)*.38,0,0);
     paint(ctx,'M-4.3 -1.8 C-3 -5.3 3.2 -13.3 6 -12.6 C8.2 -12 7.3 -3 4.5 1.6Z',
       shade(ctx,1,-11,3,.4,['#6c3a30','#be582e','#f49745']));
     paint(ctx,'M-3 -2.5 Q0 -9.2 5.8 -11.4 Q7.3 -8 4.7 -.1Z','#ffb760');
@@ -5612,14 +5658,17 @@ dialog p,#mix-panel p{color:#e7dfde}
       ctx.restore();
       if (blink < .94) {
         ctx.save();
-        ctx.translate(x,-.45);
-        ctx.scale(1,1-blink);
-        oval(ctx,0,0,1.93,2.36,'#49282b');
+        const side=p.sniff||0;
+        ctx.translate(x-(x<0?1.2:2.1)*side,-.45-(x<0?1.22:0)*side);
+        ctx.scale(1-(x<0?.54:.02)*side,1-blink);
+        ctx.scale(1.14,1.12);
+        oval(ctx,0,0,1.93,2.36,'#38202b');
         oval(ctx,0,.22,1.52,1.87,'#9a5032');
         oval(ctx,-.12,-.18,1.27,1.68,'#33222b');
         if (blink < .46) {
           oval(ctx,-.54,-1.1,.74,.67,'#fffae7');
           oval(ctx,.62,1,.36,.28,'#ffdf98');
+          if(p.sparkle>.06)P.star(ctx,-.5,-.83,1.28*p.sparkle,'#fffdd8');
         }
         ctx.restore();
       } else {
@@ -5631,14 +5680,72 @@ dialog p,#mix-panel p{color:#e7dfde}
     }
   }
 
+  const sizeOf=p=>p.close||1.21;
+  const nose=p=>[-2.62-10.04*(p.sniff||0),2.89-2.27*(p.sniff||0)];
+  // Keep a physical target on the nose through the face, neck, spine
+  // and perspective transforms. The small star should kiss its edge.
+  P.snout=p=>{
+    const [x,y]=nose(p),gx=x+p.gazeX,gy=y+p.gazeY;
+    const h=cos(p.tilt),v=sin(p.tilt);
+    const nx=-3+p.look+(gx*h-gy*v)*(1-.25*p.squash);
+    const ny=-21.35+p.nod+(gx*v+gy*h)*(1+.62*p.squash);
+    const u=nx*(1+.44*p.squash)*(p.reverse?-1:1),w=ny*(1-p.squash);
+    const k=sizeOf(p);
+    return {x:p.x+k*(u*cos(p.lean)-w*sin(p.lean)),y:p.y-p.lift+k*(u*sin(p.lean)+w*cos(p.lean))};
+  };
+  function muzzle(c,p){
+    const [nx,ny]=nose(p),open=Math.max(p.happy||0,p.yawn||0);
+    c.save();c.translate(nx,ny);
+    // A muzzle projects from the cheeks. Occlusion under the rounded
+    // pads separates the leather of the nose from the cream guard hairs.
+    if(p.sniff>.012){
+      c.save();c.globalAlpha*=p.sniff;
+      paint(c,'M-2 -1Q4 1 9 -1Q13 2 18 3Q11 9 1 5L-2 3Z',
+        shade(c,5,-2,4,6,['#ee873a','#fff0cc','#fffcf3','#d7afa3']));c.restore();
+    }
+    oval(c,.77,2.53,5.47,2.65,shade(c,0,.62,0,5,['#a849307a','#c2866996','#fff0d9']));
+    if(open>.01){
+      c.save();c.translate(0,2.92);
+      c.scale(1-.13*(p.yawn||0),open+.56*(p.yawn||0));
+      paint(c,'M-2.97 0Q0 -1.26 3.05 0Q2 4.4 -.4 4.15Q-2.5 4 -2.97 0Z','#612839');
+      const curl=(p.lip||0)+.38*sin((p.beat||0)*.5)*open;
+      // A soft tapered lobe, attached at the lower jaw. The free end
+      // lags the jaw on landing. Wet lip and groove follow the bend.
+      c.translate(0,1.32);c.transform(1,0,curl*.23,1+.16*curl,0,0);
+      paint(c,'M-2.08 .28Q-.3 -.69 2.04 .17C2.34 1 2 3.84 .14 3.78C-1.67 3.77 -2.12 2.81 -2.08 .28Z',
+        shade(c,0,0,0,3.8,['#a6364b','#fa7780','#ffafa0','#ed6f77']));
+      paint(c,'M-.22 .02Q.08 1 .09 2.58Q.52 .72 .19 .08Z','#a6365099');
+      oval(c,-.82,1.78,.64,.35,'#ffebe5b0',.21);
+      c.restore();
+    }
+    for(const side of [-1,1]){
+      const pad=c.createRadialGradient(side*1.65,.68,.31,side*2.04,1.6,3.18);
+      pad.addColorStop(0,'#fffef5');pad.addColorStop(.75,'#fff0d5');pad.addColorStop(1,'#d99c76');
+      oval(c,side*2.01,1.45,3.31,2.16,pad,side*.06);
+      for(let j=0;j<3;j++)oval(c,side*(2.65+j*.82),1.66+.3*(j%2),.21,.21,'#98603c96');
+      c.save();c.scale(side,1);
+      paint(c,'M3.5 1Q7.2 .1 10.6 .81Q6 .52 3.5 1.31M4 2.08Q8.1 2 9.4 4Q7.7 2.45 4 2.41Z','#87503488');c.restore();
+    }
+    paint(c,'M-.25 .94H.31V2.6Q2 3.87 3.31 2.38Q2.7 4.55 0 3.34Q-2.7 4.54 -3.38 2.4Q-1.86 3.65 -.25 2.6Z','#6f3d33');
+    paint(c,'M-2.84 -.33 C-2.8 -2.07 2.93 -1.94 2.82 -.46 Q2.37 1.37 0 1.77 Q-2.24 1.22 -2.84 -.33Z',
+      shade(c,0,-1.65,0,1.7,['#965739','#452d32','#211a24']));
+    for(const s of [-1,1])oval(c,s*1.43,.21,.68,.43,'#201620',-.51*s);
+    oval(c,-.87,-.8,1.13,.41,'#fdecdfd6',-.19);
+    if(p.sparkle>.03){
+      P.glow(c,-2,-1.4,9,'#ffc552',.48*p.sparkle);
+      oval(c,-1.93,-1,.86,.68,'#ffffed');
+    }
+    c.restore();
+  }
   function head(ctx, pose, light) {
     ctx.save();
     ctx.translate(-3 + pose.look,-21.35 + pose.nod);
     ctx.scale(1 - .25 * pose.squash,1 + .62 * pose.squash);
     ctx.rotate(pose.tilt);
     const folded = .52 * (pose.curl || 0) + .12 * (pose.happy || 0) + .33 * (pose.yawn || 0);
-    ear(ctx,-1,pose.flick * .8 + folded);
-    ear(ctx,1,-pose.flick + folded);
+    const fold=pose.earLoad||0;
+    ear(ctx,-1,pose.flick*.8+folded+fold*.41,fold*.72);
+    ear(ctx,1,-pose.flick+folded+fold*.78,fold);
     paint(ctx,'M-12 -.8 Q-11 -8.7 -3.6 -10.1 L-5 -11 Q-2 -11.6 .3 -10.7 L-.6 -11.9 Q2.7 -11.8 5 -10.1 Q11.1 -8.4 12.1 -1.6 L14 -.4 L12.8 .1 L15 1.6 Q14 5 8 7 Q-.4 11 -9 7 Q-13.6 5.7 -15 1.4 L-13.1 .7 L-14.4 -.35Z',
       shade(ctx,-5,-11,3,8,['#ffca72','#f49742','#ea742e','#bd512c']));
     paint(ctx,'M-7.8 -8 Q-5.6 -9.9 -3.4 -10.2 L-5 -11 Q-1.9 -11.5 .3 -10.7 L-.6 -11.9 Q2.2 -11.8 4.7 -10.2 Q2.8 -10.7 1.3 -10 L2.6 -9.3 Q-.6 -9.7 -3 -8.2 L-2 -9.6Z','#ffde8e');
@@ -5653,24 +5760,20 @@ dialog p,#mix-panel p{color:#e7dfde}
     oval(ctx,-7.3,-4.9,1.45,.77,'#ffe6ac',-.34);
     oval(ctx,4.5,-4.9,1.55,.81,'#ffe6ac',.26);
     eyes(ctx,pose);
-    oval(ctx,-2.42,4.02,3.92,2.5,'#fff7e5');
-    paint(ctx,'M-4.9 3 Q-4.95 1.9 -2.64 1.9 Q-.1 1.86 -.35 3 Q-.8 4.6 -2.5 4.9 Q-4 4.7 -4.9 3Z',
-      shade(ctx,-3,2,-2,4.9,['#684136','#30242b']));
-    oval(ctx,-3.33,2.7,.69,.33,'#fff4dabe',-.21);
-    paint(ctx,'M-5 5.4 Q-3.6 6.5 -2.5 5.1 Q-1.4 6.5 .5 5.2 Q-.4 7.3 -2.6 6.1 Q-4.2 7.2 -5 5.4Z','#704033');
-    const open = Math.max(pose.happy || 0,pose.yawn || 0);
-    if (open > .02) {
-      ctx.save();ctx.translate(-2.52,5.7);
-      ctx.scale(1 - .16 * (pose.yawn || 0),open + .61 * (pose.yawn || 0));
-      paint(ctx,'M-1.94 .3 Q.2 -.31 1.91 .3 Q.31 3.76 -1.94 .3Z','#824135');
-      oval(ctx,0,1.15,.92,.57,'#f59483');
-      ctx.restore();
-    }
+    muzzle(ctx,pose);
     ctx.restore();
     if (light > 0) {
       ctx.save();ctx.globalAlpha *= light;
       paint(ctx,'M-12 -.8 Q-11 -8.7 -3.6 -10.1 Q-9 -7.8 -10.6 -3.7 L-10.6 -5.1 L-12.1 .2 L-14.4 -.35Z','#ffda86');
       paint(ctx,'M-14.8 1.4 Q-10 .8 -8.5 2.1 Q-11 1.9 -13.1 2.5Z','#fffede');
+      ctx.restore();
+    }
+    if(pose.sparkle>.01){
+      ctx.save();ctx.globalAlpha*=pose.sparkle;
+      // Light bleeding through the nearer folded ear and the guard hairs.
+      P.glow(ctx,-11,-9,9,'#ffb449',.44);
+      paint(ctx,'M-12 -14Q-8 -13 -6 -9Q-9 -12 -12 -12Z','#fff1ac');
+      paint(ctx,'M-12 -2Q-11 -8 -6 -9Q-10 -7 -12 -1Z','#ffde8b');
       ctx.restore();
     }
     if (pose.frost > 0) {
@@ -5686,19 +5789,60 @@ dialog p,#mix-panel p{color:#e7dfde}
   // Tuck the far hock first, then extend the near paw to take the
   // weight. The turn of the whole pose mirrors both joint chains.
   function hindLegs(ctx,p) {
-    if(!p.gait)return;
-    ctx.save();ctx.globalAlpha*=p.gait;
+    const skip=p.flight||0;
+    if(!p.gait&&!skip)return;
+    ctx.save();ctx.globalAlpha*=Math.min(1,p.gait+skip*3);
     for(const side of [-1,1]){
       const phase=p.beat+.56*side,fold=.5-.5*cos(phase);
-      const knee=5-2.5*fold,heel=10+4*sin(phase);
-      const pawX=heel-2-2.4*fold,pawY=-1.1-3.7*fold;
+      const knee=5-2.5*fold,heel=10+4*sin(phase)*(1-skip)+(3+2*side)*skip;
+      const pawX=heel-2-2.4*fold+(3.5+side)*skip;
+      const pawY=-1.17-3.6*fold*(1-skip)+(7.7+1.5*side)*skip;
       ctx.beginPath();ctx.moveTo(7,-10);ctx.quadraticCurveTo(knee-4,-7,knee,-5);
       ctx.lineTo(heel-1,pawY-2.4);ctx.lineTo(pawX,pawY);ctx.lineTo(pawX+2.4,pawY);
       ctx.lineTo(heel+2,pawY-2);ctx.quadraticCurveTo(heel+1,-7,10,-9);
       ctx.fillStyle=shade(ctx,knee,-7,heel,-1,['#c76435','#a14529','#533332']);ctx.fill();
-      oval(ctx,pawX,pawY,3,1.56,side<0?'#422932':'#693627',-.18*fold);
+      oval(ctx,pawX,pawY,3.23,1.78,side<0?'#422932':'#693627',-.18*fold);
+      oval(ctx,pawX-1.1,pawY-.41,1.14,.57,'#df9370',-.19);
+      for(let i=-1;i<=1;i++)oval(ctx,pawX+i*1.51,pawY+.77,.93,.82,'#46242a');
     }
     ctx.restore();
+  }
+  // Two-link foreleg. In flight the metacarpals rotate toward the
+  // viewer. On the way back they peel off the snow toe by toe.
+  function forepaw(c,p,x,side,wave){
+    const near=side===1,h=p.flight||0;
+    const swing=(p.gait||0)*sin((p.beat||0)+side*.31);
+    const lift=Math.max(h,wave),show=ease((lift-.14)/.62);
+    const reach=near?1:.69;
+    const tx=x-.72-(near?10.7:9.1)*h-9.1*wave+3.67*swing;
+    const ty=-1.02-16.25*h*reach-10.72*wave-1.81*Math.abs(swing);
+    const bx=x-1.23,by=-10.3;
+    const dx=tx-bx,dy=ty-by,length=Math.max(.001,Math.hypot(dx,dy));
+    const bend=Math.sqrt(Math.max(0,6.7*6.7-.25*length*length));
+    const elbowX=bx+.5*dx+bend*dy/length*.67;
+    const elbowY=by+.5*dy-bend*dx/length*.67;
+    c.save();c.lineCap='round';c.lineJoin='round';
+    c.beginPath();c.moveTo(bx,by);c.lineTo(elbowX,elbowY);c.lineTo(tx,ty);
+    c.lineWidth=5.38;c.strokeStyle=shade(c,bx,by,tx,ty,['#c65d33','#81412e','#482c30']);c.stroke();
+    c.translate(tx,ty);c.rotate(-.18+.23*side*lift);
+    const width=3.18+1.18*show,depth=1.75+2.86*show;
+    oval(c,0,0,width,depth,shade(c,0,-4,0,3,['#aa5734','#63302b','#39222a']));
+    if(show>.01){
+      c.scale(1,show);c.translate(0,.61);
+      const pad=shade(c,0,-1.6,0,2.3,['#ffd0ab','#f98776','#bf514f']);
+      paint(c,'M-2.74 1Q-2.4 -.44 -1.64 -.46Q0 -3 1.55 -.61Q3.24 .06 2.63 1.6Q1.9 2.8 .1 2.13Q-2.5 3.18 -2.74 1Z',pad);
+      for(const i of [-1.5,-.5,.5,1.5]){
+        const x=i*1.89,y=-3.26+.65*i*i;
+        oval(c,x,y,.89,1.21,'#ff9985',i*.28);
+        oval(c,x-.21,y-.42,.42,.36,'#ffdab6');
+      }
+    }else{
+      for(let i=-1;i<=1;i++){
+        oval(c,i*1.84,.46,1.21,1.26,'#502b29');
+        oval(c,i*1.84-.49,.09,.62,.34,'#ab6451');
+      }
+    }
+    c.restore();
   }
   function body(ctx, pose) {
     hindLegs(ctx,pose);
@@ -5709,21 +5853,13 @@ dialog p,#mix-panel p{color:#e7dfde}
     for (const x of [-6.6,-.1]) {
       const wave = x < -4 ? pose.wave || 0 : 0;
       const side=x < -4 ? 1 : -.9;
-      const stride=pose.gait ? pose.gait*sin(pose.beat+side*.31) : 0;
-      ctx.save();ctx.translate(x,-9);
-      ctx.rotate(side*pose.reach + wave*1.58 - stride*.54);
-      ctx.scale(1,1-.16*Math.abs(stride));
+      if(pose.gait!==undefined||wave>.01){
+        forepaw(ctx,pose,x,side,wave);continue;
+      }
+      ctx.save();ctx.translate(x,-9);ctx.rotate(side*pose.reach);
       paint(ctx,'M-2.4 -3 Q0 -4 2.5 -2 L1.9 8 L-2.6 8Z',shade(ctx,0,1,0,7,['#e57637','#894731','#4f312d']));
       oval(ctx,-.82,8.2,2.87,1.73,'#51312e');
       oval(ctx,-2.2,7.9,.8,.36,'#b37b5d',-.38);
-      if (wave > .18) {
-        ctx.translate(-.36,8.4);
-        ctx.rotate(-wave*1.58);
-        const k=ease((wave-.18)/.5);
-        ctx.scale(k,k);
-        oval(ctx,0,0,3.62,3.82,'#56332d');
-        paw(ctx,0,.53,3.12,'#ffb58c');
-      }
       ctx.restore();
     }
     paint(ctx,'M-9.5 -16 L4.4 -16 Q6 -11 3.8 -7 L3.1 -8.5 Q2.1 -5.8 -2.9 -2.9 L-3 -4.5 L-5.6 -3.8 Q-10.4 -7.1 -9.5 -16Z',
@@ -5834,7 +5970,7 @@ dialog p,#mix-panel p{color:#e7dfde}
     return {...p,squash:p.squash+.13*dip,nod:p.nod+1.6*dip,
       tilt:p.tilt+.12*dip*side,tail:p.tail-.25*dip,
       happy:ready,blink:Math.max(p.blink,ready),
-      flick:p.flick+(.32-.12*side)*dip,wave:Math.max(p.wave||0,.52*dip)};
+      earLoad:dip*.15,lip:dip*.47,flick:p.flick+(.32-.12*side)*dip,wave:Math.max(p.wave||0,.96*dip)};
   }
   function gathering(ctx,press) {
     const t=press.age;
@@ -6669,12 +6805,14 @@ dialog p,#mix-panel p{color:#e7dfde}
     }
     get position() {
       const p = this.chase || this.pose;
-      return {x:p.x + 16 * sin(p.lean), y:p.y - p.lift - 16 * (1 - p.squash) * cos(p.lean)};
+      const mid=16*sizeOf(p);
+      return {x:p.x + mid*sin(p.lean), y:p.y - p.lift - mid*(1-p.squash)*cos(p.lean)};
     }
     hit(x, y, pad = 0) {
       const p = this.position;
-      const head = ((x - p.x + 2) / (21+pad)) ** 2 + ((y - p.y + 2) / (22+pad)) ** 2 <= 1;
-      const tail = ((x - p.x - (this.chase?.reverse?-18:18)) / (14+pad)) ** 2 + ((y - p.y - 5) / (15+pad)) ** 2 <= 1;
+      const k=sizeOf(this.chase||this.pose);
+      const head = ((x - p.x + 2*k) / (20*k+pad)) ** 2 + ((y - p.y + 2*k) / (21*k+pad)) ** 2 <= 1;
+      const tail = ((x - p.x - (this.chase?.reverse?-19:19)*k) / (14*k+pad)) ** 2 + ((y - p.y - 5*k) / (15*k+pad)) ** 2 <= 1;
       return (head || tail) && !P.windows.some(w => Math.hypot(x - w.x, y - w.y) < 17);
     }
     play(reduced = false) {
@@ -6814,12 +6952,13 @@ dialog p,#mix-panel p{color:#e7dfde}
       ctx.globalAlpha *= unit(1-p.lift/5);
       if(p.reverse)ctx.scale(-1,1);
       oval(ctx,-2.9,1,8.1,3.4,'#42324324');
-      if(p.gait){
+      if(p.gait||p.squash>.05||p.wave){
         oval(ctx,8,0,7.2,4,'#3654736b');
         oval(ctx,-6.7,1,4.1,3,'#35465a84');
       }
       ctx.restore();
       ctx.translate(0, -p.lift);
+      ctx.scale(sizeOf(p),sizeOf(p));
       ctx.rotate(p.lean);
       if(p.reverse)ctx.scale(-1,1);
       ctx.scale(1 + .44 * p.squash, 1 - p.squash);
@@ -6839,13 +6978,28 @@ dialog p,#mix-panel p{color:#e7dfde}
         ctx.globalAlpha = 1;
         ctx.translate(2.6 * p.curl,0);
         ctx.scale(1 + .18 * p.curl,1 - .21 * p.curl + .03 * p.breath);
-      } else tail(ctx, p.tail);
+      } else if(this.chase||this.touch||companion?.press||(!this.playing&&!this.fetch))brushTail(ctx,p);
+      else tail(ctx,p.tail);
       body(ctx, p);
       if (companion?.festive) scarf(ctx, p, companion.reduced);
       if (p.curl) ctx.restore();
       head(ctx, p, light);
       if (p.curl) curledTail(ctx,p);
       ctx.restore();
+      if(!p.curl&&p.lift<1.8&&!this.playing&&!this.fetch){
+        // Compress the foreground ridge over just the tips of the toes.
+        ctx.save();ctx.translate(p.x,p.y);
+        if(p.reverse)ctx.scale(-1,1);
+        ctx.globalAlpha=unit(1-p.lift/1.8);
+        const dip=unit(p.squash*4.6);
+        for(const x of [-8,-1,10]){
+          if(p.wave>.16&&x===-8)continue;
+          oval(ctx,x,1.73,5+dip*2,1.46,'#749aba55');
+          oval(ctx,x,1.57,4.45,.84+dip*.94,'#d9ebfa');
+          oval(ctx,x-1,1.28-dip,3.17,.72,'#fffffc');
+        }
+        ctx.restore();
+      }
       if (this.dusting && !this.dusting.reduced) {
         const y = p.y - 27 + p.nod;
         powder(ctx,this.dusting.age - .34,p.x - 4,y,25);
@@ -7005,6 +7159,21 @@ dialog p,#mix-panel p{color:#e7dfde}
       }
       this.taps++;
     }
+    // Lift only exposed powder within the footprint, leaving the
+    // roof and the rear bank alone, even where they overlap in screen space.
+    indent(x,y,strength,dir){
+      for(const p of this.particles){
+        if(!p.rest||p.material||p.z<37||p.y>-106)continue;
+        const s=P.project(p),dx=s.x-x,dy=s.y-y;
+        const q=1-dx*dx/1024-dy*dy/240;
+        if(q<=.06)continue;
+        const impulse=strength*Math.sqrt(q)/p.mass;
+        p.rest=false;p.contactTime=0;p.y+=.62;p.deflected=false;
+        p.vx=(dx*1.42+dir*14)*impulse;
+        p.vz=(dy*1.27+5+7*p.spin)*impulse;
+        p.vy=(11+4*p.spin)*impulse;p.spinRate=impulse*p.spin*5;
+      }
+    }
     step(dt,reduced=false){
       this.deposited=0;this.moment=0;
       dt=Math.min(dt,1/30);this.maxStep=Math.max(this.maxStep,dt);this.time+=dt;this.stir*=Math.exp(-dt*.8);this.roll*=Math.exp(-dt*.62);this.flowX*=Math.exp(-dt*1.15);this.flowY*=Math.exp(-dt*1.15);
@@ -7015,6 +7184,7 @@ dialog p,#mix-panel p{color:#e7dfde}
       this.vortex=reduced?0:this.vortex*Math.exp(-dt*.78);
       if(Math.abs(this.current)<.005)this.current=0;
       const steps=2,h=dt/steps;
+      const surge=reduced?0:this.surge||0;
       for(let step=0;step<steps;step++)for(const p of this.particles){
         if(p.rest)continue;
         const ox=p.x,oy=p.y,oz=p.z;
@@ -7028,6 +7198,11 @@ dialog p,#mix-panel p{color:#e7dfde}
         p.vx+=(drift*2.4+this.flowX*(.72+.24*Math.cos(p.z*.012))-screenY*this.roll*.72-p.vx*.52)*h;
         p.vz+=(Math.cos(this.time*.65+p.phase)*2.1+this.stir*p.x*.035+p.x*this.roll*P.S*.55-p.vz*.56)*h;
         p.vy+=(-10.8*p.mass-p.vy*drag-p.x*this.roll*P.C*.55+this.flowY*.25-this.flowX*p.x*.0025)*h;
+        if(surge&&p.y>15){
+          // Shear from the free surface dies out below the high branches.
+          const a=surge*h*((p.y-15)/190)**2;
+          p.vx-=a*(p.y*.57+p.z*.13);p.vy+=a*p.x*.57;
+        }
         if(Math.abs(this.vortex)>.001){
           const force=this.vortex*h*2.2*P.clamp(1-(p.x*p.x+p.y*p.y+p.z*p.z)/41616,0,1);
           p.vx+=force*(p.z-p.y*.32);p.vz-=force*p.x;p.vy+=force*p.x*.32;
@@ -7105,6 +7280,7 @@ dialog p,#mix-panel p{color:#e7dfde}
               p.vx=dx*force;p.vz=dz*force;p.vy=0;
               p.gliding=Math.max(0,p.gliding-h);
             }else if(p.vy<=0){
+              p.pressure=P.clamp(-p.vy*p.mass/25,.18,1);
               p.vx=0;p.vy=0;p.vz=0;p.rest=true;
             }
           }
@@ -7886,6 +8062,7 @@ dialog p,#mix-panel p{color:#e7dfde}
       if(chosen>=0)this.pos={x:point.x,y:point.y};
       this.trail.length=0;
       this.runner=355;this.speed=0;this.stride=0;this.facingRight=false;this.setDown=false;
+      this.kicked=false;this.turn=-1;this.engage=0;this.coat={ear:0,v:0,tail:0,w:0,lip:0,r:0,last:0,velocity:0};
       this.fox.watchStar();
       this.distance=0;this.dragged=false;
       return true;
@@ -7917,7 +8094,8 @@ dialog p,#mix-panel p{color:#e7dfde}
       this.goal=this.reduced?355:P.clamp(this.from.x+6+this.swing*38,234,403);
       this.land=.44+.67*high+.2*loft+Math.abs(this.runner-this.goal)*.0022;
       this.hop=Math.min(16+42*loft+14*Math.abs(this.swing),Math.max(0,(this.from.y-93)*.46));
-      this.catch={x:this.goal-5,y:354};
+      this.right=this.goal<274;
+      this.catch=this.reduced?{x:this.goal-5,y:354}:{x:this.goal+(this.right?34:-34),y:314};
     }
     run(dt,aim){
       const step=P.clamp((aim-this.runner)*(1-Math.exp(-dt*8)),-318*dt,318*dt);
@@ -7928,7 +8106,8 @@ dialog p,#mix-panel p{color:#e7dfde}
     }
     print(sound,x,y,dir,landing){
       const side=-(this.footprints.at(-1)?.side||1);
-      this.footprints.push({x,y:y+2.6*side,side,dir,age:0,landing});
+      this.footprints.push({x,y:y+1.66*side,side,dir,age:0,landing,
+        force:landing?1.05:.37+.36*this.speed});
       if(this.footprints.length>10)this.footprints.shift();
       sound.paw(x,this.speed,side,landing);
     }
@@ -7939,40 +8118,89 @@ dialog p,#mix-panel p{color:#e7dfde}
       }
       const falling=this.phase==='fall',rising=this.phase==='rise';
       const when=rising?t:falling?t-this.land:-2;
-      const leap=arc((when+.26)/.52),crouch=arc((when+.45)/.22)+arc((when-.2)/.23);
-      const aim=falling?this.goal:rising?mix(this.goal,355,smooth((t-.32)/.48)):P.clamp(this.pos.x+6,234,403);
+      // Parabolic flight with a slightly longer descent and a short
+      // load phase before propulsion. Touchdown is the start of compression.
+      const leap=unit(1-(when/(when<0?.325:.369))**2);
+      const load=arc((when+.522)/.197),land=arc((when-.369)/.179);
+      const crouch=load+.94*land;
+      const aim=falling?this.goal:rising?mix(this.goal,355,smooth((t-.52)/.44)):P.clamp(this.pos.x+6,234,403);
       const stride=this.stride,step=this.run(dt,aim);
       const u=1-smooth((when-.72)/.41);
       const towards=Math.tanh((this.pos.x-this.runner)/65);
       const foot=(this.stride+7)/27;
       const p={...fox.pose,x:mix(355,this.runner,u)};
-      p.gait=this.speed*u*(1-smooth((when+.48)/.26)+smooth((when-.31)/.22));
+      p.gait=this.speed*u*(1-smooth((when+.53)/.21)+smooth((when-.48)/.18));
       p.beat=foot*PI*2;
       const flight=.5-.5*cos(p.beat);
       const bound=p.gait*smooth((flight-.13)/.87);
       p.y=pawBed(p.x);
-      p.lift=(p.y-389)*leap+6.9*bound;
+      p.flight=leap;
+      p.lift=(p.y-369)*leap+6.9*bound;
+      // Perspective expansion as the fox springs toward the front glass.
+      this.engage=Math.min(1,this.engage+dt*7);
+      p.close=1.21+.17*u*smooth(this.engage)+.42*leap;
+      p.sniff=smooth((when+.3)/.23)*(1-smooth((when-.117)/.18));
+      p.sparkle=smooth((when+.18)/.17)*(1-smooth((when-.09)/.14));
+      // Base excitation on the soft parts, integrated in bounded substeps.
+      const m=this.coat,stepDt=Math.min(dt,.05);
+      const velocity=P.clamp((p.lift-m.last)/Math.max(.001,dt),-320,320);
+      const impulse=(velocity-m.velocity)/270;
+      m.last=p.lift;m.velocity=velocity;
+      m.v+=impulse*4.8;m.w-=impulse*4.7;m.r+=impulse*6.6;
+      for(let j=0;j<3;j++){
+        const h=stepDt/3;
+        m.v+=(315*(.14*leap+.19*crouch-m.ear)-19*m.v)*h;m.ear+=h*m.v;
+        m.w+=(74*(-.23*leap-m.tail)-7.7*m.w)*h;m.tail+=h*m.w;
+        m.r-=(184*m.lip+12*m.r)*h;m.lip+=h*m.r;
+      }
+      p.brushLag=P.clamp(m.tail,-.69,.52)*u;
+      p.earLoad=P.clamp(m.ear,-.25,.56)*u;
+      p.lip=P.clamp(m.lip,-.8,.78)*u;
       // Sound and powder share the precise frame the paws meet the bed.
-      // The fox comes down from the star a quarter beat after the catch.
-      if(rising&&t>=.26&&!this.setDown){
-        this.setDown=true;this.impact=true;this.print(sound,p.x-2,p.y+2,1,true);
+      const direction=this.right?1:-1;
+      if(falling&&when>=-.325&&!this.kicked){
+        this.kicked=true;
+        const x=p.x-direction*10;
+        this.impact={x,y:p.y,force:1.28,dir:-direction};
+        this.footprints.push({x,y:p.y,side:direction,dir:direction,age:Math.max(.001,when+.325),force:1.05,push:true});
+      }
+      if(rising&&t>=.369&&!this.setDown){
+        this.setDown=true;
+        this.impact={x:p.x,y:p.y,force:1.45,dir:0};
+        this.print(sound,p.x+direction*7,p.y+.9,direction,true);
       }else if(p.gait>.17&&p.lift<.9&&Math.floor(foot)>Math.floor((stride+7)/27)){
         const contact=p.x-Math.sign(step)*(foot%1)*27;
         this.print(sound,contact+Math.sign(step)*3,pawBed(contact)+.8,Math.sign(step),false);
       }
-      p.squash=.17*crouch-.072*leap-.058*bound+.095*p.gait*(1-flight)**3;
+      p.squash=.22*crouch-.074*leap-.058*bound+.095*p.gait*(1-flight)**3;
       p.lean=towards*bound*.27;
       // Turn the feet and brush into the direction of a committed run.
       // Face forward again when the nose is about to meet the star.
       if(this.speed>.16&&aim>this.runner+5)this.facingRight=true;
-      if(this.speed<.08||aim<this.runner-5||(when>-.25&&when<.32))this.facingRight=false;
-      p.reverse=this.facingRight&&u>.5;
+      if(this.speed<.08||aim<this.runner-5)this.facingRight=false;
+      if(when>=-.473&&when<.59)this.facingRight=this.right;
+      const turnTo=this.facingRight&&u>.57?1:-1;
+      this.turn+=P.clamp(turnTo-this.turn,-dt*14,dt*14);
+      p.reverse=this.turn>0;
+      p.foreshorten=1-smooth(Math.abs(this.turn));
       const face=p.reverse?-1:1;
-      p.look=face*4*towards*u;p.gazeX=face*1.35*towards*u;p.gazeY=-1.25*u;
-      p.nod=-3.4*u+2*crouch;p.tilt=face*(.2*towards+.13)*u;
-      p.tail=(-.25+.25*sin(this.stride*.1+t*6)-.26*leap)*u;
-      p.reach=.58*leap+.71*bound;p.wave=.88*arc((when-.31)/.75);
-      p.blink=unit(crouch+arc((when+.07)/.21));p.happy=arc((when+.09)/.88);
+      const tracking=towards*u*(1-p.sniff);
+      p.lean-=face*.056*p.sniff;
+      p.look=face*3.4*tracking-.65*p.sniff+2.5*p.foreshorten;
+      p.gazeX=face*1.35*tracking-1.15*p.sniff;p.gazeY=-1.25*u;
+      p.nod=-1.75*u+1.76*crouch;p.tilt=.16*tracking+.09*u+.39*p.sniff;
+      p.tail=(-.15+.18*sin(this.stride*.1+t*6)-.11*leap)*u;
+      p.reach=.58*leap+.71*bound;p.wave=.96*arc((when-.5)/.56);
+      p.blink=unit(1.12*crouch+arc((when-.096)/.16));
+      p.happy=arc((when-.08)/.94)+.13*load;
+      if(when>-.27&&when<.24){
+        const tip=P.snout(p);
+        const lock=smooth((when+.27)/.27)*(1-smooth((when-.094)/.145));
+        // Preserve approach speed until the last few millimetres.
+        const gap=when<0?Math.min(33,-when*156):0;
+        this.pos=between(this.pos,{x:tip.x-face*9.7,y:tip.y-7.3-gap},lock);
+        if(when===0)this.catch={...this.pos};
+      }
       fox.chase=p;
     }
     step(dt,sound){
@@ -8000,7 +8228,7 @@ dialog p,#mix-panel p{color:#e7dfde}
         }
       }
       if(this.phase==='rise'){
-        const u=this.reduced?1:unit(this.time/1.15);
+        const u=this.reduced?1:unit((this.time-.113)/1.037);
         this.night=.44+.56*smooth(u*1.35);
         this.pos=between(this.catch,summit,smooth(u));
         this.pos.x-=arc(u)*82;
@@ -8024,13 +8252,13 @@ dialog p,#mix-panel p{color:#e7dfde}
         }
         return false;
       }
+      this.chase(dt,sound);
       if(!this.reduced){
         const last=this.trail.at(-1);
         if(!last||hypot(last.x-this.pos.x,last.y-this.pos.y)>2)
           this.trail.push({...this.pos,age:0});
         if(this.trail.length>42)this.trail.shift();
       }
-      this.chase(dt,sound);
       return false;
     }
     glowTime(clock){return this.reduced?0:clock*.82;}
@@ -8221,37 +8449,32 @@ dialog p,#mix-panel p{color:#e7dfde}
         c.globalAlpha=k*(.65+.24*sin(t*.79+j*3));c.stroke();
       }
       c.restore();
-      for(const {x,y,age,side,dir,landing} of this.footprints){
-        // A blue hollow with a light-catching rim and three toe impressions.
-        const weight=1-smooth(age/2.3);
-        c.save();c.globalAlpha=weight;c.translate(x,y);c.scale(dir,1);
-        c.rotate(side*.18);
-        const pad=(a,b,r,col)=>{
-          c.beginPath();c.ellipse(a,b,r,r*.64,0,0,2*PI);c.fillStyle=col;c.fill();
+      // An angled pad with a displaced lip, four smaller toe wells
+      // and a compacted blue interior. Loose snow slowly fills the print.
+      for(const {x,y,age,side,dir,landing,force} of this.footprints){
+        const weight=1-smooth(age/2.3),width=.61+.5*force;
+        c.save();c.globalAlpha=weight;c.translate(x,y);
+        c.scale(dir*width,width);c.rotate(side*.14);
+        const pad=(a,b,r)=>{
+          c.beginPath();c.ellipse(a,b+1,r*1.12,r*.85,0,0,2*PI);c.fillStyle='#fffef3';c.fill();
+          const g=c.createLinearGradient(a,b-r,a,b+r);
+          g.addColorStop(0,'#355579');g.addColorStop(.56,'#7895ae');g.addColorStop(1,'#c9dbe0');
+          c.beginPath();c.ellipse(a,b,r,r*.79,0,0,2*PI);c.fillStyle=g;c.fill();
         };
-        P.glow(c,0,0,11,p.fur,.57,.43);
-        pad(-1,1,4.8,'#fffdf5ec');pad(-1,-.15,4.6,'#6385aaa8');
-        for(let j=-1;j<=1;j++)pad(5-1.6*Math.abs(j),j*2.5,1.54,'#5267909f');
-        const u=unit(age/.49);
-        if(u<1){
-          c.globalAlpha=weight*(1-u*u);
-          for(let j=0;j<(landing?10:5);j++){
-            const dx=landing&&j%2?1:-1;
-            const a=dx*(5+u*(11+11*sin(j*9+x))),b=-arc(u)*(4+8*(.5+.5*sin(y+j*4)));
-            pad(a,b,2.24-.27*(j%5),'#fcffff');
-          }
-        }
+        pad(-1.6,.1,3.89);
+        for(const j of [-1.5,-.5,.5,1.5])pad(5-.94*j*j,j*2.17,1.38);
         c.restore();
       }
+      this.spray(c,false);
       if(this.phase==='rise'&&!this.reduced){
         // The catch shines through the snow, followed by a pair of
         // spreading ripples from the fox's landing, behind its feet.
         const age=this.time;
         P.glow(c,this.catch.x,402,84,p.edge,.6*(1-smooth(age)),.4);
-        for(const delay of [.26,.41]){
+        for(const delay of [.369,.503]){
           const u=unit((age-delay)/.72);if(u<=0||u>=1)continue;
           c.save();c.globalAlpha=arc(u)*(1-u);
-          c.strokeStyle=delay<.3?'#fff6c5':p.edge;c.lineWidth=2-u;
+          c.strokeStyle=delay<.4?'#fff6c5':p.edge;c.lineWidth=2-u;
           c.beginPath();c.ellipse(this.goal,pawBed(this.goal)+1,8+68*Math.sqrt(u),2+12*u,0,0,PI*2);c.stroke();
           c.restore();
         }
@@ -8261,6 +8484,33 @@ dialog p,#mix-panel p{color:#e7dfde}
         P.glow(c,this.pos.x,this.pos.y,70,'#ffc440',.33);
       }
       c.restore();
+    }
+    // Viscous drag on the horizontal component. Vertical flight ends
+    // on the measured snow profile, where a clot spreads and settles.
+    spray(c,front){
+      for(const {x,y,age,dir,push,landing,force} of this.footprints){
+        if(age>1.28)continue;
+        const count=landing?19:push?18:5;
+        for(let j=front?1:0;j<count;j+=2){
+          const t=age-.01*(j%6);if(t<0)continue;
+          const a=j*2.4+x*.31,side=landing?(j%4<2?-1:1):-dir;
+          const vy=(64+88*(.5+.5*sin(a*7)))*force;
+          const vx=(58+99*(.5+.5*cos(a*2)))*force;
+          const time=vy/158,air=Math.min(t,time),rest=t-air;
+          if(rest>.26)continue;
+          const dx=side*(4.3+vx*(1-Math.exp(-air*2.1))/2.1);
+          const sx=x+dx,sy=y+(pawBed(sx)-pawBed(x))*unit(air/time);
+          const sy2=sy-air*(vy-158*air)+(front?2.9:-1.4);
+          if((sx-300)**2+(sy2-269)**2>201*201)continue;
+          const size=force*(1.54+.86*sin(7.6*a))*(front?1:.78);
+          c.save();c.translate(sx,sy2);
+          c.globalAlpha=.93*(1-smooth(rest/.26));
+          if(rest>0)c.scale(1+rest*4,.56);else c.rotate(a+air*6);
+          c.beginPath();c.ellipse(0,0,size*1.36,size,0,0,PI*2);c.fillStyle='#bed8f1';c.fill();
+          c.beginPath();c.ellipse(-.16,-size*.33,size*1.22,size*.85,0,0,PI*2);c.fillStyle='#fffef6';c.fill();
+          c.restore();
+        }
+      }
     }
     invitation(c,x,y){
       const age=1.85-this.signal;
@@ -8506,7 +8756,7 @@ dialog p,#mix-panel p{color:#e7dfde}
       const s=state.world??0,blend=state.blend??1;
       // The distant valley is seen through a longer column of liquid.
       // Its apparent motion is opposite to the near lens.
-      const parallax=state.reduced?0:state.x*.23+state.angle*49;
+      const parallax=state.reduced?0:state.x*.23+state.angle*49+state.mount.wave*9.7;
       ctx.save();ctx.translate(-parallax,-state.y*.22);
       if(blend<1)ctx.drawImage(this.interruptedSky||this.sky(state.previous),0,0,600,640);
       ctx.globalAlpha=blend;
@@ -8654,6 +8904,43 @@ dialog p,#mix-panel p{color:#e7dfde}
         return tile;
       });
     }
+    // At the crown a small air cap ends in a moving contact line.
+    // Refract a strip of the same distant panorama through that band.
+    meniscus(c,state){
+      const m=state.mount,r=205,depth=10.8;
+      const half=Math.sqrt(depth*(2*r-depth)),tilt=m.wave;
+      const swell=m.swell*6+P.clamp(m.flow*.68,-1.3,1.3);
+      const y=x=>{
+        const a=x/half;
+        return depth-r+(1-a*a)*(.9+swell*Math.sin(Math.PI*a))-.88*a**8;
+      };
+      const rim=new Path2D();
+      for(let i=-16;i<=16;i++){
+        const x=i*half/16;rim.lineTo(x,y(x));
+      }
+      c.save();c.translate(300,269);c.rotate(tilt);
+      circle(c,0,0,r);c.clip();
+      c.save();
+      const air=new Path2D(rim);
+      air.lineTo(half,-r-2);air.lineTo(-half,-r-2);air.closePath();c.clip(air);
+      const sky=this.sky(state.world??0);
+      // Across the air pocket the water/air bend is absent. Invert
+      // the local rotation so the horizon stays fixed as the cap rocks.
+      c.globalAlpha=.67*(state.blend??1)*(1-state.star.night*.55);
+      c.scale(1.062,1.088);c.rotate(-tilt);c.drawImage(sky,-300,-269,600,640);
+      c.globalAlpha=1;
+      const wet=c.createLinearGradient(0,-205,0,-191);
+      wet.addColorStop(0,'#144062c4');wet.addColorStop(.45,'#6da2ad52');
+      wet.addColorStop(.84,'#2042659d');wet.addColorStop(1,'#defeff5e');
+      c.fillStyle=wet;c.fillRect(-half,-206,half*2,19);
+      c.restore();
+      const edge=c.createLinearGradient(-half,0,half,0);
+      for(const [a,v] of [[0,'#c6f6f553'],[.16,'#fffff4'],[.56,'#a4e8f276'],[.89,'#ebfff3db'],[1,'#98d1ff59']])edge.addColorStop(a,v);
+      c.strokeStyle='#0e476d87';c.lineWidth=2.2;c.stroke(rim);
+      c.translate(0,.55);c.strokeStyle=edge;c.lineWidth=1.05;c.stroke(rim);
+      c.translate(0,1.8+Math.abs(swell)*.35);c.globalAlpha=.36;c.stroke(rim);
+      c.restore();
+    }
     // The trapped air pocket rolls along the *inside* of the glass.
     // Keep a tiny secondary bead behind the main bubble during reversals.
     airPocket(c,state){
@@ -8661,7 +8948,7 @@ dialog p,#mix-panel p{color:#e7dfde}
       c.save();c.translate(300,269);
       const draw=(angle,r,depth)=>{
         c.save();c.rotate(angle);
-        c.translate(0,-205+depth);c.scale(r,.63*r);
+        c.translate(0,-205+depth);c.scale(r,.63*r/(1+flatten)**2);
         const film=c.createRadialGradient(.26,.05,.1,0,0,1);
         for(const [u,col] of [[0,'#e8faff50'],[.6,'#24466177'],[.83,'#2c5c778a'],[1,'#c8f8ffc9']])film.addColorStop(u,col);
         circle(c,0,0,1);c.fillStyle=film;c.fill();
@@ -8672,8 +8959,12 @@ dialog p,#mix-panel p{color:#e7dfde}
         c.strokeStyle='#ceffffce';c.lineWidth=.075;c.stroke();
         c.restore();
       };
-      draw(m.air,9.2,6.6);
-      draw(m.air-.081-.05*Math.abs(m.airSpeed),3.5,5.4);
+      // The beads slide under the meniscus. Their volume stays
+      // constant as speed flattens the leading edge.
+      const lag=P.clamp(m.air-m.wave,-.16,.16);
+      const flatten=Math.min(.24,.14*Math.abs(m.airSpeed-m.flow));
+      draw(m.wave+lag,7.8*(1+flatten),15.4+lag*m.swell*63);
+      draw(m.wave+lag*.71-.079-.018*Math.abs(m.airSpeed),3.2,12.87-lag*m.swell*31);
       c.restore();
     }
     edgeLight(c,state,snow){
@@ -8930,8 +9221,9 @@ dialog p,#mix-panel p{color:#e7dfde}
         // Ease flakes out of focus as they cross a face or a bright
         // constellation. Preserve their paths and depth in the rest of the shot.
         if(!p.rest){
-          const dx=s.x-pose.x,dy=s.y-pose.y+20+pose.lift;
-          let clear=(dx*dx+dy*dy)/1200;
+          const k=pose.close||1.21;
+          const dx=s.x-pose.x,dy=s.y-pose.y+20*k+pose.lift;
+          let clear=(dx*dx+dy*dy)/(1190*k*k);
           if(bird)clear=Math.min(clear,((s.x-bird[0])**2+(s.y-bird[1]+14)**2)/940);
           if(man)clear=Math.min(clear,((s.x-man.x)**2+(s.y-man.y+12)**2)/820);
           if(clear<1)ctx.globalAlpha*=.17+.83*clear;
@@ -8965,6 +9257,14 @@ dialog p,#mix-panel p{color:#e7dfde}
           ctx.save();ctx.globalAlpha=.85*(1-u);
           ctx.fillStyle='#ecf9ff';
           ellipse(ctx,s.x,s.y+u*u*10,size*(2-u),size*.79);ctx.fill();
+          ctx.restore();
+        }
+        if(p.rest&&landingAge<.96&&s.d>22&&!p.material&&!state.reduced){
+          const w=(p.pressure||.35)*Math.exp(-landingAge*3);
+          const sink=1-Math.exp(-18*landingAge);
+          ctx.save();ctx.globalAlpha=.78*w;
+          ellipse(ctx,s.x,s.y+.39,size*(1.49+sink),size*.95);ctx.fillStyle='#6488ad';ctx.fill();
+          ellipse(ctx,s.x+.6,s.y+1.02,size*(1.46+sink),size*.76);ctx.fillStyle='#ecf7ff';ctx.fill();
           ctx.restore();
         }
         if(p.rest&&landingAge<.52&&s.d>22&&!state.reduced){
@@ -9038,6 +9338,7 @@ dialog p,#mix-panel p{color:#e7dfde}
         time:state.clock||0,reduced:state.reduced,
         target:state.finger||(state.star.signal?state.star.pos:null),roll:state.bank?.roll,press:background?null:state.press,festive:state.party?.visited&&state.party.phase!=='mix'
       });
+      if(state.star.night&&!state.reduced)state.star.spray(ctx,true);
       // A short curl of chimney smoke after the fire is lit.
       if(state.smoke>0&&state.light>.1&&!state.reduced){
         ctx.save();ctx.globalAlpha=state.light;
@@ -9053,6 +9354,7 @@ dialog p,#mix-panel p{color:#e7dfde}
       this.snow(ctx,snow,state);
       ctx.drawImage(this.glassCache,0,0,P.W,P.H);
       this.edgeLight(ctx,state,snow);
+      this.meniscus(ctx,state);
       this.airPocket(ctx,state);
       // Environment reflections stay almost upright as the globe tilts.
       // Their tiny slide is bounded and never moves the landscape or camera.
@@ -9157,25 +9459,36 @@ dialog p,#mix-panel p{color:#e7dfde}
   let view={w:0,h:0,cx:0,cy:0,scale:1},showPaused=false;
   const {visitor,mist,quiet,bank}=state;
   const star=state.star=new P.Starfall(state.fox);
-  const mount=state.mount={air:0,airSpeed:0,swing:0,speed:0,lastVX:0};
+  const mount=state.mount={air:0,airSpeed:0,swing:0,speed:0,lastVX:0,
+    wave:0,flow:0,swell:0,ripple:0};
   function moveMount(dt){
     const m=mount;
     if(state.reduced){
-      m.air=m.airSpeed=m.swing=m.speed=m.lastVX=0;return;
+      m.air=m.airSpeed=m.swing=m.speed=m.lastVX=0;
+      m.wave=m.flow=m.swell=m.ripple=snow.surge=0;return;
     }
     // The two links feel opposite impulses: buoyancy pushes air up
     // against the glass while a hanging lamp lags behind the cabin.
     const vx=state.vx+state.va*185,dv=P.clamp(vx-m.lastVX,-420,420);
     m.lastVX=vx;
-    m.airSpeed+=dv*.0058;
+    // Tangential acceleration tilts effective gravity. A spherical
+    // cap slides around the crown. A shorter wave rings inside it.
+    m.flow+=dv*.0082;
+    m.ripple+=dv*.014;
+    m.airSpeed+=dv*.0063;
     m.speed+=dv*.016;
     const dt2=dt*.5;
     for(let j=0;j<2;j++){
-      m.airSpeed-=(22*(m.air+state.angle)+4.8*m.airSpeed)*dt2;
+      m.flow-=(39*Math.sin(m.wave+state.angle)+4.1*m.flow)*dt2;
+      m.wave=P.clamp(m.wave+m.flow*dt2,-.52,.52);
+      m.ripple-=(166*m.swell+5.3*m.ripple)*dt2;
+      m.swell=P.clamp(m.swell+m.ripple*dt2,-.46,.46);
+      m.airSpeed-=(32*(m.air+state.angle)+4.1*m.airSpeed+19*(m.air-m.wave))*dt2;
       m.air=P.clamp(m.air+m.airSpeed*dt2,-.58,.58);
       m.speed-=(82*Math.sin(m.swing+state.angle)+5*m.speed)*dt2;
       m.swing=P.clamp(m.swing+m.speed*dt2,-.58,.58);
     }
+    snow.surge=P.clamp(m.flow*.92+m.ripple*.25,-2.7,2.7);
   }
   const north=$('northern'),northern=north.getContext('2d');
   let lastNorthern=-Infinity,stillNorthern=null,stamped=false;
@@ -10373,7 +10686,14 @@ dialog p,#mix-panel p{color:#e7dfde}
     moveMount(dt);
     if(active&&(active.mode==='snow'||party.card)&&!active.fetch&&!active.held&&active.fox&&active.maxDistance<=active.threshold){
       active.petTime=(active.petTime||0)+elapsed;
-      if(state.press)state.press.age=active.petTime;
+      if(state.press){
+        state.press.age=active.petTime;
+        if(active.petTime>=.115&&!state.reduced&&!state.press.dipped){
+          state.press.dipped=true;
+          const {x,y}=state.fox.pose;
+          bank.press(x-2,y+1,7.1,0);snow.indent(x,y,.76,-1);
+        }
+      }
       if(active.petTime>=.36&&state.fox.beginFetch(active.point,state.reduced)){
         state.press=null;active.fetch=true;active.held=true;party.stroke=[];
         introduce('aim','拖着雪球，松手抛给小狐狸');sound.move(.45);
@@ -10501,11 +10821,12 @@ dialog p,#mix-panel p{color:#e7dfde}
     if(wasNight&&star.phase==='idle'&&call.isConnected)hint('划一划摇雪，按住小狐狸拿雪球');
     paintNorthern();
     if(star.impact){
+      const {x,y,force,dir}=star.impact;
+      if(!state.reduced){
+        snow.indent(x,y,force,dir);
+        bank.press(x,y,dir?9:13,0);
+      }
       star.impact=false;
-      // Brush the actual powder out in both directions on landing.
-      const y=(state.fox.chase?.y??411)+6;
-      snow.brush(star.goal-35,y,-34,6,.42,.11);
-      snow.brush(star.goal+35,y,34,6,.42,.11);
     }
     snow.step(dt*state.pace,state.reduced);
     if(party.mode==='snow'&&!sheltered)sound.settle(snow.deposited,snow.moment);
@@ -10522,7 +10843,7 @@ dialog p,#mix-panel p{color:#e7dfde}
     // A settled globe can sleep even while a finger rests on the glass.
     // The next input event wakes it without losing capture or hold state.
     const busy=party.moving||bank.moving||quiet.moving||visitor.moving||(party.mode==='mist'&&mist.moving)||(active?.fox&&!active.held&&active.maxDistance<=active.threshold&&(party.card||party.mode==='snow'))||(state.showGift&&state.gift.moving)||state.man.moving||state.smoke>0||state.meteor||state.fox.moving||state.frost.moving||state.blend<1||waitingForHold||pulseTime>0||state.tap||poseMoving||state.calm!==Number(calm)||state.pace!==paceGoal||state.light!==goal;
-    const swinging=Math.abs(mount.air)+Math.abs(mount.swing)+Math.abs(mount.speed)+Math.abs(mount.airSpeed)>.001;
+    const swinging=Math.abs(mount.air)+Math.abs(mount.swing)+Math.abs(mount.speed)+Math.abs(mount.airSpeed)+Math.abs(mount.flow)+Math.abs(mount.ripple)>.001;
     const moving=busy||swinging||star.moving||snow.particles.some(p=>!p.rest||snow.time-(p.landedAt??-10)<1);
     // Once the shower settles, the curtain can drift at half rate.
     // Any gesture or active physics gets the normal schedule immediately.

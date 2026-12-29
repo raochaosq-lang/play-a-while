@@ -785,6 +785,7 @@ body[data-tool-active=frost] footer[data-notice=false] {opacity:1}
       this.velocity = new Uint8Array(this.cells.length);
       this.pushPath = new Int32Array(height + 1);
       this.shear = new Uint8Array(width);
+      this.damp = new Uint8Array(width);
       // A session-only hourglass holds real grain IDs, in order. Bound it
       // to one full canvas even if the player keeps adding fresh material.
       this.frost=[];
@@ -992,7 +993,10 @@ body[data-tool-active=frost] footer[data-notice=false] {opacity:1}
       if (!this.awake) { this.moved = 0; return 0; }
       const { width: w, height: h, cells: a, velocity: v, active, next } = this;
       const shear=this.shear;
-      for(let x=0;x<w;x++)if(shear[x])shear[x]--;
+      for(let x=0;x<w;x++){
+        if(shear[x])shear[x]--;
+        if(this.damp[x])this.damp[x]--;
+      }
       next.fill(0); let moved = 0; this.tick++;
       for (let y = h - 2; y >= this.top; y--) {
         const reverse = this.random() < .5, tileRow = (y >> 4) * this.cols;
@@ -1022,8 +1026,10 @@ body[data-tool-active=frost] footer[data-notice=false] {opacity:1}
               v[i] = 0;
               // A surface grain keeps rolling through contiguous free downhill cells.
               // The complete path is bounded and only the final destination is written.
-              const loose=impact || (shear[x]>2 && !a[i-w]);
-              const limit=impact?4:loose?3:2;
+              // A wet patch resists sliding but never opposes a free fall.
+              const wet=this.damp[x]>0;
+              const loose=!wet && (impact || (shear[x]>2 && !a[i-w]));
+              const limit=wet?1:impact?4:loose?3:2;
               for (let roll = 0; roll < limit && ny + 1 < h; roll++) {
                 const at = ny * w + nx;
                 if (!a[at + w]) { ny++; continue; }
@@ -1060,7 +1066,7 @@ body[data-tool-active=frost] footer[data-notice=false] {opacity:1}
         }
       }
       this.active = next; this.next = active; this.moved = moved; this.awake = moved > 0;
-      if(!moved)shear.fill(0);
+      if(!moved){shear.fill(0);this.damp.fill(0)}
       if (moved) this.revision++;
       return moved;
     }
@@ -1139,7 +1145,7 @@ body[data-tool-active=frost] footer[data-notice=false] {opacity:1}
       if (moved) this.revision++;
       return moved;
     }
-    clear() { this.shear.fill(0);this.frost=[];this.head=this.stored=0;this.cells.fill(0); this.velocity.fill(0); this.active.fill(0); this.next.fill(0); this.count = 0; this.awake = false; this.moved = 0; this.impacts = 0; this.revision++; }
+    clear() { this.damp.fill(0);this.shear.fill(0);this.frost=[];this.head=this.stored=0;this.cells.fill(0); this.velocity.fill(0); this.active.fill(0); this.next.fill(0); this.count = 0; this.awake = false; this.moved = 0; this.impacts = 0; this.revision++; }
     seedBase(variation = 0) {
       this.clear(); const w = this.width, h = this.height;
       // The bed is real stacked material: a thin top coat over two low, playable dunes.
@@ -1173,7 +1179,7 @@ body[data-tool-active=frost] footer[data-notice=false] {opacity:1}
         active: this.active.slice(), awake: this.awake, count: this.count, seed: this.seed };
     }
     restore(s) {
-      this.shear.fill(0);
+      this.damp.fill(0);this.shear.fill(0);
       if (s.width !== this.width || s.height !== this.height || s.cells.length !== this.cells.length) throw new Error('Snapshot size mismatch');
       this.frost=(s.frost||[]).map(a=>({...a}));
       this.stored=Math.min(this.capacity,s.hourglass?.length||0);this.needsSort=true;
@@ -4747,6 +4753,7 @@ body[data-tool-active=frost] footer[data-notice=false] {opacity:1}
   }
   // Sixfold symmetry with split facets and secondary twigs. Bake the four
   // cuts once, then reveal their branches from the nucleus outwards.
+  const branches=[[19,24,19,11],[14,23,12,16],[24,12,22,13],[12,16,27,12]];
   function crystal(kind,pigment=-1){
     const id=kind+4*(pigment+1);
     if(sprites.has(id))return sprites.get(id);
@@ -4801,7 +4808,7 @@ body[data-tool-active=frost] footer[data-notice=false] {opacity:1}
       line(...shoulder,...tip,.7,'#ffffff');
     };
     c.lineJoin='round';c.lineCap='round';
-    const spans=[[19,24,19,11],[14,23,12,16],[24,12,22,13],[12,16,27,12]][kind];
+    const spans=branches[kind];
     for(let k=0;k<6;k++){
       c.rotate(TAU/6);
       // Air pockets between the main arms and the shorter counterspines.
@@ -4847,6 +4854,85 @@ body[data-tool-active=frost] footer[data-notice=false] {opacity:1}
     if(sprites.size>=16)sprites.delete(sprites.keys().next().value);
     sprites.set(id,image);return image;
   }
+  // The tips advance at different rates. Heat consumes thin needles
+  // before their supporting ribs, and reaches the solid centre last.
+  function retreat(t,dy,index){
+    const heat=Math.max(0,t*(1+.051*dy+.033*Math.sin(index*3.8)));
+    return Math.max(0,1.03-.52*smooth(heat/.86)-.58*smooth((heat-.51)/.51));
+  }
+  function beadSize(r){return 3.5+.074*r}
+  // Clip the original optical facets to six independent skeletons. All
+  // loops wind the same way so the surviving material is their union.
+  function etch(c,ice,r,age,tint){
+    const spans=branches[ice.kind];
+    c.save();c.scale(r/100,r/100);c.beginPath();
+    const core=1-smooth((age-.73)/.29);
+    const trunk=23*core;
+    c.moveTo(trunk,0);c.arc(0,0,trunk,0,TAU);
+    function finger(x,y,dx,dy,w,n){
+      if(n<=.005 || w<.11)return;
+      const k=w/Math.sqrt(dx*dx+dy*dy),nx=-dy*k,ny=dx*k;
+      const u=x+dx*n,v=y+dy*n;
+      c.moveTo(x-nx*.52,y-ny*.52);
+      c.lineTo(x+dx*n*.43-nx,y+dy*n*.43-ny);
+      c.lineTo(u-nx*.67,v-ny*.67);
+      c.quadraticCurveTo(u+ny*1.04,v-nx*1.04,u+nx*.67,v+ny*.67);
+      c.lineTo(x+dx*n*.43+nx,y+dy*n*.43+ny);
+      c.lineTo(x+nx*.52,y+ny*.52);c.closePath();
+    }
+    for(let j=0;j<6;j++){
+      const theta=ice.angle+TAU*j/6;
+      const front=retreat(age,-Math.cos(theta),j);
+      if(front>.008){
+        const thin=Math.min(1,front*1.84);
+        const reach=front*96;
+        finger(0,0,0,-96,thin*(9+3*front),front);
+        for(const s of [-1,1]){
+          for(let k=0;k<4;k++){
+            const base=22+k*16,span=spans[k],u=s*span,v=-span*.83;
+            const part=clamp((reach-base)/(span*1.28));
+            if(part<=0)continue;
+            const thickness=part*part*(k===1?7.1:5.8);
+            finger(0,-base,u,v,thickness,part);
+            if(span>15 && part>.68)for(let n=1;n<=2;n++){
+              const a=(part-.68)/.32;
+              finger(u*.32*n,-base+v*.32*n,0,-14,3.45*a,a);
+              finger(u*.32*n,-base+v*.32*n,s*8,-1,1.86*a,a);
+            }
+            if(k===2)finger(u*.78,v-base+3,s*7,-12,2.7*part,clamp((part-.86)/.14));
+          }
+          finger(0,-17,13*s,-34,5.8*thin,clamp((reach-23)/37));
+        }
+        c.save();c.rotate(TAU/12);
+        const counter=clamp((front-.29)/.65);
+        if(counter>.02){
+          const arm=ice.kind%2?61:49;
+          finger(0,0,0,-arm,7.4*counter,counter);
+          for(const s of [-1,1])finger(0,-17,s*14,-20,3*counter,clamp((counter-.67)*3));
+        }
+        c.restore();
+      }
+      c.rotate(TAU/6);
+    }
+    c.clip();
+    c.drawImage(crystal(ice.kind,ice.pigment),-120,-120,240,240);
+    // Light refracted by a thin film on the thawing extremities. The
+    // central crystal stays cold and opaque while its arms are receding.
+    for(let j=0;j<6;j++){
+      const front=retreat(age,-Math.cos(ice.angle+TAU*j/6),j);
+      const reach=front*96;
+      if(reach>1){
+        const film=c.createLinearGradient(0,-reach-4,0,-Math.max(0,reach-29));
+        film.addColorStop(0,'#fff3ad');film.addColorStop(.19,'#ffb658c4');
+        film.addColorStop(.54,'#ffc8a451');film.addColorStop(1,tint+'00');
+        c.fillStyle=film;c.fillRect(-32,-reach-8,64,39);
+        c.strokeStyle='#fffbe8';c.lineWidth=1.45;c.beginPath();
+        c.moveTo(-3.8,-reach+15);c.quadraticCurveTo(-6.5,-reach-2,1,-reach-2);c.stroke();
+      }
+      c.rotate(TAU/6);
+    }
+    c.restore();
+  }
   let lens;
   function waterLens(){
     if(lens)return lens;
@@ -4855,11 +4941,11 @@ body[data-tool-active=frost] footer[data-notice=false] {opacity:1}
     const c=lens.getContext('2d');
     c.translate(40,40);
     const glass=c.createRadialGradient(-9,-12,3,1,3,33);
-    glass.addColorStop(0,'#dcffff');glass.addColorStop(.24,'#8ad9ffcf');
-    glass.addColorStop(.58,'#264a83b8');glass.addColorStop(.83,'#ffc375de');
+    glass.addColorStop(0,'#dcffff6e');glass.addColorStop(.24,'#8ad9ff69');
+    glass.addColorStop(.58,'#20477854');glass.addColorStop(.83,'#ffcb898a');
     glass.addColorStop(1,'#fffad5');
     c.fillStyle=glass;c.beginPath();c.arc(0,0,34,0,TAU);c.fill();
-    c.lineWidth=3;c.strokeStyle='#80475fc9';c.stroke();
+    c.lineWidth=2;c.strokeStyle='#324375b9';c.stroke();
     c.lineWidth=2.5;c.strokeStyle='#dcffff';c.beginPath();c.arc(0,0,32,.42,5.32);c.stroke();
     c.fillStyle='#ffffff';c.beginPath();c.ellipse(-12,-17,12,6,-.5,0,TAU);c.fill();
     c.beginPath();c.arc(7,-21,3,0,TAU);c.fill();
@@ -4987,9 +5073,9 @@ body[data-tool-active=frost] footer[data-notice=false] {opacity:1}
       if(payload)for(let j=0;j<6;j++){
         const theta=ice.angle+j*TAU/6,dx=Math.sin(theta),dy=-Math.cos(theta);
         // Gravity opposes the capillary force on the lower spines first.
-        const release=.58-.154*dy+.038*Math.sin(j*2+ice.kind);
+        const release=.617-.144*dy+.046*Math.sin(j*2+ice.kind)+.035*(1-ice.size);
         const tint=ice.pigment>=0?ice.pigment:[4,2,5,3,1,0][(j+ice.kind)%6];
-        beads.push({dx,dy,release,tint,u:ice.u,v:ice.v,hit:-1});
+        beads.push({dx,dy,release,tint,u:ice.u,v:ice.v,hit:-1,index:j});
       }
       this.thaws.push({ice,age:this.f.reduced.matches?0:-delay,emitted:0,from,
         beads,payload,dust:budget-payload*6});
@@ -5003,7 +5089,11 @@ body[data-tool-active=frost] footer[data-notice=false] {opacity:1}
     land(m,b,x,y){
       const p=this.p;
       b.hit=m.age;b.v=y/p.height;
-      p.loosen(x,21);
+      // The impact squeezes the wet centre while the two drier lips
+      // receive the ejecta. Dampness decays with the settling material.
+      const spot=Math.round(Math.sqrt(m.payload));
+      p.damp.fill(42,Math.max(0,x-spot),Math.min(p.width,x+spot+1));
+      p.loosen(Math.max(0,x-spot-1),21);p.loosen(Math.min(p.width-1,x+spot+1),21);
       let n=0;
       // Transfer the stored pigment only once, in a small contact patch
       // centred on the first supported column touched by the liquid.
@@ -5011,26 +5101,44 @@ body[data-tool-active=frost] footer[data-notice=false] {opacity:1}
       for(let j=0;j<m.payload && p.count<p.capacity;j++){
         const col=Math.max(0,Math.min(p.width-1,x+Math.round((p.random()-p.random())*span)));
         const row=this.bank(col)-1;
-        if(row>=p.top && p.add(col,row,b.tint))n++;
+        if(row>=p.top && p.add(col,row,b.tint)){
+          n++;
+          if(!this.f.reduced.matches && row<p.height-1 && j<4 && Math.abs(col-x)>1){
+            p.velocity[row*p.width+col]=8+(11+j)*4+Number(col>x);
+          }
+        }
       }
       return n;
     }
     flow(m,flush=false){
       const {w,h}=this.f,p=this.p,a=m.ice;
-      const radius=this.radius*a.size;
+      const r=this.radius*a.size,size=beadSize(r);
       let n=0;
       for(const b of m.beads){
         if(b.hit>=0)continue;
-        const free=Math.max(0,m.age-b.release);
+        // Contact-line pinning. Liquid accumulates on the exposed face,
+        // moves to the lower flank and draws out a neck before it breaks.
         const t=flush?b.release:Math.min(b.release,m.age);
-        const run=radius*t/.86;
-        const drift=radius*.215*(1-Math.exp(-4*free));
-        b.u=clamp(a.u+b.dx*(run+drift)/w);
-        b.v=a.v+b.dy*(run+drift)/h+1.63*free*free;
+        const free=Math.max(0,m.age-b.release);
+        const progress=clamp(t/b.release);
+        const neck=smooth((progress-.37)/.63);
+        const front=retreat(t,b.dy,b.index);
+        const volume=clamp((1.032-front)*2+.14*progress);
+        const radius=size*Math.cbrt(volume);
+        const root=Math.max(0,r*front*.96-Math.min(5,r*.085));
+        const lean=(b.dx<0?-1:1)*(.15+.74*Math.max(0,-b.dy));
+        const offset=radius*(.63+neck*2.43);
+        b.neck=neck;b.radius=radius;
+        b.ax=b.dx*root;b.ay=b.dy*root;
+        const dx=b.ax+lean*offset+b.dx*radius*.34;
+        const dy=b.ay+offset;
+        const drift=(b.dx*.44+lean)*size*6;
+        b.u=clamp(a.u+(dx+drift*free)/w);
+        b.v=a.v+(dy+size*6*free)/h+1.66*free*free;
+        b.stretch=free?1+.255*Math.cos(free*49)*Math.exp(-free*8):1+.29*neck;
         if(!flush && !free)continue;
         const x=Math.min(p.width-1,Math.floor(p.width*b.u)),y=this.bank(x);
-        const reach=(3+radius*.054)*(1+Math.min(.42,free*1.8))/h;
-        if(flush || b.v+reach>=y/p.height)n+=this.land(m,b,x,y);
+        if(flush || b.v+radius*b.stretch/h>=y/p.height)n+=this.land(m,b,x,y);
       }
       return n;
     }
@@ -5048,7 +5156,7 @@ body[data-tool-active=frost] footer[data-notice=false] {opacity:1}
       // A frost of fine grains separates along the advancing warm front.
       for(;m.emitted<budget;m.emitted++){
         const i=m.emitted,theta=a.angle+TAU*(i%6)/6;
-        const length=this.radius*a.size*i/m.dust;
+        const length=this.radius*a.size*retreat(i/m.dust,-Math.cos(theta),i%6)*(.81+.16*p.random());
         const h=(a.u+Math.sin(theta)*length/this.f.w)*p.width+(p.random()-.5)*10;
         const x=Math.max(0,Math.min(p.width-1,Math.floor(h)));
         let y=Math.max(p.top,Math.min(p.height-1,Math.floor((a.v-Math.cos(theta)*length/this.f.h)*p.height+(p.random()-.5)*9)));
@@ -5094,9 +5202,9 @@ body[data-tool-active=frost] footer[data-notice=false] {opacity:1}
         if(before<arrival && m.age>=arrival && m.emitted<m.dust){
           void this.f.sound.chime('drop',m.ice.u);
         }
-        added+=this.rain(m,clamp(m.age/.86));
+        added+=this.rain(m,clamp(m.age/(this.f.reduced.matches?.86:1)));
         added+=this.flow(m);
-        if(m.age>1.2 && m.beads.every(b=>b.hit>=0 && m.age-b.hit>.21))this.thaws.splice(j,1);
+        if(m.age>1.2 && m.beads.every(b=>b.hit>=0 && m.age-b.hit>1.16))this.thaws.splice(j,1);
       }
       return added;
     }
@@ -5124,23 +5232,20 @@ body[data-tool-active=frost] footer[data-notice=false] {opacity:1}
       }
       c.restore();
     }
-    // The six spines advance before the fine branches. A warm front
-    // follows those same paths out of the centre when the strand melts.
-    cut(c,radius,front,reverse){
+    // The forming tip leads its side branches.
+    cut(c,radius,front){
       c.beginPath();
-      if(reverse){c.arc(0,0,radius*1.4,0,TAU);c.closePath()}
       const spread=front*(1-front);
       for(let j=0;j<60;j++){
         const a=j*TAU/60,flute=Math.cos(a*6);
-        const reach=reverse?front+.34*spread*(flute-1):front+spread*(.62*flute+.21);
-        const r=radius*reach,x=Math.sin(a)*r,y=-Math.cos(a)*r;
+        const r=radius*(front+spread*(.62*flute+.21)),x=Math.sin(a)*r,y=-Math.cos(a)*r;
         if(!j)c.moveTo(x,y);else c.lineTo(x,y);
       }
-      c.closePath();c.clip('evenodd');
+      c.closePath();c.clip();
     }
     drawIce(c,a,age=-1,held=false,live=true){
       const x=a.u*this.f.w, y=a.v*this.f.h, radius=this.radius*a.size;
-      const melt=clamp(age/.86), warm=age>=0, still=this.f.reduced.matches;
+      const warm=age>=0, still=this.f.reduced.matches;
       const growth=still || warm || !live ? 1 : (this.buds.get(a)??1);
       const front=.28+.78*smooth(growth);
       const tint=tints[a.pigment]||colors[a.kind];
@@ -5149,14 +5254,12 @@ body[data-tool-active=frost] footer[data-notice=false] {opacity:1}
       glow(c,0,0,radius*1.43,warm?'#ff9d4a78':'#121942e1');
       glow(c,0,0,radius*1.1,warm?'#ffd57d89':tint+'94');
       c.globalAlpha=1;
-      if(melt<1){
+      if(warm && age>0){
+        if(age<1.05)etch(c,a,radius,age,tint);
+      }else{
         c.save();
-        if(warm){
-          c.globalAlpha=1-melt*melt*.74;
-          if(!still && melt)this.cut(c,radius,melt,true);
-        }
         const scaled=radius*(1+.45*(1-growth));
-        if(front<1)this.cut(c,scaled,front,false);
+        if(front<1)this.cut(c,scaled,front);
         const r=scaled*1.2;
         c.drawImage(crystal(a.kind,a.pigment),-r,-r,2*r,2*r);
         c.restore();
@@ -5188,31 +5291,110 @@ body[data-tool-active=frost] footer[data-notice=false] {opacity:1}
       }
       c.restore();
     }
-    water(c,m){
+    bridge(c,x,y,b,age){
+      const free=Math.max(0,age-b.release);
+      if(free>.073 || b.radius<.4)return;
+      const dx=x-b.ax,dy=y-b.ay;
+      const length=Math.hypot(dx,dy);
+      const r=b.radius;
+      const neck=r*(.58-.45*b.neck);
+      c.save();c.translate(b.ax,b.ay);c.rotate(-Math.atan2(dx,dy));
+      const l=free?length*.51*(1-free/.073):length;
+      const base=r*.71,tip=free?neck:r*.85;
+      c.beginPath();c.moveTo(-base,0);
+      c.bezierCurveTo(-base,l*.22,-neck,l*.28,-neck,l*.46);
+      c.bezierCurveTo(-neck,l*.7,-tip,l*.72,-tip,l);
+      c.lineTo(tip,l);
+      c.bezierCurveTo(tip,l*.72,neck,l*.7,neck,l*.46);
+      c.bezierCurveTo(neck,l*.28,base,l*.22,base,0);
+      const film=c.createLinearGradient(-base,0,base,0);
+      film.addColorStop(0,'#f6f2cf');film.addColorStop(.22,'#faffff');
+      film.addColorStop(.55,'#83d7f9e8');film.addColorStop(.82,'#385c9ade');
+      film.addColorStop(1,'#ffd583');c.fillStyle=film;c.fill();
+      if(!free){
+        c.lineWidth=.78;c.strokeStyle='#fffee0';
+        c.beginPath();c.moveTo(-base*.48,-1);c.quadraticCurveTo(-neck,l*.34,-neck*.37,l*.53);
+        c.quadraticCurveTo(-neck,l*.73,-tip*.59,l*.76);c.stroke();
+      }
+      if(free){
+        c.fillStyle='#ecfaff';c.beginPath();c.arc(0,l,Math.min(2,r*.27),0,TAU);c.fill();
+      }
+      c.restore();
+    }
+    water(c,m,backdrop){
       if(m.age<=0 || this.f.reduced.matches)return;
-      const {w,h}=this.f;
-      const size=3+this.radius*m.ice.size*.054;
-      c.save();
+      const {w,h}=this.f,p=this.p;
+      const size=beadSize(this.radius*m.ice.size);
+      c.save();c.translate(m.ice.u*w,m.ice.v*h);
       for(const b of m.beads){
-        const x=b.u*w,y=b.v*h;
+        const x=(b.u-m.ice.u)*w,y=(b.v-m.ice.v)*h;
         if(b.hit>=0){
-          const t=(m.age-b.hit)/.21;
-          if(t<1){
-            c.globalAlpha=1-t;
-            c.strokeStyle='#ffedbc';c.lineWidth=1.25;
-            c.beginPath();c.ellipse(x,y,size*(.47+1.7*t),size*(.25+.42*t),0,0,TAU);c.stroke();
-            c.fillStyle=tints[b.tint];
-            for(const side of [-1,1]){
-              c.beginPath();c.arc(x+side*size*(.6+t),y-size*(3*t*(1-t)+.28),size*.19,0,TAU);c.fill();
+          // Capillary darkening follows actual slope heights as the
+          // contact patch spreads into the pore spaces, then dries.
+          const life=m.age-b.hit,t=clamp(life/.31);
+          const wet=(1-smooth(life/1.15));
+          const col=Math.min(p.width-1,Math.floor(b.u*p.width));
+          const span=Math.max(2,Math.round(size*p.width/w*(.82+1.54*smooth(life/.48))));
+          const y0=(this.bank(col)/p.height-m.ice.v)*h;
+          if(wet>0){
+            c.globalAlpha=wet;
+            for(let k=-span;k<=span;k++){
+              const q=col+k;if(q<0||q>=p.width)continue;
+              const v=this.bank(q);if(v>=p.height)continue;
+              const u=(q/p.width-m.ice.u)*w,top=(v/p.height-m.ice.v)*h;
+              const stain=1-k*k/(span*span);
+              const depth=size*stain*(1.36+life*.48);
+              c.globalAlpha=wet*(.38+.42*stain);
+              c.fillStyle='#171c5399';c.fillRect(u,top,w/p.width+.28,depth*.37);
+              c.fillStyle='#25357155';c.fillRect(u,top+depth*.37,w/p.width+.28,depth*.49);
+              c.fillStyle='#e7fffbb3';c.fillRect(u,top,w/p.width+.36,1.2);
+              // Spread the contact film over the individual grain columns.
+              // A rigid ellipse would bridge the air above a concave slope.
+              if(t<1){
+                const cap=size*(1-t)*stain*(.97-.62*t);
+                c.fillStyle='#6198d9c7';c.fillRect(u,top-cap,w/p.width+.28,cap+.48);
+                c.fillStyle='#fff6d9';c.fillRect(u,top-cap,w/p.width+.21,Math.min(1.33,cap*.8));
+              }
             }
+          }
+          if(t<1){
+            const lo=Math.max(0,col-9),hi=Math.min(p.width-1,col+9);
+            const slope=Math.atan2((this.bank(hi)-this.bank(lo))*h/p.height,(hi-lo)*w/p.width);
+            c.globalAlpha=1-t*t;
+            c.save();c.translate(x,y0);c.rotate(slope);
+            const up=4*t*(1-t);
+            for(let k=-2;k<=2;k++){
+              if(!k)continue;
+              const rad=size*(.368-.06*Math.abs(k))*(1.14-t*.56);
+              const sx=size*k*(.36+t*1.22)-size*Math.sin(slope)*up*.62;
+              const sy=-size*(.23+up*(3.82-1.24*Math.abs(k)));
+              if(Math.abs(k)===1 && t<.55){
+                c.fillStyle='#d9fcffcc';c.beginPath();
+                c.moveTo(.26*k*size,0);c.quadraticCurveTo(sx,-size*.32,sx,sy*(1-t*1.8));
+                c.quadraticCurveTo(sx*.87,-size*.16,1.21*k*size,0);c.fill();
+              }
+              c.drawImage(waterLens(),sx-rad,sy-rad,rad*2,rad*2);
+            }
+            c.restore();
           }
           continue;
         }
-        const r=size*Math.sqrt(clamp(m.age/b.release));
-        const stretch=1+Math.min(.42,Math.max(0,m.age-b.release)*1.8);
-        c.globalAlpha=clamp(m.age*7);
-        if(m.age<b.release)glow(c,x,y,r*3.4,'#ffa748cc');
-        c.save();c.translate(x,y);c.scale(r/Math.sqrt(stretch),r*stretch);
+        if(!b.radius)continue;
+        const r=b.radius;
+        c.globalAlpha=1;
+        this.bridge(c,x,y,b,m.age);
+        if(m.age<b.release)glow(c,b.ax,b.ay,2.14*r,'#ffb75d99');
+        c.save();c.translate(x,y);c.scale(r/Math.sqrt(b.stretch),r*b.stretch);
+        // The bead acts as a tiny convex lens. Invert a small live slice
+        // of the same winter panorama, without reading screen pixels back.
+        if(backdrop && r>4){
+          const sw=backdrop.width,sh=backdrop.height;
+          const span=Math.min(sw,sh)*.327;
+          const left=clamp((b.u*sw-span*.5)/(sw-span))*(sw-span);
+          const top=clamp((b.v*sh-span*.5)/(sh-span))*(sh-span);
+          c.save();c.beginPath();c.arc(0,0,.93,0,TAU);c.clip();
+          c.scale(-1,-1);c.drawImage(backdrop,left,top,span,span,-1,-1,2,2);c.restore();
+        }
         c.drawImage(waterLens(),-1.18,-1.18,2.36,2.36);c.restore();
       }
       c.restore();
@@ -5283,7 +5465,7 @@ body[data-tool-active=frost] footer[data-notice=false] {opacity:1}
       for(const s of [-1,1])star(c,w*.5+s*width,y,3.1);
       c.restore();
     }
-    draw(c,live){
+    draw(c,live,backdrop){
       const f=this.f;
       if(this.first && live && f.time<0 && !f.letter)this.invitation(c,f.w,f.h);
       const ice=this.p.frost, targets=live && this.touch?.targets;
@@ -5296,7 +5478,7 @@ body[data-tool-active=frost] footer[data-notice=false] {opacity:1}
       for(const a of ice)this.drawIce(c,a,targets && targets.has(a.chain)?0:-1,live && a===this.touch?.seed,live);
       if(live){
         for(const thaw of this.thaws)this.drawIce(c,thaw.ice,thaw.age);
-        for(const thaw of this.thaws)this.water(c,thaw);
+        for(const thaw of this.thaws)this.water(c,thaw,backdrop);
       }
     }
   }
@@ -5436,7 +5618,7 @@ body[data-tool-active=frost] footer[data-notice=false] {opacity:1}
       }
       if(f?.tool==='frost'){
         ctx.save();ctx.scale(this.width/f.w,this.height/f.h);
-        f.frost.draw(ctx,!!cursor);
+        f.frost.draw(ctx,!!cursor,background);
         if(cursor)f.frost.drops(ctx,this.material);
         ctx.restore();
       }

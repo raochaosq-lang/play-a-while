@@ -4281,7 +4281,9 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
   const normalize = v => { const l = Math.hypot(...v) || 1; return v.map(x => x / l); };
   const palette = [[.69,.81,.73],[.79,.72,.85],[.95,.76,.68],[.98,.935,.845]];
   function colorAt(z) { return palette[z > .57 ? 3 : z > .40 ? 2 : z > .21 ? 1 : 0].slice(); }
-  function vertex(out, p, n, c, wear = 0) { out.push(...p, ...n, ...c, wear); }
+  function vertex(out,p,n,c,wear=0){
+    out.push(p[0],p[1],p[2],n[0],n[1],n[2],c[0],c[1],c[2],wear);
+  }
   function tri(out, a, b, c, color) {
     const u=b.map((v,i)=>v-a[i]),v=c.map((q,i)=>q-a[i]);
     const n=normalize([u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]]);
@@ -4307,6 +4309,17 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     varying vec3 vPos,vNormal,vColor;varying float vWear,vBurr;varying vec2 vForm;
     void main(){vPos=aPosition;vNormal=aNormal;vColor=aColor;vWear=aWear;
       vBurr=0.;vForm=aForm;
+      if(aWear<=-16.){
+        float code=-16.-aWear;
+        float along=floor(code*.25);
+        float crossStrip=code-4.*along;
+        bool lining=crossStrip>1.25;
+        float span=crossStrip-(lining?2.:.5);
+        float gauge=max(.001,length(aNormal));
+        vForm=vec2(along/512.,max(0.,gauge-1.));
+        vNormal=aNormal/gauge;
+        vWear=span-(lining?3.:1.);
+      }
       if(uSoap==1.){
         float mag=max(.001,length(aNormal));
         vNormal=aNormal/mag;vBurr=(mag-1.)*5.;
@@ -4703,7 +4716,30 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
           wax=mix(wax,edgeLight,.19*scatter+.24*rim+.14*max(0.,-wrap)*exposed);
           wax+=vec3(1.,.97,.89)*(.31*windowLight+.10*gold+.072*rim*rim);
           wax*=.83+.17*smoothstep(.0,.17,vPos.z);
-          rgb=mix(rgb,wax,.88);
+          if(vForm.y>=0.){
+            // Light travels farther in the core than it does through the
+            // feathered lip. The wax scatters a creamy band on its far face.
+            float w=vWear+(inside?3.:1.);
+            float film=exp(-2.6*vForm.y*max(.22,1.-.8*rim));
+            float grazing=clamp(1.-abs(dot(eye,n)),0.,1.);
+            float transmitted=film*(.27+.32*max(-wrap,0.)+.23*grazing);
+            float streak=sin(w*148.+.41*sin(8.*vForm.x+w*19.));
+            vec2 uv=vec2(vForm.x,w);
+            float chalk=hash(floor(uv*vec2(172.,73.)))-.5;
+            float stria=sin(w*54.+sin(5.*vForm.x+22.*w)*.36);
+            vec3 reflected=c*(.85+.27*wrap+.042*stria+.026*streak+.084*chalk);
+            float line=pow(max(0.,dot(n,normalize(vec3(-.19,-.34,1.)))),38.);
+            float glimmer=pow(max(0.,dot(n,normalize(vec3(.58,-.18,.79)))),16.);
+            reflected+=vec3(.85,.96,1.)*(.37*line+.115*glimmer+.127*grazing*grazing);
+            vec3 milk=mix(c,vec3(1.,.988,.821),.73);
+            reflected=mix(reflected,milk,transmitted);
+            reflected*=inside?.51+.33*rim+.095*film:1.04;
+            reflected+=vec3(.17,.125,.065)*film*(.4+.6*rim);
+            reflected+=vec3(.058,.052,.044)*pow(abs(streak),10.)*(.6+.4*rim);
+            reflected*=.76+.24*smoothstep(.003,.123,vPos.z);
+            wax=mix(wax,reflected,.84);
+          }
+          rgb=mix(rgb,wax,.92);
         }
       }
       gl_FragColor=vec4(rgb,1.0);
@@ -4929,14 +4965,15 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       for(const piece of shavings.settledCandidates()){
         const data=shavings.pickGeometry(piece);if(!data?.length)continue;
         let cached=this.ribbonPickCache.get(data);
-        if(!cached){
+        const elevation=shavings.solids.get(piece)?.shift||0;
+        if(!cached||cached.elevation!==elevation){
           const points=new Float32Array(data.length/10*3);let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
           for(let i=0,j=0;i<data.length;i+=10,j+=3){
             const p=this.project(data[i],data[i+1],data[i+2]);points[j]=p.x;points[j+1]=p.y;
             points[j+2]=data[i]*this.view[0]+data[i+1]*this.view[1]+data[i+2]*this.view[2];
             minX=Math.min(minX,p.x);minY=Math.min(minY,p.y);maxX=Math.max(maxX,p.x);maxY=Math.max(maxY,p.y);
           }
-          cached={points,minX,minY,maxX,maxY};this.ribbonPickCache.set(data,cached);
+          cached={points,minX,minY,maxX,maxY,elevation};this.ribbonPickCache.set(data,cached);
         }
         if(sx<cached.minX-padding||sx>cached.maxX+padding||sy<cached.minY-padding||sy>cached.maxY+padding)continue;
         const v=cached.points;
@@ -5142,9 +5179,11 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       };
       const m=this.material,half=m.bladeWidth*.5;
       const handle=m.mode==='wave'?[.39,.74,.86]:m.mode==='crisp'?[1,.72,.28]:[.98,.44,.51];
-      head(half+.035,.083,.046,-.083,[[.048,.90],[.075,1],[.105,1],[.139,.83]],handle);
+      head(half+(m.mould?.080:.035),.083,.046,-.083,[[.048,.90],[.075,1],[.105,1],[.139,.83]],handle);
       if(m.recipe!=='new-year'&&m.mode!=='crisp'){
-        head(half-.012,.012,.008,-.098,[[.139,.95],[.146,1]],[1,.81,.41]);
+        head(half+.047,.028,.013,-.094,[[.135,.91],[.148,1]],[.81,.49,.19]);
+        head(half+.042,.019,.009,-.094,[[.147,.98],[.153,1]],[1,.884,.577]);
+        for(const s of [-1,1])ellipsoid(out,p(s*(half+.017),-.094,.154),[.019*k,.019*k,.009*k],[1,.974,.814]);
       }
       if(!tool.thumbGap)head(.067,.148,.059,-.26,[[.078,.82],[.12,1],[.168,.87]],[1,.93,.78]);
       // Subtle inset line on the grip, without a glossy plastic highlight.
@@ -5173,7 +5212,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         // Pearl in the enamel grip catches the same window as the blade.
         if(k>.08)ellipsoid(out,grip(0,span,.236),[.051*k,.048*k,.023*k],[1,.86,.49]);
       }
-      const steps=m.mode==='wave'?32:m.mould?14:2;
+      const steps=m.mode==='wave'?32:m.mould?16:2;
       const lip=q=>{
         if(!m.mould)return p(q,.048,.013+m.passDepth-m.bladeDepthAt(q));
         const edge=p(q,.008,.006);
@@ -5184,9 +5223,20 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       for(let i=0;i<steps;i++){
         const l=half*(2*i/steps-1),r=l+2*half/steps;
         const left=lip(l),right=lip(r);
-        quad(out,left,right,p(r,-.037,.07),p(l,-.037,.07),[.76,.86,.89]);
-        quad(out,left,right,p(r,.025,.038),p(l,.025,.038),[1,.99,.98]);
-        quad(out,p(l,.025,.038),p(r,.025,.038),p(r,.008,.061),p(l,.008,.061),[.56,.72,.78]);
+        // Burnished steel heel and a polished bevel sharing the same
+        // sampled edge with the milk-thin foot of the shaving.
+        const light=.5+.5*Math.cos(i*.52+3*a);
+        const gleam=[.69+.29*light,.82+.17*light,.88+.12*light];
+        const heel=(q,edge,f)=>{
+          const h=p(q*(1+.245*f),-.034*f,.126*f);
+          h[2]+=(edge[2]-z-lift)*(1-.55*f);
+          return h;
+        };
+        const l1=heel(l,left,.37),r1=heel(r,right,.37);
+        quad(out,left,right,r1,l1,[1,.997,.944]);
+        quad(out,l1,r1,heel(r,right,1),heel(l,left,1),gleam);
+        quad(out,heel(l,left,1),heel(r,right,1),p(1.22*r,-.056,.153),p(1.22*l,-.056,.153),[.57,.74,.81]);
+        quad(out,p(1.22*l,-.056,.153),p(1.22*r,-.056,.153),p(1.22*r,-.068,.154),p(1.22*l,-.068,.154),gleam);
       }
       return out;
     }
@@ -5374,6 +5424,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       // The shadow vertices already use the sampled model height.
       gl.uniform1f(this.loc.uSoap,0);
       if(cast.length){gl.uniform1f(this.loc.uShadow,1);gl.enable(gl.BLEND);gl.blendFunc(gl.ZERO,gl.SRC_COLOR);gl.bindBuffer(gl.ARRAY_BUFFER,this.dynamicBuffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(cast),gl.DYNAMIC_DRAW);this.bind(this.dynamicBuffer);gl.drawArrays(gl.TRIANGLES,0,cast.length/10);gl.disable(gl.BLEND);gl.uniform1f(this.loc.uShadow,0);}
+      shavings.prepare();
       const stable=shavings.staticGeometry();
       if(stable.revision!==this.staticRevision){gl.bindBuffer(gl.ARRAY_BUFFER,this.staticBuffer);gl.bufferData(gl.ARRAY_BUFFER,stable.data,gl.STATIC_DRAW);this.staticCount=stable.data.length/10;this.staticRevision=stable.revision;}
       if(this.staticCount){
@@ -5382,7 +5433,16 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         this.bind(this.staticBuffer);gl.drawArrays(gl.TRIANGLES,0,this.staticCount);
         if(this.load)gl.uniform4f(this.loc.uLoad,this.tipX,this.tipY,this.load,0);
       }
-      const geom=shavings.geometry();geom.push(...this.toolGeometry(tool));
+      const loose=shavings.geometry();
+      if(loose.length){
+        if(this.load)gl.uniform4f(this.loc.uLoad,0,0,0,0);
+        gl.bindBuffer(gl.ARRAY_BUFFER,this.dynamicBuffer);
+        gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(loose),gl.DYNAMIC_DRAW);
+        this.bind(this.dynamicBuffer);gl.drawArrays(gl.TRIANGLES,0,loose.length/10);
+        if(this.load)gl.uniform4f(this.loc.uLoad,this.tipX,this.tipY,this.load,0);
+      }
+      const geom=shavings.attached;
+      geom.push(...this.toolGeometry(tool));
       if(marker){const z=marker.z+.012;for(let i=0;i<48;i++){const a=i*TAU/48,b=(i+1)*TAU/48;quad(geom,[marker.x+Math.cos(a)*.060,marker.y+Math.sin(a)*.060,z],[marker.x+Math.cos(b)*.060,marker.y+Math.sin(b)*.060,z],[marker.x+Math.cos(b)*.073,marker.y+Math.sin(b)*.073,z],[marker.x+Math.cos(a)*.073,marker.y+Math.sin(a)*.073,z],[.28,.43,.33]);}}
       if(geom.length){gl.uniform1f(this.loc.uSoap,0);gl.bindBuffer(gl.ARRAY_BUFFER,this.dynamicBuffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(geom),gl.DYNAMIC_DRAW);this.bind(this.dynamicBuffer);gl.drawArrays(gl.TRIANGLES,0,geom.length/10);}
       const shadows=shavings.shadows();if(tool)shadows.push({x:tool.x,y:tool.y,z:tool.z+.12,radius:.28,alpha:.12*(1-(tool.release||0))});this.drawBackdrop(shadows);
@@ -5401,7 +5461,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
   const ease = t => t * t * (3 - 2 * t);
   const smoother = t => t * t * t * (t * (t * 6 - 15) + 10);
   const angleDelta = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
-  const MAX_LENGTH = 1.295;
+  const MAX_LENGTH = 1.47;
   const SETTLE_TIME = .28;
   const SWEEP_DELAY = .24, SWEEP_TIME = .27;
   const PAPER = [.97, .986, .96];
@@ -5413,7 +5473,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
   const railsFor = piece => piece.mode === 'wave' ? WAVE_RAILS : piece.striped ? COIL_RAILS : CROSS_RAILS;
   const modeFor = mode => mode === 'crisp' || mode === 'wave' ? mode : 'silk';
   const releaseLength = piece => piece.mode === 'crisp' ? .28 + .045 * Math.sin(piece.phase)
-    : piece.mode === 'wave' ? (piece.striped ? 1.17 : .97) : piece.striped ? MAX_LENGTH : 1.055;
+    : piece.mode === 'wave' ? (piece.striped ? 1.29 : .97) : piece.striped ? MAX_LENGTH : 1.055;
   const toss = piece => ease(clamp(((piece.speed || 0) - .65) / 4.9, 0, 1));
   const landingRoll = piece => (Math.sin(piece.phase) < 0 ? -1 : 1) *
     (piece.mode === 'crisp' ? .13 + .06 * Math.cos(piece.phase) :
@@ -5426,7 +5486,9 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
   const sweepShift = piece => piece.x < -1.65 ? .09 : .20;
   // A slight three-quarter view reveals the curl's inner face. Pointing exactly
   // up-screen collapses its centerline into a straight, board-like silhouette.
-  const touchYaw = piece => (piece.striped ? 1.32-.91*Math.cos(piece.curlAngle??piece.angle) : 1.6912) + Math.sin(piece.phase) * .05;
+  const touchYaw = piece => piece.striped
+    ? piece.angle+.20*Math.sin(2*(piece.angle-1.23))+.1*Math.sin(piece.phase)
+    : 1.6912+Math.sin(piece.phase)*.05;
   const clockSeconds = () => (typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now()) / 1000;
 
   class Shavings {
@@ -5444,6 +5506,8 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       this.onLand = onLand;
       this.quietPieces=new WeakSet();
       this.footprints=new WeakMap();
+      this.solids=new WeakMap();
+      this.clock=0;this.falling=false;
       this.impacts=0;
       this.resetBurrs();
       this.active = null;
@@ -5571,6 +5635,9 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         piece.volume += sample.volume;
         this.pareEdge(piece,sample);
         const band = { at: piece.length, height: sample.colorHeight };
+        // Retain local gauge across a cut through the softer rind and hard
+        // die. Old pieces without a gauge use their original mean thickness.
+        if(piece.striped)band.ply=Math.round(10000*sample.thickness);
         if (sample.color && sample.color.length >= 3) band.rgb = Array.from(sample.color).slice(0, 3);
         piece.colors.push(band);
         if (piece.colors.length > 180) piece.colors.shift();
@@ -5608,7 +5675,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         const shape=this.footprint(p),a=Math.round(p.targetAngle/(Math.PI/2))*Math.PI/2;
         return {x:p.tx+Math.cos(a)*shape.out-Math.sin(a)*shape.along,
           y:p.ty+Math.sin(a)*shape.out+Math.cos(a)*shape.along,
-          gap:radius+shape.radius+.033,axis:Math.abs(Math.sin(a))<.5,weight:p.fade};
+          piece:p,gap:radius+shape.radius+.049,axis:Math.abs(Math.sin(a))<.5,weight:p.fade};
       });
       const impulse=.12+.43*toss(piece);
       const vx=Math.cos(piece.angle)*impulse,vy=Math.sin(piece.angle)*impulse;
@@ -5644,6 +5711,24 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
           }
         }
       }
+      // A short second layer can settle into the same pocket instead of
+      // sailing across the tray. Only choose a broad, unoccupied support.
+      if(this.material.mould&&occupied.length>=3){
+        const size=piece.length*piece.width;
+        for(const slot of occupied){
+          const base=slot.piece;
+          if(base.fade<1||base.piled||base.age<.11||base===this.nudging)continue;
+          if(base.length*base.width<Math.max(.076,size*.72)||base.width<.26||piece.width<.23)continue;
+          if(occupied.some(q=>q.piece.piled&&q.piece.onto===base.phase))continue;
+          const cost=Math.hypot(slot.x-piece.x-vx,slot.y-piece.y-vy)+.165;
+          if(cost>=low)continue;
+          const a=Math.round(base.targetAngle/(Math.PI/2))*Math.PI/2;
+          const shift=.046*Math.cos(piece.phase);
+          const tx=slot.x-Math.cos(a)*reach+Math.sin(a)*(offset-shift);
+          const ty=slot.y-Math.sin(a)*reach-Math.cos(a)*(offset-shift);
+          best={tx,ty,targetAngle:a+restYaw(piece),onto:base.phase};low=cost;
+        }
+      }
       return best;
     }
 
@@ -5652,7 +5737,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       if (!piece) return false;
       this.active = null;
       if (piece.volume <= 0 || piece.length < .002) return false;
-      const { tx, ty, targetAngle } = this._landing(piece);
+      const { tx, ty, targetAngle, onto } = this._landing(piece);
       const lift = toss(piece);
       const crisp = piece.mode === 'crisp';
       const moving = this.pieces.filter(p => p.age < p.duration + SETTLE_TIME);
@@ -5667,7 +5752,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         colors: piece.colors.map(c => ({ ...c, ...(c.rgb ? { rgb: c.rgb.slice() } : {}) })),
         startX: piece.x, startY: piece.y, startZ: piece.z, startAngle: piece.angle,
         curlYawOffset: angleDelta(piece.angle, piece.touch ? touchYaw(piece) : piece.curlAngle),
-        tx, ty, tz: .008, targetAngle,
+        tx, ty, tz: .008, targetAngle, piled:onto!==undefined, onto,
         // One smooth arch, with no imposed hover or constant-height travel phase.
         apex: highest + (this.reduced ? .07 : piece.striped ? .25 + .23 * lift : crisp ? .077 + .074 * lift + .02 * Math.sin(piece.phase) : .128 + .132 * lift),
         targetRoll: landingRoll(piece),
@@ -5682,13 +5767,13 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     }
 
     transferImpact(piece){
-      if(this.reduced)return;
+      if(this.reduced||piece.piled||piece.bearing)return;
       const side=Math.round(piece.targetAngle/(Math.PI/2));
       const x=side%2===0,along=x?'ty':'tx';
       const origin=this.footprint(piece);
       let hit=null,min=.137;
       for(const other of this.pieces){
-        if(other===piece||!other.landed||other===this.nudging||other.fade<1)continue;
+        if(other===piece||other.piled||other.bearing||!other.landed||other===this.nudging||other.fade<1)continue;
         const axis=Math.round(other.targetAngle/(Math.PI/2));
         if((side-axis)%4!==0)continue;
         const q=this.footprint(other),sign=x?Math.cos(side*Math.PI/2):-Math.sin(side*Math.PI/2);
@@ -5775,7 +5860,8 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
 
     update(dt) {
       dt = clamp(Number(dt) || 0, 0, .05);
-      let moving = false;
+      this.clock+=dt;
+      let moving = this.falling;
       if (this.nudge) {
         const nudge = this.nudge;
         if (nudge.held) nudge.idle += dt;
@@ -5870,6 +5956,19 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
           moving = true;
         }
       }
+      for(const base of this.pieces){
+        let load=0;
+        for(const p of this.pieces)if(p.piled&&p.landed&&this.solids.get(p)?.support===base.phase){
+          load=clamp(.26+.54*p.volume/Math.max(.0002,base.volume),.16,1.14)*p.fade;
+        }
+        const previous=base.bearing||0;
+        const force=this.reduced?load:mix(previous,load,1-Math.exp(-22*dt));
+        if(Math.abs(load-previous)>.002){
+          base.bearing=Math.abs(force-load)<.002?load:force;
+          this.settledCache.delete(base);this.nudgeTracks.delete(base);
+          this.staticDirty=true;moving=true;
+        }
+      }
       this.pieces = this.pieces.filter(piece => piece.fade > 0);
       if (this.sweeping) {
         this.sweeping.age += dt;
@@ -5936,7 +6035,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       const row = [];
       for (const other of this.settledCandidates()) {
         const side = this._nudgeTrack(other);
-        if (side.axis === track.axis && side.sign === track.sign) {
+        if(side.axis===track.axis && side.sign===track.sign && !!other.piled===!!piece.piled){
           row.push({ piece: other, ...side, offset: 0 });
         }
       }
@@ -5958,7 +6057,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         const prev = row[i - dir], next = row[i];
         if (next.piece.fade !== 1) break;
         const space = dir > 0 ? next.min - prev.max : prev.min - next.max;
-        gap += Math.max(0, space + dir * (next.offset - prev.offset) + .018);
+        gap += Math.max(0, space + dir * (next.offset - prev.offset) - .014);
         if (gap >= distance) break;
         const room = dir > 0 ? next.upper - next.offset : next.offset - next.lower;
         distance = Math.min(distance, gap + Math.max(0, room));
@@ -5974,13 +6073,8 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         const other = next.piece;
         other[axis] += shift;
         other.tx = other.x; other.ty = other.y;
-        // Translate a rigid neighbour without rebuilding its coloured mesh.
-        const cached = this.settledCache.get(other);
-        if (cached) {
-          const data = cached.data.slice();
-          for (let k = axis === 'x' ? 0 : 1; k < data.length; k += 10) data[k] += shift;
-          cached.data = data;
-        }
+        // Rebuild the contact profile on the new grid as well as the mesh.
+        this.settledCache.delete(other);
         this.nudgeTracks.delete(other);
         this.staticDirty = true;
       }
@@ -6079,11 +6173,180 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       return band.rgb ? band.rgb.slice() : colorAt(band.height);
     }
 
+    contactProfile(piece,points){
+      const scale=48;
+      let loX=9,loY=9,hiX=-9,hiY=-9,bottom=Infinity,top=-Infinity;
+      for(const row of points)for(const rail of row.rails)for(const p of rail.positions){
+        loX=Math.min(loX,p[0]);hiX=Math.max(hiX,p[0]);
+        loY=Math.min(loY,p[1]);hiY=Math.max(hiY,p[1]);
+        bottom=Math.min(bottom,p[2]);top=Math.max(top,p[2]);
+      }
+      const x=Math.floor(loX*scale),y=Math.floor(loY*scale);
+      const w=Math.floor(hiX*scale)-x+1,h=Math.floor(hiY*scale)-y+1;
+      let shell=this.solids.get(piece);
+      if(!shell){
+        shell={shift:0,stamp:0};
+        this.solids.set(piece,shell);
+      }
+      if(!shell.high||shell.high.length<w*h){
+        const n=Math.max(900,w*h+128);
+        shell.high=new Float32Array(n);shell.low=new Float32Array(n);
+      }
+      Object.assign(shell,{x,y,w,h,bottom,top,applied:0,phase:piece.phase});
+      shell.mesh=shell.bed=null;
+      const low=shell.low,high=shell.high;
+      low.fill(99,0,w*h);high.fill(-99,0,w*h);
+      // Interpolate each transverse rib to sub-cell resolution. Reuse the
+      // same arrays during flight. Resting shells are cached with the mesh.
+      for(let i=0;i<points.length;i++){
+        const row=points[i].rails;
+        for(let side=0;side<2;side++){
+          for(let j=1;j<row.length;j++){
+            const a=row[j-1].positions[side],b=row[j].positions[side];
+            const dx=b[0]-a[0],dy=b[1]-a[1],dz=b[2]-a[2];
+            const n=Math.ceil(Math.max(Math.abs(dx),Math.abs(dy))*scale*1.12)+1;
+            for(let k=j===1?0:1;k<=n;k++){
+              const t=k/n;
+              const ix=Math.floor((a[0]+dx*t)*scale)-x;
+              const iy=Math.floor((a[1]+dy*t)*scale)-y;
+              const idx=iy*w+ix,z=a[2]+dz*t;
+              if(z<low[idx])low[idx]=z;
+              if(z>high[idx])high[idx]=z;
+            }
+          }
+        }
+      }
+      return shell;
+    }
+
+    // A roll can ride on another roll only where their actual cross
+    // sections meet. Empty space in a curved bounding box carries no load.
+    bed(shell){
+      if(shell.bed){
+        shell.bed.shift=shell.shift;
+        return shell.bed;
+      }
+      const s=96,x=shell.x*2,y=shell.y*2,w=shell.w*2,h=shell.h*2;
+      const low=new Float32Array(w*h).fill(99),high=new Float32Array(w*h).fill(-99);
+      const mesh=shell.mesh;
+      for(let i=0;i<mesh.length;i+=30){
+        const ax=mesh[i]*s-x,ay=mesh[i+1]*s-y,az=mesh[i+2]-shell.applied;
+        const bx=mesh[i+10]*s-x,by=mesh[i+11]*s-y;
+        const cx=mesh[i+20]*s-x,cy=mesh[i+21]*s-y;
+        const x0=Math.ceil(Math.min(ax,bx,cx)),x1=Math.floor(Math.max(ax,bx,cx));
+        const y0=Math.ceil(Math.min(ay,by,cy)),y1=Math.floor(Math.max(ay,by,cy));
+        if(x0>x1||y0>y1)continue;
+        const ux=bx-ax,uy=by-ay,vx=cx-ax,vy=cy-ay,area=ux*vy-uy*vx;
+        if(Math.abs(area)<1e-6)continue;
+        const uz=mesh[i+12]-mesh[i+2],vz=mesh[i+22]-mesh[i+2];
+        for(let a=y0;a<=y1;a++)for(let b=x0;b<=x1;b++){
+          const u=((b-ax)*vy-(a-ay)*vx)/area;
+          const v=((a-ay)*ux-(b-ax)*uy)/area;
+          if(u<0||v<0||u+v>1)continue;
+          const k=w*a+b,z=az+u*uz+v*vz;
+          low[k]=Math.min(low[k],z);high[k]=Math.max(high[k],z);
+        }
+      }
+      return shell.bed={x,y,w,h,low,high,shift:shell.shift,bottom:shell.bottom,top:shell.top};
+    }
+
+    support(shell,layer){
+      const x0=Math.max(shell.x,layer.x),x1=Math.min(shell.x+shell.w,layer.x+layer.w);
+      const y0=Math.max(shell.y,layer.y),y1=Math.min(shell.y+shell.h,layer.y+layer.h);
+      if(x0>=x1||y0>=y1||shell.bottom>layer.top+layer.shift+.015)return 0;
+      if(shell.mesh&&layer.mesh)return this.support(this.bed(shell),this.bed(layer));
+      let lift=0;
+      for(let y=y0;y<y1;y++){
+        let i=(y-shell.y)*shell.w+x0-shell.x;
+        let j=(y-layer.y)*layer.w+x0-layer.x;
+        for(let x=x0;x<x1;x++,i++,j++){
+          const dz=layer.high[j]+layer.shift-shell.low[i];
+          if(dz>lift)lift=dz;
+        }
+      }
+      return lift;
+    }
+
+    place(piece,mesh,frame,start=0){
+      const shell=this.solids.get(piece);
+      if(!shell)return;
+      let lift=0;
+      if(piece.landed&&piece.age>=piece.duration+SETTLE_TIME)shell.mesh=mesh;
+      shell.support=null;
+      for(const layer of frame){
+        if(layer===this.solids.get(this.active)&&piece.landed)continue;
+        const gap=this.support(shell,layer);
+        if(gap<=0)continue;
+        const level=gap+(piece.landed?.004:.028);
+        if(level>lift){lift=level;shell.support=layer.phase;}
+      }
+      // After glancing contact, let gravity recover the remaining distance.
+      // This also releases the top roll when a player slides out its support.
+      const drop=shell.shift-lift;
+      if(drop>.001&&!this.reduced){
+        const dt=clamp((this.clock-shell.stamp)||0,0,.05);
+        shell.speed=(shell.speed||0)+dt*19;
+        lift=Math.max(lift,shell.shift-shell.speed*dt);
+        if(lift>.001)this.falling=true;
+      }else shell.speed=0;
+      shell.stamp=this.clock;shell.shift=lift;
+      const delta=lift-shell.applied;
+      if(Math.abs(delta)>.00001){
+        for(let i=start+2;i<mesh.length;i+=10)mesh[i]+=delta;
+        shell.applied=lift;
+        if(this.settledCache.has(piece)){
+          this.staticDirty=true;
+          const cached=this.settledCache.get(piece);
+          if(cached.faded&&cached.faded!==mesh)for(let i=2;i<cached.faded.length;i+=10)cached.faded[i]+=delta;
+          if(cached.data!==mesh)for(let i=2;i<cached.data.length;i+=10)cached.data[i]+=delta;
+          this.motionRevision++;
+        }
+      }
+      frame.push(shell);
+    }
+
+    prepare(){
+      // Keep the active foot constrained, then resolve from the tray
+      // upwards. A fast reversal cannot put two curls through one another.
+      this.falling=false;
+      const frame=[],live=(this.live??=[]),anchored=(this.attached??=[]);
+      live.length=anchored.length=0;
+      const order=this.pieces.slice();
+      if(this.active){
+        this.ribbon(anchored,this.active);
+        frame.push(this.solids.get(this.active));
+      }
+      const rank=p=>p.landed?(p.piled?.45:0):.6+p.z;
+      order.sort((a,b)=>rank(a)-rank(b));
+      for(const p of order){
+        if(p.age<p.duration+SETTLE_TIME){
+          const start=live.length;
+          this.ribbon(live,p);
+          this.place(p,live,frame,start);
+        }else{
+          const data=this._settledGeometry(p);
+          this.place(p,data,frame);
+          if(p.fade<1||p===this.nudging){
+            const lift=this._hopHeight(p);
+            const start=live.length;
+            for(let i=0;i<data.length;i++)live.push(data[i]);
+            if(lift)for(let i=start+2;i<live.length;i+=10)live[i]+=lift;
+          }
+        }
+      }
+      for(const chip of this.burrs)this.edgeGeometry(anchored,chip);
+    }
+
     ribbon(out, piece, sourceColors, owner = piece, probe=false) {
       const crisp = piece.mode === 'crisp', wave = piece.mode === 'wave';
       const rails = railsFor(piece);
       const length = clamp(piece.length, .008, MAX_LENGTH + .025);
-      const segments = probe ? 18 : Math.max(7, Math.ceil(length / (wave ? .038 : .019)));
+      // The fast middle of the throw needs fewer longitudinal sections.
+      // Keep the full blade profile and final footprint at either end.
+      const flight=piece.age/piece.duration;
+      const airborne=flight>.12&&flight<.79;
+      const step=wave?(airborne?.046:.035):(airborne?.029:.020);
+      const segments=Math.max(7,Math.ceil(length/step));
       const width = clamp(piece.width, .035, piece.striped ? .47 : wave ? .40 : .30);
       const thickness = clamp(this.material.rise * piece.volume / (Math.max(piece.length, .02) * width),
         .003, crisp ? .055 : piece.striped ? .054 : wave ? .026 : .02);
@@ -6106,6 +6369,8 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       const touch = !!piece.touch;
       const long = ease(clamp((length - .22) / .70, 0, 1));
       const soft = clamp((piece.speed || 0) / 8, 0, 1);
+      const strain = ease(clamp((length/releaseLength(piece)-.69)/.31,0,1));
+      const transfer = ease(clamp(tFlight/.77,0,1));
       // Tightness grows with length instead of making every tiny cut a rigid U.
       // A touch shaving opens into a high J/C above the finger. On release it
       // gradually gathers into the same small scroll as mouse shavings, without
@@ -6123,7 +6388,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       const roll = piece.roll || 0;
       // Short chips relax into low, slightly cupped tiles. A touch curl loses
       // its finger-clearing yaw gently while the whole shaving rolls outward.
-      const baseAngle = crisp ? mix(.36, -.48 * curvature * length, gather) : piece.striped ? mix(.57,.23,gather) : .26;
+      const baseAngle = crisp ? mix(.36, -.48 * curvature * length, gather) : piece.striped ? mix(1.58+.05*strain,Math.PI-.09,transfer) : .26;
       const yawOffset = piece.age === undefined
         ? angleDelta(piece.angle, touch ? touchYaw(piece) : (piece.curlAngle ?? piece.angle))
         : (piece.curlYawOffset || 0) * (1 - ease(tFlight));
@@ -6132,13 +6397,26 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       const coil = crisp ? 0 : long * gather;
       const lip = .19 + .057 * Math.cos(piece.phase * 2);
       const points = [];
-      let cx = 0, cy = 0, cz = 0;
+      // Integrate the centre line by arc length. Thick sections resist
+      // bending. Free sections take up a tighter spiral towards the tip.
+      let cx = 0, cy = 0, cz = 0, bendAngle=baseAngle;
+      let gauge=thickness,bandIndex=piece.colors.length-1;
+      const stride=length/segments;
+      const snap=piece.striped&&!this.reduced ? Math.exp(-tFlight*8)*Math.sin(tFlight*25)*(.42+.58*strain) : 0;
+      const freeRadius=.226+.009*soft+.005*strain;
+      const cutLength=releaseLength(piece);
+      const separation=ease(clamp(tFlight/.119,0,1));
       let minimum = Infinity;
       for (let i = 0; i <= segments; i++) {
         const distance = length * i / segments;
         const t = i / segments;
         const yawBlend = ease(clamp((distance - .025) / (touch ? .105 : .30), 0, 1));
         const yaw = piece.angle + yawOffset * yawBlend * (touch ? .94 : .75);
+        const remaining=piece.length-distance;
+        while(bandIndex>0&&piece.colors[bandIndex-1].at>=remaining)bandIndex--;
+        const band=piece.colors[bandIndex];
+        const local=band?.ply!==undefined?this.material.rise*band.ply*.0001:thickness;
+        gauge+=.34*(clamp(local,thickness*.48,thickness*1.45)-gauge);
         const dx = Math.cos(yaw), dy = Math.sin(yaw), nx = -dy, ny = dx;
         // Slightly increasing curvature, imperfect left/right edges and a small
         // twist make one soap scroll; never a repeated metal spring.
@@ -6148,11 +6426,24 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         // A progressively smaller inner radius leaves clearance for the
         // earlier turn. Fast throws open wider; the tip relaxes last.
         const bend = .87 + .13*t + coil*(piece.striped ? -.079+.238*t : -.043+lip*t*t);
-        const theta = baseAngle + Math.min(Math.PI * 2 * 1.47, distance * curvature * bend * (1 + recoil)) + tipCurl;
+        let theta;
+        if(piece.striped){
+          const throat=(1-transfer)*(.263+.051*strain);
+          const radial=ease(clamp((distance-throat)/(cutLength-throat),0,1));
+          const radius=mix(freeRadius,.237,transfer)-(.159-.044*transfer)*radial;
+          const stiffness=clamp(1+.17*(1-gauge/thickness),.90,1.19);
+          const waveFront=Math.sin(8*t-10*tFlight)*snap;
+          const rate=stiffness*(1+.048*slack+.135*waveFront-.12*snap)/(radius+.018*(1-long));
+          const pickup=ease(clamp((distance-throat+.058)/.126,0,1));
+          if(i)bendAngle-=stride*rate*(.15+.85*pickup)*(1+.012*transfer);
+          theta=bendAngle;
+        }else theta=baseAngle+Math.min(Math.PI*2*1.47,distance*curvature*bend*(1+recoil))+tipCurl;
         const twist = Math.sin(t * Math.PI) * (Math.sin(piece.phase + .3) * .075 + (piece.curvature || 0) * .045);
         const flare=piece.striped ? long*(1-gather)*t*t : 0;
         const drag=clamp(piece.curvature||0,-.5,.5)*(1-gather);
-        const localRoll = roll+twist+(spring*.48+.09*slack+drag)*t + .26*flare*Math.cos(piece.phase*.41);
+        const localRoll=piece.striped
+          ? roll+.72*twist+(.14*snap+.08*slack+.35*drag)*t+.37*flare*Math.cos(piece.angle-.18)
+          : roll+twist+(spring*.48+.09*slack+drag)*t;
         const cosRoll = Math.cos(localRoll), sinRoll = Math.sin(localRoll);
         const tangent = [dx * Math.cos(theta) - nx * sinRoll * Math.sin(theta), dy * Math.cos(theta) - ny * sinRoll * Math.sin(theta), cosRoll * Math.sin(theta)];
         if (i) {
@@ -6167,7 +6458,11 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         const arch = Math.sin(t * Math.PI);
         const taper = crisp ? 1 - .21 * Math.pow(2 * t - 1, 6)
           : .96 + .038 * arch - (.24 + .18 * coil) * Math.pow(t, 7);
-        const ribbonWidth = mix(rootWidth, width, ease(clamp(distance / .19, 0, 1))) * taper;
+        const torn=piece.striped?Math.pow(t,7):0;
+        const neck=piece.striped?strain*Math.exp(-distance*14)*(1-separation):0;
+        const ripple=piece.striped?.014*Math.sin(distance*34+piece.phase)+.008*Math.cos(distance*67):0;
+        const ribbonWidth = mix(rootWidth, width, ease(clamp(distance / .19, 0, 1))) *
+          (piece.striped ? 1-.15*neck-.118*torn+ripple : taper);
         const edgeDrift = arch * Math.sin(piece.phase + t * 3.1) * (crisp ? .023 : .012);
         for (let axis = 0; axis < 3; axis++) center[axis] += across[axis] * edgeDrift;
         if(probe){
@@ -6180,14 +6475,14 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
           continue;
         }
         // Occlusion deepens gradually at the inner turn; clean cut edges catch light.
-        const shade = 1 - long * (arch * .28 + t * t * (.076 + .155 * gather));
+        const shade = 1 - long * (arch * .21 + t * t * (.076 + .155 * gather));
         const glare = (crisp ? .18 : .067) * arch + .42 * Math.pow(t, 14);
         const sourceColor = this._sourceColor(piece, distance);
         if(piece.striped){
           // Tint the milk-white body with the freshest pour. The back of
           // the shaving keeps its sampled hue, right down to the tray.
           const palette=global.SoapPalette.get(this.material.recipe).colors;
-          const layer=.5+.5*Math.cos((piece.length-distance)*8.+.6*piece.phase);
+          const layer=.5+.5*Math.cos((piece.length-distance)*13.+.6*piece.phase);
           for(let k=0;k<3;k++){
             const pour=mix(palette[3][k],palette[2][k],layer);
             sourceColor[k]=mix(sourceColor[k],pour,.44);
@@ -6199,12 +6494,13 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         // than the tucked-in face, especially along its unrolling lip.
         const outerInk = sourceColor.map((v, k) => mix(v, PAPER[k], glare + .054 * arch));
         for (let k = 0; k < 3; k++) {
-          sourceColor[k] = mix(sourceColor[k] * shade, PAPER[k], glare);
+          sourceColor[k]=mix(sourceColor[k]*(piece.striped?(.72+.28*shade):shade),PAPER[k],glare);
         }
         const color = sourceColor.map((v, axis) => mix(PAPER[axis], v, fade));
         const cup = (crisp ? .018 : .027 * (.4 + .6 * long)) * arch;
         const flute = wave ? Math.min(.012, ribbonWidth * .034) * ease(clamp(distance / .07, 0, 1)) : 0;
-        const point = { center, width: ribbonWidth, normal, across, tangent, color, sourceColor, outerInk, cup, flute };
+        const ply=piece.striped?gauge*(1-.63*neck)*(1-.68*torn):thickness;
+        const point={center,width:ribbonWidth,normal,across,tangent,color,sourceColor,outerInk,cup,flute,ply,distance,t,torn};
         points.push(point);
         minimum = Math.min(minimum, center[2] - Math.abs(across[2]) * ribbonWidth / 2 - Math.abs(normal[2]) * thickness / 2);
       }
@@ -6215,9 +6511,31 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       const floorLift = isActive ? 0 : Math.max(0, .004 + rebound - minimum);
       let lowest=Infinity;
       const at = (point, side, face, crown) => {
-        const edgeThickness = thickness * (1 - side * side * .84);
+        const edgeThickness=point.ply*(1-(piece.striped?.75:.21)*Math.pow(2*side,4));
         const p = point.center.map((v, axis) => v + point.across[axis] * point.width * side + point.normal[axis] * (crown + edgeThickness * face));
         p[2] += floorLift;
+        if(piece.striped){
+          // A tensile fracture travels across the cut, leaving an uneven,
+          // fine lip. Each attached rail starts on the matching blade tooth.
+          const fibre=Math.sin(piece.phase+side*19)+.37*Math.cos(41*side);
+          const tip=point.torn*(side*.045+fibre*.015);
+          const tear=ease(clamp((tFlight-.021-.032*side)/.069,0,1));
+          const lift=(1-tear)*(1-ease(clamp(point.distance/.159,0,1)));
+          for(let i=0;i<3;i++)p[i]+=tip*point.tangent[i];
+          if(lift>0){
+            const a=piece.startAngle??piece.angle,dx=Math.cos(a),dy=Math.sin(a);
+            const u=(piece.startX??piece.x)-dy*side*rootWidth+dx*.008;
+            const v=(piece.startY??piece.y)+dx*side*rootWidth+dy*.008;
+            const h=this.material.sample(u,v);
+            if(h>.001){
+              const base=piece.startZ??piece.z;
+              const join=1-ease(clamp(point.distance/.048,0,1));
+              p[0]=mix(p[0],u,lift*join);
+              p[1]=mix(p[1],v,lift*join);
+              p[2]+=lift*(h-base+.018+edgeThickness*.45);
+            }
+          }
+        }
         // The same material field protects every pose, including deep grooves and
         // late-flight rolled edges. There is no unguarded transition at release.
         const floor=this.material.sample(p[0],p[1]);
@@ -6227,41 +6545,51 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       };
       // Reuse each rail's position and normal across triangles. The four peaks
       // match the blade's transverse profile, including its shallow centre.
-      let contactX = 0, contactY = 0, total = 0;
       for (const point of points) {
         point.rails = rails.map(side => {
           const frequency = 8 * Math.PI;
-          const crown = point.cup * (1 - 4 * side * side) - (wave ? point.flute * Math.cos(frequency * side) : 0);
+          const feather=piece.striped?.018*Math.pow(2*side,6)*Math.sin(point.distance*21+side*6+piece.phase)*(.5+point.torn):0;
+          const crown=point.cup*(1-4*side*side)-(wave?point.flute*Math.cos(frequency*side):0)+feather;
           const slope = (8 * point.cup * side - (wave ? point.flute * frequency * Math.sin(frequency * side) : 0)) / point.width;
           const normal = normalize(point.normal.map((value, axis) => value + point.across[axis] * slope));
           return { positions: [at(point, side, -.5, crown), at(point, side, .5, crown)], normals: [normal.map(value => -value), normal] };
         });
-        // Weight the two underside edges by proximity to the tray. The
-        // shadow then follows a curling tip even as the piece rolls over,
-        // and does not jump when its geometry enters the resting batch.
-        if (!isActive) {
-          const last = point.rails.length - 1;
-          for (let j = 0; j <= last; j += last) {
-            const pos = point.rails[j].positions[0];
-            const weight = 1 / (.003 + pos[2] * pos[2]);
-            contactX += pos[0] * weight;
-            contactY += pos[1] * weight;
-            total += weight;
-          }
-        }
-        point.faceColors = [point.outerInk.map((v, k) => mix(PAPER[k], v, fade) * .965), point.color];
+         point.faceColors = [point.outerInk.map((v, k) => mix(PAPER[k], v, fade) * .965), point.color];
         // A milky translucent cut edge makes the fold readable even at
         // phone scale. Cache this colour before fading, as for the faces.
         point.edgeInk = point.sourceColor.map((v, k) => mix(v, PAPER[k], crisp ? .33 : .56));
         point.edgeColor = point.edgeInk.map((v, k) => Math.min(1, mix(PAPER[k], v, fade) + .028));
       }
-      if(!isActive&&tFlight>.84){
-        const drop=(.005+rebound-lowest)*ease(clamp((tFlight-.84)/.16,0,1));
-        for(const pt of points)for(const rail of pt.rails){
-          rail.positions[0][2]+=drop;rail.positions[1][2]+=drop;
+      if(!isActive&&tFlight>.78){
+        const settle=ease(clamp((tFlight-.78)/.22,0,1));
+        const drop=(.001+rebound-lowest)*settle;
+        const t=Math.max(0,piece.age-piece.duration);
+        const hit=piece.landed&&!this.reduced?Math.exp(-t*23)*(.24+.19*soft):0;
+        const weight=clamp(piece.bearing||0,0,1.2);
+        const flat=settle*(crisp?.005:.019+.023*weight);
+        const squeeze=settle*(.05+.15*weight+hit);
+        for(const pt of points)for(const rail of pt.rails)for(const p of rail.positions){
+          const above=p[2]-lowest;
+          const base=Math.max(0,above-flat);
+          const compression=squeeze*base+Math.min(flat,above);
+          p[2]+=drop-compression;
+          const spread=settle*(.03*weight+.065*hit);
+          p[0]+=spread*(p[0]-piece.x);
+          p[1]+=spread*(p[1]-piece.y);
         }
       }
-      if (total) this.contacts.set(owner, { x: contactX / total - piece.x, y: contactY / total - piece.y });
+      const body=this.contactProfile(owner,points);
+      if(!isActive){
+        const foot=body.bottom+.018;
+        let x=0,y=0,count=0;
+        for(const pt of points)for(const rail of pt.rails){
+          const a=rail.positions[0],b=rail.positions[1];
+          const q=a[2]<b[2]?a:b;
+          if(q[2]>foot)continue;
+          x+=q[0];y+=q[1];count++;
+        }
+        if(count)this.contacts.set(owner,{x:x/count-piece.x,y:y/count-piece.y});
+      }
       // Fine stripes on both cut edges, with the sampled wax down the
       // centre. Keep unfaded colours for the resting-mesh cache as well.
       if(piece.striped){
@@ -6271,7 +6599,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
             const outside=index===0||index===rails.length-1;
             const rail=point.rails[index],ink=outside?PAPER:palette[index===1?2:1];
             rail.rims=[point.outerInk,point.sourceColor].map(tone=>{
-              const raw=tone.map((v,i)=>mix(v,ink[i],outside?.54:.97));
+              const raw=tone.map((v,i)=>mix(v,ink[i],outside?.78:.97));
               return {raw,rgb:raw.map((v,i)=>mix(PAPER[i],v,fade))};
             });
           }
@@ -6280,8 +6608,14 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       const emit = (point, index, face) => {
         const rail = point.rails[index];
         const rim=rail.rims?.[face];
-        vertex(out, rail.positions[face], rail.normals[face], rim?.rgb||point.faceColors[face],
-          (face?-3:-1)+rails[index]);
+        const pos=rail.positions[face],n=rail.normals[face],c=rim?.rgb||point.faceColors[face];
+        if(piece.striped){
+          // Pack arc length, face and cross coordinate into aWear. The
+          // magnitude of the normal carries the local sheet thickness.
+          const code=16+4*Math.round(point.distance*512)+(face?.5:2)+rails[index];
+          const mag=1+point.ply*22;
+          out.push(pos[0],pos[1],pos[2],n[0]*mag,n[1]*mag,n[2]*mag,c[0],c[1],c[2],-code);
+        }else vertex(out,pos,n,c,(face?-3:-1)+rails[index]);
         if (sourceColors) sourceColors.push(...(rim?.raw||(face ? point.sourceColor : point.outerInk)));
       };
       for (let i = 0; i < segments; i++) {
@@ -6377,21 +6711,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       return { data: this.staticData, revision: this.staticRevision };
     }
 
-    geometry() {
-      const out = [];
-      for (const piece of this.pieces) {
-        if (piece.age < piece.duration + SETTLE_TIME) this.ribbon(out, piece);
-        else if (piece.fade < 1 || piece === this.nudging) {
-          const data = this._settledGeometry(piece);
-          const lift = this._hopHeight(piece), start = out.length;
-          for (let i = 0; i < data.length; i++) out.push(data[i]);
-          if (lift) for (let i = start + 2; i < out.length; i += 10) out[i] += lift;
-        }
-      }
-      for(const chip of this.burrs)this.edgeGeometry(out,chip);
-      if (this.active) this.ribbon(out, this.active);
-      return out;
-    }
+    geometry(){return this.live||[];}
 
     shadows() {
       const shadows = [];
@@ -6402,12 +6722,17 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         const contact = this.contacts.get(piece);
         const offsetX = contact ? contact.x : dx * outward - dy * along;
         const offsetY = contact ? contact.y : dy * outward + dx * along;
-        const z = piece.z + this._hopHeight(piece);
+        const shell=this.solids.get(piece);
+        const z=(shell?shell.bottom+shell.shift:piece.z)+this._hopHeight(piece);
+        if(z<.10&&scale>.01)shadows.push({
+          x:piece.x+offsetX*scale,y:piece.y+offsetY*scale,z,
+          radius:(.089+.21*piece.width)*scale,alpha:.66*(1-z/.10)*scale*piece.fade
+        });
         shadows.push({
           x: piece.x + (offsetX + .025) * scale + sweepShift(piece) * (1 - scale),
           y: piece.y + (offsetY - .017) * scale, z,
-          radius: (.195 + Math.min(piece.length, MAX_LENGTH) * .126) * scale,
-          alpha: (.42 / (1 + z * 3.3)) * (piece.fade ?? 1) * scale
+          radius: (.132 + piece.width*.20 + Math.min(piece.length, MAX_LENGTH) * .107) * scale,
+          alpha: (.39 / (1 + z * 5.3)) * (piece.fade ?? 1) * scale
         });
       };
       for (const piece of this.pieces) add(piece);
@@ -7472,10 +7797,13 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       for (const band of piece.colors) {
         requireValue(isObject(band) && finite(band.at, 0, 2) && band.at >= previousDistance && finite(band.height, 0, 0.7));
         previousDistance = band.at;
+        if (band.ply !== undefined) requireValue(finite(band.ply, 0, 5000));
         if (band.rgb !== undefined) {
           requireValue(Array.isArray(band.rgb) && band.rgb.length === 3 && band.rgb.every(channel => finite(channel, 0, 1)));
         }
       }
+      if (piece.bearing !== undefined) requireValue(finite(piece.bearing,0,1.2));
+      if (piece.onto !== undefined) requireValue(finite(piece.onto,0,7));
       if (piece.targetRoll !== undefined) requireValue(finite(piece.targetRoll, -Math.PI * 2, Math.PI * 2));
       piece.x = piece.tx;
       piece.y = piece.ty;
@@ -12124,6 +12452,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       const marker=keyboard&&!welcomed?{...keyPoint,z:heldPiece?heldPiece.z+.25:material.sample(keyPoint.x,keyPoint.y)}:null;
       if(tool?.pressed)tool.thumbGap=thumbGap;
       renderer.draw(shavings,tool,marker,mode==='cubes'?board:null);
+      if(shavings.falling&&mode!=='cubes')motion=true;
       if(!frameTimes.length&&!everCut&&!restored)gift?.intro();
       dirty=false;
       frameTimes.push(performance.now()-startTime);if(frameTimes.length>600)frameTimes.shift();

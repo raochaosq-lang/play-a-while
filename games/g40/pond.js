@@ -395,6 +395,7 @@
     ring(id,gesture,playing=false) {
       if(this.motion.matches) return;
       const g=this.bed.shapes[id], at=performance.now();
+      if(this.bed.renderer) this.bed.water.pulse(id,gesture);
       const rain=!!gesture.echo, lift=gesture.kind==='lift';
       const color=lift ? '#9bd9de' : rain ? '#ffda8c' : '#82f3f2';
       // Show the path under the fingers, then trace the same path in gold.
@@ -476,7 +477,6 @@
         const warp=kick*Math.sin((now-(v?.at||0))*.014);
         const cy=y+ry*.154+lift*.42;
         const cx=x+b.roll*rx*.072;
-        const turn=id%2 ? .048 : -.048;
         c.globalAlpha=1;
         glow(c,cx,cy+ry*.38,rx*1.46,'#011622d9',ry/rx*.82);
         c.save();
@@ -489,20 +489,7 @@
         c.fillStyle=shade;c.fillRect(-1.28,-1.2,2.56,2.65);
         c.restore();
         const dx=rx*(.12+.25*b.roll), depth=ry*(.96+.045*warp);
-        glow(c,cx+dx,cy+depth,rx*.9,color+'7d',.15);
-        const arc=(r,start,end,ink,weight)=>{
-          c.beginPath();
-          c.ellipse(cx,cy,rx*r,ry*r*.91,turn,start,end);
-          c.lineWidth=weight;c.strokeStyle=ink;c.stroke();
-        };
-        const k=Math.sin(t*1.2+id);
-        arc(1.015,.18,2.97,'#07182294',2.6);
-        arc(1.037+.017*warp,.09,3.2,'#95f6ff7d',1.06);
-        arc(1.05+.016*warp,.82+k*.13,1.61+k*.26,'#e6ffffa1',.83);
-        arc(1.078+.014*k,.24,.61,'#d4ffffbc',.88);
-        arc(1.11+.025*warp,1.91,3.82,'#bff9ff6f',.78);
-        arc(1.17+.044*warp,5.48,7.45,'#91eaf047',.91);
-        arc(1.21+.022*k,1.17,2.58,'#96e0ef36',.65);
+        glow(c,cx+dx,cy+depth,rx*.9,color+'62',.14);
         for(let i=0;i<6;i++) {
           const z=i/6;
           const drift=Math.sin(4.7*i+t*1.67+id);
@@ -520,6 +507,7 @@
       const energy=(1-p)**2.35*v.power;
       // The back lip and foreground lip have distinct arcs of reflected light.
       const crest=.91+2.7*(1-Math.exp(-p*2.14));
+      if(this.bed.renderer) return;
       this.bed.transmit(v,crest);
       const width=v.r*crest;
       const height=v.ry*crest*.91;
@@ -610,7 +598,7 @@
       }
       c.globalAlpha=1;
       this.bed.step(now);
-      if(this.bed.renderer) this.rims(c,t,now);
+      if(this.bed.renderer) { this.rims(c,t,now); this.bed.water.paint(c,now,this.last); }
       else this.reflections(c,t,now);
       if(still) {
         // Hold a quiet tableau after the response, without ascending lights.
