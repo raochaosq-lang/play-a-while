@@ -22,6 +22,57 @@
     list.append(item);
     return item;
   });
+  const lens = $('#lens');
+  let close = false, pan = null, ignoreClick = false;
+  let x = 0, y = 0;
+  function frame(dx, dy) {
+    const scale = close ? shots[at].focus[2] : 1;
+    const bound = (scale - 1) / 2;
+    x = Math.max(-bound, Math.min(bound, dx));
+    y = Math.max(-bound, Math.min(bound, dy));
+    film.style.transform = close ? `translate(${100*x}%, ${100*y}%) scale(${scale})` : '';
+  }
+  function magnify(enabled) {
+    close = enabled;
+    pan = null;
+    ignoreClick = false;
+    area.classList.remove('dragging');
+    area.classList.toggle('close', close);
+    lens.setAttribute('aria-pressed', String(close));
+    lens.querySelector('span').textContent = close ? '还原' : '近看';
+    lens.title = close ? '还原画面' : '放大画面，可拖动查看';
+    const [cx,cy,k] = shots[at].focus;
+    frame((.5-cx)*k, (.5-cy)*k);
+  }
+  lens.onclick = () => magnify(!close);
+  play.onpointerdown = e => {
+    ignoreClick = false;
+    if (!close || !e.isPrimary || e.button !== 0) return;
+    play.setPointerCapture(e.pointerId);
+    pan = {id:e.pointerId, startX:e.clientX, startY:e.clientY, x, y, w:area.clientWidth, h:area.clientHeight};
+  };
+  play.onpointermove = e => {
+    if (!pan || pan.id !== e.pointerId) return;
+    const dx = e.clientX-pan.startX, dy = e.clientY-pan.startY;
+    if (!ignoreClick && Math.hypot(dx,dy) < 6) return;
+    ignoreClick = true;
+    area.classList.add('dragging');
+    frame(pan.x + dx/pan.w, pan.y + dy/pan.h);
+  };
+  play.onlostpointercapture = play.onpointercancel = play.onpointerup = e => {
+    if (pan && e.pointerId === pan.id) {
+      pan = null;
+      area.classList.remove('dragging');
+    }
+  };
+  // A drag can generate a synthetic click on release. Keyboard clicks have detail 0.
+  play.addEventListener('click',e => {
+    if (ignoreClick && e.detail) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }
+    ignoreClick = false;
+  },true);
   let half = false;
   function applySpeed() {
     film.defaultPlaybackRate = film.playbackRate = half ? .5 : 1;
@@ -116,9 +167,10 @@
     stepIndex = null;
     stop();
     at = (index + shots.length) % shots.length;
+    if (close) magnify(false);
     const item = shots[at];
     try { history.replaceState(history.state, '', '#' + item.id) } catch {}
-    document.title = item.name + ' · 随手玩一会儿 3.1';
+    document.title = item.name + ' · 随手玩一会儿 3.2';
     document.documentElement.style.setProperty('--wash', item.color);
     $('#title').textContent = item.name;
     $('#headline').textContent = item.headline;
@@ -183,12 +235,12 @@
   $('#next').onclick = () => select(at+1, true);
   // Keep the media controls independent of horizontal flicks.
   play.ontouchstart = e => {
-    if (!e.touches.length) return;
+    if (close || !e.touches.length) return;
     startX = e.touches.length === 1 ? e.touches[0].clientX : null;
     startY = e.touches[0].clientY;
   };
   play.ontouchend = e => {
-    if (startX === null) return;
+    if (close || startX == null) return;
     const dx = e.changedTouches[0].clientX - startX;
     const dy = e.changedTouches[0].clientY - startY;
     if (Math.abs(dx) > Math.max(48,1.6*Math.abs(dy))) {
@@ -198,6 +250,13 @@
   };
   document.addEventListener('keydown', e => {
     if (e.altKey || e.metaKey || e.ctrlKey || e.target === seek) return;
+    if (close && e.key === 'Escape') { magnify(false); return; }
+    if (close && (e.target === lens || e.target === play) && e.key.startsWith('Arrow')) {
+      const [dx,dy] = {ArrowLeft:[1,0], ArrowRight:[-1,0], ArrowUp:[0,1], ArrowDown:[0,-1]}[e.key];
+      e.preventDefault();
+      frame(x+dx*.09, y+dy*.09);
+      return;
+    }
     if (!steps.hidden && (e.key === ',' || e.key === '.')) {
       e.preventDefault();
       step(e.key === ',' ? -1 : 1);

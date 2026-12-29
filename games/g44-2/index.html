@@ -1019,7 +1019,7 @@ body[data-tool-active=frost] footer[data-notice=false] {opacity:1}
               if (ny === h - 1 && speed >= 3) this.impacts++;
               v[i] = ny===h-1?0:speed;
             } else {
-              const impact=v[i]>=3;
+              const speed=v[i],impact=speed>=3;
               if(impact){
                 this.impacts++;this.loosen(x,17);
               }
@@ -1029,15 +1029,30 @@ body[data-tool-active=frost] footer[data-notice=false] {opacity:1}
               // A wet patch resists sliding but never opposes a free fall.
               const wet=this.damp[x]>0;
               const loose=!wet && (impact || (shear[x]>2 && !a[i-w]));
-              const limit=wet?1:impact?4:loose?3:2;
+              // Rounded grains carry their tangential speed farther. An
+              // exposed fast grain may skip once off the dry face. Use
+              // the normal swept collision path even for a short hop.
+              const grit=(a[i]-1)&3;
+              let tangent=0;
+              if(loose && x>1 && x+2<w){
+                tangent=Number(!a[i+w+2])-Number(!a[i+w-2]);
+                if(speed===5 && !a[i-w] && y>this.top+2 && ((i+this.tick+a[i])&15)===0){
+                  const dir=tangent || (this.random()<.5?-1:1);
+                  if(!a[i-w+dir]){
+                    v[i]=8+(13<<2)+(dir>0?1:0);
+                    this.wake(x,y,next);moved++;continue;
+                  }
+                }
+              }
+              const limit=wet?1:impact?6-grit:loose?4-(grit>>1):2;
               for (let roll = 0; roll < limit && ny + 1 < h; roll++) {
                 const at = ny * w + nx;
                 if (!a[at + w]) { ny++; continue; }
-                const d = this.random() < .5 ? -1 : 1;
+                const d=tangent || (this.random()<.5?-1:1);
                 let advanced = false;
                 for (let attempt = 0; attempt < 2; attempt++) {
                   const dir = attempt ? -d : d, xx = nx + dir;
-                  if (xx >= 0 && xx < w && !a[(ny + 1) * w + xx]) { nx = xx; ny++; advanced = true; break; }
+                  if (xx >= 0 && xx < w && !a[(ny + 1) * w + xx]) { if(loose)tangent=dir; nx = xx; ny++; advanced = true; break; }
                   // Static friction is higher than rolling friction. A loose
                   // surface can run out below the repose angle, but only along
                   // a clear tangent. Never jump across a wall or another vein.
@@ -3536,263 +3551,285 @@ body[data-tool-active=frost] footer[data-notice=false] {opacity:1}
    texture and never changes a grain's identity, position or random seed. */
 (() => {
   'use strict';
-  const group = id => (id - 1) >> 4;
-  const fit = value => Math.min(255, Math.max(0, Math.round(value)));
-  // A small amount of colour scattered into a neighbouring facet softens the
-  // staircase at a contact without blurring an entire stripe.
-  function blend(c, near, weight) {
-    const rb = ((c & 0xff00ff) * (256 - weight) + (near & 0xff00ff) * weight) >>> 8;
-    const g = ((c & 0xff00) * (256 - weight) + (near & 0xff00) * weight) >>> 8;
-    return 0xff000000 | (rb & 0xff00ff) | (g & 0xff00);
-  }
-
-  // Signed displacement of a seam in a nearby column, limited to one cell.
-  function step(a, i, w, hue, above) {
-    return (group(a[i]) === above ? 1 : 0) - (group(a[i - w]) === hue ? 1 : 0);
-  }
-
-  // Fractional edge coverage from the two nearest columns on each side.
-  // Only the visual sampling footprint can extend a half pixel above a grain.
-  function rim(out, j, tw, color, slope) {
-    const shift = Math.min(.48, Math.max(-.43, slope));
-    if (shift < 0) {
-      out[j - tw] = (color & 0xffffff) | ((-shift * 472) << 24);
-      return color;
+  // Project a bed of irregular quartz grains once. The tallest grain at
+  // each sample wins; its exposed normal and the adjacent heights decide
+  // whether it glows in transmitted light or sits in a neighbour's shadow.
+  // The periodic table stores geometry only. Pigment stays in the simulation.
+  function quartz(aspect){
+    const size=256,tile=size*size,depth=new Float32Array(tile);
+    const exposure=new Int16Array(tile);
+    let seed=3525991;
+    const next=()=> (seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296;
+    const ratio=Math.min(1.55,Math.max(.68,Math.sqrt(aspect)));
+    const nx=Math.round(84/ratio),ny=Math.round(84*ratio);
+    for(let b=0;b<ny;b++)for(let a=0;a<nx;a++){
+      const x=(a+next())*size/nx,y=(b+next())*size/ny;
+      const r=1.31+next()*1.53,rx=r*ratio,ry=(r+.55*next())/ratio;
+      const lean=next()-.5,h=.78+.34*r+next()*.63;
+      const mica=next()<.068, fleck=next()*34-17;
+      for(let v=Math.floor(y-ry);v<=y+ry;v++){
+        const dy=(v-y)/ry;
+        for(let u=Math.floor(x-rx);u<=x+rx;u++){
+          const dx=(u-x)/rx,fall=dx*dx+dy*dy+lean*dx*dy;
+          const i=(v&255)*size+(u&255);
+          if(fall>1)continue;
+          const z=h*(1-.65*fall-.3*Math.max(Math.abs(dx),Math.abs(dy)));
+          if(z<=depth[i])continue;
+          depth[i]=z;
+          const face=-.52*dx-.81*dy+lean*.25;
+          const glint=mica&&face>.23&&face<.74;
+          exposure[i]=fleck+face*34+4+Math.max(0,face-.38)*48+(glint?97:0);
+        }
+      }
     }
-    return (color & 0xffffff) | ((255 - shift * 462) << 24);
+    for(let i=0;i<tile;i++){
+      const y=i&65280,x=i&255;
+      const close=depth[((y-256)&65280)+((x-1)&255)]-depth[i];
+      const far=depth[((y-512)&65280)+((x-2)&255)]-depth[i];
+      const shade=Math.max(0,close-.26,far-.71);
+      const ambient=depth[i]>0?0:-37;
+      exposure[i]=Math.max(-104,Math.min(190,Math.round(.93*exposure[i]+ambient-shade*24)));
+    }
+    // Pack four samples per simulation cell for sequential memory access.
+    const packed=new Int16Array(tile);
+    for(let y=0;y<128;y++)for(let x=0;x<128;x++){
+      const i=y*512+2*x,j=y*512+4*x;
+      packed[j]=exposure[i];packed[j+1]=exposure[i+1];
+      packed[j+2]=exposure[i+256];packed[j+3]=exposure[i+257];
+    }
+    return packed;
   }
 
   class SandMaterial {
-    _prepare(r) {
-      const { width: w, height: h } = r.physics;
-      this.w = w; this.h = h;
-      this.previous = new Uint16Array(w * h);
-      this.dirty = new Uint8Array(w);
-      this.ridge = new Int16Array(w);
-      this.side = new Float32Array(w);
-      this.bounce = new Float32Array(w);
-      this.lamp = new Float32Array(w);
-      this.bevel = new Float32Array(h + 1);
-      this.sky = new Float32Array(h + 1);
-      this.grit = new Uint32Array(w * h);
-      this.traces = new Uint32Array(4096);
-      this.swatch = new Uint32Array(6 * 256);
-      for (let x = 0; x < w; x++) {
-        const u = x / w;
-        this.lamp[x] = 8 * Math.sin(2.3 + u * 14) - 46 * (u - .5) ** 2
-          + 7 * Math.sin(1.4 - u * 6) + 2 * Math.cos(33 * u);
-        // Scattered warm light from the village windows and the bridge.
-        const windowLight = (center, radius) => Math.exp(-(((u - center) / radius) ** 2));
-        this.bounce[x] = 19 * windowLight(.1, .068) + 22 * windowLight(.51, .086)
-          + 26 * windowLight(.85, .069);
-      }
-      for (let d = 0; d <= h; d++) {
-        this.bevel[d] = Math.exp(-d * .28);
-        this.sky[d] = Math.exp(-d * .056);
-      }
-      // The four fine facets use a stable spatial distribution, so an idle
-      // frame and a later high-resolution export have exactly the same tooth.
-      let seed = 63541;
-      for (let i = 0; i < w * h; i++) {
-        seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5;
-        this.grit[i] = seed;
-      }
+    constructor(p){
+      const w=this.w=p.width,h=this.h=p.height;
+      this.shadow=new Float32Array(w*h);
+      this.cut=new Float32Array(w*h);
+      this.bank=new Uint16Array(w);
+      this.smooth=new Float32Array(w);
+      this.rough=new Float32Array(w);
+      this.undulation=new Float32Array(512);
+      this.table=new Uint32Array(6*512);
+      this.traces=new Uint32Array(4096);
+      this.changed=new Uint8Array(w);
+      this.range=new Uint8Array(w);
+      this.cache=new Uint16Array(w*h);
+      this.first=h;
+      for(let i=0;i<512;i++)this.undulation[i]=Math.sin(i*Math.PI/256);
+      for(let x=0;x<w;x++)this.rough[x]=Math.sin(x*.034)+.39*Math.sin(x*.082);
     }
-
-    _tint(palette) {
-      this.palette = palette;
-      for (let k = 0; k < palette.length; k++) {
-        const [r,g,b] = palette[k];
-        for (let j = 0; j < 256; j++) {
-          const v = j - 88, s = Math.min(0, v), sun = Math.min(50, Math.max(0,v));
-          const glint = Math.max(0, v - 50) / 117;
-          const channel = (base, shadow, light, frost) => {
-            const dull = base + s * shadow + sun * light;
-            return fit(dull + (frost - dull) * glint);
+    tint(r){
+      // Mobile browser chrome changes the canvas by a few CSS pixels
+      // during layout. Quantise the ratio, not the difference from the
+      // previous frame, so a restored painting has the same grain normals.
+      const aspect=Math.round(r.aspect*16)/16;
+      if(!this.crystal || this.aspect!==aspect){
+        this.aspect=aspect;
+        this.crystal=quartz(aspect);
+      }
+      // Reflected skylight is cool in the recesses. The approaching rim
+      // transmits the amber from the horizon, with a small white sun lobe.
+      const byte=x=>Math.max(0,Math.min(255,Math.round(x)));
+      for(let hue=0;hue<6;hue++){
+        const base=r.palette[hue];
+        const luma=base[0]*.26+base[1]*.61+base[2]*.13;
+        for(let j=0;j<512;j++){
+          const ev=(j-210)/103;
+          const shadow=Math.max(0,Math.min(.95,-ev*.82));
+          const shine=Math.min(1,Math.max(0,ev-.26)*.96);
+          const ch=(i,sky,sun)=>{
+            const pigment=base[i]+(base[i]-luma)*.23;
+            const value=pigment*(1-shadow)+sky*shadow+Math.max(0,ev)*(i===0?64:i===1?41:16);
+            return byte(value+(sun-value)*shine);
           };
-          const red = channel(r, .91, 1.13, 255);
-          const green = channel(g, .97, .91, 250);
-          const blue = channel(b, .62, .69, 221);
-          this.swatch[(k << 8) + j] = 0xff000000 | blue << 16 | green << 8 | red;
+          this.table[hue*512+j]=0xff000000|(ch(2,43,228)<<16)|(ch(1,15,250)<<8)|ch(0,15,255);
         }
       }
     }
-
-    _scan(p, refresh) {
-      const { cells, velocity, width: w, height: h } = p;
-      const { previous, dirty, ridge, traces } = this;
-      dirty.fill(refresh ? 1 : 0);
-      let count = 0;
-      for (let i = p.top * w; i < cells.length; i++) {
-        const speed = velocity[i], key = cells[i] | speed << 8;
-        if (previous[i] !== key) {
-          previous[i] = key;
-          const x = i % w;
-          dirty[x] = 1;
-          if (x) dirty[x - 1] = 1;
-          if (x > 1) dirty[x - 2] = 1;
-          if (x < w - 1) dirty[x + 1] = 1;
-          if (x < w - 2) dirty[x + 2] = 1;
+    scan(p,all){
+      const {w,h,cache,changed,range,bank}=this;
+      const a=p.cells,v=p.velocity;
+      let first=h,lo=w,hi=-1,n=0;
+      changed.fill(0);range.fill(0);
+      for(let y=p.top,i=y*w;y<h;y++){
+        for(let x=0;x<w;x++,i++){
+          const id=a[i],speed=v[i],key=id|(speed<<8);
+          if(cache[i]!==key){
+            cache[i]=key;changed[x]=1;
+          }
+          if(!id)continue;
+          if(y<first)first=y;
+          if(speed>1 && y+1<h && !a[i+w] && n<this.traces.length){
+            changed[x]=1;this.traces[n++]=i;
+          }
         }
-        if (speed > 1 && cells[i] && i+w < cells.length && !cells[i+w] && count < traces.length) traces[count++] = i;
       }
-      this.count = count;
-      // Ignore isolated airborne grains for the incident-light direction.
-      for (let x = 0; x < w; x++) {
-        if (!dirty[x]) continue;
-        let y = p.top, i = y * w + x;
-        // Fast, tightly packed streams can occupy several consecutive cells.
-        // Their velocity distinguishes them from the stable bank underneath.
-        while (y < h && (!cells[i] || (y < h - 2 && (velocity[i] > 1 ||
-          !cells[i+w] || !cells[i+w+w] || velocity[i+w] > 1)))) {
-          y++; i += w;
-        }
-        ridge[x] = y;
+      this.count=n;
+      for(let x=0;x<w;x++){
+        if(!all&&!changed[x])continue;
+        let y=h;
+        while(y>p.top && a[(y-1)*w+x] && (y===h||!v[(y-1)*w+x]))y--;
+        // The overhang reaches 18 cells. Smoothing, normals and the light
+        // ray can reach a further 16. An interior pigment change is closer.
+        const reach=bank[x]!==y?35:13;
+        bank[x]=y;
+        const l=Math.max(0,x-reach),u=Math.min(w,x+reach+1);
+        if(!all)range.fill(1,l,u);
+        lo=Math.min(lo,l);hi=Math.max(hi,u);
       }
-      for (let x = 0; x < w; x++) {
-        let angle = 0;
-        for (let d = 3; d <= 9; d++) {
-          angle += ridge[Math.max(x-d,0)] - ridge[Math.min(x+d,w-1)];
+      if(all){range.fill(1);lo=0;hi=w}
+      this.lo=lo;this.hi=hi;
+      this.top=Math.max(0,Math.min(first,this.first)-6);
+      this.first=first;
+    }
+    relief(p){
+      const {w,h,smooth,bank,rough,range,cut,shadow:z,undulation:wave,lo,hi}=this;
+      const a=p.cells;
+      for(let x=0;x<w;x++){
+        let sum=0;
+        for(let k=-4;k<=4;k++)sum+=bank[Math.max(0,Math.min(w-1,x+k))]*(5-Math.abs(k));
+        smooth[x]=sum*.04;
+      }
+      for(let x=lo;x<hi;x++){
+        if(!range[x])continue;
+        const left=smooth[Math.max(0,x-18)],right=smooth[Math.min(w-1,x+18)];
+        const bulge=Math.max(-9,Math.min(9,(left+right-2*smooth[x])*.47));
+        let start=bank[x];
+        const width=14+bulge*.47;
+        while(start<h){
+          let end=start+1;
+          const hue=(a[start*w+x]-1)>>4;
+          while(end<h && ((a[end*w+x]-1)>>4)===hue)end++;
+          const n=end-start,span=1/n;
+          const lean=wave[(x*2+hue*83)&511];
+          const crest=.34+.16*lean+.043*rough[x];
+          const mass=Math.min(n,60)*(.51+.088*rough[x]+lean*.036);
+          // Each deposited stratum rolls over the one below it. A steep
+          // shoulder breaks the symmetry of the long, shallow slip face.
+          for(let y=start,i=y*w+x;y<end;y++,i+=w){
+            const t=(y-start+.5)*span,q=(t-crest)/(t<crest?crest:1-crest);
+            const surface=y-bank[x],toe=Math.min(1,surface/29);
+            const crown=Math.min(1,surface/width);
+            const cap=(11+.58*bulge)*crown*(2-crown)+bulge*(1-toe*1.58);
+            const fold=wave[(x*4+y*6+Math.round(17*lean))&511];
+            cut[i]=mass*(1-q*q)*(1-.17*q)+cap+5*toe*(2-toe)
+              +rough[x]*2.24+4*wave[(x*3+y*2)&511]+1.55*fold;
+          }
+          start=end;
         }
-        angle = Math.min(1, Math.max(-1, angle / 58));
-        if (this.side[x] !== Math.fround(angle)) {
-          dirty[x] = 1;
-          this.side[x] = angle;
+      }
+      for(let x=lo;x<hi;x++){
+        if(!range[x])continue;
+        for(let y=bank[x],i=y*w+x;y<h;y++,i+=w){
+          const c=cut[i];
+          z[i]=(6*c+4*(y>=bank[x-1]?cut[i-1]:c)+4*(y>=bank[x+1]?cut[i+1]:c)
+            +(y>=bank[x-2]?cut[i-2]:c)+(y>=bank[x+2]?cut[i+2]:c))*.0625;
         }
       }
     }
-
-    _column(r, x) {
-      const { cells: a, velocity, width: w, height: h } = r.physics;
-      const { grit, swatch, bevel, sky } = this;
-      const out = r.data, tw = 2 * w, surface = this.ridge[x], lamp = this.lamp[x];
-      const face = this.side[x], sun = (r.scene === 'festival' ? 10 + this.bounce[x] : 17) + 26 * face;
-      const ridge = this.ridge;
-      const l1 = Math.min(2, Math.max(-2, ridge[Math.max(0,x-1)] - surface));
-      const l2 = Math.min(2, Math.max(-2, ridge[Math.max(0,x-2)] - surface));
-      const r1 = Math.min(2, Math.max(-2, ridge[Math.min(w-1,x+1)] - surface));
-      const r2 = Math.min(2, Math.max(-2, ridge[Math.min(w-1,x+2)] - surface));
-      const crest = (l1 + r1) * .219 + (l2 + r2) * .115;
-      const incline = (l1 - r1) * .087 + (l2 - r2) * .035;
-      let i = x, j = 2*x, y = 0;
-      while (y < h) {
-        if (!a[i]) {
-          out[j] = out[j+1] = out[j+tw] = out[j+tw+1] = 0;
-          i += w; j += 2*tw; y++;
-          continue;
-        }
-        const hue = group(a[i]), base = hue << 8, start = y;
-        let end = y + 1;
-        // Keep a tight stream from extending the apparent thickness of a seam.
-        const maxY = start < surface ? surface : h;
-        while (end < maxY && group(a[end*w+x]) === hue) end++;
-        const size = end - y, relief = Math.min(1, size * .2);
-        const above = y && y !== surface ? group(a[i - w]) : -1;
-        for (; y < end; y++, i += w, j += 2*tw) {
-          const top = y - start, bottom = end - 1 - y, depth = y - surface;
-          const sand = a[i], random = grit[i];
-          const loose = depth < 0 || (velocity[i] > 1 && y !== h-1);
-          // A soft skylit crescent, a cooler foot and scattered light along
-          // the rim. Thickness suppresses hard shading on hairline seams.
-          let light = lamp + 1.05 * (((sand - 1) & 15) - 7.5);
-          if (loose) light += 25 + ((sand & 3) === 0 ? 19 : 0);
-          else {
-            // Tiny cold inclusions catch moonlight on each new snow seam.
-            light += r.dune.light[i]*.96+(8*bevel[top]-9*bevel[bottom])*relief;
-            light += (((random >>> 4)&15)-7)*.71;
-            light += sun*sky[depth]*.58+14*bevel[depth];
+    paint(r){
+      const {w,h,bank,smooth,range,shadow:z,table,crystal,lo,hi}=this;
+      const {cells:a}=r.physics,tw=w*2,out=r.data;
+      // Resolve the outer half-grain against both neighbours. Stray
+      // airborne grains are excluded from the solid dune silhouette.
+      const lip=(j,shift)=>{
+        const t=Math.max(-.49,Math.min(.49,shift));
+        if(t<0)out[j-tw]=(out[j]&0xffffff)|((-t*485)<<24);
+        else out[j]=(out[j]&0xffffff)|((255-t*485)<<24);
+      };
+      const stretch=Math.min(1.48,Math.max(.68,Math.sqrt(this.aspect)));
+      for(let x=lo;x<hi;x++){
+        if(!range[x])continue;
+        const start=bank[x],l=Math.max(-x,-2),u=Math.min(2,w-x-1);
+        const left=smooth[Math.max(0,x-18)],right=smooth[Math.min(w-1,x+18)];
+        const dip=Math.max(0,2*smooth[x]-left-right);
+        const slope=Math.min(1,Math.max(-1,(left-right)/21));
+        const rim=31+15*slope;
+        const bounce=6*Math.cos(x*.032);
+        for(let y=this.top,i=y*w+x,j=y*tw*2+x*2;y<h;y++,i+=w,j+=2*tw){
+          const id=a[i];
+          if(!id){out[j]=out[j+1]=out[j+tw]=out[j+tw+1]=0;continue}
+          const d=y-start;
+          let light=30;
+          if(d>=0){
+            const z0=z[i];
+            const dx=((y>=bank[x+u]?z[i+u]:z0)-(y>=bank[x+l]?z[i+l]:z0))*.25*stretch;
+            const dy=((y+1<h?z[i+w]:z0)-(d?z[i-w]:z0-1))*.5;
+            const inv=1/Math.sqrt(1+dx*dx+dy*dy);
+            const direct=(.45+.55*dx+.69*dy)*inv;
+            const half=Math.max(0,(.85+.33*dx+.36*dy)*inv);
+            const f2=half*half,f4=f2*f2,f8=f4*f4;
+            let shade=0;
+            if(d>3 && x>=2 && bank[x-2]<=y-3)shade=Math.max(0,z[i-3*w-2]-z0-1.2);
+            if(d>11 && x>=7 && bank[x-7]<=y-11)shade=Math.max(shade,z[i-11*w-7]-z0-6);
+            const sky=d<23?(1-d/23)*(rim*(1-d/23)+10*slope-Math.min(26,dip*2)):0;
+            light=55*(Math.max(-.48,direct)-.46)+29*f8*f8+sky+bounce-Math.min(28,shade*4.3);
           }
-          const value = base + Math.min(216, Math.max(16, (88 + light) | 0));
-          // Bright inclusions occupy one facet, more often close to the light.
-          const crystal = (random & 255) > (depth < 9 || top<2 ? 231 : 245);
-          const spec = crystal ? Math.min(255 - (value & 255), 68 + ((random >>> 8) & 63)) : 0;
-          let tl = swatch[value + ((random >>> 4) & 31) - 12];
-          let tr = swatch[value + ((random >>> 11) & 31) - 15];
-          let bl = swatch[value + ((random >>> 18) & 31) - 16];
-          let br = swatch[value + ((random >>> 25) & 31) - 16];
-          if (spec) {
-            if (random & 512) tl = swatch[value + spec];
-            else br = swatch[value + spec];
+          const hash=Math.imul(i^(id<<12),0x9e3779b1);
+          const hash2=hash^(hash>>>16);
+          const level=Math.min(314,Math.max(104,Math.round(210+light+((id-1&15)-7)*1.6)));
+          const index=(((id-1)>>4)<<9)+level;
+          const grain=((y&127)<<9)+((x&127)<<2);
+          const spark=(hash2&255)<(d<5?18:3);
+          out[j]=table[index+(spark?137:crystal[grain])];
+          out[j+1]=table[index+crystal[grain+1]];
+          out[j+tw]=table[index+crystal[grain+2]];
+          out[j+tw+1]=table[index+crystal[grain+3]];
+          if(!d&&y&&!a[i-w]){
+            const dl=x?Math.max(-1,Math.min(1,bank[x-1]-start)):0;
+            const dr=x+1<w?Math.max(-1,Math.min(1,bank[x+1]-start)):0;
+            const crest=(dl+dr)*.28+Math.max(-.1,Math.min(.1,(smooth[x]-start)*.12));
+            const tilt=(dl-dr)*.16;
+            lip(j,crest+tilt+(hash2&15)*.011-.042);
+            lip(j+1,crest-tilt+((hash2>>>9)&15)*.011-.032);
+          }else if(d>0&&((a[i-w]-1)>>4)!==((id-1)>>4)){
+            // Interlock the two colours along a boundary between strata.
+            if(hash2&1)out[j]=out[j-tw];
+            if(hash2&8)out[j+1]=out[j-tw+1];
           }
-          if (top === 0 && above >= 0) {
-            // Cross-sample adjoining facets using the direction of the seam.
-            const left = x > 0 ? step(a,i-1,w,hue,above) : 0;
-            const right = x < w-1 ? step(a,i+1,w,hue,above) : 0;
-            const center = 97 * (left + right) +
-              37 * ((x > 1 ? step(a,i-2,w,hue,above) : 0) + (x < w-2 ? step(a,i+2,w,hue,above) : 0));
-            const tilt = 42 * (left-right);
-            const sl = Math.min(184, Math.max(-184, center + tilt));
-            const sr = Math.min(184, Math.max(-184, center - tilt));
-            const ul = out[j-tw], ur = out[j-tw+1];
-            out[j-tw] = blend(ul, tl, 34 - Math.min(0, sl));
-            out[j-tw+1] = blend(ur, tr, 34 - Math.min(0, sr));
-            tl = blend(tl, ul, 34 + Math.max(0, sl));
-            tr = blend(tr, ur, 34 + Math.max(0, sr));
-          }
-          if (x && a[i-1] && group(a[i-1]) !== hue) {
-            const n = swatch[(group(a[i-1]) << 8)+88];
-            tl = blend(tl,n,31); bl = blend(bl,n,31);
-          }
-          if (x+1 < w && a[i+1] && group(a[i+1]) !== hue) {
-            const n = swatch[(group(a[i+1]) << 8)+88];
-            tr = blend(tr,n,31); br = blend(br,n,31);
-          }
-          if (top === 0 && above < 0) {
-            if (!depth && y > 0 && !a[i-w]) {
-              tl = rim(out, j, tw, tl, crest + incline + (random & 15) * .010 - .026);
-              tr = rim(out, j+1, tw, tr, crest - incline + ((random >> 4) & 15) * .010 - .026);
-            } else {
-              tl = (tl & 0xffffff) | (209 << 24);
-              tr = (tr & 0xffffff) | (178 << 24);
-              if (loose && !a[i+w]) {
-                bl = (bl & 0xffffff) | (195 << 24);
-                br = (br & 0xffffff) | (162 << 24);
-              }
-            }
-          }
-          out[j] = tl; out[j+1] = tr; out[j+tw] = bl; out[j+tw+1] = br;
         }
       }
+      const x0=Math.max(0,lo-4);
+      r.texctx.putImageData(r.pixels,0,0,2*x0,2*this.top,
+        2*(Math.min(w,hi+4)-x0),2*(h-this.top));
     }
-
-    _motion(r) {
-      const { velocity, cells: a, width: w } = r.physics;
-      const ctx = r.texctx;
-      ctx.save(); ctx.scale(2, 2); ctx.lineCap = 'round';
-      ctx.lineWidth = .78; ctx.globalAlpha = .43;
-      for (let hue = 0; hue < r.palette.length; hue++) {
-        let paths = 0;
+    motion(r){
+      const p=r.physics,w=this.w,ctx=r.texctx;
+      ctx.save();ctx.scale(2,2);ctx.lineCap='round';ctx.lineWidth=1;ctx.globalAlpha=.61;
+      for(let hue=0;hue<6;hue++){
         ctx.beginPath();
-        for (let n = 0; n < this.count; n++) {
-          const i = this.traces[n];
-          if (group(a[i]) !== hue) continue;
-          const x = i % w + .5, y = Math.floor(i/w) + .5;
-          const v = velocity[i], code = v - 8;
-          const dx = v < 8 ? 0 : (code & 1 ? 1 : -1) * (code & 2 ? 1.2 : .6);
-          const dy = v < 8 ? v * .46 : ((code >> 2) - 15) * .2;
-          ctx.moveTo(x, y); ctx.lineTo(x - dx, y - dy); paths++;
+        for(let n=0;n<this.count;n++){
+          const i=this.traces[n];
+          if((p.cells[i]-1)>>4!==hue)continue;
+          const x=i%w+.5,y=Math.floor(i/w)+.5,v=p.velocity[i],code=v-8;
+          const dx=v<8?0:(code&1?1:-1)*(code&2?1.45:.7);
+          const dy=v<8?v*.44:((code>>2)-15)*.2;
+          ctx.moveTo(x,y);ctx.lineTo(x-dx,y-dy);
         }
-        if (paths) { ctx.strokeStyle = r.colorStrings[hue]; ctx.stroke(); }
+        ctx.strokeStyle=r.colorStrings[hue];ctx.stroke();
       }
       ctx.restore();
     }
-
-    update(r) {
-      const p = r.physics;
-      const first = this.w !== p.width || this.h !== p.height;
-      if (!first && r.lastRevision === p.revision && this.palette === r.palette) return;
-      if (first) this._prepare(r);
-      const refresh = first || r.lastRevision < 0 || this.palette !== r.palette;
-      if (refresh) this._tint(r.palette);
-      this._scan(p, refresh);
-      // Horizon samples reach five columns onto the leeward side.
-      for(let x=p.width-1;x>=0;x--)if(this.dirty[x])this.dirty.fill(1,x,x+8);
-      for(let x=2;x<p.width;x++)if(this.dirty[x])this.dirty[x-2]=1;
-      r.dune.shape(p,this.ridge,this.dirty,r.aspect);
-      for (let x = 0; x < p.width; x++) if (this.dirty[x]) this._column(r,x);
-      r.texctx.putImageData(r.pixels,0,0);
-      if (this.count) this._motion(r);
-      r.lastRevision = p.revision;
+    // A temporary frame deficit may reduce secondary highlights, never
+    // pointer sampling, the motion integrator or the conserved grain count.
+    measure(elapsed){
+      const debt=(this.debt||0)+(elapsed>12?5:-1);
+      this.debt=Math.max(0,Math.min(48,debt));
+      if(this.debt>13)this.busy=true;
+      else if(!this.debt)this.busy=false;
+    }
+    update(r){
+      const p=r.physics;
+      if(r.lastRevision===p.revision && this.awake===p.awake)return;
+      this.awake=p.awake;
+      const all=r.lastRevision<0;
+      if(all)this.tint(r);
+      this.scan(p,all);
+      if(this.hi>this.lo){
+        this.relief(p);this.paint(r);
+        if(this.count)this.motion(r);
+      }
+      r.lastRevision=p.revision;
     }
   }
   window.SandMaterial = SandMaterial;
@@ -4754,110 +4791,152 @@ body[data-tool-active=frost] footer[data-notice=false] {opacity:1}
   // Sixfold symmetry with split facets and secondary twigs. Bake the four
   // cuts once, then reveal their branches from the nucleus outwards.
   const branches=[[19,24,19,11],[14,23,12,16],[24,12,22,13],[12,16,27,12]];
-  function crystal(kind,pigment=-1){
-    const id=kind+4*(pigment+1);
+  function crystal(kind,pigment=-1,small=false){
+    const id=kind+4*(pigment+1)+(small?32:0);
     if(sprites.has(id))return sprites.get(id);
     const image=document.createElement('canvas');
-    image.width=image.height=600;
+    const side=small?180:422,centre=side/2,scale=side/240;
+    image.width=image.height=side;
     const c=image.getContext('2d');
-    c.translate(300,300);c.scale(2.5,2.5);
-    const tint=tints[pigment]||colors[kind];
-    const line=(x,y,a,b,w,color)=>{
-      c.lineWidth=w;c.strokeStyle=color;c.beginPath();c.moveTo(x,y);c.lineTo(a,b);c.stroke();
-    };
-    // A spine is an oblique six-sided ice prism. Project the ridge and
-    // underside separately, including the sloping termination at the tip.
-    const facet=(pigment,...points)=>{
-      c.beginPath();c.moveTo(...points[0]);
-      for(let i=1;i<points.length;i++)c.lineTo(...points[i]);
-      c.closePath();c.fillStyle=pigment;c.fill();
-    };
-    const prism=(x,y,u,v,width,depth)=>{
-      const dx=u-x,dy=v-y,len=Math.hypot(dx,dy);
-      const nx=-dy/len,ny=dx/len;
-      const point=(t,l,z)=>[x+t*dx+nx*l*width-z*.31,y+t*dy+ny*l*width-z*.62];
-      const root=point(0,0,0),peak=point(.32,0,depth),tip=point(1,0,0);
-      const shoulder=point(.78,0,depth*.72);
-      const horizon=Math.min(.8,1-width*.95/len);
-      const tx=c.getTransform();
-      const light=(nx*(tx.a+tx.b)+ny*(tx.c+tx.d))*.28;
-      for(const s of [-1,1]){
-        const a=point(.21,s,0),b=point(horizon,s*.75,0);
-        const d=point(.21,s,-depth*.91),e=point(horizon,s*.75,-depth*.91);
-        const bottom=point(1,0,-depth*.58);
-        facet('#173565e9',root,d,e,bottom,tip);
-        facet(tint+'bc',a,d,e,b);
-        facet('#21357285',a,d,e,b);
-        facet('#597dc6ee',b,e,bottom,tip);
-        line(...d,...e,.64,tint);
-        facet(tint+'e8',root,a,b,tip,shoulder,peak);
-        const shiny=s*light<0;
-        facet(shiny?'#fffdf589':'#1a3c858c',a,b,shoulder,peak);
-        facet(shiny?tint:'#f0ffffdf',root,a,peak);
-        facet(shiny?'#ffffff':'#4467bfca',b,shoulder,tip);
-        line(...a,...b,.88,shiny?'#fffef5':tint);
-        line(...b,...tip,.69,'#e8ffff');
-        if(width>3){
-          const inner=point(.29,s*.71,depth*.26),edge=point(.65,s*.51,depth*.24);
-          line(...inner,...edge,.48,'#ffffffce');
-          facet(shiny?tint+'86':'#181f6d4e',inner,edge,peak);
-        }
+    const field=new Float32Array(side*side);
+    const tint=parseInt((tints[pigment]||colors[kind]).slice(1),16);
+    let seed=231421+kind*44093;
+    const rand=()=> (seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296;
+    // Grow each arm from several intersecting hexagonal prisms. Keep the
+    // highest plate at each sample, so overlapping needles share a seam
+    // rather than a doubled alpha edge. Units refer to a 100-unit radius.
+    let ca=1,sa=0;
+    function rib(x,y,u,v,w,h,base=0){
+      const length=Math.hypot(u-x,v-y);
+      const a=(ca*(u-x)-sa*(v-y))/length,b=(sa*(u-x)+ca*(v-y))/length;
+      const px=centre+(ca*x-sa*y)*scale,py=centre+(sa*x+ca*y)*scale;
+      const qx=px+a*length*scale,qy=py+b*length*scale;
+      const dx=w*scale*Math.abs(b)+.9,dy=w*scale*Math.abs(a)+.9;
+      const x0=Math.floor(Math.min(px,qx)-dx),x1=Math.ceil(Math.max(px,qx)+dx);
+      const y0=Math.floor(Math.min(py,qy)-dy),y1=Math.ceil(Math.max(py,qy)+dy);
+      const skew=rand()*.24-.12, bevel=w*1.12;
+      for(let j=y0;j<=y1;j++)for(let i=x0;i<=x1;i++){
+        const t=((i-px)*a+(j-py)*b)/scale;
+        if(t<0||t>length)continue;
+        const normal=((j-py)*a-(i-px)*b)/scale;
+        const f=t/length,z=Math.abs(normal/w-skew*(1-f));
+        const cap=Math.min(1,.48+t/(1.5*w),.24+(length-t)/bevel);
+        if(z>cap-.19*f)continue;
+        const facet=1-.16*f-.17*z-.82*Math.max(0,z-.54)-.61*(1-cap);
+        const furrow=Math.max(0,.14-Math.abs(z-.36))*1.09;
+        const step=Math.min(.06,Math.abs(f-.81)*1.8);
+        const height=base+h*(facet-furrow+step);
+        const p=j*side+i;
+        if(height>field[p])field[p]=height;
       }
-      line(...root,...peak,1.04,'#f5fffb');
-      line(...peak,...shoulder,.93,'#ffffff');
-      line(...shoulder,...tip,.7,'#ffffff');
-    };
-    c.lineJoin='round';c.lineCap='round';
+    }
     const spans=branches[kind];
     for(let k=0;k<6;k++){
-      c.rotate(TAU/6);
-      // Air pockets between the main arms and the shorter counterspines.
-      c.save();c.rotate(TAU/12);
+      const angle=TAU*k/6;
+      ca=Math.cos(angle+TAU/12);sa=Math.sin(angle+TAU/12);
       const reach=kind%2?61:49;
       for(const s of [-1,1]){
-        facet(tint+'52',[0,-6],[18*s,-23],[0,-reach+8]);
-        prism(0,-22,12*s,-36,2.3,2);
+        rib(0,-20,12*s,-36,2.2,2);
+        rib(0,-reach+17,5*s,-reach+4,1.2,1.5);
       }
-      prism(0,-6,0,-reach,3,2.6);
-      prism(0,-reach+17,0,-reach-3,5.1,3.4);
-      c.restore();
+      rib(0,-5,0,-reach,3.3,3);
+      rib(0,-reach+17,0,-reach-3,4.1,3.7);
+      ca=Math.cos(angle);sa=Math.sin(angle);
       for(const s of [-1,1]){
         for(let i=0;i<4;i++){
           const base=22+i*16,span=spans[i],u=s*span,v=-base-span*.83;
+          rib(0,-base,u,v,(i===1?5.1:3.8)*(.87+rand()*.19),3.8);
           if(span>15)for(let j=1;j<=2;j++){
-            const y=-base-j*span*.267;
-            prism(u*j*.32,y,u*j*.32,y-12,1.8,1.2);
-            line(u*j*.32,y,u*j*.32+s*8,y-1,.96,'#ecffff');
+            const x=u*j*.32,y=-base-j*span*.267;
+            rib(x,y,x,y-9-rand()*5,1.61,2);
+            rib(x,y,x+s*8,y-1,.95,1.31);
+            for(let n=0;n<3;n++)rib(x,y-5-n*2,x+s*(1.8+rand()*3),y-7-n*2.1,.57,.85);
           }
-          prism(0,-base,u,v,i===1?5.3:3.95,3.15);
-          if(i===2)prism(u*.78,v+3,u+s*6,v-9,2.12,1.4);
+          if(i===2)rib(u*.78,v+3,u+s*6,v-9,2.07,2.25);
         }
-        prism(0,-17,13*s,-51,4.2,3.6);
-        line(0,-20,s*19,-11,1.2,'#fffde8');
+        rib(0,-17,13*s,-51,3.71,4.8,1.24);
+        rib(0,-63,s*4,-92,1.34,2.7,1.8);
       }
-      prism(0,0,0,-96,6.5,6.8);
-      prism(0,-69,0,-101,kind===2?9:7.24,6.1);
-      prism(0,-5,0,-45,9,6.24);
+      rib(0,0,0,-96,6.5,7.1,1);
+      rib(0,-69,0,-101,kind===2?8.2:6.74,5.5,1.86);
+      rib(0,-5,0,-45,9,6.24,2.4);
     }
-    // Raised hexagonal hub. Its facets share vertices across sectors.
-    const pt=(j,r,z)=>[Math.sin(j*TAU/6)*r-.37*z,-Math.cos(j*TAU/6)*r-.47*z];
-    for(let j=0;j<6;j++){
-      const a=pt(j,21,0),b=pt(j+1,21,0),d=pt(j,13,7),e=pt(j+1,13,7);
-      facet(j%2?tint:'#25467bcf',a,b,e,d);
-      facet(j%3===1?'#ffffffad':'#30377869',a,b,d);
-      facet(j%2?'#ffffee':tint,d,e,pt(0,0,11));
-      line(...a,...b,1.4,'#f5ffff');line(...a,...d,.9,'#ffffff');
-      line(...d,...e,1,'#fff6c9');
+    // A raised rosette of growth bands, joined to the thick primary ribs.
+    const gap=Math.ceil(23*scale);
+    for(let j=-gap;j<=gap;j++)for(let i=-gap;i<=gap;i++){
+      const x=Math.abs(i)/scale,y=Math.abs(j)/scale;
+      const r=Math.max(x,.5*x+.8660254*y);
+      if(r>19)continue;
+      const f=Math.max(y,.5*y+.8660254*x);
+      const z=12.1-.28*f-.9*Math.max(0,r-15)+.96*Math.max(0,2.3-Math.abs(r-11.4))
+        +1.24*Math.max(0,1.1-Math.abs(r-6.4))+.68*Math.max(0,1-Math.abs(r-17));
+      const p=(j+centre)*side+i+centre;
+      field[p]=Math.max(z,field[p]);
     }
-    glow(c,-3,-5,10,'#fffce5eb');
-    c.fillStyle='#fff8d0';star(c,-3,-5,4.6);
-    if(sprites.size>=16)sprites.delete(sprites.keys().next().value);
+    // Two interfaces per pixel. The blue sky and warm horizon are
+    // refracted across the back wall. The front catches a narrow white
+    // reflection and scattered light from fine frost in the recesses.
+    const frame=c.createImageData(side,side),out=frame.data;
+    const red=tint>>16,green=(tint>>8)&255,blue=tint&255;
+    for(let j=1;j<side-1;j++)for(let i=1,p=j*side+1;i<side-1;i++,p++){
+      const z=field[p];if(!z)continue;
+      const dx=(field[p+1]-field[p-1])*.5*scale,dy=(field[p+side]-field[p-side])*.5*scale;
+      const inv=1/Math.sqrt(1+dx*dx+dy*dy);
+      const edge=1-inv;
+      const x=(i-centre)/scale,y=(j-centre)/scale;
+      const glancing=clamp((.83+.38*dx+.41*dy)*inv);
+      const g2=glancing*glancing,g4=g2*g2,g8=g4*g4;
+      const sky=clamp(.46+(.52*dx+.81*dy)*inv);
+      const bent=inv*(dy-.52*dx)+y*.0037+x*.002;
+      const line=Math.max(0,1-9*Math.abs(bent+.315));
+      const shade=Math.min(1,Math.max(0,field[p-side-1]-z-.75)*.32);
+      const scatter=rand();
+      const white=clamp(.036+.42*sky+.43*edge+.31*g8+.45*g8*g8-.34*shade+.16*(scatter-.5));
+      const dusk=clamp(.81-1.6*white);
+      const core=.79-.46*dusk, orange=line*line;
+      const r=(red*.86+10)*core,g=green*core,b=blue*.91*core;
+      const q=p*4;
+      out[q]=r+(255-r)*white+orange*123+33*edge;
+      out[q+1]=g+(255-g)*white+orange*47+31*edge;
+      out[q+2]=b+(255-b)*white+43+42*dusk-orange*41;
+      out[q+3]=158+z*5+edge*99+white*47;
+    }
+    c.putImageData(frame,0,0);
+    if(!small){
+      c.translate(centre,centre);c.scale(scale,scale);
+      c.globalCompositeOperation='source-atop';
+      for(let k=0;k<6;k++){
+        c.rotate(TAU/6);
+        // Small trapped air lenses grow along the steps. A dark rim and
+        // an opposite bright crescent stay below the surface.
+        for(let j=0;j<24;j++){
+          const x=(rand()-.5)*10,y=-15-rand()*79;
+          const radius=.36+1.32*rand()**4;
+          c.lineWidth=.47;c.strokeStyle='#17355ca1';
+          c.beginPath();c.arc(x,y,radius,0,TAU);c.stroke();
+          c.strokeStyle='#ffffffec';c.lineWidth=.74;
+          c.beginPath();c.arc(x,y,radius*.84,-2.85,-.68);c.stroke();
+          c.fillStyle='#f4ffffd9';c.fillRect(x-.3,y+radius*.21,.8,.69);
+        }
+        // Dendritic frost is densest on the colder, outer steps.
+        c.beginPath();
+        for(let n=0;n<83;n++){
+          const s=rand()<.5?-1:1,t=rand()**.75;
+          const y=-20-t*74,x=s*(2.42+rand()*4.1);
+          c.moveTo(x,y);c.lineTo(x+s*(.75+rand()*2.14),y-rand()*3.88);
+        }
+        c.strokeStyle='#f3fffdad';c.lineWidth=.42;c.stroke();
+      }
+    }
+    if(sprites.size>=18)sprites.delete(sprites.keys().next().value);
     sprites.set(id,image);return image;
   }
   // The tips advance at different rates. Heat consumes thin needles
   // before their supporting ribs, and reaches the solid centre last.
   function retreat(t,dy,index){
-    const heat=Math.max(0,t*(1+.051*dy+.033*Math.sin(index*3.8)));
+    // Exposed facets recede faster between the two thicker terraces.
+    const pulse=.024*Math.sin(t*17+index*4.33)*Math.min(1,t*6);
+    const heat=Math.max(0,t*(1+.062*dy+.063*Math.sin(index*3.8))+pulse);
     return Math.max(0,1.03-.52*smooth(heat/.86)-.58*smooth((heat-.51)/.51));
   }
   function beadSize(r){return 3.5+.074*r}
@@ -4890,9 +4969,11 @@ body[data-tool-active=frost] footer[data-notice=false] {opacity:1}
         for(const s of [-1,1]){
           for(let k=0;k<4;k++){
             const base=22+k*16,span=spans[k],u=s*span,v=-span*.83;
-            const part=clamp((reach-base)/(span*1.28));
+            const lag=Math.sin(8.4*j+3.2*s+2.59*k+s*j)*8*Math.min(1,age*4);
+            // The supporting trunk must still reach the base of the twig.
+            const part=clamp((reach-base+lag)/(span*1.28))*clamp((reach-base+1)/4);
             if(part<=0)continue;
-            const thickness=part*part*(k===1?7.1:5.8);
+            const thickness=part*(.53+.47*part)*(k===1?7.1:5.8);
             finger(0,-base,u,v,thickness,part);
             if(span>15 && part>.68)for(let n=1;n<=2;n++){
               const a=(part-.68)/.32;
@@ -4915,7 +4996,7 @@ body[data-tool-active=frost] footer[data-notice=false] {opacity:1}
       c.rotate(TAU/6);
     }
     c.clip();
-    c.drawImage(crystal(ice.kind,ice.pigment),-120,-120,240,240);
+    c.drawImage(crystal(ice.kind,ice.pigment,r<35),-120,-120,240,240);
     // Light refracted by a thin film on the thawing extremities. The
     // central crystal stays cold and opaque while its arms are receding.
     for(let j=0;j<6;j++){
@@ -4941,12 +5022,18 @@ body[data-tool-active=frost] footer[data-notice=false] {opacity:1}
     const c=lens.getContext('2d');
     c.translate(40,40);
     const glass=c.createRadialGradient(-9,-12,3,1,3,33);
-    glass.addColorStop(0,'#dcffff6e');glass.addColorStop(.24,'#8ad9ff69');
-    glass.addColorStop(.58,'#20477854');glass.addColorStop(.83,'#ffcb898a');
+    glass.addColorStop(0,'#efffff41');glass.addColorStop(.24,'#8ad9ff44');
+    glass.addColorStop(.56,'#19224675');glass.addColorStop(.74,'#172e649c');
+    glass.addColorStop(.87,'#ffcc888a');glass.addColorStop(.94,'#fff7c7b3');
     glass.addColorStop(1,'#fffad5');
     c.fillStyle=glass;c.beginPath();c.arc(0,0,34,0,TAU);c.fill();
     c.lineWidth=2;c.strokeStyle='#324375b9';c.stroke();
-    c.lineWidth=2.5;c.strokeStyle='#dcffff';c.beginPath();c.arc(0,0,32,.42,5.32);c.stroke();
+    c.lineWidth=1.8;c.strokeStyle='#edffff';c.beginPath();c.arc(0,0,32,.42,5.32);c.stroke();
+    const sun=c.createRadialGradient(10,21,1,11,19,17);
+    sun.addColorStop(0,'#fffcb7ef');sun.addColorStop(1,'#ff9e3d00');
+    c.fillStyle=sun;c.beginPath();c.arc(0,0,31,0,TAU);c.fill();
+    c.strokeStyle='#f5ffffba';c.lineWidth=1.8;
+    c.beginPath();c.arc(0,0,27,2.41,4.93);c.stroke();
     c.fillStyle='#ffffff';c.beginPath();c.ellipse(-12,-17,12,6,-.5,0,TAU);c.fill();
     c.beginPath();c.arc(7,-21,3,0,TAU);c.fill();
     c.beginPath();c.ellipse(12,21,10,3,-.54,0,TAU);c.fill();
@@ -5252,7 +5339,7 @@ body[data-tool-active=frost] footer[data-notice=false] {opacity:1}
       c.save();c.translate(x,y);c.rotate(a.angle);
       if(warm)c.globalAlpha=1-clamp((age-.27)/.73);
       glow(c,0,0,radius*1.43,warm?'#ff9d4a78':'#121942e1');
-      glow(c,0,0,radius*1.1,warm?'#ffd57d89':tint+'94');
+      glow(c,0,0,radius*1.1,warm?'#ffd57d89':tint+'43');
       c.globalAlpha=1;
       if(warm && age>0){
         if(age<1.05)etch(c,a,radius,age,tint);
@@ -5261,7 +5348,7 @@ body[data-tool-active=frost] footer[data-notice=false] {opacity:1}
         const scaled=radius*(1+.45*(1-growth));
         if(front<1)this.cut(c,scaled,front);
         const r=scaled*1.2;
-        c.drawImage(crystal(a.kind,a.pigment),-r,-r,2*r,2*r);
+        c.drawImage(crystal(a.kind,a.pigment,r<42),-r,-r,2*r,2*r);
         c.restore();
       }
       for(let i=0;i<6;i++){
@@ -5271,7 +5358,7 @@ body[data-tool-active=frost] footer[data-notice=false] {opacity:1}
           const tip=Math.min(.92,front+.83*front*(1-front))*radius*(1+.45*(1-growth));
           c.fillStyle='#ffffff';
           star(c,0,-tip,1.2+radius*.048*pulse);
-          if(live && !still && radius>34){
+          if(live && !still && radius>34 && !this.economy){
             // A narrow reflection follows the high edge of each spine.
             const d=(this.f.skyTime*.49+i*.17)%1;
             const s=Math.sin(Math.PI*d);
@@ -5387,7 +5474,7 @@ body[data-tool-active=frost] footer[data-notice=false] {opacity:1}
         c.save();c.translate(x,y);c.scale(r/Math.sqrt(b.stretch),r*b.stretch);
         // The bead acts as a tiny convex lens. Invert a small live slice
         // of the same winter panorama, without reading screen pixels back.
-        if(backdrop && r>4){
+        if(backdrop && r>(this.economy?7:4)){
           const sw=backdrop.width,sh=backdrop.height;
           const span=Math.min(sw,sh)*.327;
           const left=clamp((b.u*sw-span*.5)/(sw-span))*(sw-span);
@@ -5489,83 +5576,6 @@ body[data-tool-active=frost] footer[data-notice=false] {opacity:1}
 (function () {
   'use strict';
 
-  // Orthographic relief of the actual cut face. Each uninterrupted run of
-  // like-coloured sand has two contacts, a crest and its own depth profile.
-  // The z surface need not be saved. Its boundary conditions are the grains.
-  class Dune {
-    constructor(p){
-      this.w=p.width;this.h=p.height;
-      this.z=new Float32Array(p.cells.length);
-      this.raw=new Float32Array(p.cells.length);
-      this.light=new Int16Array(p.cells.length);
-      this.ridge=new Float32Array(this.w);
-      this.ripple=new Float32Array(512);
-      for(let i=0;i<512;i++)this.ripple[i]=Math.sin(i*Math.PI/256);
-      for(let x=0;x<this.w;x++)this.ridge[x]=Math.sin(x*.036)+.35*Math.sin(x*.097);
-    }
-    shape(p,bank,dirty,aspect){
-      const {raw,z,light,w,h,ridge,ripple}=this,a=p.cells;
-      const stretch=Math.min(1.45,Math.max(.66,Math.sqrt(aspect)));
-      for(let x=0;x<w;x++){
-        if(dirty && !dirty[x])continue;
-        let start=bank[x];
-        while(start<h){
-          let end=start+1;
-          const hue=(a[start*w+x]-1)>>4;
-          while(end<h && ((a[end*w+x]-1)>>4)===hue)end++;
-          const n=end-start, span=1/n;
-          // Skewed windward and leeward slopes. A broad underlayer supports
-          // thicker swells. Hairline veins follow their neighbours.
-          const lean=ripple[(x*2+hue*83)&511];
-          const crest=.43+.16*lean+.052*ridge[x];
-          const depth=Math.min(n,51)*(.41+.09*ridge[x]+lean*.037);
-          for(let y=start,i=y*w+x;y<end;y++,i+=w){
-            const t=(y-start+.5)*span, q=(t-crest)/(t<crest?crest:1-crest);
-            const arch=1-q*q;
-            const surface=y-bank[x];
-            const toe=Math.min(1,surface/26);
-            raw[i]=depth*arch*(1-.18*Math.abs(q)) + 8*toe*(2-toe)
-              + ridge[x]*1.95+3*ripple[(x*3+y*2)&511];
-          }
-          start=end;
-        }
-      }
-      // Bridge a rough one-grain step across nearby columns without
-      // blending pigments or filling empty space above the bank.
-      for(let x=0;x<w;x++){
-        if(dirty && !dirty[x])continue;
-        for(let y=bank[x],i=y*w+x;y<h;y++,i+=w){
-          const c=raw[i];
-          z[i]=(6*c+4*(y>=bank[x-1]?raw[i-1]:c)+4*(y>=bank[x+1]?raw[i+1]:c)
-            +(y>=bank[x-2]?raw[i-2]:c)+(y>=bank[x+2]?raw[i+2]:c))*.0625;
-        }
-      }
-      // Project a fixed oblique sun on the normals of the depth surface.
-      // Short horizon tests put a cast shadow on the neighbouring bank.
-      for(let x=0;x<w;x++){
-        if(dirty && !dirty[x])continue;
-        const l=Math.max(-x,-2),r=Math.min(2,w-1-x);
-        const start=bank[x];
-        for(let y=start,i=y*w+x;y<h;y++,i+=w){
-          const here=z[i];
-          const west=y<bank[x+l]?here:z[i+l],east=y<bank[x+r]?here:z[i+r];
-          const dx=(east-west)*.25*stretch;
-          const dy=((y+1<h?z[i+w]:here)-(y>start?z[i-w]:here-1))*.5;
-          const inv=1/Math.sqrt(1+dx*dx+dy*dy);
-          const direct=(.53+.56*dx+.64*dy)*inv;
-          const spec=Math.max(0,(.86+.34*dx+.38*dy)*inv);
-          const s2=spec*spec,s4=s2*s2,s8=s4*s4;
-          const a0=y-start;
-          let occlusion=0;
-          if(a0>4 && x>=2 && bank[x-2]<=y-4)occlusion=Math.max(0,z[i-4*w-2]-here-2.1);
-          if(a0>10 && x>=5 && bank[x-5]<=y-10)occlusion=Math.max(occlusion,z[i-10*w-5]-here-5);
-          const edge=a0<7?(7-a0)*3.1:0;
-          light[i]=Math.round(69*(Math.max(-.42,direct)-.5)+28*s8*s8
-            -Math.min(24,occlusion*5)+edge);
-        }
-      }
-    }
-  }
   class SandRenderer {
     constructor(canvas, physics) {
       this.canvas = canvas; this.ctx = canvas.getContext('2d', { alpha: true }); this.physics = physics;
@@ -5573,8 +5583,7 @@ body[data-tool-active=frost] footer[data-notice=false] {opacity:1}
       this.texture = document.createElement('canvas'); this.texture.width = physics.width * 2; this.texture.height = physics.height * 2;
       this.texctx = this.texture.getContext('2d'); this.pixels = this.texctx.createImageData(this.texture.width, this.texture.height);
       this.data = new Uint32Array(this.pixels.data.buffer); this.lastRevision = -1;
-      this.material = new SandMaterial();
-      this.dune=new Dune(physics);
+      this.material=new SandMaterial(physics);
       this.backdrop = document.createElement('canvas');
       this.setScene('festival');
     }
@@ -6700,6 +6709,8 @@ body[data-tool-active=frost] footer[data-notice=false] {opacity:1}
     if (!postureMoving) cursor.tilt = targetTilt;
     drawScene();
     const elapsed = performance.now() - started; frameTotal += elapsed; frameCount++; maxFrame = Math.max(maxFrame, elapsed);
+    renderer.material.measure(elapsed);
+    frost.economy=renderer.material.busy;
     // Glow may outlive the sand. Save promptly when the actual material settles.
     if (!physics.awake && !cursor.down && !keys.size && !frost.thaws.length) queuePersist();
     if (physics.awake || running || keys.size || postureMoving || festival.active || frost.active) requestFrame();

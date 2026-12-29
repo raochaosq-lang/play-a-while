@@ -36,9 +36,9 @@
     if(swell>0) {
       const height=swell*(deep?14:10)*size;
       const outer=radius*(1+.23*swell);
-      const lobes=7+Math.round(1.6*Math.cos(phase));
+      const lobes=8+Math.round(1.6*Math.cos(phase));
       const wall=c.createLinearGradient(0,-height-3,0,height);
-      wall.addColorStop(0,'#fffffffb');wall.addColorStop(.25,hue+'cb');
+      wall.addColorStop(0,'#ffffffcb');wall.addColorStop(.25,hue+'9b');
       wall.addColorStop(.49,'#2669816e');wall.addColorStop(.69,hue+'70');wall.addColorStop(1,'#feffffca');
       for(let half=0;half<2;half++) {
         const start=half?0:Math.PI;
@@ -52,7 +52,7 @@
           const r=outer+size*(2.2*tip+1.7*side-.84*Math.sin(a*4-phase));
           c.lineTo(Math.cos(a)*r+.12*h*Math.sin(phase),Math.sin(a)*r*.37-h);
         }
-        c.strokeStyle='#edffff'; c.lineWidth=.84; c.stroke();
+        c.strokeStyle='#edffffcd'; c.lineWidth=.76; c.stroke();
         c.ellipse(0,1,radius,radius*.39,0,start+Math.PI,start,true);
         c.closePath(); c.fillStyle=wall;c.fill();
       }
@@ -123,9 +123,18 @@
       this.loss=new Float32Array(n);
       this.ctx=this.patch.getContext('2d');
       this.image=this.ctx.createImageData(this.cols,this.rows);
+      // Resample the moon path once. Only the moving part of the grid
+      // displaces these samples during a stroke.
+      const map=this.reflection;
+      const {clientWidth:width,clientHeight:height}=this.bed.lake;
+      const y=height*this.bed.waterline;
+      this.luma=new Uint8Array(n);
       for(let j=0;j<this.rows;j++) for(let i=0;i<this.cols;i++) {
         const edge=Math.min(i,j,this.cols-1-i,this.rows-1-j);
         this.loss[j*this.cols+i]=Math.max(0,1-edge*.09)**2;
+        const u=clamp(Math.floor((this.left+i*this.dx)/width*map.width),0,map.width-1);
+        const v=clamp(Math.floor((this.top+j*this.dy-y)/(height-y)*map.height),0,map.height-1);
+        this.luma[j*this.cols+i]=map.data[(v*map.width+u)*4+1];
       }
       this.clear();
     }
@@ -205,15 +214,22 @@
       const x0=Math.max(1,box.x0-1), x1=Math.min(w-2,box.x1+1);
       const y0=Math.max(1,box.y0-1), y1=Math.min(this.rows-2,box.y1+1);
       for(let j=y0*w;j<=y1*w;j+=w) {
+        const low=-j/w, high=this.rows-1+low;
         for(let a=j+x0;a<=j+x1;a++) {
           const tx=u[a-1]-u[a+1],ty=u[a-w]-u[a+w];
           const slope=.44*tx+.87*ty, light=slope-.21*u[a];
-          const bright=light>0, dst=a*4;
-          pixels[dst]=bright ? 186+light*29 : 2;
-          pixels[dst+1]=bright ? 244 : 23;
-          pixels[dst+2]=bright ? 250 : 39;
+          const dst=a*4;
+          if(Math.abs(light)+.24*Math.abs(tx)<.033) {pixels[dst+3]=0;continue;}
+          const du=clamp(Math.round(tx*3),j-a,j+w-1-a);
+          const dv=clamp(Math.round(ty*6),low,high);
+          const sample=this.luma[a+du+w*dv];
+          const delta=sample-this.luma[a],bright=light>0;
+          const shine=Math.max(0,sample-71);
+          pixels[dst]=bright ? 132+shine*1.86+light*46 : 1;
+          pixels[dst+1]=bright ? 222+shine*.72+light*17 : 19;
+          pixels[dst+2]=bright ? 248-shine*.22 : 33;
           const m=1-this.loss[a];
-          pixels[dst+3]=m*m*m*Math.min(154,Math.abs(light)*121+Math.abs(tx)*11);
+          pixels[dst+3]=m*m*m*Math.min(165,Math.abs(light)*128+Math.abs(tx)*13+Math.abs(delta)*.59);
         }
       }
       this.ctx.putImageData(image,0,0);
@@ -271,7 +287,8 @@
     }
     strike(id,g,point,strength) {
       if(this.spray.length>=18) this.spray.shift();
-      this.spray.push({id,point,born:performance.now(),gold:!!g.echo,energy:strength});
+      const wet=g.echo || g.kind==='rain';
+      this.spray.push({id,point,born:performance.now(),gold:!!g.echo,energy:strength*(wet?1:.49)});
     }
     fall(id,x,y,z,d,gold,now) {
       const key=this.bed.shapes[id];
@@ -313,7 +330,8 @@
           }
           c.save();
           c.translate(x,y); c.scale(1/stretch,stretch);
-          bubble(c,0,0,e.r*.89,e.gold);
+          const size=e.r*.96;
+          c.drawImage(this.lenses[+!!e.gold],-size,-size,2*size,2*size);
           c.restore();
           continue;
         } else if(!e.entered) {

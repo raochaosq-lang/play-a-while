@@ -5,8 +5,9 @@
   const tau = 2*Math.PI;
   const clamp = (v,a,b) => Math.max(a,Math.min(b,v));
   const profile = [
-    [0,.526],[.16,.522],[.32,.511],[.49,.49],[.63,.458],[.74,.423],
-    [.82,.385],[.89,.341],[.94,.291],[.975,.231],[.994,.171],
+    [0,.526],[.08,.525],[.16,.522],[.24,.5175],[.32,.511],[.4,.502],
+    [.49,.49],[.56,.476],[.63,.458],[.685,.442],[.74,.423],[.78,.406],
+    [.82,.385],[.855,.364],[.89,.341],[.94,.291],[.975,.231],[.994,.171],
     [1,.11],[.994,.038],[.979,-.019],[.938,-.101],[.852,-.17],
     [.67,-.222],[.45,-.25],[0,-.271]
   ];
@@ -44,7 +45,7 @@
   }
 
   const sections=80;
-  const lips=[-.009,0,.019,.05,.09,.14,.208,.266];
+  const lips=[-.009,0,.019,.05,.09,.14,.208,.266,.33,.428];
   // The water mesh uses the very same meridians as the stone. Negative
   // tag values below -1 distinguish its rings from the solid's normals.
   function lipMesh(id,vertices,indices) {
@@ -98,6 +99,7 @@
 
     uniform vec4 rect, spin;
     uniform float sink;
+    uniform vec3 contact;
     varying vec3 local, world, n;
     vec3 lean(vec3 p) {
       p.xz = mat2(spin.x,-spin.y,spin.y,spin.x) * p.xz;
@@ -114,8 +116,19 @@
         n=vec3(0.,0.,1.);
       } else {
         local=pos;
-        world=lean(pos)-vec3(0.,0.,sink);
-        n=lean(normal);
+        vec3 slope=normal;
+        // A compact indentation drives material into a raised shoulder.
+        // Differentiate the displacement for the reflected and refracted rays.
+        if(pos.z>.29 && abs(contact.z)>.00001) {
+          vec2 d=pos.xy-contact.xy;
+          float q=min(1.,dot(d,d)*4.2);
+          float v=1.-q, press=contact.z*smoothstep(.29,.46,pos.z);
+          local.z-=press*v*v*v*(1.-3.*q);
+          vec2 gradient=8.4*press*d*(6.-12.*q)*v*v;
+          slope=normalize(normal-vec3(gradient*normal.z,0.));
+        }
+        world=lean(local)-vec3(0.,0.,sink);
+        n=lean(slope);
       }
       // Compression below the water surface brings the foot closer to the eye.
       float z = world.z - .52*min(0.,world.z);
@@ -156,14 +169,19 @@
       vec3 light=reflect(-V,m);
       vec2 point=vec2(m.x,m.z*.87-m.y*.49);
       float highlight=beam(length(point-vec2(-.32,.43)),.16);
-      float focus=beam(length(point-vec2(.31,-.60)),.35);
-      vec3 albedo=mix(base*vec3(.64,.78,.91),vec3(.81,.97,1.),.24);
+      float focus=beam(length(point-vec2(.31,-.60)),.26);
+      vec3 albedo=mix(base*vec3(.64,.78,.91),vec3(.81,.97,1.),.12);
       vec3 image=texture2D(sky,clamp(vec2(.51+.43*light.x,.76-.68*light.z),.01,.99)).rgb;
-      vec3 bead=mix(albedo,image,.31+.26*max(0.,point.y));
-      bead*=.87+.22*smoothstep(-.4,.45,point.y);
-      bead+=vec3(.27,.55,.58)*beam(point.y+.55-.56*sq(point.x),.12);
-      bead+=vec3(.69,.90,.98)*(.47*pow(1.-front,1.3)+.77*focus);
-      bead+=vec3(1.,1.,.93)*(.98*highlight+.34*beam(point.y-.62,.07));
+      vec2 inverted=vec2(.61-.71*point.x,.72+1.05*point.y);
+      vec3 back=texture2D(sky,clamp(inverted,.01,.99)).rgb;
+      float rim=pow(1.-front,1.6);
+      vec3 bead=mix(albedo*.73,back,.69-.36*rim);
+      bead=mix(bead,image,.09+.49*rim+.21*max(0.,point.y));
+      bead*=.86+.31*smoothstep(-.4,.45,point.y);
+      bead*=1.-.26*beam(point.y-.15+.42*sq(point.x),.11);
+      bead+=vec3(.27,.55,.58)*beam(point.y+.55-.56*sq(point.x),.093);
+      bead+=vec3(.69,.90,.98)*(.61*rim+.65*focus);
+      bead+=vec3(1.,1.,.93)*(1.12*highlight+.33*beam(point.y-.62,.044)+.57*beam(length(point-vec2(-.11,.58)),.078));
       return mix(base,bead,1.-smoothstep(.77,1.,r));
     }
     // The steep inner lip reflects the stone; the flatter toe sees the sky.
@@ -186,7 +204,17 @@
       water+=tint*beam(s-.107-.012*ripple,.019)*.24;
       water+=glint*hit.z*(.56*focus+.39*beam(s-.107-.012*ripple,.027));
       water+=vec3(.37,.71,.78)*beam(s-.173-.014*ripple,.006)*(.52-.45*ripple);
-      float alpha=(1.-smoothstep(.079,.254,s))*(.58+.36*fall+.19*streak+.17*focus);
+      float alpha=(1.-smoothstep(.068,.254,s))*(.55+.36*fall+.19*streak+.17*focus);
+      // The outer, nearly horizontal surface catches the projected bundle
+      // leaving the front wall. A passing wave changes both width and focus.
+      float pool=smoothstep(.065,.192,s)*(1.-smoothstep(.206,.42,s))*front;
+      vec2 lake=vec2(world.x,world.y*1.82-lean*.36);
+      float rays=texture2D(lakebed,lake*.57+vec2(index*.75,index*.31)).g;
+      float reach=.17-.032*ripple+.032*sin(15.*local.x+index)+.083*lean;
+      float image=beam(s-reach,.056)*(rays+.18);
+      float line=beam(s-reach-.075*ray.x,.014)*(rays+.09)*(.52+.39*ripple);
+      water+=glint*pool*(.42+image+line+hit.z*.46);
+      alpha+=pool*(.057+image*.38+line*.44);
       return vec4(water,min(1.,alpha));
     }
     void main(){
@@ -195,68 +223,83 @@
         gl_FragColor=meniscus(V);
         return;
       }
+      // Trace the beam through a flattened inner lens. The ray leaves the
+      // ellipsoid at its far positive root. Long chords absorb more blue/red
+      // according to each stone's pigment, the shallow edges reflect the sky.
       float facing=clamp(dot(N,V),0.,1.);
       vec3 R=reflect(-V,N);
-      vec3 ray=refract(-V,N,.68);
+      vec3 ray=refract(-V,N,.682);
       float radius=length(local.xy);
-      float depth=clamp((local.z+.19)/max(.16,-ray.z),0.,1.12);
-      vec2 through=local.xy + ray.xy*depth;
-      // The submerged floor is seen through the dome. A second, displaced
-      // layer of colour follows the inside wall instead of the lake floor.
-      vec3 floorLight=texture2D(lakebed,through*.32+.45+vec2(index*.37,index*.13)).rgb;
-      vec3 grain=texture2D(lakebed,local.xy*.47+vec2(index*.13,index*.31)).rgb;
-      float veil=smoothstep(.2,.97,radius);
-      float crown=smoothstep(.13,.45,local.z);
-      vec3 pigment=mix(tint*tint,tint,.22);
-      vec3 col=pigment*(.43+.47*crown+.05*N.z);
-      col*=.78+.34*floorLight.r+.19*grain.r;
-      col+=vec3(.95,1.,1.)*(.165*crown+.18*floorLight.g+.23*grain.g)*(.57+.43*veil);
-      col+=vec3(1.,.79,.46)*floorLight.b*.8*veil;
-      // A focused crescent of transmitted moonlight inside the front wall.
-      float arc=local.z-.18-wetEdge.y*.79+.075*R.x-.035*sin(local.x*7.+index);
-      float rim=smoothstep(.80,1.,radius);
-      float focus=beam(arc,.044)*(.41+.7*max(R.x,0.));
-      col+=rim*(.45*focus+.17*grain.g)*mix(tint,vec3(1.),.37);
-      col*=1.-.41*beam(local.z-.056,.066);
-      col+=tint*(.09*beam(local.z-.32,.023)+.34*beam(arc,.009))*veil;
-      // The environment comes directly from the painted horizon. Map the
-      // reflected view ray to the distant peaks, moon and soft sky.
-      vec2 env=vec2(.51+1.28*N.x+.22*R.x+(index-3.5)*.033,.84+1.73*N.y);
-      vec3 skyLight=texture2D(sky,clamp(env,.001,.999)).rgb;
-      float visible=(1.-smoothstep(.02,.53,N.y))*smoothstep(.15,.39,local.z);
-      float fresnel=pow(1.-facing,3.);
-      float mountain=(1.-smoothstep(.78,1.02,env.y))*smoothstep(-.22,.24,env.y);
-      float sun=beam(length((env-vec2(.61,.60))*vec2(1.,.63)),.099);
-      vec3 haze=mix(col,skyLight*1.24+.07*col,.62+.16*sun);
-      col=mix(col,haze,mountain*visible);
-      col+=vec3(.43,.64,.84)*fresnel*.3;
-      col+=vec3(.94,1.,1.)*(.49*beam(facing-.086,.041));
-      col+=vec3(1.,.81,.43)*sun*visible*.26;
-      // A narrow highlight from the sky opening and softer fill on the far lip.
-      float windowLight=beam(R.z-.735,.029)*beam(R.x+.48,.115);
-      float strip=beam(R.x-.64,.033)*beam(R.z-.59,.16);
-      col+=vec3(.87,.98,1.)*(.84*windowLight+.61*strip);
-      col+=vec3(.79,.97,1.)*beam(local.z-.36,.01)*veil*.20;
-      // The two slits of open sky follow the shoulder normals as the key rocks.
-      float gleam=beam(N.x+.415,.126)*beam(N.y+.16-N.x*.18,.024);
-      float sharp=beam(N.x+.313,.108)*beam(N.y+.124-N.x*.16,.012);
-      float pin=beam(length(N.xy-vec2(.42,.365)),.023);
-      col+=vec3(.89,.97,1.)*(1.15*gleam+.72*sharp+.75*pin);
-      float ridge=beam(facing-.175,.039)*beam(N.x+.43,.24);
-      col+=vec3(.91,1.,1.)*.78*ridge;
-      col+=vec3(.93,1.,1.)*.57*beam(N.z-.62,.025)*smoothstep(-.16,.52,N.x)*veil;
-      // Contact light travels through the body and into the caustic.
-      vec3 light=mix(vec3(.26,1.,.94),vec3(1.,.71,.22),hit.w);
-      col+=light*hit.z*(.14+.42*rim+.25*beam(length(local.xy-hit.xy),.49));
+      vec3 start=(local-vec3(0.,0.,.128))*vec3(.935,.935,2.28);
+      vec3 dir=ray*vec3(.935,.935,2.28);
+      float b=dot(start,dir),a=dot(dir,dir);
+      float chord=clamp((sqrt(max(0.,b*b-a*(dot(start,start)-1.)))-b)/a,0.,1.68);
+      vec3 exitP=local+chord*ray;
+      vec3 exitN=normalize(exitP*vec3(1.,1.,5.8)-vec3(0.,0.,.742));
+      vec2 foot=exitP.xy+.178*exitN.xy;
+      vec2 offset=vec2(index*.376,index*.619);
+      // Refract through the moving water below the exit face. The
+      // meridian height is the same pressure sample that drives the rim.
+      vec2 warp=wetEdge.y*(vec2(.7,1.41)+exitN.xy*.42);
+      vec2 bed=foot*.54+vec2(.19*R.x,.27*ray.z)+offset+warp;
+      vec3 floorLight=texture2D(lakebed,bed).rgb;
+      vec3 grain=texture2D(lakebed,.61*local.xy+offset.yx).rgb;
+      float shoulder=smoothstep(.48,1.01,radius);
+      float top=smoothstep(.22,.475,local.z);
+      float veil=1.-.66*top;
+      vec3 absorption=exp(-chord*2.8*(vec3(1.06)-tint));
+      vec3 transmitted=absorption*(.44+floorLight.r*.31+.42*top);
+      vec3 col=transmitted+(.08+.26*top)*tint*tint;
+      col+=vec3(.083,.099,.105)*top;
+      // Total internal reflection in the rounded edge. Caustic light is
+      // focused along the turning rays and broken up by tiny inclusions.
+      float rim=smoothstep(.77,1.,radius);
+      float tir=abs(dot(ray,exitN));
+      float arc=local.z-.174-.83*wetEdge.y+.069*R.x-.025*sin(7.5*local.x+index);
+      float caustic=floorLight.g*floorLight.g;
+      caustic*=smoothstep(.25,.63,grain.r)*(.41+.74*beam(arc-.124,.118));
+      float f=beam(tir-.574,.054)+.54*beam(tir-.717,.023);
+      col*=1.-.53*rim*(1.-top)-.22*beam(tir-.35,.19);
+      col+=mix(tint,vec3(1.,.96,.89),.39)*((.14+.45*shoulder)*caustic+f*(.077+.28*caustic));
+      col+=vec3(1.,.89,.71)*(.47*grain.b+.43*floorLight.b);
+      col+=rim*(tint*(.28+caustic)*beam(arc,.056)+vec3(.81,.96,1.)*.36*beam(arc,.008));
+      col+=tint*veil*grain.g*.091;
+      col*=1.-.54*beam(local.z-.072,.064);
+      // Two focal depths: a real view of the distant shore reflected in
+      // the top, then a refracted, inverted image returned from underneath.
+      vec2 env=vec2(.53+.95*N.x+.27*R.x+(index-3.5)*.036,.89+1.74*N.y+.009*(index-3.5));
+      vec3 skyLight=texture2D(sky,clamp(env,.002,.998)).rgb;
+      vec3 farSide=texture2D(sky,clamp(vec2(.57+.62*foot.x,.19-.87*foot.y),.001,.999)).rgb;
+      float reflectance=.044+.956*pow(1.-facing,4.);
+      float visible=(1.-smoothstep(.0,.36,N.y))*smoothstep(.2,.43,local.z);
+      float horizon=(1.-smoothstep(.85,1.14,env.y))*smoothstep(-.23,.15,env.y);
+      float lunar=beam(length((env-vec2(.61,.60))*vec2(1.,.62)),.078);
+      col*=1.-.19*visible;
+      col=mix(col,col*.31+farSide*absorption*1.12,.24*top);
+      col=mix(col,skyLight*(1.06+.25*reflectance)+.048*col,visible*horizon*.80);
+      col+=vec3(1.,.83,.56)*visible*lunar*.39;
+      col+=vec3(.71,.91,1.)*reflectance*(.28+shoulder*.09);
+      // Grazing specular ribbons are interrupted by reflected trees.
+      float slit=beam(R.z-.716,.031)*beam(R.x+.48,.162);
+      float strip=beam(R.x-.64,.029)*beam(R.z-.59,.18);
+      float broad=beam(facing-.15,.064)*(.44+.56*max(0.,R.x));
+      float back=beam(N.x+.33,.12)*beam(N.y+.123-N.x*.18,.014);
+      float spec=1.14*slit+.87*strip+.65*broad+.81*back;
+      spec+=beam(N.z-.647,.014)*(.37+.26*R.x)*veil;
+      spec+=beam(facing-.086,.02)*(.22+.49*skyLight.b);
+      col+=vec3(.85,.97,1.)*spec;
+      // An impact lights the bent shoulder without bleaching the whole dome.
+      vec3 light=mix(vec3(.36,.99,.91),vec3(1.,.73,.27),hit.w);
+      col+=light*hit.z*(.052+.26*rim+.36*beam(length(local.xy-hit.xy)-.27,.076));
       // Intersect the tilted body with a water surface independent of its angle.
       float water=world.z-wetEdge.x;
       float bend=beam(water-.034,.045);
       col*=1.-.42*bend;
-      col+=vec3(.75,.91,.98)*beam(water-.059-.22*wetEdge.y,.014)*(.36+.24*R.x);
+      col+=vec3(.75,.91,.98)*beam(water-.059-.22*wetEdge.y,.014)*(.32+.26*R.x);
       float wet=1.-smoothstep(-.032,.012,water);
       col=mix(col,col*vec3(.37,.67,.78)+vec3(.03,.08,.14),wet);
       col+=vec3(.75,.98,1.)*(beam(water-.006,.012)*(.52+.31*R.x)+.22*beam(water+.047,.009));
-      float alpha=.42+.58*smoothstep(-.16,-.034,water);
+      float alpha=.37+.63*smoothstep(-.16,-.034,water);
       vec3 hot=max(vec3(0.),col-.834);
       col=min(col,vec3(.834))+hot/(1.+hot*3.62);
       for(int j=0;j<3;j++) {
@@ -266,36 +309,53 @@
       gl_FragColor=vec4(col,alpha);
     }`;
 
-  // Red is layered mineral grain, green is a fine chalk vein, blue is mica.
+  // Cache a radiance map on the submerged floor. Project a regular sheet
+  // of rays through several crossing wave trains and accumulate the energy
+  // of each ray into its four nearest texels. Dense folds form bright cusps.
   function mineral() {
     const canvas=document.createElement('canvas');
     const size=canvas.width=canvas.height=256;
     const c=canvas.getContext('2d');
+    const density=new Float32Array(65536), wave=new Float32Array(512);
+    const image=c.createImageData(size,size), ink=image.data;
     let seed=731;
     function random() {
       seed=(Math.imul(seed,1664525)+1013904223)>>>0;
       return seed/4294967296;
     }
-    c.fillStyle='#600000'; c.fillRect(0,0,size,size);
-    for(let i=0;i<270;i++){
-      const r=random()*30+1;
-      c.fillStyle=i%2?'#ff000023':'#09000030';
-      c.beginPath();c.ellipse(random()*size,random()*size,r*1.64,r*.56,-.45,0,tau);c.fill();
-    }
-    c.globalCompositeOperation='lighter';
-    for(let i=0;i<26;i++) {
-      const start=random()*343, phase=random()*tau;
-      c.beginPath();
-      for(let x=-4;x<=260;x+=2) {
-        const y=start-x*.36+13*Math.cos(x*.042+phase)+4*Math.sin(x*.106+phase)+random()*1.35;
-        c.lineTo(x,y);
+    for(let i=0;i<512;i++) wave[i]=Math.sin(tau*i/512);
+    for(let j=0;j<512;j++) {
+      for(let i=0;i<512;i++) {
+        const u=wave[(3*i+2*j)&511],v=wave[(4*j-i)&511];
+        const p=wave[(7*i-5*j)&511],q=wave[(2*i+8*j)&511];
+        const x=i*.5+7.1*u-2.6*v+2.88*p+.89*q;
+        const y=j*.5+5.2*u+6.6*v-1.92*p+2.78*q;
+        const ix=Math.floor(x),iy=Math.floor(y),dx=x-ix,dy=y-iy;
+        const a=(iy&255)<<8,b=((iy+1)&255)<<8,l=ix&255,r=(ix+1)&255;
+        density[a+l]+=(1-dx)*(1-dy); density[a+r]+=dx*(1-dy);
+        density[b+l]+=(1-dx)*dy; density[b+r]+=dx*dy;
       }
-      c.lineWidth=4+random()*6; c.strokeStyle='#15190055'; c.stroke();
-      c.lineWidth=1+random(); c.strokeStyle='#11760075'; c.stroke();
     }
-    for(let i=0;i<315;i++){
-      c.beginPath(); c.arc(random()*size,random()*size,.34+random()**4*1.6,0,tau);
-      c.fillStyle=i%4 ? '#00560892' : '#158cf5dc'; c.fill();
+    for(let k=0;k<density.length;k++) {
+      const x=k&255,y=k>>8,i=k*4;
+      ink[i]=112+28*wave[(3*x+6*y)&511]+15*wave[(13*y-7*x)&511]+random()*25;
+      const a=(k+256)&65535,b=(k-256)&65535;
+      const l=(k-1)&65535,r=(k+1)&65535;
+      const near=density[l]+density[r]+density[a]+density[b];
+      const spread=density[(a+1)&65535]+density[(a-1)&65535]+density[(b+1)&65535]+density[(b-1)&65535];
+      const soft=density[(k+512)&65535]+density[(k-512)&65535]+density[(k+2)&65535]+density[(k-2)&65535];
+      const energy=.25*density[k]+.1*near+.05*spread+.0375*soft;
+      ink[i+1]=238*energy/(energy+9.7);
+      ink[i+2]=random()<.008?random()*145:0;
+      ink[i+3]=255;
+    }
+    c.putImageData(image,0,0);
+    for(let i=0;i<63;i++) {
+      const r=.52+random()**3*2,x=random()*256,y=random()*256;
+      c.beginPath(); c.arc(x,y,r,0,tau);
+      c.fillStyle='#050600ac'; c.fill();
+      c.beginPath();c.arc(x,y,r,-.48,1.75);c.lineWidth=.82;
+      c.strokeStyle='#9484ffeb';c.stroke();
     }
     return canvas;
   }
@@ -342,7 +402,7 @@
       gl.enableVertexAttribArray(a);
       gl.vertexAttribPointer(a,4,gl.FLOAT,false,0,0);
       this.u={};
-      for(const name of ['rect','spin','sink','tint','hit','index','sky','lakebed','drops[0]','flow[0]']) {
+      for(const name of ['rect','spin','sink','contact','tint','hit','index','sky','lakebed','drops[0]','flow[0]']) {
         this.u[name]=gl.getUniformLocation(program,name);
       }
       gl.uniform1i(this.u.sky,0);gl.uniform1i(this.u.lakebed,1);
@@ -358,12 +418,26 @@
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
     }
+    resolution(dpr) {
+      const {canvas,gl,bounds}=this;
+      this.ratio=dpr;
+      canvas.width=Math.max(1,Math.ceil(bounds.width*dpr));
+      canvas.height=Math.max(1,Math.ceil(bounds.height*dpr));
+      gl.viewport(0,0,canvas.width,canvas.height);
+    }
+    // Only count busy frames. A quiet pond deliberately renders at 30 Hz.
+    // Reduce fill rate once for this layout, leaving hit tests, sound,
+    // simulation and text at the original precision.
+    budget(dt) {
+      if(this.ratio<=1.48) return;
+      this.slow=dt>.026 ? this.slow+1 : Math.max(0,this.slow-1);
+      if(this.slow>=10) this.resolution(1.44);
+    }
     resize(lake,waterline,shapes) {
       const {canvas,gl}=this;
-      const r=canvas.getBoundingClientRect(), dpr=Math.min(2,devicePixelRatio||1);
-      canvas.width=Math.max(1,Math.ceil(r.width*dpr));
-      canvas.height=Math.max(1,Math.ceil(r.height*dpr));
-      gl.viewport(0,0,canvas.width,canvas.height);
+      const r=this.bounds=canvas.getBoundingClientRect();
+      this.slow=0;
+      this.resolution(Math.min(2,devicePixelRatio||1));
       const sky=document.createElement('canvas');
       sky.width=512; sky.height=256;
       sky.getContext('2d').drawImage(lake,0,0,lake.width,lake.height*waterline,0,0,512,256);
@@ -382,11 +456,12 @@
         gl.uniform4fv(u.rect,rect);
         gl.uniform4f(u.spin,Math.cos(b.roll),Math.sin(b.roll),Math.cos(b.pitch),Math.sin(b.pitch));
         gl.uniform1f(u.sink,b.sink);
+        gl.uniform3f(u.contact,b.padX,b.padY,b.dent);
         gl.uniform1f(u.index,i);
         gl.uniform4fv(u['drops[0]'],b.optics);
         gl.uniform2fv(u['flow[0]'],b.flow);
         gl.uniform3fv(u.tint,tint);
-        gl.uniform4f(u.hit,b.x,b.y,b.flash,b.gold);
+        gl.uniform4f(u.hit,b.padX,b.padY,b.flash,b.gold);
         gl.drawElements(gl.TRIANGLES,count,gl.UNSIGNED_SHORT,at);
       });
     }
@@ -405,7 +480,16 @@
     const k=r>0 ? d/r : 1;
     return [u*k,v*k,top+(bottom-top)*(d-a)/(b-a)+d*ridgeAt(id,angle)];
   }
+  // The note, falling rain and rolling drops use the same deformed surface
+  // as the vertex shader, so their contact point stays on the glass.
+  function flex(b,x,y,z) {
+    const q=((x-b.padX)**2+(y-b.padY)**2)*4.2;
+    if(q>=1 || !b.dent) return z;
+    const t=clamp((z-.29)/.17,0,1);
+    return z-b.dent*t*t*(3-2*t)*(1-q)**3*(1-3*q);
+  }
   function project(b,[x,y,z]) {
+    z=flex(b,x,y,z);
     const right=x*Math.cos(b.roll)+z*Math.sin(b.roll);
     const h=z*Math.cos(b.roll)-x*Math.sin(b.roll);
     const front=y*Math.cos(b.pitch)+h*Math.sin(b.pitch);
@@ -419,8 +503,15 @@
     return {x,y,r,pinned,moving:false,vx:0,vy:0,stretch:0,point:[0,0,0]};
   }
   function seeds(id) {
-    const sign=id%3===1?-1:1, row=.105+.045*Math.cos(id*5);
-    return [bead(.415*sign,row,.113),bead(.627*sign,row+.153,.064,true)];
+    // Each shoulder collects a slightly different pair of droplets.
+    const sites=[
+      [.415,.15,.127,.627,.303,.069],[-.524,.225,.113,-.723,.252,.06],
+      [.516,.077,.102,.642,.266,.078],[-.332,.018,.125,-.566,.159,.064],
+      [-.456,.19,.134,-.707,.226,.052],[.475,.129,.113,.65,.35,.065],
+      [.314,.029,.103,.512,.123,.063],[-.477,.139,.124,-.589,.339,.077]
+    ];
+    const [x,y,r,u,v,s]=sites[id];
+    return [bead(x,y,r),bead(u,v,s,true)];
   }
   const meridian=[0];
   for(let i=1;i<profile.length;i++){
@@ -481,7 +572,10 @@
       if(!d.moving) { d.vx=0; d.vy=0; continue; }
       const r=Math.max(.012,Math.hypot(d.x,d.y));
       const grade=Math.min(1,r*.38+Math.max(0,r-.57)*1.28);
-      const x=grade*d.x/r+b.roll, y=grade*d.y/r+b.pitch+.045;
+      // The rim of the moving depression diverts nearby rolling beads.
+      const dx=d.x-b.padX,dy=d.y-b.padY,q=Math.min(1,4.2*(dx*dx+dy*dy));
+      const bend=1.65*b.dent*(6-12*q)*(1-q)**2;
+      const x=grade*d.x/r+b.roll-dx*bend, y=grade*d.y/r+b.pitch+.045-dy*bend;
       const slope=Math.max(.001,Math.hypot(x,y));
       const hold=.013/d.r;
       // Large merged beads lose their pinned contact line.
@@ -512,6 +606,7 @@
     return {
       pins:new Map(),button,label:button.querySelector('.stone-number'),
       sink:0,roll:0,pitch:0,stroke:0,spin:0,nod:0,
+      padX:0,padY:0,dent:0,indentSpeed:0,
       beads:seeds(id),optics:new Float32Array(12),flow:new Float32Array(6),
       x:0,y:0,swell:0,flash:0,gold:0,held:false,lastX:0,lastY:0,driven:0
     };
@@ -581,6 +676,8 @@
     contact(id,{x=0,y=0}) {
       const b=this.bodies[id];
       b.x=x; b.y=y;
+      const point=crown(id,x,y);
+      b.padX=.87*point[0]; b.padY=.87*point[1];
       if(b.held) this.active=true;
     }
     hit(id,g) {
@@ -592,6 +689,7 @@
       b.nod=clamp(b.nod+strength*(g.y||0)*3,-3,3);
       b.flash=strength; b.gold=g.echo?1:0;
       if(this.renderer) {
+        b.indentSpeed=Math.min(5,b.indentSpeed+strength*4.9);
         b.driven=performance.now();
         b.lastX=b.x; b.lastY=b.y;
         disturb(b,id,g,strength);
@@ -647,7 +745,8 @@
       for(let j=b.beads.length-1;j>=0;j--) {
         const d=b.beads[j];
         locate(id,d);
-        const [u,v,h]=d.point;
+        const [u,v,top]=d.point;
+        const h=flex(b,u,v,top);
         const x=u*cr+h*sr, up=h*cr-u*sr, y=v*cp+up*sp;
         const z=up*cp-v*sp-b.sink;
         if(d.moving && (z<.087+d.r*.64 || Math.hypot(d.x,d.y)>1.038)) {
@@ -668,6 +767,7 @@
       const dt=clamp((now-(this.prev||now-16))*.001,0,.04);
       this.prev=now;
       if((!this.active && !this.water.until && !this.water.spray.length) || this.motion.matches) return;
+      if(this.active) this.renderer?.budget(dt);
       this.water.advance(dt,now);
       // Substeps keep the same buoyant return on both 30 and 120 Hz devices.
       const steps=Math.max(1,Math.ceil(dt*150)),h=dt/steps;
@@ -678,7 +778,8 @@
         }
         const load=b.held ? 1 : 0;
         const z=.087*load,rx=b.x*.174*load,ry=b.y*.115*load;
-        if(!b.flash && b.sink===z && b.roll===rx && b.pitch===ry && !b.spin && !b.nod && !b.stroke &&
+        const indent=load && this.renderer ? .118 : 0;
+        if(!b.flash && b.dent===indent && b.sink===z && b.roll===rx && b.pitch===ry && !b.spin && !b.nod && !b.stroke &&
            !b.beads.some(d=>d.moving || d.stretch>0)) return;
         for(let k=0;k<steps;k++) {
           b.stroke+=h*(460*(z-b.sink)-19*b.stroke);
@@ -687,7 +788,11 @@
           b.sink=clamp(b.sink+h*b.stroke,-.048,.156);
           b.roll=clamp(b.roll+h*b.spin,-.225,.225);
           b.pitch=clamp(b.pitch+h*b.nod,-.14,.14);
-          if(this.renderer) runOff(b,h);
+          if(this.renderer) {
+            b.indentSpeed+=h*(1090*(indent-b.dent)-25*b.indentSpeed);
+            b.dent=clamp(b.dent+h*b.indentSpeed,-.043,.16);
+            runOff(b,h);
+          }
         }
         if(this.renderer && b.held) {
           const dx=(b.x-b.lastX)*.174,dy=(b.y-b.lastY)*.115;
@@ -699,8 +804,9 @@
         }
         b.swell=clamp(b.stroke*.029,-.028,.048);
         b.flash=Math.max(0,b.flash*(1-dt*5.8)-dt*.08);
-        if(Math.abs(b.sink-z)+Math.abs(b.roll-rx)+Math.abs(b.pitch-ry)<.0016 &&
+        if(Math.abs(b.dent-indent)+Math.abs(b.sink-z)+Math.abs(b.roll-rx)+Math.abs(b.pitch-ry)<.0016 &&
            Math.abs(b.spin)+Math.abs(b.nod)+Math.abs(b.stroke)<.035 && b.flash===0) {
+          b.dent=indent; b.indentSpeed=0;
           b.sink=z; b.roll=rx; b.pitch=ry; b.swell=b.stroke=b.spin=b.nod=0;
         } else this.active=true;
         if(this.renderer && this.updateDrops(b,i,now)) this.active=true;

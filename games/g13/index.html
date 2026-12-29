@@ -1367,9 +1367,9 @@ window.makeShiba = function({ sprite, drawSprite, ellipse, path, fillPath, strok
       const nz=1/Math.sqrt(1+dx*dx+dy*dy);
       const nx=dx*nz,ny=dy*nz;
       const key=-.51*nx-.71*ny+.48*nz;
-      const light=.82+.218*key+.126*nz;
+      const light=.744+.253*key+.171*nz;
       const edge=(1-nz)**2;
-      const sun=edge*(67-58*nx-36*ny);
+      const sun=edge*(51-42*nx-29*ny);
       const pool=clamp(ny)*clamp(ny)*24;
       rgba[k]=rgba[k]*light+sun+pool*.22;
       rgba[k+1]=rgba[k+1]*light+sun*.88+pool*.82;
@@ -1408,18 +1408,102 @@ window.makeShiba = function({ sprite, drawSprite, ellipse, path, fillPath, strok
       }
     }
   }
+  // Follicles share a downy base, then separate into guards of different
+  // lengths. These short bundles are baked into the underlying relief.
+  function coatFibre(c,count,flow,coat,seed=c.canvas.width+13*c.canvas.height) {
+    const w=c.canvas.width,h=c.canvas.height;
+    const sample=()=>((seed=Math.imul(seed,1664525)+1013904223)>>>0)/4294967296;
+    c.lineCap="round";
+    for(let i=0;i<count;i++){
+      const u=sample()*w|0,v=sample()*h|0,k=4*(v*w+u);
+      if(coat[k+3]<198)continue;
+      const x=u/2-w/4,y=v/2-h/4;
+      const [tx,ty,l]=flow(x,y);
+      const angle=Math.atan2(ty,tx)+.17*Math.sin(x*.096+y*.24)+.11*Math.sin(y*.28)-.26+sample()*.52;
+      const dx=Math.cos(angle),dy=Math.sin(angle);
+      const r=coat[k],g=coat[k+1],b=coat[k+2];
+      const light=.73-.18*dx-.25*dy;
+      const length=l*(.43+sample()*.77);
+      const arc=(sample()-.48)*length*.34;
+      const root=(sample()-.58)*(b>146?27:48);
+      const span=.55+sample()*length*.3;
+      for(let j=0;j<5;j++){
+        const d=span*(j*.25-.5);
+        const L=length*(j===4?1.18:.59+sample()*.48);
+        const bend=arc+d*1.4;
+        const color=root+(j===0?-38:j===1?-25:j===2?29*light:j===3?49*light:-7);
+        c.beginPath(); c.moveTo(x-d*dy,y+d*dx);
+        c.quadraticCurveTo(x+.47*L*dx-bend*dy,y+.47*L*dy+bend*dx,
+          x+L*dx-(d*.47+arc)*dy,y+L*dy+(d*.47+arc)*dx);
+        c.lineWidth=j===0?1.19:j===1?.77:.29+sample()*.36;
+        c.strokeStyle='rgba('+(r+color|0)+','+(g+.86*color|0)+','+(b+.69*color|0)+','+(j<2?.32:.67)+')';
+        c.stroke();
+      }
+    }
+    return seed;
+  }
+  // Small tapered fur fans. Each has a convex back, a softer root and
+  // separate guard hairs. Wet fans converge on a shared low point.
+  const tufts=Array.from({length:32},(_,i)=>sprite(38,48,c=>{
+    const amber=i>=16, soaked=!!(i&8), v=i%8;
+    let seed=17+v*823;
+    const sample=()=>((seed=Math.imul(seed,1664525)+1013904223)>>>0)/4294967296;
+    const bend=Math.sin(v*1.8)*3.4;
+    const hue=amber?(soaked?[190,106,48]:[227,133,57]):(soaked?[220,193,159]:[244,223,192]);
+    const tint=(d,a)=>'rgba('+(hue[0]+d|0)+','+(hue[1]+d*.91|0)+','+(hue[2]+d*.78|0)+','+a+')';
+    const shadow=linear(c,0,-17,0,18,[[0,tint(-55,0)],[.43,tint(-43,.38)],[.8,tint(-35,.48)],[1,tint(-81,0)]]);
+    const sh=path('M-10 -16Q-7 6 '+(bend+1)+' 19Q9 9 11 -17Z');
+    fillPath(c,sh,shadow);
+    c.lineCap='round';
+    const part=(v-3.5)*2;
+    for(let j=0;j<44;j++){
+      const x=sample()*16-8,y=-12-sample()*7;
+      const tip=soaked?bend+x*.34+(sample()-.5)*2.7:x*.84+bend+(sample()-.5)*5;
+      const h=18+sample()*5-Math.abs(x)*.91-(soaked?1:sample()*8.5);
+      const arc=bend*(sample()*.27+.46)+(sample()-.5)*(soaked?1.3:4);
+      const light=part+(sample()-.45)*47+27*Math.cos(.39*(x+2.1+bend))-14*Math.abs(x)*.14;
+      const tone=linear(c,x,y,tip,h,[[0,tint(light,0)],[.29,tint(light-5,.26)],[.72,tint(light+5,.88)],[1,tint(light-7,.23)]]);
+      c.beginPath();c.moveTo(x,y);
+      c.quadraticCurveTo(x+arc,3,tip,h);
+      c.lineWidth=j<11?1.16:.41+sample()*.25;c.strokeStyle=tone;c.stroke();
+    }
+    if(soaked) {
+      const shine=linear(c,0,-8,0,13,[[0,"#ffecdc00"],[.36,"#fff9f6ad"],[.67,"#e9f9ff49"],[1,"#edfbff00"]]);
+      c.beginPath();c.moveTo(-3,-7);c.quadraticCurveTo(bend*.5-2,5,bend-1.6,13);
+      c.lineWidth=1.22;c.strokeStyle=shine;c.stroke();
+    }
+  }));
+  // Project a lock from a root to a movable tip. Width follows the
+  // projected cross-section, independent of the foreshortened length.
+  function tuft(c,id,x,y,dx,dy,width,alpha){
+    if(alpha<.018)return;
+    const length=Math.sqrt(dx*dx+dy*dy);
+    if(length<1)return;
+    const span=width/(16*length);
+    c.save();c.globalAlpha*=alpha;
+    c.transform(dy*span,-dx*span,dx/34,dy/34,x,y);
+    c.drawImage(tufts[id].el,-19,-8,38,48);
+    c.restore();
+  }
   const head = sprite(320, 272, c => {
     fillPath(c, headPath, gradient(c, 2, -17, 149, [
-      [0, "#f4a140"], [.47, "#f49230"], [.76, "#d26722"], [1, "#9c401b"]]));
+      [0, "#e8a563"], [.47, "#df873b"], [.76, "#b75826"], [1, "#77391f"]]));
     c.save(); c.clip(headPath);
-    glow(c, -58, -83, 100, 98, "#ffce6fa3");
+    glow(c, -58, -83, 100, 98, "#ffce6f77");
     glow(c, 104, 5, 87, 102, "#93363280");
-    glow(c, 0, 19, 52, 82, "#faaf56d0");
+    glow(c, 0, 19, 52, 82, "#ffcc81ca");
+    glow(c,-35,-67,44,45,"#ffe5a565");
+    glow(c,44,-89,33,83,"#913b204b",-.51);
+    glow(c,0,-2,16,49,"#ffdc966d");
+    glow(c,0,-87,11,47,"#8b321c48");
     glow(c, 0, -41, 23, 55, "#b6501d42");
     for (const s of sides) {
       c.save(); c.scale(s, 1);
       glow(c, 62, -11, 66, 40, "#a44216a3", -.3);
-      glow(c, 53, 2, 38, 25, "#722c179c", -.12);
+      glow(c, 53, 2, 42, 31, "#60261a88", -.12);
+      glow(c, 69, -16, 51, 17, "#6726136b", -.27);
+      glow(c, 29, 2, 17, 35, "#79381965", .41);
+      glow(c, 91, -35, 29, 61, "#f3b77265", -.51);
       glow(c, 50, 13, 45, 15, "#ffb7548a", -.14);
       glow(c, 110, -50, 32, 51, "#80321e70", .2);
       glow(c, 111, 0, 25, 57, "#ffb45e85", -.09);
@@ -1428,7 +1512,9 @@ window.makeShiba = function({ sprite, drawSprite, ellipse, path, fillPath, strok
     fillPath(c, "M-149-10Q-128-5-111 5L-116-2C-76 21-61 32-34 17Q0-2 34 17C64 33 91 14 116-2L112 6Q130-5 149-10V126H-150Z",
       linear(c, -8, 16, 7, 112, [[0, "#ffe0a9"], [.26, "#fff1ce"], [.62, "#ffedce"], [1, "#cf9969"]]));
     for (const s of sides) {
-      glow(c, s * 94, 39, 42, 33, "#fffbe3ec", s * -.4);
+      glow(c,s*86,38,52,42,"#fff8dcc2",s*-.4);
+      glow(c,s*72,63,27,35,"#9d623968",s*.35);
+      glow(c,s*68,18,39,10,"#f9b964a3",s*-.32);
       glow(c, s * 111, 18, 19, 57, "#c9895660", s * -.5);
       glow(c, s * 58, 55, 25, 28, "#c47a4a45", s * -.5);
     }
@@ -1437,13 +1523,14 @@ window.makeShiba = function({ sprite, drawSprite, ellipse, path, fillPath, strok
     c.restore();
     const coat=coatVolume(c,skullDepth);
     const direction=(x,y)=>{
-      const cheek=smooth((y-1)/29), side=Math.sign(x);
-      const dx=side*(.52+Math.abs(x)/88);
-      return [dx,(y+12)/66+.19*Math.cos(x*.089)-cheek*.56,
-        6.1+cheek*4.1+smooth((Math.abs(x)-76)/46)*3.6];
+      const side=Math.sign(x),u=Math.abs(x),cheek=smooth((y-1)/21);
+      const orbit=mound(u-43,y+9,27,22);
+      const dx=side*(.12+u/68+orbit*.85+cheek*.98)+.23*Math.sin(x*.09+.033*y)+.19*Math.cos(y*.09);
+      const dy=(y-19)/59+cheek*.32-.19*Math.cos(x*.058+y*.105)+orbit*(y+7)*.056;
+      return [dx,dy,5.6+cheek*6.6+smooth((u-69)/54)*2.8-orbit*1.85];
     };
-    comb(c,18700,direction,coat);
-    locks(c,7900,direction,coat);
+    comb(c,13500,direction,coat);
+    coatFibre(c,8950,direction,coat);
   });
   // The ear is a cupped pinna behind a separate roll of fur. Its dark
   // hollow narrows and the cartilage rolls forward as the ear folds.
@@ -1460,8 +1547,13 @@ window.makeShiba = function({ sprite, drawSprite, ellipse, path, fillPath, strok
     fillPath(c,"M-24 16Q-14-26 13-42Q-8-13-2 0L9-10L2 16Z","#8a3729ac");
     strokePath(c,"M-14 10Q-11-19 8-32","#fdad90be",3.4);
     strokePath(c,"M13-31Q29-16 16 1","#ec8b75",4);
+    glow(c,8,4,22,48,"#42221ad9",.2);
+    glow(c,15,-44,15,26,"#ffaf8dba");
+    strokePath(c,"M11-15Q10-22 19-37M14-26L10-34M15-28L20-31","#a3453b85",.72);
     c.restore();
     comb(c,3850,(x,y)=>[x>9?-.48:.61,-1,y>0?12:5]);
+    const lining=c.getImageData(0,0,c.canvas.width,c.canvas.height).data;
+    coatFibre(c,2100,(x,y)=>[x>12?-1:.96,-1.27,y>0?11:6.8],lining);
     locks(c,1150,(x,y)=>[x>9?-.5:.44,-1,4.2]);
   });
   const earFringe=sprite(104,108,c=>{
@@ -1505,7 +1597,7 @@ window.makeShiba = function({ sprite, drawSprite, ellipse, path, fillPath, strok
       +16*mound(Math.abs(x)-88,y+8,29,44));
     const flow=(x,y)=>[x*.004-Math.sign(x)*(.48+.31*Math.sin(y*.11)),1,14];
     comb(c,13800,flow,coat);
-    locks(c,4800,flow,coat);
+    coatFibre(c,4350,flow,coat);
   });
   const ruff = sprite(222, 182, c => {
     const outline = path("M-88 12C-90-36-59-72-4-74C52-75 91-39 88 10Q81 64 5 73Q-79 65-88 12Z");
@@ -1543,7 +1635,7 @@ window.makeShiba = function({ sprite, drawSprite, ellipse, path, fillPath, strok
       linear(c,-29,8,34,26,[[0,"#cc915e"],[.57,"#fff0c7"],[1,"#e7af6d"]]));
     const coat=coatVolume(c,(x,y)=>dome(x,y,43,64,38));
     comb(c,3200,(x,y)=>[x*.008-.12,1,11],coat);
-    locks(c,1320,(x,y)=>[x*.012,1,11],coat);
+    coatFibre(c,1400,(x,y)=>[x*.012,1,12],coat);
     softenJoin(c,-61,-26);
   });
   const wrist = sprite(86,126,c=>{
@@ -1552,7 +1644,7 @@ window.makeShiba = function({ sprite, drawSprite, ellipse, path, fillPath, strok
     glow(c,1,31,32,15,"#d3945c68");
     const coat=coatVolume(c,(x,y)=>dome(x,y*.36,34,63,28));
     comb(c,2600,(x,y)=>[-.12+x*.011,1,8],coat);
-    locks(c,960,(x,y)=>[x*.01,1,8.5],coat);
+    coatFibre(c,1000,(x,y)=>[x*.01,1,8.5],coat);
     softenJoin(c,-58,-14);
   });
   const paw = sprite(112,102,c=>{
@@ -1563,7 +1655,7 @@ window.makeShiba = function({ sprite, drawSprite, ellipse, path, fillPath, strok
     c.restore();
     const coat=coatVolume(c,(x,y)=>dome(x,y,44,37,27));
     comb(c,1900,(x,y)=>[x/75,1,6],coat);
-    locks(c,710,(x,y)=>[x/82,1,5],coat);
+    coatFibre(c,750,(x,y)=>[x/82,1,5],coat);
     softenJoin(c,-40,-18);
   });
   const toe=sprite(38,50,c=>{
@@ -1572,6 +1664,10 @@ window.makeShiba = function({ sprite, drawSprite, ellipse, path, fillPath, strok
     coatVolume(c,(x,y)=>dome(x,y+1,13.3,19,13));
     comb(c,520,(x,y)=>[x/21,1,4.8]);
     softenJoin(c,-21,-3);
+    glow(c,0,15,8,5,"#81391a99");
+    fillPath(c,"M-2.5 14Q-2 11 1.8 12Q4 14 .8 18.3Q-2.7 17-2.5 14",
+      linear(c,-3,13,4,18,[[0,"#cf986a"],[.52,"#825035"],[1,"#543328"]]));
+    strokePath(c,"M-1.6 14Q-.4 12.6 1.4 13.6","#ffe3b6c9",1);
   });
   const brow = sprite(52, 36, c => {
     glow(c, -1, 0, 24, 16, "#ffdda4df");
@@ -1628,32 +1724,52 @@ window.makeShiba = function({ sprite, drawSprite, ellipse, path, fillPath, strok
     glow(c, 0, 2, 32, 21, "#8e4f3ba1");
 
   });
-  const iris = sprite(38, 38, c => {
-    ellipse(c,0,0,15.6,15.6,gradient(c,0,9,20,[[0,"#eead65"],[.42,"#87431c"],[.68,"#47251a"],[.96,"#201319"]]));
-    for (let i=0;i<56;i++){
-      c.rotate(.1122);c.beginPath();c.moveTo(0,10);
-      c.lineTo(0,12.8+Math.sin(i*83)*1.8);
-      c.lineWidth=.68;c.strokeStyle=i%2?"#ffc66b34":"#3b101a61";c.stroke();
+  const iris=sprite(40,40,c=>{
+    ellipse(c,0,0,16,16,gradient(c,-1,7,19,[[0,"#eda751"],[.28,"#c77937"],[.47,"#753d21"],[.72,"#39221a"],[.95,"#190e14"]]));
+    c.save();
+    for(let i=0;i<112;i++){
+      c.rotate(.0561);
+      c.beginPath();c.moveTo(0,7.4+Math.sin(i*34)*.84);
+      c.quadraticCurveTo(Math.sin(i*13)*.8,11,0,13+Math.sin(i*83)*1.84);
+      c.lineWidth=i%4?.57:.98;c.strokeStyle=i%2?"#f1ac4d7f":"#3214207f";c.stroke();
     }
-    ellipse(c,0,-.7,10.9,10.95,"#140f15");
-    ellipse(c,0,-5.4,13.6,6.9,linear(c,0,-12,0,1,[[0,"#8193bc8b"],[.8,"#4e536c2b"],[1,"#423e3a07"]]));
-    strokePath(c,"M1 10.5Q7 10 10 6","#ffc87997",1.1);
+    c.restore();
+    strokePath(c,"M-12 6Q-2 20 10 9","#4f241e82",1.33);
+    glow(c,2,-8,18,15,"#2c0e17d9");
+    ellipse(c,0,0,15.6,15.6,gradient(c,0,0,16,[[0,"#421e1800"],[.81,"#3514150e"],[.96,"#1b111bdc"],[1,"#491f20a0"]]));
   });
-  function toes(c, load, bend) {
+  // The reflected window belongs to the cornea. This surface is in front
+  // of the iris and travels only a fraction of the pupil excursion.
+  const cornea=sprite(42,38,c=>{
+    glow(c,-4,-9,13,8,"#95c2f153");
+    fillPath(c,"M-11-5Q-9-10-5-10L-5-6L-10-3Z","#dde8ff91");
+    fillPath(c,"M-4-10Q-1-11 1-9L1-6L-4-6Z","#f7f0d94d");
+    ellipse(c,-5.4,-6.5,2.2,1.97,"#fffdf1");
+    ellipse(c,-1.55,-7.75,.89,.86,"#fffce3fd");
+    ellipse(c,9.5,4,1.1,.82,"#ffe19da4");
+    strokePath(c,"M7 9Q11 7 12 4","#ffe1b094",.97);
+  });
+  const socket=sprite(76,58,c=>{
+    glow(c,1,1,38,27,"#76351b55");
+    glow(c,0,-4,27,17,"#36141893");
+    glow(c,4,12,26,10,"#ffcb898e");
+    for(let i=0;i<124;i++){
+      const x=(i%24-11)*1.27,y=-13+(x/7)**2-((i*71)%17)*.34;
+      c.beginPath();c.moveTo(x,y);c.quadraticCurveTo(x+5,y-4,x+8+Math.sin(i*4)*3,y-4+Math.sin(i*13)*2);
+      c.strokeStyle=i%3?"#73331956":"#f2a85b6e";c.lineWidth=.68;c.stroke();
+    }
+  });
+  function toes(c, load, bend, curl) {
     // The inner toes carry most of the weight at rest. Open the pads
     // toward the player on a lift; hook them around the ceramic on landing.
     for (const x of [-28.5,28.5,-9.8,9.8]) {
       const outer=Math.abs(x)>19;
       const grip=(outer?.64:1)*load;
-      const y=(outer?10:15)+grip*2-8*bend;
-      c.save();c.translate(x*(1+grip*.056-bend*.12),y);
-      c.rotate(-x*.006 + .08*bend*Math.sign(x));
-      c.scale((outer?.94:1.01)+.11*grip,1.05-.14*grip-.23*bend);
+      const y=(outer?10:15)+grip*2-8*bend+(outer?3.6:5.2)*curl;
+      c.save();c.translate(x*(1+grip*.056-bend*.12-curl*.14),y);
+      c.rotate(-x*(.006+.003*curl) + .08*bend*Math.sign(x));
+      c.scale((outer?.94:1.01)+.11*grip,1.05-.14*grip-.23*bend-.11*curl);
       drawSprite(c,toe);
-      glow(c,0,15,8,5,"#81391a99");
-      fillPath(c,"M-2.5 14Q-2 11 1.8 12Q4 14 .8 18.3Q-2.7 17-2.5 14",
-        linear(c,-3,13,4,18,[[0,"#cf986a"],[.52,"#825035"],[1,"#543328"]]));
-      strokePath(c,"M-1.6 14Q-.4 12.6 1.4 13.6","#ffe3b6c9",1);
       if(bend>.1){
         c.globalAlpha=smooth((bend-.1)/.56);
         ellipse(c,0,20,7.7,bend*7.7,gradient(c,0,20,8,[[0,"#efaa8a"],[.54,"#bd7960"],[1,"#754637"]]));
@@ -1701,6 +1817,7 @@ window.makeShiba = function({ sprite, drawSprite, ellipse, path, fillPath, strok
       c.drawImage(head.el,s<0?0:head.el.width*.5,0,head.el.width*.5,head.el.height,
         x,-h*.5,Math.abs(edge-centre)+.32,h);
     }
+    if(Math.abs(f.cheekPressure)<=.01 && Math.abs(f.cupped)<=.01)return;
     c.save();c.clip(headPath);
     for(const s of sides){
       const near=Math.max(0,s*f.cheekPressure);
@@ -1743,33 +1860,40 @@ window.makeShiba = function({ sprite, drawSprite, ellipse, path, fillPath, strok
     c.translate(-1+f.gx*s*.26+protect*2.4, -24+lid*3-alert*3+protect*3.4-wary*3.9+f.gy*.34);
     c.rotate(.36+.09*lid-alert*.12-protect*.33+wary*.29);
     c.scale(1.15,1.14);drawSprite(c,brow);c.restore();
-    glow(c,-2,0,38,24,"#7b301891");
-    glow(c,1,10,24,8,"#ffd391ad");
+    drawSprite(c,socket);
     const edge=1.55-1.25*open+squeeze*1.4-2.3*protect;
     const center=(1-open)*(4.85-9.3*squeeze-2.4*protect);
-    const top=center-17.5*open,low=center+(14.5+alert*1.63)*open;
-    const upper='M-18 '+(edge+1.2*open)+'C-11 '+(top+.6*open)+' 7 '+(top-2.6*open)+' 18 '+(edge-2.45);
+    const top=center-18.2*open,low=center+(15+alert*1.63)*open;
+    const upper='M-19.5 '+(edge+1.95*open)+'C-11 '+(top+1.37*open)+' 5 '+(top-3.46*open)+' 19.8 '+(edge-3.31*open);
+    const lower='M19.8 '+(edge-3.31*open)+'C11 '+low+' -8 '+(low+1.1*open)+' -19.5 '+(edge+1.95*open);
     if(open>.034){
-      const shape=path(upper+'C10 '+low+' -8 '+(low+1.1*open)+' -18 '+(edge+1.2*open)+'Z');
+      const shape=path(upper+lower.substring(lower.indexOf("C"))+"Z");
       c.save();c.clip(shape);
-      fillPath(c,shape,linear(c,0,-10,0,11,[[0,"#1b0e17"],[.53,"#624034"],[1,"#bc8c62"]]));
-      const gaze=clamp(f.gx*s*1.02-far*.89,-4.65,4.65);
-      c.translate(gaze,f.gy-1.45);
+      fillPath(c,shape,linear(c,0,-10,0,11,[[0,"#160f1b"],[.46,"#613729"],[.73,"#9a6a51"],[1,"#dba880"]]));
+      const gaze=clamp(f.gx*s*1.12-far*1.37-(f.converge||0),-5.6,5.6);
+      const y=f.gy-.7;
+      c.save();c.translate(gaze,y);
       drawSprite(c,iris);
+      const pupil=9.4+(f.dilate||0)*1.56;
+      ellipse(c,0,-.36,pupil,pupil+.36,linear(c,0,-10,0,10,[[0,"#110e16"],[.68,"#090810"],[1,"#1a0f16"]]));
       c.restore();
-      c.save();c.clip(shape);
-      // A catchlight belongs to the window. It moves less than the pupil.
-      glow(c,0,-7,21,10,"#b5d8e92b");
-      const hx=-4.4*s+gaze*.54,hy=-4.1+.61*f.gy;
-      ellipse(c,hx,hy,2.94,2.74,"#fffef4f7");
-      ellipse(c,hx+4.6*s,hy-2.34,1.09,.99,"#fffce4e3");
-      ellipse(c,gaze+6.3*s,3.8,1.32,1.02,"#ffdb9da6");
-      strokePath(c,"M-7 8.1Q0 11 8 7.3","#ffd69080",.86);
+      c.save(); c.translate(gaze*.48,y*.43+1.6); c.scale(s,1);
+      drawSprite(c,cornea); c.restore();
+      fillPath(c,shape,linear(c,0,top*.7,0,center+.4,[[0,"#190e17c0"],[.5,"#180e1109"],[1,"#1c102000"]]));
       c.restore();
-      strokePath(c,shape,"#39231d",1.34*open);
-      strokePath(c,'M-17 '+edge+'l-1.8 1.8',"#49271fd2",1.8);
+      strokePath(c,lower,"#472621",1.68*open+.36);
+      strokePath(c,'M-17 '+(edge+2.8*open)+'Q-7 '+(low*1.16)+' 6 '+(low*.78),"#ffcc9788",.87);
+      fillPath(c,"M-19 1l2 3-4 1Z","#451f1bdf");
     }
-    strokePath(c,upper,"#311b14",2.25+.65*lid);
+    strokePath(c,upper,"#321d1b",2.42+.9*lid);
+    strokePath(c,upper,"#180e11cc",1.34);
+    if(open>.22){
+      for(let j=0;j<5;j++){
+        const x=12+j*1.34,y=top*.44+open*(j*.67-.9);
+        c.beginPath();c.moveTo(x,y);c.quadraticCurveTo(x+2.4,y-.42,x+3.9,y-2.3);
+        c.strokeStyle="#40201ba9";c.lineWidth=.76;c.stroke();
+      }
+    }
     // The lid is a thin furred edge, with a softly recessed socket above.
     if(open>.1){
       glow(c,-1,top+.1,17,4,"#73382260");
@@ -2022,13 +2146,13 @@ window.makeShiba = function({ sprite, drawSprite, ellipse, path, fillPath, strok
     }
     c.restore();
     c.save();c.translate(m.nx,m.ny);c.rotate(.048*u);
-    c.scale((1.11+f.sniff*.05+f.pressNose*.062)*(1-.083*Math.abs(u)),
+    c.scale((1.11+(f.nasal||0)*.016+f.sniff*.05+f.pressNose*.062)*(1-.083*Math.abs(u)),
       1.12+f.sniff*.055-f.pressNose*.112-.085*f.pitch);
     glow(c,0,6,28,17,"#54201da2");
     drawSprite(c,nose);
     for(const s of sides){
-      c.save();c.scale(s,1);c.translate(13+1.4*f.sniff,1.65);
-      c.rotate(-.46+s*u*.15);c.scale(1+.1*f.sniff-.22*clamp(s*u),1+f.sniff*.53);
+      c.save();c.scale(s,1);c.translate(13+1.4*f.sniff+(f.nasal||0)*.51,1.65+(f.nasal||0)*.31);
+      c.rotate(-.46+s*u*.15);c.scale(1+.1*f.sniff-.22*clamp(s*u),1+f.sniff*.53+(f.nasal||0)*.16);
       ellipse(c,0,0,5.72,2.48,"#120f11");
       strokePath(c,"M-4.6 2.2Q-.2 3.2 5.5 1.4","#ffc89332",.93);
       c.restore();
@@ -2043,7 +2167,26 @@ window.makeShiba = function({ sprite, drawSprite, ellipse, path, fillPath, strok
       drawTongue(c,lip,p,u,true);
     }
   }
-  return { head, skull, mouth, tonguePose, pinna, earPose, earHit, landmarks, tail, body, ruff, arm, wrist, paw, toes, face, glow, comb };
+  // Combed styles keep their silhouette but catch the same warm side light
+  // as the uncombed coat. The fibre direction follows the particular curl.
+  const pending=[];
+  function groomed(c,count,flow) {
+    const coat=c.getImageData(0,0,c.canvas.width,c.canvas.height).data;
+    comb(c,count,flow,coat);
+    pending.push({c,count,flow,coat,seed:undefined});
+  }
+  // The base curl is usable immediately. Smaller fibre batches retain
+  // the same random stream, even when a touch interrupts the warm-up.
+  function finishBatch(budget){
+    const job=pending[pending.length-1];
+    if(!job)return false;
+    const n=Math.min(job.count,budget);
+    job.seed=coatFibre(job.c,n,job.flow,job.coat,job.seed);
+    job.count-=n;
+    if(!job.count)pending.pop();
+    return true;
+  }
+  return { head, skull, tuft, mouth, tonguePose, pinna, earPose, earHit, landmarks, tail, body, ruff, arm, wrist, paw, toes, face, glow, groomed, finishBatch };
 };
 
 </script>
@@ -2815,8 +2958,8 @@ window.makeLather = function ({
   // tapered, darker lock. The bright filament sits on its curved ridge,
   // with almost no specular light down inside the two adjacent partings.
   const dampCoat=Array.from({length:60},(_,n)=>sprite(32,36,c=>{
-    const variant=n%6,cream=n>=30,bend=2.5*Math.sin(variant*5.8);
-    c.rotate((2-(Math.floor(n/6)%5))*.19+.22*Math.cos(variant*5.1));
+    const variant=n%6,cream=n>=30,bend=3.25*Math.sin(variant*4.1);
+    c.rotate((2-(Math.floor(n/6)%5))*.24+.26*Math.cos(variant*5.1));
     const tone=c.createLinearGradient(0,-14,0,14);
     tone.addColorStop(0,cream?"#fff2d600":"#cb691a00");
     tone.addColorStop(.27,cream?"#fde8c07f":"#d8792294");
@@ -2824,7 +2967,7 @@ window.makeLather = function ({
     tone.addColorStop(1,cream?"#9a573988":"#632b1f9c");
     for(const j of [-1,1,0]){
       c.save();
-      const tip=bend*.62;
+      const tip=bend*.62+j*.53;
       c.translate(j*5,-Math.abs(j)*3.6);
       c.rotate(j*.18);
       const strand=new Path2D();
@@ -2835,11 +2978,11 @@ window.makeLather = function ({
       for(let i=-4;i<5;i++){
         c.beginPath();c.moveTo(i,-11+Math.cos(variant+i)*2);
         c.quadraticCurveTo(i*.82+bend,1,tip+i*.15,13-Math.abs(i)*.68);
-        c.strokeStyle=i===-1?"#ffebb989":i===0?"#ffd58870":i===3?"#58221e68":i%2?"#913d1c54":"#fffedd3b";
-        c.lineWidth=i===-1?1:.56;c.stroke();
+        c.strokeStyle=i===-1?"#ffebb956":i===0?"#ffd58847":i===3?"#58221e54":i%2?"#913d1c45":"#fffedd30";
+        c.lineWidth=i===-1?.92:.51;c.stroke();
       }
       if(!j){
-        c.strokeStyle="#f6ffff93";c.lineWidth=.92;
+        c.strokeStyle="#f6ffff60";c.lineWidth=.81;
         c.beginPath();c.moveTo(bend*.5-1,-5);c.quadraticCurveTo(bend-1.2,-2,bend*.78-.6,1.2);c.stroke();
       }
       c.restore();
@@ -2974,7 +3117,8 @@ window.makeLather = function ({
       const r=(lo+hi)/2;
       if(maskContext.isPointInPath(headPath,r*dx,r*dy))lo=r;else hi=r;
     }
-    return {dx,dy,r:lo,tip:1.62*Math.sin(i*2.32)+.84*Math.sin(i*14.82)};
+    return {dx,dy,r:lo,tip:1.62*Math.sin(i*2.32)+.84*Math.sin(i*14.82),
+      curl:Math.cos(i*7.53), length:3.3+1.67*Math.sin(i*1.62)};
   });
   class FoamSurface {
     constructor(name) {
@@ -3006,6 +3150,7 @@ window.makeLather = function ({
       this.raster.height = this.rows;
       this.rc = this.raster.getContext("2d");
       this.image = this.rc.createImageData(this.cols, this.rows);
+      this.seep = this.rc.createImageData(this.cols, this.rows);
       this.dirty = this.inputDirty = true;
       this.lastPaint = -1;
       this.paintCount = 0;
@@ -3020,8 +3165,8 @@ window.makeLather = function ({
       this.sites = [];
       this.pearls = [];
       this.layer = document.createElement("canvas");
-      this.layer.width = this.layer.height = 640;
       this.lc = this.layer.getContext("2d");
+      this.bounds=null;
       for (let y = 0; y < this.rows; y++) {
         for (let x = 0; x < this.cols; x++) {
           // Static, broad swells break up the flat surface without extra animated
@@ -3060,13 +3205,43 @@ window.makeLather = function ({
                     ? 7.5 + rand() * 3.2
                     : 11 + rand() * 2.2,
               // Cheeks sweep out, the chin and chest drain downwards.
-              tilt: Math.round(clamp(xx / (name === "head" ? 53 : 76), -2, 2)) + 2,
+              tilt: Math.round(clamp(xx / (name === "head" ? 44 : 76)+(choice-.5)*.73, -2, 2)) + 2,
               cream: name === "head" ? yy > 24-.26*(Math.abs(xx)-60)+(choice-.5)*9 : Math.abs(xx) < 65,
               v: Math.floor(rand() * 6),
               phase: rand() * TAU,
             });
         }
       }
+      // Register the short, water-parted coat against each material site
+      // once. The live absorption field reveals it under the long locks.
+      this.damp=sprite(284,282,c=>{
+        c.clip(this.name==="head"?headPath:bodyPath);
+        for(const site of this.sites){
+          const {x,y,cream,tilt,v,r,phase}=site;
+          const length=22+r*.88+6*Math.sin(phase);
+          const width=25+2*Math.cos(phase);
+          const boundary=name==="head"?smooth((Math.hypot(x,(y-20)*1.2)-91)/19):1;
+          if(boundary<.01)continue;
+          c.globalAlpha=boundary*.69;
+          c.drawImage(dampCoat[(cream?30:0)+tilt*6+v].el,
+            x-width*.5,y-length*.44,width,length);
+          if(r>5.65 && v!==2 && r<7.5){
+            c.globalAlpha=.33;
+            c.drawImage(gleam[v].el,x-8,y-5,16,18);
+          }
+        }
+      });
+      this.glints=this.sites.filter(s=>s.v!==2 && s.r>=7.5);
+    }
+    // Match material texels to the projected pet. A viewport change
+    // invalidates only the coating, leaving all the water and foam intact.
+    resolution(density) {
+      const size=16*Math.ceil(20*clamp(density,.96,2));
+      if(this.layer.width===size)return;
+      this.layer.width=this.layer.height=size;
+      this.bounds=null;
+      this.dirty=this.inputDirty=true;
+      this.lastPaint=-1;
     }
     sample(x, y, field = this.mass) {
       const gx = (x - this.x0) / this.step,
@@ -3453,16 +3628,21 @@ window.makeLather = function ({
               Math.floor(this.lastPaint * MATERIAL_HZ + 1e-5)
             : time - this.lastPaint >= 0.1))
       ) {
+        const w=this.layer.width, k=w/320;
         this.lc.setTransform(1, 0, 0, 1, 0, 0);
-        this.lc.clearRect(0, 0, 640, 640);
-        this.lc.setTransform(2, 0, 0, 2, 320, 320);
+        this.lc.clearRect(0, 0, w, w);
+        this.lc.setTransform(k, 0, 0, k, w*.5, w*.5);
         this.paintLayer(this.lc);
         this.paintCount++;
         if (this.inputDirty) this.responsivePaintCount++;
         this.lastPaint = time;
         this.inputDirty = false;
       }
-      c.drawImage(this.layer, -160, -160, 320, 320);
+      const b=this.bounds;
+      if(b){
+        const k=this.layer.width/320;
+        c.drawImage(this.layer,(b.x+160)*k,(b.y+160)*k,b.w*k,b.h*k,b.x,b.y,b.w,b.h);
+      }
       // Only the largest films need moving reflections. Their roots and
       // dimensions follow the cached surface, including towel compression.
       if (this.pearls.length) {
@@ -3480,16 +3660,35 @@ window.makeLather = function ({
     }
     paintLayer(c) {
       const data = this.image.data;
+      const damp=this.seep.data, fluff=1-smooth(this.shedAge/7);
+      let absorbing=false;
+      let left=160,right=-160,top=160,bottom=-160;
+      let rim,guards;
       if(this.name==="head"){
         this.outline=null;
         if(this.wetTotal>3||this.compressionTotal>4){
           this.outline=new Path2D();
-          for(const {dx,dy,r,tip} of perimeter){
+          for(const {dx,dy,r,tip,curl,length} of perimeter){
             const x=dx*(r-9),y=dy*(r-9);
             const soaked=smooth(this.sample(x,y,this.wet)*1.3);
             const flat=Math.max(soaked,this.sample(x,y,this.compression)*.89);
-            const length=r+21-flat*(18-tip);
-            this.outline.lineTo(dx*length,dy*length);
+            const edge=r+18-flat*(21.8-tip);
+            this.outline.lineTo(dx*edge,dy*edge);
+            // A few clinging crown hairs break the compressed silhouette.
+            // Record them with the coat mask, never at screen refresh rate.
+            if(soaked>.81 && dy<-.27){
+              if(!rim){rim=new Path2D();guards=new Path2D()}
+              const lean=dx*3.41+curl*1.86+tip;
+              for(let i=-1;i<=1;i++){
+                const line=i?guards:rim;
+                const root=edge-8+tip*i;
+                const reach=edge+(length-i*curl)*smooth((soaked-.81)/.19);
+                const bend=lean+i*(.95+.48*curl);
+                line.moveTo(dx*root-dy*i,dy*root+dx*i);
+                line.quadraticCurveTo(dx*edge-dy*bend*.68,dy*edge+dx*bend*.68,
+                  dx*reach-dy*bend,dy*reach+dx*bend);
+              }
+            }
           }
           this.outline.closePath();
         }
@@ -3549,11 +3748,34 @@ window.makeLather = function ({
         data[i * 4 + 1] = lerp(47, 249 - shade * 0.73, f);
         data[i * 4 + 2] = lerp(35, 246 - shade * 0.41, f);
         data[i * 4 + 3] = this.mask[i] ? alpha * 255 : 0;
+        if(w>.007 && this.coat[i] && this.mask[i]){
+          const loose=fluff*(1-smooth((w-.25)*2.65))*(1-smooth(this.flow[i]*4));
+          damp[i*4+3]=255*(1-smooth(d*3.5))*smooth(Math.sqrt(w))*(.92-.43*loose);
+          absorbing=true;
+        }else damp[i*4+3]=0;
+        if(data[i*4+3] || d>.008){
+          const x=this.x0+i%this.cols*this.step, y=this.y0+Math.floor(i/this.cols)*this.step;
+          left=Math.min(left,x-27);right=Math.max(right,x+27);
+          top=Math.min(top,y-27);bottom=Math.max(bottom,y+27);
+        }
       }
-      this.rc.putImageData(this.image, 0, 0);
       this.dirty = false;
+      this.pearls.length = 0;
+      this.bounds=null;
+      if(left>=right)return;
       c.save();
       c.clip(this.name === "head" ? headFoamPath : bodyPath);
+      if(this.outline && this.total<.05)c.clip(this.outline);
+      if(absorbing){
+        // One 59 × 58 moving mask replaces hundreds of clipped image
+        // draws in WebKit. Material coverage still evolves at every cell.
+        this.rc.putImageData(this.seep,0,0);
+        c.drawImage(this.raster,this.x0-2.5,this.y0-2.5,this.cols*this.step,this.rows*this.step);
+        c.globalCompositeOperation="source-in";
+        drawSprite(c,this.damp);
+        c.globalCompositeOperation="destination-over";
+      }
+      this.rc.putImageData(this.image, 0, 0);
       c.drawImage(
         this.raster,
         this.x0 - 2.5,
@@ -3567,8 +3789,7 @@ window.makeLather = function ({
       c.fillRect(this.x0, this.y0, this.cols * this.step, this.rows * this.step);
       c.globalCompositeOperation = "source-over";
       c.clip(this.name === "head" ? headPath : bodyPath);
-      const fluff = 1 - smooth(this.shedAge / 7);
-      for (const s of this.sites) {
+      if(absorbing)for (const s of this.glints) {
         const wet = this.sample(s.x, s.y, this.wet);
         if (wet < .012) continue;
         const cover = 1 - smooth(this.sample(s.x, s.y) * 3.5);
@@ -3578,16 +3799,8 @@ window.makeLather = function ({
         const stream = this.sample(s.x, s.y, this.flow);
         const sheen = Math.sqrt(stream) * .66 + wet * .4;
         const loose = fluff * (1 - smooth((wet - .25) * 2.65)) * (1 - smooth(stream * 4));
-        const length = 14 + s.r * .88 + wet * (12+4*Math.sin(s.phase)) - loose * 3;
-        const width = 21 + wet * 4 + loose * 4;
-        const boundary=this.name==="head" ? smooth((Math.hypot(s.x,(s.y-20)*1.2)-91)/19) : 1;
-        c.globalAlpha = boundary * cover * smooth(Math.sqrt(wet)) * (.79-.32*loose);
-        c.drawImage(
-          dampCoat[(s.cream ? 30 : 0) + s.tilt * 6 + s.v].el,
-          s.x - width * .5, s.y - length * .44, width, length,
-        );
-        if (sheen > .04 && s.r>5.1) {
-          c.globalAlpha = cover * Math.min(.68, sheen * .78) * (1 - loose * .8);
+        if (sheen > .07) {
+          c.globalAlpha = cover * Math.min(.61, sheen * .73) * (1 - loose * .8);
           c.drawImage(gleam[s.v].el, s.x - 8, s.y - 7 + (1 - sheen) * 4, 16, 18);
           if (s.v === 3 && s.r > 6.2 && wet > .32) {
             c.globalAlpha = cover * smooth((wet-.32)*2) * .89;
@@ -3597,9 +3810,12 @@ window.makeLather = function ({
       }
       c.restore();
 
+      if(rim){
+        strokePath(c,rim,"#ab622880",1.09);
+        strokePath(c,guards,"#ffe6af72",.51);
+      }
       // Roots stay on the mask. The caps may rise past the silhouette and
       // overlap each other. Pressure flattens them and wetness collapses them.
-      this.pearls.length = 0;
       c.save();
       for (const s of this.sites) {
         const d = this.sample(s.x, s.y);
@@ -3627,6 +3843,8 @@ window.makeLather = function ({
         const ry = r * (1 - press * 0.68) * (1 - wet * 0.21);
         const film = 1 - growth * 0.18 - wet * 0.37 - press * 0.56;
         const tiny = smooth(d * 34) * (1 - seed) * (1 - wet);
+        left=Math.min(left,x-rx-2);right=Math.max(right,x+rx+2);
+        top=Math.min(top,y-ry-2);bottom=Math.max(bottom,y+ry+2);
         c.globalAlpha = (smooth(d * 4.7) + tiny * 0.37) * Math.max(0, film);
         c.drawImage(
           suds[s.v].el, fitFoamCenter(x, rx) - rx, fitFoamCenter(y, ry) - ry,
@@ -3639,6 +3857,8 @@ window.makeLather = function ({
         }
       }
       c.restore();
+      left=Math.max(-160,Math.floor(left));top=Math.max(-160,Math.floor(top));
+      this.bounds={x:left,y:top,w:Math.min(160,Math.ceil(right))-left,h:Math.min(160,Math.ceil(bottom))-top};
     }
   }
 
@@ -3831,7 +4051,7 @@ window.makeBathWater = ({clamp,ellipse,poolShape}) => {
       for(let i=1;i<cols-1;i++){
         const k=j*cols+i,x=200+i*8;
         const y=453+(j-4)*9+h[k]*scale*1.15;
-        if(!inside[k] || Math.abs(h[k])<.22){tracing=false;continue}
+        if(!inside[k] || Math.abs(h[k])<.22 || (x>265 && x<535 && y<449+sample(x,449)*scale)){tracing=false;continue}
         if(tracing)c.lineTo(x,y);else c.moveTo(x,y);
         tracing=true;
       }
@@ -3851,7 +4071,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
   const focus = {
     duckAt:-20, nextDuck:0, sniffed:false, tapped:false, taps:0, brace:0, crane:0, foot:0,
     lower:0, scent:0, smellAt:-20, lastSample:-20, dwell:0, tip:0, perk:0,
-    near:0, lookX:0, lookY:0, peers:0, peek:0, wag:0, wake:-20, dozing:false
+    fixation:0,fixX:0,fixY:0,dilate:.72,converge:0,saccade:0,near:0, lookX:0, lookY:0, peers:0, peek:0, wag:0, wake:-20, dozing:false
   };
   const approach = (key,value,rate,dt)=>{
     focus[key]+=(value-focus[key])*(1-Math.exp(-rate*dt));
@@ -3937,11 +4157,29 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     approach("peek",peek,11,dt);
     approach("wag",pulse(t-f.wake,.96)+pulse(age-1.62,1.25)*.43,9,dt);
   }
-  function orient(gx,gy,dt) {
-    // Eyes saccade first. Ear orientation follows, then the heavier skull.
-    approach("lookX",gx,24,dt);approach("lookY",gy,21,dt);
-    approach("tip",focus.lookX,12,dt);
-    approach("perk",Math.abs(focus.lookX-gx)+Math.abs(focus.lookY-gy)*.6,16,dt);
+  function orient(gx,gy,dt,duck,head,reduced,active,time) {
+    const f=focus, beak=duck.flight;
+    if(beak){
+      gx=clamp((beak.x+23*beak.dir-head.x)/89,-1,1);
+      gy=clamp((beak.y-head.y-12)/103,-1,1);
+    }
+    // Brief fixations give way to pursuit when the target keeps moving.
+    const drift=Math.hypot(gx-f.fixX,gy-f.fixY);
+    f.fixation-=dt;
+    if(f.fixation<=0 || drift>.83){
+      f.saccade=drift;
+      f.fixX=gx;f.fixY=gy;
+      f.fixation=beak?.069:active?.089:.17+.11*Math.sin(time*2.13)**2;
+    }
+    f.saccade*=Math.exp(-dt*14);
+    const rest=!reduced&&!active&&!beak&&Math.abs(gx)+Math.abs(gy)<.01;
+    const scan=rest?.093*Math.sin(time*2.3)*Math.cos(time*1.4):0;
+    approach("lookX",f.fixX+scan,drift>.21?35:21,dt);
+    approach("lookY",f.fixY+scan*.5,29,dt);
+    approach("tip",f.lookX,8.6,dt);
+    approach("perk",Math.min(1,f.saccade+drift*.4),17,dt);
+    approach("dilate",clamp(.63+Math.min(1,f.saccade)*.26+(beak?.29:0)+.15*Math.sin(time*1.55)),5,dt);
+    approach("converge",beak?1.35*clamp(1-Math.hypot(gx,gy)*.52):0,12,dt);
   }
   return {focus,cancel,observe,orient};
 };
@@ -4146,7 +4384,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     physicsAccum = 0,
     emitAccum = 0;
   const metrics = {
-    frames: 0,
+    renderTier:0, slowFrames:0, frames: 0,
     maxParticles: 0,
     maxRipples: 0,
     maxFrameMs: 0,
@@ -4318,6 +4556,65 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
   function pulse(t, length) {
     return t > 0 && t < length ? Math.sin(t / length * Math.PI) ** 2 : 0;
   }
+  // One breath has a short intake, a slow release and a quiet pause. The
+  // diaphragm leads the rib cage. The throat and ear bases follow with lag.
+  const lungs={volume:0,chest:0,throat:0,flank:0,air:0,nostril:0};
+  const flanks=sides.map(side=>({side,ear:0,earSpeed:0,grip:0,speed:0,twist:0,
+    guard:0,roots:0,wet:0,eye:0,foot:0,bead:0,cuff:0}));
+  const followAt=(value,target,rate,dt)=>value+(target-value)*(1-Math.exp(-dt*rate));
+  function anatomy(dt,stream) {
+    const a=life, f=state.feel, b=lungs;
+    const beat=(state.breathPhase/TAU+.19)%1;
+    const intake=beat<.39;
+    const v=intake?smooth(beat/.39):1-smooth((beat-.39)/.55);
+    const hold=clamp(a.guard*.47+(state.shake && state.shake.elapsed<1 ? .72 : 0));
+    const sniff=a.sniffValue||0;
+    const flow=(intake?1:-1)*Math.sin(Math.PI*clamp(intake?beat/.39:(beat-.39)/.55));
+    const k=reduced?.18:1;
+    b.air=flow*(1-hold);
+    b.volume=followAt(b.volume,k*((v*2-1)*(1-hold)+sniff*.24+state.afterglow*.54),11,dt);
+    b.chest=followAt(b.chest,b.volume,9.4,dt);
+    b.throat=followAt(b.throat,b.chest+.36*k*sniff,7,dt);
+    b.flank=followAt(b.flank,b.chest,5.9,dt);
+    b.nostril=followAt(b.nostril,k*(.7*b.air+.25*b.volume+sniff*.49),17,dt);
+    const sh=state.shake;
+    const rubbing=state.active?.wiped;
+    const dry=groom.wind*8+(rubbing?3.8:0);
+    for(const m of flanks){
+      const s=m.side;
+      const share=stream?clamp(.59+state.touch.x*s/109):0;
+      const force=share*(.74+.26*a.guard);
+      m.guard=followAt(m.guard,force,stream?17:6,dt);
+      // Surface water collects before crossing the brow, then spreads down
+      // the cheek to the longer, more absorbent hairs below the jaw.
+      m.roots=clamp(m.roots+(force*4.65-(dry+.43)*m.roots)*dt);
+      m.eye=clamp(m.eye+(Math.max(0,m.roots-.32)*2.72-(1.59+dry)*m.eye)*dt);
+      m.wet=clamp(m.wet+(Math.max(0,m.roots-.28)*2.04+(stream&&state.touch.y>-24?share*3:0)
+        -(.24+dry+(sh&&!sh.drying?1.25:0))*m.wet)*dt);
+      const pawWash=state.active?.tool==="shower" && !state.active.tapOnly && state.pointer?.y>387 &&
+        Math.abs(state.pointer.x-(400+s*80))<57;
+      const dip=s<0 && (watch.foot>.4 || !!state.active?.water?.toy);
+      m.foot=clamp(m.foot+dt*((pawWash?5:0)+(dip?2.5:0)+m.wet*.94+m.guard*.31-(.67+dry)*m.foot));
+      m.bead=clamp(m.bead+dt*(m.foot*(1.42+s*.16)-.21-dry*m.bead));
+      if(m.bead>=1){
+        const p=pose.paws?.[s<0?0:1];
+        if(!reduced && p)addParticle({type:"pearl",x:p.x+s*18,y:p.y+27,vx:s*7,vy:41,r:3.2,age:0,life:.41});
+        m.bead=.05;
+      }
+      const grip=clamp((sh ? .72 : 0)+a.guard*.57+m.guard*.81+f.speed*.21+Math.max(0,-mood.lift*s));
+      // Semi-implicit integration with a bounded time step through frame stalls.
+      const n=Math.max(1,Math.ceil(dt*90));
+      for(let j=0;j<n;j++){
+        m.speed+=((grip-m.grip)*178-m.speed*19)*dt/n;
+        m.grip+=m.speed*dt/n;
+        const bend=m.guard*.31+m.roots*.09+watch.perk*.15;
+        m.earSpeed+=((bend-m.ear)*194-m.earSpeed*16)*dt/n;
+        m.ear+=m.earSpeed*dt/n;
+      }
+      m.twist=followAt(m.twist,-a.retreat*.21+f.tilt*.56,5,dt);
+      m.cuff=followAt(m.cuff,m.grip+.2*m.foot,8,dt);
+    }
+  }
   function updateFeel(dt) {
     const t = state.time, f = state.feel, a = life, touch = state.touch;
     const age = t - state.lastInteraction;
@@ -4391,7 +4688,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     const look = curious ? 1 : handAttention;
     const gx = target ? clamp((target.x - pose.head.x) / 132, -1, 1) * look : a.side * (listening * .79 + water);
     const gy = target ? clamp((target.y - pose.head.y) / 167, -1, 1) * look : water - .5 * listening;
-    attention.orient(gx,gy,dt);
+    attention.orient(gx,gy,dt,duck,pose.head,reduced,!!state.active,t);
     follow("speed", moving ? state.stroke.speed : 0, 14);
     if (f.speed > .008) f.strokePhase = (f.strokePhase + dt * f.speed * 8) % TAU;
     follow("tilt", moving ? state.stroke.x * .054 : 0, 8);
@@ -4497,6 +4794,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     const opening = .49 * (1 - smooth((t - 1.1) / 1.6));
     tune("jaw", a.lickValue || cover || state.shake || z === "nose" && fresh ? 0 :
       Math.max(mood.yawn, stretch * .47, content * pant, opening) * safe, defend > .1 ? 18 : 8);
+    anatomy(Math.min(dt,.09),cover);
     state.afterglow = Math.max(0, state.afterglow - dt * .52);
     state.bubbleCooldown = Math.max(0, state.bubbleCooldown - dt);
   }
@@ -4793,7 +5091,8 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
   }
   function updatePose() {
     const t = state.time, f = state.feel, a = life, k = reduced ? .14 : 1;
-    const breath = k * Math.sin(state.breathPhase);
+    const breath = lungs.chest;
+    pose.lungs=lungs;
     let brace = 0, swing = 0, neck = 0, ribs = 0, tip = 0, tail = 0, recover = 0, close = 0;
     let cheek = 0, torque = 0, wrist = 0, soak = 0, counter = 0, braced = 0;
     const sh = state.shake;
@@ -4827,20 +5126,20 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     }
     const wag = k * (.023 * Math.sin(t * 1.36) + (a.wag * .28 + .38 * mood.tail + .09*mood.follow) * mood.wag + tail * .46);
     const sway = k * (a.shift * 10 + ribs * 19 + Math.sin(t * .87) * 1.55 - counter * 8);
-    const sy = 1 + breath * .016 + k * (-watch.crane*.079 - watch.foot*.042 - mood.breathe*.044 - mood.back*.041 - mood.weight*.023 -brace * .12 + recover * .048 - f.nuzzle * .027 + a.curl * .034 - .04 * braced);
+    const sy = 1 + breath * .032 + k * (-watch.crane*.079 - watch.foot*.042 - mood.breathe*.044 - mood.back*.041 - mood.weight*.023 -brace * .12 + recover * .048 - f.nuzzle * .027 + a.curl * .034 - .04 * braced);
     const yaw = clamp(k * (a.turn + 1.41 * swing + torque * .12 - counter * .31), -1.38, 1.38);
-    pose.body = { x: 400 + sway, y: 450 - 94 * sy, a: k * (ribs * .168 + a.shift * .043 + f.tilt * f.chest * .08), sx: 1 + breath * .009 + k * .051 * brace + .012 * state.afterglow, sy };
+    pose.body = { x: 400 + sway, y: 450 - 94 * sy, a: k * (ribs * .194 + a.shift * .043 + f.tilt * f.chest * .08 + flanks[0].twist*.31), sx: 1 + lungs.flank * .023 + k * .051 * brace + .012 * state.afterglow, sy };
     pose.head = {
       x: 400 + sway * .57 + k * (-watch.crane*16 + mood.turn * 8 + mood.rub*2 + a.turn * 12 + f.lean * 9 - a.retreat * 6 + neck * 21 + swing * 9 - counter * 9),
-      y: 206 - breath * 2.35 + k * (watch.crane*25 + watch.lower*8 - watch.scent*3 - (a.sniffValue||0)*1.7 + mood.chin * 12 + mood.breathe * (3 - 2.4*f.chin) + mood.back * 3.5 + mood.snoot * 1.7 + a.pitch * 11 - f.chin * 5 + brace * 19 - recover * 11 + a.sleepy * 7 + mood.rest*8 - f.chest * 4 - Math.abs(swing) * 6),
+      y: 206 - lungs.throat * 3.1 + k * (watch.crane*25 + watch.lower*8 - watch.scent*3 - (a.sniffValue||0)*1.7 + mood.chin * 12 + mood.breathe * (3 - 2.4*f.chin) + mood.back * 3.5 + mood.snoot * 1.7 + a.pitch * 11 - f.chin * 5 + brace * 19 - recover * 11 + a.sleepy * 7 + mood.rest*8 - f.chest * 4 - Math.abs(swing) * 6),
       a: k * (a.tilt + swing * .415 - counter * .13 + .014 * Math.sin(t * .76) + f.tilt * f.nuzzle * .16),
       sx: 1 - .059 * Math.abs(yaw) + k * (watch.scent*.049 + .028*watch.crane + f.chin * .022 + mood.snoot * .024 + mood.follow * .018), sy: 1 + k * (watch.scent*.026 - watch.crane*.047 + .016 * recover - .038 * brace - f.nuzzle * .017)
     };
     pose.tail = { x: 498 + 32 * Math.cos(wag) + 65 * Math.sin(wag) + sway * .87, y: 435 + 32 * Math.sin(wag) - 65 * Math.cos(wag) + breath, a: wag, sx: 1, sy: 1 };
     pose.earWag = k * (tip - swing) * .38;
-    const damp = clamp(fields.head.wetTotal / 165);
+    const damp = clamp(fields.head.wetTotal / 285);
     pose.earSide = k * (a.avoid * .31 + f.nuzzle * .15 + brace * .3 + close * .23 + a.sleepy * .17 + .23 * damp);
-    pose.ears = sides.map(s => pose.earWag * s + pose.earSide + k * (
+    pose.ears = sides.map((s,i) => pose.earWag * s + pose.earSide + k * (flanks[i].ear +
       Math.max(0, s * a.ear) * .39 + s * a.fold * .33 +
       (s === a.side ? .29 : .06) * (pulse(t - a.flick, .26) - .33 * pulse(t - a.flick - .23, .3)) +
       Math.sin(t * 1.8 + s) * .022 + s * a.turn * .042 + s*.087*watch.tip - .13*watch.perk + .11*watch.crane));
@@ -4856,6 +5155,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     const blink = Math.max(smooth(blinkAge/.071)*(1-smooth((blinkAge-.089)/.152)),clamp(flinch*1.34));
     pose.expression = {
       taste:1,tasteSide:a.tasteSide || a.side,
+      dilate:watch.dilate,converge:watch.converge,nasal:lungs.nostril,
       mode: a.mode, yaw, pitch: k * (a.pitch + .64 * brace - .54 * recover + .15 * Math.abs(swing)),
       gx: clamp(f.gazeX + 1.6*mood.glance + 1.25*mood.tail, -4.9,4.9),
       gy: f.gazeY + mood.glanceY * 1.7, alert: a.alert, yawn:mood.yawn,
@@ -4914,22 +5214,24 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
       });
     }
     pose.soak = k * soak;
-    pose.shoulder = k * ((ribs - wrist) * 13 + mood.lift*3.5 + a.shift*3.1 + watch.brace*7.5);
+    pose.shoulder = k * ((ribs - wrist) * 15 + mood.lift*3.5 + flanks[0].twist*18 + a.shift*3.1 + watch.brace*7.5);
     pose.breath=breath;
-    pose.paws = sides.map(s => {
+    pose.paws = sides.map((s,i) => {
+      const muscle=flanks[i],grip=k*clamp(muscle.grip)*(1-mood.palm);
       const testWater=s<0?watch.foot:0;
       const bat = s === -1 && !state.shake ? pulse(t-duck.pawAt,.66) : 0;
       const reach = Math.max(0,s*mood.lift);
       const held = s===mood.palmSide ? smooth(reach/.47) : 0;
       const support = Math.max(0,-s*mood.lift)*(.49-.012*mood.pawY);
       const bend = k*clamp(reach*.38 - held*mood.pawY*.026);
-      const load = k * clamp(.16 + .28 * braced + brace * .44 + s * (.62 * wrist + a.shift * .27)
+      const load = k * clamp(.16 + grip*.49 + .28 * braced + brace * .44 + s * (.62 * wrist + a.shift * .27)
         + s*watch.brace*.55 + support + .13 * f.chest + (Math.abs(mood.lift) - reach) * .38 - reach);
       return {
-        x: 400 + s * 81 + k * (held*mood.pawX -testWater*28 -bat*18 + reach * s * 8 + wrist * 4) + load * s * 2.3,
+        grip,water:muscle.foot,bead:muscle.bead,cuff:muscle.cuff,
+        x: 400 + s * (81-grip*4) + k * (held*mood.pawX -testWater*28 -bat*18 + reach * s * 8 + wrist * 4) + load * s * 2.3,
         y: 470 + s * 1.6 - k * (reach * 18 + testWater*19 - held*mood.pawY + Math.max(0, -s * wrist) * 6) + load * 6.4,
-        a: -s * .068 + k * (held*mood.pawX*.009 -testWater*.25 -bat*.19 + wrist * .16 - s * load * .11 + f.chest * f.tilt * .08 + s * reach * .21),
-        sx: 1 + load * .098 - k * reach * .042, sy: 1 - load * .116 - .093*bend, load, reach, bend
+        a: -s * (.068+.094*grip) + k * (held*mood.pawX*.009 -testWater*.25 -bat*.19 + wrist * .16 - s * load * .11 + f.chest * f.tilt * .08 + s * reach * .21),
+        sx: 1 + load * .098 - k * reach * .042 - grip*.096, sy: 1 - load * .116 - .093*bend + grip*.054, load, reach, bend
       };
     });
     pose.stretch = recover;
@@ -5194,6 +5496,8 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     canvas.width = Math.round(r.width * dpr);
     canvas.height = Math.round(r.height * dpr);
     view.scale = Math.min((r.width - inset) / 498, Math.max(180, availableH) / 609);
+    fields.head.resolution(view.scale*dpr);
+    fields.body.resolution(view.scale*dpr);
     view.x = (r.width - 800 * view.scale) / 2 - (landscape ? 30 : 0);
     view.y = landscape ? (r.height - 609 * view.scale) / 2 :
       (r.height - 610 * view.scale - (compact ? 80 : 119)) / 2;
@@ -6788,16 +7092,181 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
       c.restore();
     }
   }
+  const cheekLight=sprite(280,232,c=>{
+    c.clip(headPath);
+    dog.glow(c,-102,-65,79,86,"#ffe7a974");
+    dog.glow(c,103,-61,58,86,"#ffb8a238");
+    dog.glow(c,-4,112,81,34,"#90d6de31");
+    c.globalAlpha=.28;
+    dog.glow(c,95,-65,78,101,"#ffb99cb5");
+    dog.glow(c,-109,-17,49,108,"#ffebaca8");
+  });
   function windowLight(c) {
-    const t = reduced ? 0 : state.time;
-    const bloom = pulse(t - state.festiveStart - .26, 2.73);
-    c.save(); c.clip(headPath);
-    dog.glow(c, -102, -65, 79, 86, "#ffe7a974");
-    dog.glow(c, 103, -61, 58, 86, "#ffb8a238");
-    dog.glow(c, -4, 112, 81, 34, "#90d6de31");
-    c.globalAlpha = .28 + bloom * .68;
-    dog.glow(c, 95, -65, 78, 101, "#ffb99cb5");
-    dog.glow(c, -109, -17, 49, 108, "#ffebaca8");
+    drawSprite(c,cheekLight);
+    const bloom=reduced?0:pulse(state.time-state.festiveStart-.26,2.73);
+    if(bloom>.005){
+      c.save();c.clip(headPath);c.globalAlpha=.68*bloom;
+      dog.glow(c,95,-65,78,101,"#ffb99cb5");
+      dog.glow(c,-109,-17,49,108,"#ffebaca8");
+      c.restore();
+    }
+  }
+  // Root sockets sit on nested arcs of the cheek pad. The outside layer
+  // holds air when dry. Water brings adjacent tips together and then draws
+  // the whole lock down over the jaw instead of sliding a pattern over it.
+  const cheekRoots=[];
+  for(let row=0;row<4;row++)for(let j=0;j<17;j++){
+    const n=row*17+j, a=.071+j*.062+.044*Math.sin(n*17);
+    const rx=119-row*14.8+Math.cos(n*2.32)*5,ry=78-row*12.6;
+    cheekRoots.push({x:rx*Math.cos(a),y:ry*Math.sin(a)+6+Math.sin(n*3)*2,
+      dx:Math.cos(a-.28),dy:Math.sin(a-.29), length:21+6*Math.cos(n*4.85)+4*Math.sin(n*1.18),
+      id:n*3%8,row,spin:Math.sin(n*3.51),v:Math.sin(n*5.4)});
+  }
+  // The two rib sections have different breathing phases. Each carries
+  // its own triangular fan of short fibres and moves about the sternum.
+  const breastFans=[0,1].map(top=>sprite(148,108,c=>{
+    c.translate(0,top?6:-43);
+    for(let band=top?2:0;band<(top?5:2);band++)for(let j=-5;j<=5;j++){
+      const z=1-Math.abs(j)*.143;
+      dog.tuft(c,(band*51+j+9)%8,j*9.9+Math.sin(j+band*3)*2.8,48-band*19+z*z*14,
+        -j*2.11+1.56*Math.sin(j*4.2+band*.63),(24+Math.sin(j*5.3+band*14.2)*6)*(.84+.14*z),
+        15+z*2,.36+.26*z);
+    }
+  }));
+  function breast(c){
+    for(let i=0;i<2;i++){
+      const depth=i?lungs.throat:lungs.flank;
+      c.save();
+      c.transform(1+.049*depth,pose.shoulder*.002,pose.soak*.085,1+.039*depth+groom.loft*.052,
+        pose.shoulder*(i?.38:.21), (i?-6:43)-6.2*depth);
+      drawSprite(c,breastFans[i]);c.restore();
+    }
+  }
+  // The short undercoat is grouped by neighbouring hair follicles. Cache
+  // four moisture cross-sections per group. The outside guard hairs below
+  // still have independent projected roots, lengths and hanging endpoints.
+  const guards=[];
+  const fans=Array.from({length:3},(_,band)=>{
+    const sockets=cheekRoots.filter((r,j)=>{
+      if(Math.floor(j%17/6)!==band)return false;
+      if(r.row===0 && j%2 && j>1){guards.push(r);return false}
+      return true;
+    });
+    const cx=[104,80,52][band], cy=[22,42,65][band];
+    const stages=Array.from({length:4},(_,n)=>sprite(124,118,c=>{
+      c.translate(-cx,-cy);
+      const wet=n/3;
+      if(wet && band===0)for(let j=0;j<14;j++){
+        const q=j*.71, u=83+14*Math.sin(q)+17*Math.cos(q*.52), v=4+Math.sin(q*7)*8;
+        dog.tuft(c,24+j%8,u,v,7,15+Math.sin(q*3)*6,13,.52*wet);
+      }
+      for(const r of sockets){
+        const exposure=smooth((r.y-11)/24),damp=smooth(wet*(1.16+.16*r.v)-r.row*.036);
+        const x=r.x*(1-.022*damp),y=r.y+r.row*.83+r.spin*4;
+        const dx=lerp(r.dx*r.length,10*r.dx+r.spin*3,damp);
+        const dy=lerp(r.dy*r.length-3.5+r.v*2,21+r.v*6,damp);
+        dog.tuft(c,r.id,x,y,dx,dy,15+2*r.v,exposure*(1-damp)*(.94+r.spin*.06)*(r.row===0?.65:.32));
+        const blend=smooth((x-36)/61)*(.67+.33*exposure);
+        dog.tuft(c,8+r.id,x,y,dx,dy,12+r.v*3,damp*blend*.87);
+      }
+    }));
+    return {cx,cy,stages};
+  });
+  const wetShade=sprite(158,132,c=>{
+    dog.glow(c,13,-9,38,48,"#86462bb3",.36);
+    dog.glow(c,-9,12,50,25,"#784b268a",-.36);
+  });
+  function whiskerFur(c) {
+    const face=pose.expression,lean=Math.sin(pose.head.a);
+    const gust=pose.soak*6+groom.wave*24+lungs.throat*.89;
+    for(const m of flanks){
+      const s=m.side,wet=m.wet,push=clamp(s*face.cheekPressure);
+      const loft=groom.loft*.34+lungs.throat*.032-.47*push;
+      c.save();c.scale(s,1);
+      if(wet>.01){
+        c.globalAlpha=.67*wet;c.drawImage(wetShade.el,-3,-21,158,132);c.globalAlpha=1;
+      }
+      for(let i=0;i<fans.length;i++){
+        const section=fans[i],cx=section.cx,cy=section.cy;
+        const moisture=clamp(wet*(1.1-i*.067));
+        const stage=moisture*3,idx=Math.min(2,stage|0),blend=stage-idx;
+        const pull=lean*s*moisture*6.3+s*gust*.27;
+        const light=s>0?.82+.18*moisture:1;
+        c.save();
+        c.transform(1-.14*push+loft*.093, .007*gust, pull*.008,1+loft*i*.035,
+          cx*(1-.13*push)-s*face.yaw*2.1+pull+loft*(12-i*3),cy-1.3*push+i*loft*3);
+        if(blend<.997){
+          c.globalAlpha=light*(1-blend)*(1+blend*.23);
+          drawSprite(c,section.stages[idx]);
+        }
+        if(blend>.003){
+          c.globalAlpha=light*blend;
+          drawSprite(c,section.stages[idx+1]);
+        }
+        c.restore();
+      }
+      // Guard hairs separate in moving air, then gather into hanging points.
+      for(const r of guards){
+        const damp=smooth(wet*(1.16+.16*r.v));
+        const x=r.x*(1-.12*push-.022*damp)-s*face.yaw*2.1;
+        const y=r.y-.93*push+r.spin*4;
+        const dx=lerp(r.dx*r.length*(1+loft),10*r.dx+r.spin*3+lean*s*13,damp)+s*gust*.56;
+        const dy=lerp(r.dy*r.length-3.5+r.v*2,21+r.v*6,damp)+r.spin*gust*.46;
+        dog.tuft(c,r.id,x,y,dx,dy,15+2*r.v,(1-damp)*smooth((r.y-11)/24)*(s>0?.49:.65));
+        if(damp>.01){
+          const strength=damp*smooth((x-36)/61);
+          dog.tuft(c,8+r.id,x,y,dx,dy,12+r.v*3,strength*.87);
+          if(!metrics.renderTier){
+            c.beginPath();c.moveTo(x+2,y+5);c.quadraticCurveTo(x+dx*.68+2.2,y+dy*.55,x+dx+r.spin*2,y+dy*1.2);
+            c.strokeStyle=r.id%3?"#fcf6e4ad":"#94512b66";
+            c.globalAlpha=strength;c.lineWidth=.68;c.stroke();c.globalAlpha=1;
+          }
+        }
+      }
+      c.restore();
+    }
+  }
+  // Condensation catches at the lower lid. The line turns with the eye,
+  // while the bead migrates towards the lower end under gravity.
+  function faceFilm(c) {
+    const f=pose.expression, m=pose.landmarks;
+    for(let i=0;i<2;i++){
+      const side=flanks[i],s=side.side,wet=side.eye;
+      if(wet<.025)continue;
+      const lid=s<0?f.left:f.right;
+      const x=m.x+s*m.gap,y=m.y+s*.56+s*f.yaw*1.1;
+      const bottom=(1-smooth((lid-.02)/.961))*9.7+2.8;
+      const t=(state.time*.51+.42*i)%1;
+      c.save();c.translate(x,y);c.scale(s,1);c.rotate(-.115+lid*.089+f.guard*.098);
+      c.globalAlpha=wet;
+      dog.glow(c,5,bottom+4,25,7,"#77401473");
+      strokePath(c,'M-12 '+(bottom-1)+'Q1 '+(bottom+6)+' 15 '+(bottom-2),"#98663ec2",2.05);
+      strokePath(c,'M-10 '+(bottom-1.3)+'Q-1 '+(bottom+3.95)+' 8 '+(bottom+.47),"#fff6d386",.88);
+      const drift=reduced?.28:smooth((t-.34)/.55);
+      const bx=12+12*drift+Math.sin(pose.head.a)*s*9;
+      const by=bottom+1+24*drift*drift;
+      c.globalAlpha=wet*(reduced?1:smooth(t/.13)*(1-smooth((t-.84)/.16)));
+      bead(c,bx,by,1.49+1.1*wet,1+drift*.57);
+      c.restore();
+      c.save(); c.globalAlpha=wet*.87;
+      c.translate(m.mx+s*12,m.my-23); c.scale(s,1);
+      dog.glow(c,3,0,11,17,"#844a305e");
+      strokePath(c,"M9-8Q5-4 6 4M3-7Q1-1 2 2","#fff7ce85",.83);
+      if(!noseWater)bead(c,5,1+2*wet,1.6,1.2);
+      c.restore();
+    }
+  }
+  function pawFilm(c,p) {
+    if(p.water<.015)return;
+    c.save();
+    c.globalAlpha=p.water;
+    for(let j=-1;j<=1;j++){
+      const x=j*19*(1-.12*p.grip), y=(j===0?16:11)-7*p.bend;
+      dog.glow(c,x,y-5,9,18,"#834629ac");
+      strokePath(c,'M'+(x-2)+' '+(y-7)+'q2 6-.5 11',"#fffbdaad",.86);
+      if(j===1)bead(c,x,y+4+p.bead*9,2.35+p.bead*2,1.1+p.bead*.36);
+      else if(j===0||p.bead>.62)bead(c,x,y+2+3*p.grip+j*4,1.72-j*.42,1.29);
+    }
     c.restore();
   }
   function drawDog(c) {
@@ -6806,7 +7275,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     c.moveTo(134, -90); c.lineTo(663, -90); c.lineTo(663, 428);
     c.quadraticCurveTo(411, 514, 134, 426); c.closePath(); c.clip();
     c.save(); applyPose(c, pose.tail); drawSprite(c, dog.tail); c.restore();
-    c.save(); applyPose(c, pose.body); drawSprite(c, dog.body); c.restore();
+    c.save(); applyPose(c, pose.body); drawSprite(c, dog.body); breast(c); c.restore();
     // Bridge the shoulder and skull even at maximum counter-rotation.
     c.save();
     c.translate(lerp(pose.body.x, pose.head.x, .56), lerp(pose.body.y, pose.head.y, .49));
@@ -6817,7 +7286,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     for (const [i, s] of sides.entries()) {
       const paw = pose.paws[i];
       const shoulder=toWorld("body",s*(90+1.5*pose.breath)+pose.shoulder,
-        -19+s*pose.shoulder*.95-8*paw.bend+3*paw.load-2.7*pose.breath);
+        -19+s*pose.shoulder*1.07-8*paw.bend+3*paw.load-4.5*pose.breath-4*paw.grip);
       // Two-link solution in the plane through the raised elbow. Most
       // of the bow is in depth, just a fraction splays to the outside.
       const dx=paw.x-shoulder.x,dy=paw.y-shoulder.y;
@@ -6832,7 +7301,6 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
       dog.glow(c, 71 * s, 54, 45, 96, "#662918ac", s * .28);
       c.restore();
       limb(c,shoulder,elbow,s,74,dog.arm,paw.load);
-      limb(c,elbow,paw,s,72,dog.wrist,paw.load);
     }
     c.save(); applyPose(c, pose.body);
     c.save(); c.clip(bodyPath);
@@ -6840,6 +7308,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     c.restore();
     c.translate(pose.soak * -3.5, 0);
     fields.body.paint(c, state.time, reduced); c.restore();
+    c.restore();
     c.save(); applyPose(c, pose.head);
     for (const [i, s] of sides.entries()) {
       const e=pose.earBases[i];
@@ -6849,11 +7318,23 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     drawFluff(c);
     c.save();
     if(fields.head.outline)c.clip(fields.head.outline);
+    for(const m of flanks)if(m.wet>.12){
+      // Losing the insulating air layer narrows the outer undercoat.
+      // The separate hanging locks below can extend beyond this surface.
+      c.scale(m.side,1);
+      const side=160-39*smooth((m.wet-.12)/.88);
+      c.beginPath();c.moveTo(-191,-160);c.lineTo(172,-160);
+      c.bezierCurveTo(side+3,-43,side+9,14,side-3,43);
+      c.quadraticCurveTo(side-16,86,37,126);c.lineTo(-191,160);c.closePath();c.clip();
+      c.scale(m.side,1);
+    }
     dog.skull(c,pose.expression);
-    c.restore();
     windowLight(c);
+    c.restore();
+    whiskerFur(c);
     drawStyle(c);
     dog.face(c, pose.expression);
+    faceFilm(c);
     if(noseWater && noseWater.r>.01) {
       const d=noseWater;
       dog.glow(c,d.x+1,d.y+2,d.r*1.53,d.r*1.78,"#56282380");
@@ -6862,7 +7343,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     c.translate(pose.soak * 6.6, -Math.abs(pose.soak) * 1.9);
     c.rotate(pose.soak * .046);
     fields.head.paint(c, state.time, reduced);
-    c.restore(); c.restore();
+    c.restore();
     drawWaterline(c);
     drawParticles(c);
   }
@@ -6881,12 +7362,12 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
         strokePath(c,`M-24 ${y+13}q32 5 ${end+9} -12`,"#c4885047",2);
       }
       c.restore();
-      dog.comb(c,5100,(x,y)=>[1, .06 + .19*Math.sin(.15*y)-x*.007, 13]);
+      dog.groomed(c,5100,(x,y)=>[1,.16+.21*Math.sin(.15*y)-x*.006,14]);
     });
     if (layer==="bib") return sprite(244, 138, c => {
       fillPath(c,"M-110-45Q-78-54 0-44Q76-55 111-45L83 13L89 16L61 25L68 30L34 37L42 41Q13 46-1 55Q-18 45-43 42L-36 37L-72 32L-65 26L-95 18L-85 12Z",
         linear(c,0,-11,1,55,[[0,"#c7976b"],[.3,"#f6deb0"],[.66,"#fff5d3"],[1,"#e2b586"]]));
-      dog.comb(c,4700,(x,y)=>[x*.012,1,13]);
+      dog.groomed(c,4700,(x,y)=>[x*.012,1,13]);
     });
     if (layer==="mane") return sprite(170, 276, c => {
       const p = path("M-72-97Q-16-132 20-99Q30-93 35-79L42-84Q46-76 45-63Q68-51 58-22L69-23Q76-6 62 14Q74 30 58 48L67 48Q56 73 36 82L41 87Q29 101 0 104L5 109Q-23 124-68 109Z");
@@ -6901,7 +7382,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
         c.restore();
       }
       c.restore();
-      dog.comb(c,6400,(x,y)=>[1, y*.011 + .3*Math.sin(y*.14), 13]);
+      dog.groomed(c,6400,(x,y)=>[1, y*.011 + .3*Math.sin(y*.14), 13]);
     });
     if (layer==="maneUnder") return sprite(250,128,c=>{
       fillPath(c,"M-106-45L102-45Q126-30 112 2Q102 28 77 24Q53 51 28 40Q3 61-24 43Q-55 52-76 29Q-117 30-114-4Z",
@@ -6912,7 +7393,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
         strokePath(c,"M-20 7Q-16 20-10 22","#ffc76391",3);
         c.restore();
       }
-      dog.comb(c,4800,(x,y)=>[x*.014,1,12]);
+      dog.groomed(c,4800,(x,y)=>[x*.014,1,12]);
     });
   }
   function makeCrown(style) {
@@ -6931,14 +7412,17 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
           strokePath(c,"M40-47C60-24 20-19 9-1","#b9592770",3.5);
           c.restore();
         }
-        dog.comb(c,6300,(x,y)=>[Math.sign(x)*(-y-41), Math.abs(x)-29, 8]);
+        dog.groomed(c,8700,(x,y)=>{
+          const cusp=smooth((y+19)/22);
+          return [Math.sign(x)*(-y-41),Math.abs(x)-29+42*cusp,9.7];
+        });
       } else if (style === "wave") {
         fillPath(c,"M-96 25C-71-36-45-77 20-78Q55-80 82-94C75-77 61-65 53-63Q78-62 96-76C92-58 78-44 67-40L85-44C75-26 55-15 35-8Q11 1 14 21Q2 15 1 5Q-15 14-42 21Z",amber);
         fillPath(c,"M-84 11Q-34-65 17-64Q61-66 80-91Q67-53 18-47L42-45C-16-41-24 2-84 11",silk);
         fillPath(c,"M-43 7C-8-42 44-18 86-66Q75-35 31-27Q4-21 1 1L-6-5Z","#ffbe548f");
         strokePath(c,"M-47-26C-9-80 23-50 57-72M-11-26Q5-35 34-38","#fff5aac7",3);
         strokePath(c,"M-65 7Q-42-4-27-19M30-53Q46-54 66-75M1 8Q-2-10 18-16","#b9552270",2);
-        dog.comb(c,7100,(x,y)=>[1, -.71 + .59*Math.cos(x*.053), 11]);
+        dog.groomed(c,7600,(x,y)=>[1, -.71 + .59*Math.cos(x*.053), 11]);
       } else {
         fillPath(c,"M-120 14Q-137-27-94-40L-99-48Q-85-52-64-50Q-36-75-10-55Q18-69 37-58Q72-65 91-39Q120-36 121 7Q108 31 85 26Q58 47 28 29Q0 47-27 33Q-69 47-76 29Q-103 31-120 14",amber);
         for(let i=-2;i<=2;i++){
@@ -6948,7 +7432,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
           strokePath(c,"M-22-13Q-15-31 6-25M12-23L16-20","#fffbc5a1",3);
           c.restore();
         }
-        dog.comb(c,7400,(x,y)=>[.58*Math.sin(x*.15),1,10]);
+        dog.groomed(c,7400,(x,y)=>[.58*Math.sin(x*.15),1,10]);
       }
     });
   }
@@ -7120,25 +7604,37 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     drawSprite(c,part);
     c.restore();
   }
+  const cuffs=[0,1].map(wet=>sprite(74,56,c=>{
+    for(let j=-2;j<=2;j++){
+      const u=j*8.1;
+      dog.tuft(c,(wet?11:3)+j,u,wet?-9:-14,u*(wet?.13:.19),21+wet*j,11,wet?.34:.48);
+    }
+  }));
+  const pawContact=sprite(152,48,c=>{
+    dog.glow(c,4,0,68,22,"#583215d5");
+    dog.glow(c,0,3,48,9,"#3e2014f1");
+    for(let j=-1.5;j<2;j++)dog.glow(c,j*20,6,15,6,"#5f392cb5");
+  });
   function drawPaws(c) {
     for (const [i, p] of pose.paws.entries()) {
       c.save();
       c.save();
       c.globalAlpha = clamp(.77 + p.load * .23 - p.reach * .51 - p.bend*.29);
       const contact=499-((p.x-400)/36)**2;
-      dog.glow(c,p.x+4,contact+5,63+p.load*7,22,"#583215d5");
-      dog.glow(c,p.x,contact+8,48,9,"#3e2014f1");
-      for(let j=-1.5;j<2;j++)dog.glow(c,p.x+j*20,contact+11,15,6,"#5f392cb5");
+      c.translate(p.x,contact+5);c.scale(.94+.08*p.load,1);
+      drawSprite(c,pawContact);
       c.restore();
-      // The wrist crosses the water plane in front of the chest. Restore
-      // the submerged-looking section above the moving surface and rim.
-      c.save();c.beginPath();c.rect(155,434,490,110);c.clip();
+      // From elbow to paw, the foreleg lies in front of both the chest
+      // and the rolled rim. Paint it once to keep its translucent fur edge.
       limb(c,p.elbow,p,sides[i],72,dog.wrist,p.load);
-      c.restore();
       applyPose(c, p);
       c.scale(sides[i], 1);
       drawSprite(c, dog.paw);
-      dog.toes(c, p.load, p.bend);
+      dog.toes(c,p.load,p.bend,p.grip);
+      c.save();c.translate(0,p.cuff*3-9);drawSprite(c,cuffs[0]);
+      if(p.water>.045){c.globalAlpha=p.water;drawSprite(c,cuffs[1])}
+      c.restore();
+      pawFilm(c,p);
       c.restore();
     }
   }
@@ -7686,12 +8182,19 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     const started = performance.now();
     update(dt, elapsed);
     render();
-    if(coatQueue.length && metrics.frames>4 && !state.active && !state.shake &&
-        performance.now()-started<4){
-      const layer=coatQueue.pop();
-      coatArt[layer] ??= makeRuff(layer);
+    if(metrics.frames>4 && !state.active && performance.now()-started<5){
+      if(state.shake?.drying && groom.style && !coatArt[groom.style]){
+        coatArt[groom.style]=makeCrown(groom.style);
+      }else if(!dog.finishBatch(metrics.renderTier?420:860) && !state.shake && coatQueue.length){
+        const layer=coatQueue.pop();
+        coatArt[layer] ??= makeRuff(layer);
+      }
     }
     const cost = performance.now() - started;
+    // Hysteresis keeps the optional wet glints stable during a stroke.
+    metrics.slowFrames=clamp(metrics.slowFrames+(cost>10||elapsed>.036?3:-1),0,66);
+    if(!metrics.renderTier && metrics.slowFrames>32)metrics.renderTier=1;
+    else if(metrics.renderTier && metrics.slowFrames<3 && !state.active && !state.shake)metrics.renderTier=0;
     metrics.frames++;
     metrics.maxFrameMs = Math.max(metrics.maxFrameMs, cost);
     if (metrics.frames % 30 === 0) {
