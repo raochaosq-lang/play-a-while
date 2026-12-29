@@ -120,7 +120,7 @@ function show(key,ms=255){
   }
   img.alt=scenes[key][2];
   img.src=pic(key);
-  stage.setAttribute('aria-label',scenes[key][2]+(key==='catch'?'，拿球再扔':'，轻触互动'));
+  stage.setAttribute('aria-label',key==='catch'&&mode==='disc'?'豆豆叼着飞盘，按住拔河，松手再扔':scenes[key][2]+(key==='catch'?'，拿球再扔':'，轻触互动'));
   game.dataset.pose=key;
   layout();
 }
@@ -431,7 +431,7 @@ function tipDown(id,x,y,p){
     if(awake()&&mode!=='chin'&&pose!=='rub')show('blink',180);
     if(mode==='chin'){show('snooze',440);say('')}
     else react(contacts.size>1?'脸都揉圆了～':pose==='rub'?'再挠一会儿嘛～':'把头枕在你手里～',true);
-    tick(7);audio.impact('heart',.58,x/innerWidth);sparks(g.x,g.y);
+    tick(7);audio.play('settle');audio.impact('heart',.31,x/innerWidth);sparks(g.x,g.y);
   },1230);
   g.purr=setInterval(()=>{
     if(document.hidden||contacts.keys().next().value!==id||performance.now()-g.t<550)return;
@@ -648,7 +648,7 @@ const photoDisc=window.makeFrisbee&&window.makePhotoDisc?.({
   launch(){start('disc')},
   spark(x,y){burst(x+box.h*.108,y,4);tick(9)},
   home:sofa,
-  finish(){reward(6);sound('pet');starlight('paw',...center(.59,.66))}
+  finish(){reward(6);starlight('paw',...center(.59,.66))}
 })||{change(){},stop(){},send(){}};
 if(photoDisc.photo){
   const previous=window.pic;

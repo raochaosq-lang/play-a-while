@@ -1145,7 +1145,7 @@ function makeTree(p,s,variant,res) {
     }
     return sprite;
   }
-  branches();stamp(tree,wood,-230,-355);
+  branches();
 
   // A scalloped but continuous outline keeps large soft planes readable on phones.
   function cloud(w,h,phase){
@@ -1182,10 +1182,10 @@ function makeTree(p,s,variant,res) {
   // A few small sprays bridge the gap between exposed bark and the high canopy.
   if(blossom){
     for(const [x,y,dx] of [[-60,-136,1],[52,-133,-1],[137,-143,1]]){
-      curve(tree,x,y+3,x+dx*7,y-1,x+dx*11,y-9,1.6,'#80443c');
-      disk(tree,x+dx*9,y-6,3.23,6.2,'#ae995a',.95*dx);
-      stamp(tree,petals[1],x-6,y-7,13,13);
-      stamp(tree,petals[2],x+dx*11-4,y-12,9,9);
+      curve(trunk,x,y+3,x+dx*7,y-1,x+dx*11,y-9,1.6,'#80443c');
+      disk(trunk,x+dx*9,y-6,3.23,6.2,'#ae995a',.95*dx);
+      stamp(trunk,petals[1],x-6,y-7,13,13);
+      stamp(trunk,petals[2],x+dx*11-4,y-12,9,9);
     }
   }
   function foliage(x,y,w,h,light){
@@ -1267,6 +1267,7 @@ function makeTree(p,s,variant,res) {
     [147,-202,59,47,.04],[-15,-284,80,58,.10],[-77,-185,57,43,-.045],
     [89,-185,60,45,.015],[10,-219,74,49,.018]
   ];
+  stamp(tree,wood,-230,-355);
   for(let [x,y,w,h,k] of groups){
     if(variant){
       x+=r()*16-8;y+=r()*13-5;
@@ -1386,8 +1387,8 @@ function makeGrass(p,s,variant){
 }
 
 // stream.js
-function pathOf(points) {
-  const path=new Path2D();let a=points[0];path.moveTo(a.x,a.y);
+function pathOf(points,path=new Path2D()) {
+  let a=points[0];path.moveTo(a.x,a.y);
   if(points.length===1)path.lineTo(a.x+.01,a.y);
   for(let i=1;i<points.length;i++){
     const b=points[i];
@@ -1396,8 +1397,7 @@ function pathOf(points) {
   }
   path.lineTo(a.x,a.y);return path;
 }
-function originalStream(){
-  const p=new Path2D();
+function originalStream(p=new Path2D()){
   p.moveTo(7,-230);p.bezierCurveTo(2,-159,170,-159,98,-91);
   p.bezierCurveTo(40,-36,-118,-44,-61,28);
   p.bezierCurveTo(-9,92,230,69,173,202);p.quadraticCurveTo(164,222,159,265);
@@ -1416,8 +1416,8 @@ function drawStreams(c,paths,p,detailed=true) {
     for(let a of all)ribbon(c,a.path,a.w+delta,col);
     c.translate(-dx,-dy);
   }
-  const deep=blend(p.water[0],'#365d82',.48),mid=blend(p.water[1],'#679eba',.43);
-  const light=blend(p.water[2],'#d1e6e6',.34),sand=blend(p.lawn[4],'#fff4cd',.68);
+  const deep=blend(p.water[0],'#164761',.44),mid=blend(p.water[1],'#269eae',.52);
+  const light=blend(p.water[2],'#adfde6',.37),sand=blend(p.lawn[4],'#fff4cd',.68);
   coat(19,p.leaf[1]+'49',-2,2);
   coat(11,blend(p.leaf[1],p.lawn[2],.38));
   coat(8,blend(p.leaf[0],deep,.48),0,2);
@@ -1426,10 +1426,158 @@ function drawStreams(c,paths,p,detailed=true) {
   coat(-3,linear(c,-215,475,deep,mid,deep,mid,deep,mid,light),-1.4,1.8);
   coat(-9,linear(c,-235,489,deep,mid,light,mid,mid,light,mid,deep,light),-.9,2.3);
   if(detailed){
-    coat(-19,linear(c,-247,495,'#5d86a566','#ffd2a997','#76b7c35d','#ffefda67','#658fc66b','#c9fffe48'),1,1);
+    coat(-16,linear(c,-247,495,'#3785b575','#ffe9a694','#74ffde7a','#fff0b773','#2773a14f','#c9fffe7c'),1,1);
+    coat(-28,linear(c,-190,426,'#ffefbc6d','#d3ffeb57','#ffd99c6b','#0d62784c','#60c5ef44','#fffbb16c'),3,0);
   }
   c.restore();
 }
+// Sample exactly the same Beziers as the riverbed. Spacing by arc length
+// keeps a glint moving steadily even if the player slowed down on a bend.
+function streamCourse(stream){
+  const points=[];
+  let x,y,d=0;
+  function lineTo(u,v){
+    const len=hypot(u-x,v-y);
+    if(len<.02||points.length>=1800)return;
+    points.push({x:u,y:v,d:d+=len});x=u;y=v;
+  }
+  function cubic(u,v,m,n,X,Y){
+    // A densely scribbled channel need not allocate an unbounded animation track.
+    if(points.length>=1800)return;
+    const a=x,b=y;
+    const count=clamp(Math.ceil((hypot(a-u,b-v)+hypot(u-m,v-n)+hypot(m-X,n-Y))/8),1,60);
+    for(let i=1;i<=count;i++){
+      const f=i/count,e=1-f;
+      lineTo(e**3*a+3*e*f*(e*u+f*m)+f**3*X,e**3*b+3*e*f*(e*v+f*n)+f**3*Y);
+    }
+  }
+  const pen={
+    moveTo(u,v){x=u;y=v;points.push({x,y,d})},lineTo,bezierCurveTo:cubic,
+    quadraticCurveTo(u,v,X,Y){cubic((x+u*2)/3,(y+v*2)/3,(X+u*2)/3,(Y+v*2)/3,X,Y)}
+  };
+  if(stream.original)originalStream(pen);else pathOf(stream.points,pen);
+  if(d<36)return;
+  // A channel drawn up from the falls should still carry petals downhill.
+  const reverse=y<points[0].y-25;
+  function at(offset){
+    let lo=0,hi=points.length-1;
+    const distance=reverse?d-offset:offset;
+    while(hi>lo+1){
+      const mid=(lo+hi)>>1;
+      if(points[mid].d<distance)lo=mid;else hi=mid;
+    }
+    const a=points[lo],b=points[hi],len=b.d-a.d,f=clamp((distance-a.d)/len);
+    return {x:lerp(a.x,b.x,f),y:lerp(a.y,b.y,f),nx:(a.y-b.y)/len,ny:(b.x-a.x)/len};
+  }
+  return {at,length:d,w:stream.w};
+}
+// A small shoal lives below the lily pads. Unlike the carp that escort a
+// lantern, the fry keep to a reach of running water and dive at a fingertip.
+// Only a wake, never a new saved object, is left after a dive.
+function shallows(c,img,t,low){
+  const hand=!reduced.matches&&active?.pos;
+  const cold=season===3;
+  let budget=low?3:7;
+  for(const flow of img.courses){
+    if(flow.length<126)continue;
+    const count=min(budget,max(2,floor(flow.length/139)));
+    const phase=flow.length*.017;
+    // Follow the bend with the nose and the tail, rather than spinning a
+    // whole sprite on the tiny segments of a hand-drawn curve.
+    const reach=flow.length-46;
+    const swim=phase+t*(cold?19:33);
+    const heads=flow.fry??=[];
+    for(let i=0;i<count;i++){
+      const gold=i%2===0,second=!gold;
+      const fish=heads[i]??={dive:-3,extra:0};
+      const ago=t-fish.dive,kick=clamp(1-ago/1.14);
+      const beat=t*(cold?5.1:8.4)+phase+i*1.96+4.7*(1-kick);
+      const base=swim+sin(beat*.19)*4+reach*(i>>1)/Math.ceil(count/2)-32*second;
+      const d=23+fract((base+fish.extra-43*kick*kick)/reach)*reach;
+      const head=flow.at(d+11),tail=flow.at(d-13);
+      const a=flow.at(d),offset=(second?-1:1)*(6+3*sin(beat*.32));
+      const x=a.x+a.nx*offset,y=a.y+a.ny*offset;
+      if(!img.hit(x,y)||!inside(x,y,6))continue;
+      const visible=clamp(min(d-23,reach-d+23)/33);
+      if(hand&&ago>1.62&&visible>.6&&hypot(hand.x-x,(hand.y-y)*stretch)<44){
+        fish.dive=t;fish.extra=(fish.extra+43)%reach;
+        waterImpulse(x,y,.55,head.x-tail.x,head.y-tail.y);
+        audio.play('dart',.37,season,x);
+      }
+      const turn=atan2(head.y-tail.y,head.x-tail.x);
+      const dx=cos(turn),dy=sin(turn);
+      const clear=img.hit(x-18*dx,y-18*dy)&&img.hit(x+10*dx,y+10*dy);
+      c.save();c.translate(x,y);
+      const scale=(second?.84:1.07)*(1-.21*kick)*(clear?1:.71);
+      c.scale(scale,scale);
+      c.globalAlpha*=visible*(cold?.55:.96)*(1-.62*kick);
+      c.save();c.translate(2,6);
+      disk(c,-2,1,18,6,'#12395463',turn);c.restore();
+      c.rotate(turn+.087*sin(beat));
+      const swish=sin(beat-.8)*(4+4*kick);
+      const fin=gold?'#ed7138':'#89eeeb',rim=gold?'#a44b38':'#246786';
+      const pearl=gold?'#fffbc3':'#efffff';
+      c.save();c.translate(-9,swish*.52);c.rotate(-swish*.081);
+      polygon(c,[2,0,-12,-7,-9,0,-13,7],rim);
+      polygon(c,[2,0,-10,-5,-7,0,-11,5],fin);c.restore();
+      for(const side of [-1,1]){
+        disk(c,-2,side*5,5,2.6,fin,-side*(.62+.25*sin(beat)));
+      }
+      curve(c,-14,swish,-8,-swish*.33,3,0,6,rim);
+      disk(c,1,0,11,6.1,rim);
+      disk(c,1,-.6,10.5,5.1,pearl);
+      disk(c,6,-1,5,4,fin);disk(c,-4,-.6,4,3,fin);
+      disk(c,4,-2,2.4,1.3,'#fffddd');
+      disk(c,8,-3,1.6,1.5,'#332349');
+      c.restore();
+      if(!low&&visible>.5){
+        const glint=sin(t*2+i*3);
+        if(glint>.3)disk(c,x+3,y,12*glint,1.35,'#fffde8ad');
+      }
+    }
+    budget-=count;if(!budget)break;
+  }
+}
+
+function streamLight(c,img,t,low){
+  if(!img.courses.length)return;
+  c.save();landPath(c);c.clip();
+  shallows(c,img,t,low);
+  let budget=low?15:35;
+  for(const flow of img.courses){
+    const {at,length,w}=flow;
+    const n=min(budget,Math.ceil(length/(low?88:58)));
+    budget-=n;
+    for(let j=0;j<n;j++){
+      const lane=j%3,pace=lane===1?48:32;
+      const d=(t*pace+(j+.37)*length/n)%length;
+      const a=at(d),b=at(d+16),f=at(d+31);
+      const phase=t*1.85+j*2.4;
+      const drift=sin(phase)*3+w*(lane-1)*.22;
+      const u=a.x+a.nx*drift,v=a.y+a.ny*drift;
+      const X=b.x+b.nx*drift,Y=b.y+b.ny*drift;
+      const alpha=clamp(min(d,length-d)/37);
+      c.globalAlpha=alpha*(.52+.29*sin(phase));
+      curve(c,u,v,X,Y,f.x+f.nx*drift,f.y+f.ny*drift,2.2,lane===1?'#fffdcc':'#96fff9');
+      disk(c,X,Y,10,1.8,'#fafff4');
+      // Refracted sunlight gathers at the downstream end of each wave.
+      if(!low){
+        curve(c,u+2,v+5,X+4,Y+9,f.x+f.nx*drift+1,f.y+f.ny*drift,3.6,'#08768765');
+        disk(c,X-6,Y+4,6,1.3,'#fffbbb');
+        disk(c,X+5,Y-4,4,1.3,'#cffcff');
+      }
+      if(j%6!==2||season===3)continue;
+      c.globalAlpha=alpha;
+      disk(c,X,Y+4,8,3.4,'#12516694');
+      petal(c,X,Y,9,phase*.57,season===0?'#ff8c9a':season===1?'#c5e776':'#ff912b');
+      disk(c,X+2,Y-1,2.6,1.6,'#fffbd2');
+      petal(c,X-6,Y+5,5,phase*.31,p.petal);
+    }
+    if(!budget)break;
+  }
+  c.restore();
+}
+
 function waterImage(paths,p,res) {
   const img=sheet(1024,556,res);
   img.c.translate(512,269);drawStreams(img.c,paths,p);
@@ -1441,6 +1589,14 @@ function waterImage(paths,p,res) {
   const bytes=img.coverage=g.getImageData(0,0,256,140).data;
   img.hit=(x,y)=>abs(x)<505&&abs(y)<265&&bytes[(floor((y+269)/4)*256+floor((x+512)/4))*4+3]>25;
   img.glints=[];
+  img.courses=[];
+  // Bound the mobile drawing cost even after dozens of hand-drawn streams.
+  for(let i=paths.length-1;i>=0&&img.courses.length<7;i--){
+    const stream=paths[i];
+    if(!stream.original&&stream.points.length<2)continue;
+    const course=streamCourse(stream);
+    if(course)img.courses.push(course);
+  }
   let r=noise(89654);
   for(let i=0;i<3500;i++){
     const x=r()*988-494,y=r()*498-249;
@@ -1456,6 +1612,10 @@ function waterImage(paths,p,res) {
       for(let j=0;j<n;j++)img.falls.push({x:left+(x-left)*(j+.5)/n,w:(x-left)/n});
     }
   }
+  // Use visible water area and its centre, not the number of brush strokes.
+  const wet=img.glints.length;
+  img.wet=paths.length?clamp(.16+sqrt(wet/1100)):0;
+  img.side=wet?clamp(img.glints.reduce((x,q)=>x+q.x,0)/wet*.00147,-.54,.54):0;
   const c=img.c;
   c.save();landPath(c);c.clip();
   // Short, broken brush strokes suggest patches of sky and gravel under the surface.
@@ -1512,7 +1672,9 @@ function falls(c,x,w,p,t,low) {
   c.bezierCurveTo(a*.87,h*.58,a+6,right+26,a,right-2);
   for(let d=a;d>=-a;d-=3)c.lineTo(d,side(d)-3);
   c.closePath();
-  const tint=blend(p.water[1],'#89b6dc',.52);
+  const tint=blend(p.water[1],'#51b3df',.43);
+  // A shaded undercut at the cliff gives the lip a sense of thickness.
+  curve(c,-a,left+1,-2,8,a,right+2,8,'#14557267');
   c.fillStyle=linear(c,-6,h,'#bbe0d9',tint+'f0','#9cd2ecc2','#c4dcff78','#dfe9fe00');c.fill();
   const pearly=linear(c,0,h,'#fff9d8dc','#faffffc7','#daeaff7a','#fffcf000');
   const cool=linear(c,0,h,'#f1ffffac','#c3e6ff7a','#abddff00');
@@ -1524,6 +1686,13 @@ function falls(c,x,w,p,t,low) {
     c.lineWidth=(.04+.145*r())*w;
     c.strokeStyle=j===9?warm:j%3===0?pearly:cool;c.stroke();
   }
+  for(let j=0;j<4;j++){
+    const u=fract(.54*t+j*.25),f=(j%2?1:-1)*a*.62;
+    const d=side(f)+(h*.89)*u*u;
+    c.globalAlpha=(1-u*u)*.87;
+    curve(c,f,d,f-u*9,d+u*14,f*(1+.46*u),d+u*33+6,2+u*4,'#f6fff7');
+  }
+  c.globalAlpha=1;
   const n=low?15:31;
   for(let j=0;j<n;j++){
     const b=fract(t*(.51+r()*.45)+r()),d=(r()-.5)*w;
@@ -1672,6 +1841,7 @@ function waterImpulse(x,y,power=1,dx=0,dy=0){
   return true;
 }
 function waterMotion(c,img,p,t,low) {
+  streamLight(c,img,t,low);
   img.field?.draw(c,t);
   c.save();c.lineCap='round';
   const stride=max(low?4:2,Math.ceil(img.glints.length/(low?85:190)));
@@ -2850,7 +3020,7 @@ function edgeLight(c){
 function createIslandAmbience(ctx, bus, noise, rand) {
   const start = ctx.currentTime, phase = rand() * 29;
   const layers = new Set();
-  let stopped = false, creek, ripples, rippleBuffer, nextLeaf = start + 1.5;
+  let stopped = false, creek, ripples, rippleBuffer, foam, nextLeaf = start + 1.5;
   const mix = ctx.createGain();
   mix.gain.setValueAtTime(0, start);
   mix.gain.linearRampToValueAtTime(1, start + 1.5);
@@ -2916,7 +3086,7 @@ function createIslandAmbience(ctx, bus, noise, rand) {
     [377, 1510, .032, .089, .81],
     [320, 1050, .021, .106, .62]
   ];
-  function update({ season = 0, water = 0, wind = 0, activity = 0 } = {}) {
+  function update({ season=0, water=0, wind=0, activity=0, currentSide=0, cascade=0, openAir=0 } = {}) {
     if (stopped) return;
     const now = ctx.currentTime, t = now - start + phase;
     const [base, leaf, nearGain, farGain, waterGain] = seasons[season];
@@ -2928,25 +3098,29 @@ function createIslandAmbience(ctx, bus, noise, rand) {
       track.frequency.setTargetAtTime(hz, now, speed);
       track.pan?.setTargetAtTime(pan, now, .9);
     }
-    move(far, farGain * (.76 + .35 * swell + .11 * wind),
+    move(far, farGain * (.58 + .28 * swell + .09 * wind),
       base * (.85 + .29 * swell + .17 * wind), -.21 + .11 * Math.sin(t * .21), .72);
-    move(leaves, nearGain * (.29 + 1.07 * gust + .44 * wind),
+    move(leaves, nearGain * (.32 + .64 * gust + .98 * wind + .34*openAir),
       leaf * (.78 + .29 * gust + .23 * wind), .21 + .24 * Math.sin(t * .38), .31);
 
     if (water > 0 && !creek) {
       creek = layer(noise, .723, 940, .88, 2100, -.14);
       if (!rippleBuffer) rippleBuffer = makeRipples();
-      ripples = layer(rippleBuffer, .95, 840, .61, 2200, -.27);
+      ripples = layer(rippleBuffer, .94, 880, .59, 2220, currentSide);
+      foam = layer(noise,.86,1680,1.1,3020,currentSide);
     }
     if (creek) {
-      const level = Math.sqrt(water) * waterGain;
+      const level = Math.sqrt(water) * waterGain * (1 + openAir*.42);
       const speed = water > 0 ? .53 : .067;
-      move(creek, .035 * level * (.91 + .24 * gust), 872 + 187 * gust, -.21, speed);
-      move(ripples, .26 * level * (.68 + .59 * swell), 790 + 180 * swell, -.35, speed);
+      const eddy=.5+.28*Math.sin(t*1.9)+.22*Math.cos(t*2.38);
+      move(creek,.064*level*(.79+.34*gust),560+222*gust,currentSide-.21,speed);
+      move(ripples,.475*level*(.62+.48*swell+.36*eddy),682+420*eddy,currentSide+.09,speed);
+      move(foam,.038*level*cascade*(.87+.2*eddy),1340+517*gust,currentSide+.23,speed);
       if (water <= 0) {
         creek.source.stop(now + .44);
         ripples.source.stop(now + .44);
-        creek = ripples = null;
+        foam.source.stop(now + .44);
+        creek = ripples = foam = null;
       }
     }
 
@@ -3165,6 +3339,7 @@ function createIslandAudio() {
   let ctx, output, sample, noise, room, master, session, timer, ambience;
   let enabled = false, paused = false, revision = 0, pending = null;
   let season = 0, water = .5, wind = .3, activity = 0, heatTime = 0;
+  let currentSide=0, cascade=0, openAir=0, featherBeat=0;
   const tracks = {}, voices = new Map(), strokes = new Map();
   const last = {}, next = {};
   const limit = v => Math.min(1,Math.max(0,Number(v)||0));
@@ -3221,6 +3396,15 @@ function createIslandAudio() {
       param.cancelScheduledValues(now); param.setValueAtTime(value,now);
     }
   }
+  // A settled fader may have no future event for cancelAndHold to trim.
+  // Anchor the ramp here so it cannot interpolate from an old attack peak
+  // and cut almost the whole signal in the first audio block.
+  function fadeOut(param,now,seconds) {
+    const level=param.value;
+    hold(param,now);
+    param.setValueAtTime(level,now);
+    param.linearRampToValueAtTime(0,now+seconds);
+  }
   function setLevels(values) {
     for (const key in levels) if (Number.isFinite(values[key])) {
       levels[key]=limit(values[key]);
@@ -3243,7 +3427,9 @@ function createIslandAudio() {
       const direct=ctx.createGain(), wet=ctx.createGain(), reverb=ctx.createConvolver();
       reverb.normalize=false; reverb.buffer=room;
       direct.connect(bus); direct.connect(reverb).connect(wet).connect(bus);
-      wet.gain.value=key==='music' ? .302:.25;
+      // Keep close sounds articulate. Only the reflections travel far.
+      direct.gain.value=key==='music'?.9:1.31;
+      wet.gain.value=key==='music'?.255:.158;
       tracks[key+'In']=direct;
     }
     tracks.score=ctx.createGain();
@@ -3315,8 +3501,7 @@ function createIslandAudio() {
     const now=ctx.currentTime;
     for (const [source,v] of voices) {
       if (!all&&(!v.fx||v.ceremony)) continue;
-      hold(v.gain,now);
-      v.gain.linearRampToValueAtTime(0,now+.04);
+      fadeOut(v.gain,now,.04);
       source.stop(now+.041);
     }
     strokes.clear();
@@ -3347,14 +3532,64 @@ function createIslandAudio() {
     if (ceremony&&rising) side?.linearRampToValueAtTime(.22,at+duration*.72);
     source.start(at,rand()*(noise.duration-duration));source.stop(at+duration);
   }
+  // A short, shaped grain rather than a continuous hiss. The same noise
+  // buffer supplies the soft thud of soil, a leaf edge and a primary feather.
+  function rustle(at,hz,endHz,level,pan,attack,tail,width=1.14) {
+    if (voices.size>=31) return;
+    const src=ctx.createBufferSource(),filter=ctx.createBiquadFilter();
+    src.buffer=noise;
+    filter.type='bandpass';filter.Q.value=width;
+    filter.frequency.setValueAtTime(hz,at);
+    filter.frequency.exponentialRampToValueAtTime(endHz,at+attack+tail);
+    const {gain}=route(src,tracks.effectsIn,pan,filter);
+    const peak=at+attack;
+    gain.setValueAtTime(0,at);
+    gain.linearRampToValueAtTime(level,peak);
+    gain.exponentialRampToValueAtTime(.00004,peak+tail);
+    src.start(at,rand()*(noise.duration-1));src.stop(peak+tail+.008);
+  }
+
+  // A continuous pitch curve with an airy, slightly uneven onset. Small
+  // pitch inflections keep a bird's answer distinct from a musical note.
+  function whistle(at,pan,pitch,level,duration,answer=false) {
+    if (voices.size>=32) return;
+    const src=ctx.createOscillator();
+    const {gain}=route(src,tracks.effectsIn,pan);
+    const f=pitch*randomise(.058),d=duration*randomise(.102);
+    const path=answer?[1.12,1.24,1.13,.99,.98,1.03,.91]:[.79,.93,1.19,1.21,1.11,1.14,1.06];
+    src.frequency.setValueAtTime(f*path[0],at);
+    for(let i=1;i<path.length;i++)src.frequency.exponentialRampToValueAtTime(f*path[i],at+i*d/6);
+    gain.setValueAtTime(0,at);
+    gain.linearRampToValueAtTime(level*.45,at+.08*d);
+    gain.linearRampToValueAtTime(level,at+.26*d);
+    gain.linearRampToValueAtTime(level*.52,at+.65*d);
+    gain.exponentialRampToValueAtTime(.00003,at+d);
+    src.start(at);src.stop(at+d+.01);
+    rustle(at,pitch*1.27,pitch,level*.48,pan,.012,d*.82,3.4);
+  }
+  // Bubbles contract as they break. A rounded attack keeps even a dense
+  // stroke comfortable, and a small companion bubble follows downstream.
+  function bubble(at,pan,power,depth=1) {
+    if(voices.size>=31)return;
+    const src=ctx.createOscillator(),{gain}=route(src,tracks.effectsIn,pan);
+    const f=(346+152*power)*randomise(.4)*depth;
+    const d=.128/depth;
+    src.frequency.setValueAtTime(f*.84,at);
+    src.frequency.exponentialRampToValueAtTime(f*1.21,at+.26*d);
+    src.frequency.exponentialRampToValueAtTime(f*1.49,at+d);
+    gain.setValueAtTime(0,at);
+    gain.linearRampToValueAtTime((.034+.032*power)*(1-.32*activity)/depth,at+.065*d);
+    gain.exponentialRampToValueAtTime(.00004,at+d);
+    src.start(at);src.stop(at+d+.008);
+  }
+
   function endEve() {
     if (firstEvent?.args[0]==='eve') firstEvent=null;
     if (!eve) return;
     eve=null;delete last.eve;
     const now=ctx.currentTime;
     for (const [source,v] of voices) if (v.ceremony) {
-      hold(v.gain,now);
-      v.gain.linearRampToValueAtTime(0,now+.21);
+      fadeOut(v.gain,now,.21);
       source.stop(now+.22);
     }
   }
@@ -3383,7 +3618,7 @@ function createIslandAudio() {
     const background=advanceEve(now);
     tracks.score.gain.setTargetAtTime((1-activity*.45)*(now<wishUntil ? .56:background),now,eve?.21:.47);
     if (now>=nextAir) {
-      ambience.update({season,water,wind,activity});
+      ambience.update({season,water,wind,activity,currentSide,cascade,openAir});
       nextAir=now+.22;
     }
     score.advance(now,season,activity,(...args)=>note(...args,false));
@@ -3391,7 +3626,7 @@ function createIslandAudio() {
 
   const intervals={touch:.051,flower:.046,tree:.39,grass:.026,bloom:.026,water:.028,
     wind:.035,season:.36,undo:.09,reset:.43,wish:3.8,tool:.09,drop:.085,visitor:5,
-    eve:.55,paper:.275,star:.136,bird:.94};
+    eve:.55,paper:.275,star:.136,bird:.64,dart:.5,wing:.245,call:.91,pick:.239,hatch:.91,trail:.218,falls:.43};
   function play(kind,amount=.6,currentSeason=season,x=0) {
     if (!enabled||paused||!intervals[kind]) return;
     if (!session||ctx.state!=='running') {
@@ -3409,22 +3644,82 @@ function createIslandAudio() {
     last[kind]=now;
     if (kind==='season') season=currentSeason;
     if (!levels.effects) return;
-    const pan=Math.max(-.47,Math.min(.47,x*.0011)), power=limit(amount);
+    const pan=Math.max(-.68,Math.min(.68,x*.00156)), power=limit(amount);
     cool(now);
-    activity=Math.min(1,activity+(textures[kind] ? .026 : kind==='visitor' ? 0 : .145));
+    activity=Math.min(1,activity+(textures[kind] ? .026 : kind==='visitor'||kind==='wing'?0:kind==='trail'?.07:.145));
     const v=(.56+.44*power)*(1-.37*activity);
     const hit=(voice,n,volume,tail,delay=0,bend=1,side=pan)=>
       note(voice,n,volume*v,Math.max(now,fadeEnd)+delay,tail,side,true,bend);
+    // A soft downbeat and a much thinner brush as the outer feathers fold.
+    if(kind==='wing'){
+      if (gap>.71) featherBeat=0;
+      const weight=[1,.61,.79,.42][featherBeat++%4];
+      const lift=(.33+.78*power)*(1-.23*activity)*weight*randomise(.24);
+      rustle(now,854*randomise(.22),312,.114*lift,pan,.046,.265,.82);
+      rustle(now+.057,1720,860,.052*lift,pan*.94,.027,.17);
+      return;
+    }
+    if(kind==='call'||kind==='bird'||kind==='hatch'){
+      const far=kind==='call',hatch=kind==='hatch';
+      const tone=[1320,1245,1175,1397][season]*randomise(.12)*(far?.93:1);
+      const vol=(far?.026:.043)*(.77+power*.37)*(1-.19*activity);
+      if(hatch){
+        rustle(now,1720,840,.14,pan,.007,.118);
+        hit('wood',76,.096,.16,.044,.88);
+        whistle(now+.14,pan,tone*1.34,vol*.94,.123);
+        whistle(now+.292,pan,tone*1.41,vol*.73,.145,true);
+        whistle(now+.58,pan*.81,tone*.95,vol*.86,.23,true);
+        hit('glass',74,.083,1.43,.4);
+      }else{
+        whistle(now+.012,pan,tone,vol,far?.242:.19);
+        if (!far||power>.5)
+          whistle(now+(far?.31:.228),pan*.87,tone*(far?.94:1.12),vol*.86,far?.19:.17,true);
+        if(!far)hit('glass',74,.057,1.37,.26,.99,pan*.57);
+      }
+      return;
+    }
+    if(kind==='trail'){
+      const n=[66,69,71,74,76,78,74][Math.round(power*6)];
+      hit('glass',n,gap>.71?.083:.061,.92,.018,.995);
+      hit('petal',n-12,.071,.51,.007,.974);
+      return;
+    }
+    if(kind==='pick'){
+      rustle(now,1810,740,.116*v,pan,.009,.145);
+      hit('petal',76,.098,.46,.03,1.04);
+      return;
+    }
+    if(kind==='dart'){
+      rustle(now,682,1710,.049,pan,.026,.148);
+      bubble(now+.036,pan,.14,1.92);
+      return;
+    }
+    if(kind==='falls'){
+      rustle(now,753,1850,.15*v,pan,.085,.65,.73);
+      bubble(now+.037,pan,.91);bubble(now+.123,pan,.67,1.32);
+      return;
+    }
     if (textures[kind]) {
       texture(kind,power,pan);
+      if(kind==='water'&&now>=(next.bubbles??0)){
+        bubble(now,pan,power);
+        if(rand()<.7)bubble(now+.034+.044*rand(),pan*.88,power,1.6);
+        next.bubbles=now+.203-.109*power+.05*rand();
+      }
       if (now<(next[kind]??0)) return;
       next[kind]=now+.38-power*.127+rand()*.092;
-      if (kind==='bloom') hit('petal',melody(),.112,.83,.008,.989);
-      if (kind==='water') {
-        hit('bead',melody()+7,.068,.28,.011,.86);
-        if(rand()<.52) hit('bead',melody()+12,.036,.17,.112+rand()*.06,.82,pan*.85);
+      if (kind==='bloom'){
+        const n=melody();
+        hit('petal',n,.14,.68,.008,.989);
+        hit('bead',n+12,.066,.27,.086,.96,pan*.86);
+        rustle(now+.022,1630,981,.086*v,pan,.02,.19);
       }
-      if (kind==='grass') hit('wood',melody(),.037,.26,.006,.92);
+      if (kind==='water'&&power>.47)rustle(now,620,1530,.09*v,pan,.029,.262,.82);
+      if (kind==='grass'){
+        rustle(now,424,175,.18*v,pan,.023,.213,.7);
+        rustle(now+.046,1290,742,.071*v,pan,.01,.14);
+        hit('wood',52,.071,.29,.006,1.12);
+      }
       if (kind==='wind') texture('leaf',power*.7,pan,.12);
       return;
     }
@@ -3440,22 +3735,23 @@ function createIslandAudio() {
       if (!dense) hit('keys',pitch>=71?66:62,.045,1.17,.197,1,-pan*.52);
     } else if (kind==='flower') {
       const n=melody(), dense=gap<.23;
+      rustle(now,314,151,(dense?.11:.17)*v,pan,.009,.19,.64);
+      rustle(now+.055,1038,1750,.076*v,pan,.015,.174);
       hit('petal',n,(dense ? .084:.136),dense ? .38:1.1,0,.98);
       if (!dense) hit('keys',n+12,.043,1.09,.14,1,pan*.73);
     } else if (kind==='tree') {
-      hit('wood',50,.107,.45,0,.89);
+      rustle(now,315,129,.34*v,pan,.015,.271,.62);
+      rustle(now+.028,860,364,.17*v,pan,.011,.247);
+      rustle(now+.249,702,1790,.117*v,pan,.091,.294);
+      hit('wood',49,.154,.46,0,1.18);
       hit('felt',57,.113,1.96,.093);
       hit('keys',66,.092,1.58,.29);
       hit('bell',69,.081,2.4,.475);
       texture('leaf',power,pan,.43);
     } else if (kind==='drop') {
-      hit('bead',71,.08,.34,0,.78);
-      if (gap>.47) hit('bead',78,.044,.25,.092,.81);
-    } else if (kind==='bird') {
-      hit('bead',86,.057,.19,.01,.74);
-      hit('bead',90,.052,.24,.132,.84);
-      hit('petal',81,.05,.58,.32,1.12);
-      hit('glass',74,.061,1.85,.49,.99,pan*.57);
+      bubble(now,pan,power,.88);
+      if(gap>.26)bubble(now+.094,pan,power,1.52);
+      rustle(now,1110,565,.096*v,pan,.016,.23);
     } else if (kind==='visitor') {
       hit('wood',55,.043,.17,.45,.91);hit('wood',59,.034,.19,.66,.94);
     } else if (kind==='tool') {
@@ -3484,7 +3780,7 @@ function createIslandAudio() {
     if (!ctx||ctx.state==='closed') return;
     clearInterval(timer);
     const now=ctx.currentTime, fade=immediate ? .009:.033;
-    hold(output.gain,now); output.gain.linearRampToValueAtTime(0,now+fade);
+    fadeOut(output.gain,now,fade);
     const old=session, air=ambience;
     session=ambience=null;
     releaseVoices(true);
@@ -3511,11 +3807,10 @@ function createIslandAudio() {
           openMix();
           ambience=createIslandAmbience(ctx,tracks.ambient,noise,rand);
           const now=ctx.currentTime, gain=output.gain;
-          gain.cancelScheduledValues(now); gain.setValueAtTime(0,now);
-          gain.setValueAtTime(0,now+.012);
+          fadeOut(gain,now,.012);
           fadeEnd=now+.062;
           gain.linearRampToValueAtTime(.42,fadeEnd);
-          gain.linearRampToValueAtTime(.82,now+(confirm ? .26 : .34));
+          gain.linearRampToValueAtTime(.91,now+(confirm ? .26 : .34));
           score.resume(now); pulse(); timer=setInterval(pulse,100);
           if (confirm) note('wood',62,.083,now+.073,.55,.08);
         }
@@ -3541,7 +3836,13 @@ function createIslandAudio() {
     pause(){if(!paused){paused=true;silence(true)}},
     resume(){paused=false;return wake(false)},
     cancel(){firstEvent=null;if(session)releaseVoices()},
-    scene(s,w,b){season=s;water=limit(w);wind=limit(b)},
+    scene(s,river,b,focus){
+      season=s;wind=limit(b);
+      water=river.wet;
+      currentSide=river.side;
+      cascade=limit(river.falls.length*.73);
+      openAir=focus?1:0;
+    },
     play,setLevels,endEve
   };
 }
@@ -4057,6 +4358,36 @@ function paintGrass(c,img,age,field,phase,seed){
     stamp(c,img[j],-36,-48);c.restore();
   }
 }
+// Let a gust move across the crown in the same direction as the meadow.
+// Each bough has its own spring. Keep the trunk and the nest rooted.
+function canopy(c,img,field,phase,v,sway){
+  stamp(c,img.wood,-230,-355);
+  const top=field.top,force=field.lean-top,glow=field.shine;
+  const lift=field.tilt,weight=v===3?.61:1;
+  const strength=clamp(abs(force)*2+glow*.8+abs(sway)*3);
+  const flutter=motionT*4.5+phase*.57;
+  for(const {img:part,x,y} of img.clusters){
+    const a=phase-.026*x+.018*y;
+    const w=sin(a)*.57+.43*sin(1.38*a+2.6);
+    const bend=weight*(2.5*w+5.8*top+force*22+11*sway+strength*6*sin(a*.89));
+    const liftY=weight*(1.35*cos(a)+lift*6+(bend+8*top)*x*.0029);
+    const X=x+bend,Y=y+liftY;
+    stamp(c,part,X-part.w*.5,Y-part.h*.5);
+    if(strength<.035)continue;
+    // A branch turns its lighter side into the wind. On blossoming
+    // trees the sun catches the stamens first, then the petal edges.
+    const shine=strength*(.58+.42*sin(flutter-x*.027+y*.04));
+    const u=X+part.w*.12,topY=Y-part.h*.23;
+    const saved=c.globalAlpha;c.globalAlpha*=shine*.79;
+    for(let i=-1;i<=1;i++){
+      const dx=i*13,dy=i*(i-1)*3;
+      disk(c,u+dx,topY+dy,6,3.2,season===3?'#ffffff':'#fff7ae',-.6+.36*i);
+      disk(c,u+dx+1,topY+dy-1,2.5,2,'#ffffe9');
+    }
+    c.globalAlpha=saved;
+  }
+}
+
 function plant(c,o,cover){
   const {x,y,v,kind}=o,elapsed=t-o.born;
   if(elapsed<0)return;
@@ -4074,7 +4405,11 @@ function plant(c,o,cover){
     const sy=z*plantScale()*(1-.29*abs(sway))*(.36+.64*m)*(1+.048*sin(m*Math.PI)+.076*spring);
     const lean=.029*field.top+.008*sin(phase*.66)+sway+(spring?.024*spring*sin(seed):0);
     c.transform(sx,0,-sy*lean,sy*(1+field.tilt*.013),0,0);
-    if(age>=1.27)stamp(c,img,-230,-355);
+    if(age>=1.27){
+      if(!low&&!reduced.matches&&(o.festival||o.nest||world.trees.length<=20))
+        canopy(c,img,field,phase,v,sway);
+      else stamp(c,img,-230,-355);
+    }
     else growingTree(c,img,age,field.top,v);
     if(o.festival){
       c.scale(1,1/plantScale()/stretch);
@@ -4228,6 +4563,10 @@ function drawMeadowWind(c){
     const w=sample.lean*(.73+.064*k)+.19*sin(flicker+k+a.x*.015)+.09*cos(flicker*.71+a.y*.045+k);
     const h=a.h*(1-.26*w*w+sample.tilt*.16-.32*sample.press),u=a.x,v=a.y,dx=a.h*w;
     const tint=floor(sample.shine*10);
+    if(i%7===1&&sample.shine>.19){
+      const z=sample.shine*3;
+      disk(c,u+dx,v-h,1.6*z,3*z,a.palette[10],w*.73);
+    }
     grassTuft(c,u,v,h,dx,a.palette[tint]);
     if(i%3===0){
       grassTuft(c,u+3,v+1,h*.79,dx*.9+3,a.palette[min(10,tint+2)]);
@@ -6689,7 +7028,7 @@ const aviary=(()=>{
       b.arrival=t;
       if(b.water)ring(b.water.x,b.water.y,true,1.32);
     }
-    audio.play('bird',.93,season,b.tree.x);
+    if(!reduced.matches)audio.play('call',.56,season,dir*430);
     if(reduced.matches)land(b);
   }
   function celebrate(b){
@@ -6700,7 +7039,7 @@ const aviary=(()=>{
       for(const d of [-1,1])scatter(x+d*41,y,9,1.13,d*.63,-.33,true);
     }
     b.sing=t;
-    audio.play('bird',.68,season,x);
+    if(b.hatch!==t)audio.play('bird',.7,season,x);
   }
   function land(b){
     b.flight=null;
@@ -6768,8 +7107,9 @@ const aviary=(()=>{
     // A quick series of taps travels as a bouquet. Keep the current dive
     // continuous, letting later flowers fly home without another round trip.
     const trip=b.trip?.petals?b.trip:null;
-    if(trip)trip.petals=petals;
-    else b.waiting={x:f.x,y:f.y,v:f.v,lily:f.lily,z:f.z,petals};
+    const carried=min(3,(trip?.carried||b.waiting?.carried||0)+flowers.length);
+    if(trip){trip.petals=petals;trip.carried=carried}
+    else b.waiting={x:f.x,y:f.y,lily:f.lily,z:f.z,petals,carried};
     if(!reduced.matches){
       const bouquet=flowers.slice(-3);
       b.mail??=[];
@@ -6786,6 +7126,7 @@ const aviary=(()=>{
     b.shown=q.petals;b.trip=null;
     if(q===b.waiting)b.waiting=null;
     if(hatch){
+      audio.play('hatch',.86,season,b.tree.x);
       b.hatch=t;b.next=t+8;lightSky(b.tree.x<0?1:-1);
       celebrate(b);
       if((!active||reduced.matches)&&!document.querySelector('dialog[open]'))
@@ -6881,7 +7222,8 @@ const aviary=(()=>{
     const rise=clamp(age/.5),settle=clamp((age-1.02)/.68);
     const hop=reduced.matches?0:growCurve(rise)*(1-smooth(settle)),nod=sin(motionT*4.6);
     c.translate(0,1+nod*1.1-7*hop);
-    const z=1+1.19*hop;
+    const z=1+1.42*hop;
+    c.rotate(.21*hop*sin(7*age));
     c.scale(z,z);
     if(hop>0){
       blurDot(c,0,0,31,30,'#fff4a3e8');
@@ -6955,6 +7297,8 @@ const aviary=(()=>{
     const id=o.nest.color,h=plumage[id];
     const size=k*appear*(1+.12*sproutBounce((age-.72)/.6));
     c.save();c.translate(x,y);c.scale(size,size/stretch);
+    const nestFull=b.trip?.petals?.length===3&&b.shown.length<3;
+    const rock=nestFull?smooth(clamp((t-b.trip.start)/b.trip.duration))*.39*sin(motionT*19):0;
     const light=.5+sin(motionT*3.2+id)*.4;
     blurDot(c,0,0,74,71,'#ffdb6f98');
     for(const d of [-1,1]){
@@ -6976,9 +7320,14 @@ const aviary=(()=>{
       else blurDot(c,0,8,19,17,'#ffb44781');
     }else{
       blurDot(c,0,8,28+light*6,24,'#ffba55d7');
+      c.save();c.translate(0,13);c.rotate(rock);c.translate(0,-13);
       disk(c,0,8,9+light,12+light,linear(c,-4,22,'#fffbd8','#ffe4a3','#ffa747'),.19);
       for(let j=0;j<3;j++)disk(c,j*5-5,7+sin(j*4)*4,1.7,2.5,h[2],.35);
       flare(c,5,3,6+3*light,'#ffffe6');
+      if(nestFull){
+        line(c,-7,7,-1,5,1.7,'#c27b41');line(c,-1,5,2,9,1.7,'#c27b41');line(c,2,9,8,6,1.7,'#c27b41');
+      }
+      c.restore();
     }
     for(let i=0;i<3;i++){
       const X=(i-1)*22,Y=i===1?32:28;
@@ -6996,11 +7345,16 @@ const aviary=(()=>{
     c.rotate(.15+1.03*beat);
     c.scale(.87+.2*abs(beat),.38+.62*abs(beat));
     for(let i=0;i<5;i++){
-      c.save();c.rotate((i-2)*.22);
+      c.save();c.rotate((i-2)*(.24+.048*beat));
       const end=-51+i*4;
       disk(c,end*.52,0,-end*.53,5.7,far?h[0]:h[1]);
       disk(c,end*.52,0,-end*.48,4.5,far?h[1]:i%2?h[2]:h[3]);
-      line(c,end+2,0,-14,1,1.1,h[4]);c.restore();
+      line(c,end+2,0,-14,1,1.1,h[4]);
+      if(!far){
+        curve(c,end+3,-1,end+6,-4,end+14,-3,1.6,'#fff9b7');
+        disk(c,end+6,1,2.9,1.4,i%2?'#ffb757':'#ffed9e',-.23);
+      }
+      c.restore();
     }
     disk(c,-12,-1,18,11,linear(c,-11,21,h[3],h[2],h[1]));
     for(let j=0;j<3;j++)disk(c,-17-j%2*2,j*5-6,5,2.1,h[3],-.24);
@@ -7009,11 +7363,11 @@ const aviary=(()=>{
   function bird(c,id,fly,beat,peck,sing,bloom,small=false){
     const h=plumage[id],now=motionT+id*8;
     const blink=cos(now*1.71)>.994&&!reduced.matches;
-    if(fly)wing(c,h,sin(now*17.4+.28),true);
+    if(fly)wing(c,h,beat*.9+.1*cos(now*16.7),true);
     c.save();c.translate(-16,5);c.rotate(fly?.12*sin(now*5):-.94+.067*sin(now*2.35));
     if(!small){
       for(const d of [-1,1]){
-        const lift=sin(now*5+d)*7+7*d;
+        const lift=sin(now*5+d)*7+7*d+beat*5;
         const end=fly?-77+9*d:-54+d*5;
         const y=lift+11*d;
         c.beginPath();c.moveTo(-3,0);c.bezierCurveTo(-22,7*d,-34,y-16,end,y);
@@ -7035,6 +7389,7 @@ const aviary=(()=>{
     disk(c,-2,0,24,18.8,h[0],-.25);
     disk(c,-2,-1,23.4,17.9,linear(c,-18,36,h[3],h[2],h[1]),-.25);
     disk(c,6,3,17.1,15.2,linear(c,-10,26,'#ffffff',h[4],'#ffd287'),-.5);
+    for(let j=0;j<3;j++)curve(c,j*5-4,12-j,j*5-2,15-j,j*5+1,11-j,1.2,'#dc853591');
     if(fly)wing(c,h,beat,false);
     else{
       path(c,'M-1 -8 Q10 13 -29 12 Q-27 -16 -1 -8',
@@ -7057,9 +7412,17 @@ const aviary=(()=>{
     polygon(c,[13,1,18,-2,26,4,14,4],'#ffb728');
     line(c,16,0,21,1,1.35,'#ffef9d');
     if(bloom!=null){
-      curve(c,19,4,29,4,34,13,2.1,'#428154');
-      disk(c,27,6,5,2.4,'#abd85a',-.8);
-      stamp(c,cache.flowers[bloom],19,0,29,29);
+      // A bunch hangs from the beak and follows the upstroke a little late.
+      c.save();c.translate(22,4);
+      c.rotate(.21*sin(now*9)+.16*beat);
+      const {petals,carried}=bloom;
+      for(let i=carried-1;i>=0;i--){
+        const X=[19,3,26][i],Y=[18,28,36][i],w=i?25:34;
+        curve(c,0,0,2,Y*.76,X,Y,3.3,'#35604e');
+        disk(c,X*.5+5,Y*.38,8,3.6,i?'#a3cf35':'#80bb46',-.78);
+        stamp(c,cache.flowers[petals[petals.length-1-i]],X-w*.5,Y-w*.5,w,w);
+      }
+      c.restore();
     }
     c.restore();
   }
@@ -7141,18 +7504,20 @@ const aviary=(()=>{
     const q=b.trip,age=t-q.start;
     const u=clamp(age/q.duration);
     if(u===1){
+      b.settle=t;
       if(q.petals)deliver(b,q);else b.trip=null;
       return roof;
     }
     const go=u<.5,s=smooth(clamp((go?u:1-u)/.42));
     const arc=sin(s*pi),d=Math.sign(q.x-roof.x)||1;
     const dip=sin(pi*clamp((u-.4)/.2));
-    const size=lerp(roof.k,1.15,s);
+    const size=lerp(roof.k,q.water?1.15:1.29,s)+(q.water?0:arc*(go?.27:.56));
     const height=q.water?7:q.lily?10:28*q.z*stretch*clamp(1/stretch,.84,1.24);
     const x=lerp(roof.x,q.x-19*d,s);
-    const y=lerp(roof.y,q.y*stretch-height-31,s)-arc*(go?97:137)+dip*17;
+    const y=lerp(roof.y,q.y*stretch-height-31,s)-arc*(go?97:q.water?137:182)+dip*17;
     if(u>=.48&&!q.picked){
       q.picked=true;
+      if(q.petals)audio.play('pick',.66,season,q.x);
       if(q.water||q.lily)ring(q.x,q.y,true,.89);
       else scatter(q.x,q.y-15,5,.6,0,-.15);
     }
@@ -7160,7 +7525,7 @@ const aviary=(()=>{
       disk(c,x,lerp(b.tree.y,q.y,s),23*size,6*size,'#38264931');
     }
     return {x,y,d:u<.58?d:-d,size,fly:dip<.86,peck:dip,tilt:(go?1:-1)*(s-.5)*arc*1.2,
-      bloom:u>=.51&&q.petals?q.v:null};
+      bloom:u>=.51&&q.petals?q:null};
   }
   // A wind stroke can leave the grass and climb into the sky. Keep the
   // original firework gesture for strokes wholly in the sky.
@@ -7214,7 +7579,7 @@ const aviary=(()=>{
   function takeOff(b){
     b.route=b.draft;b.draft=null;b.garland=null;
     b.route.start=t;b.next=t+10;
-    audio.play('bird',.45,season,b.tree.x);
+    audio.play('call',.42,season,b.tree.x);
   }
   function along(route,u){
     const {length,path}=route,distance=length*clamp(u);
@@ -7251,6 +7616,11 @@ const aviary=(()=>{
     for(let i=0;i<=count;i++){
       const q=i/count,pos=along(route,q);
       const dt=(u-q)*route.duration;
+      // Leave a little space between flowers, independent of frame rate.
+      if(dt>=0&&dt<.16&&i%(1+floor(count/6))===0&&i>(route.rang??-1)){
+        route.rang=i;
+        audio.play('trail',q,season,pos.x);
+      }
       const bloom=growCurve((dt+.08)/.29),leaf=i%2?1:-1;
       const angle=motionT*3+i*1.32;
       const v=colors.length?colors[i%colors.length]:[0,1,2,5][i%4];
@@ -7295,7 +7665,7 @@ const aviary=(()=>{
   function followWind(c,b,roof){
     const {start,duration}=b.route;
     const age=t-start;
-    if(age>duration+1.53){b.garland=b.route;b.route=null;return roof}
+    if(age>duration+1.53){b.settle=t;b.garland=b.route;b.route=null;return roof}
     const pos=s=>{
       const u=(s-.68)/duration;
       if(u>=0&&u<=1)return along(b.route,u);
@@ -7345,11 +7715,35 @@ const aviary=(()=>{
     if(b.flight){
       const age=t-b.flight.start,u=clamp(age/3.25);
       if(age<0)return;
-      if(u===1)land(b);
+      if(u===1){b.settle=t;land(b)}
       else v=flight(c,b,roof,u);
     }else if(b.route)v=followWind(c,b,roof);
     else if(b.trip)v=forage(c,b,roof);
-    const beat=sin(motionT*17.4),song=t-b.sing;
+    // Brisk strokes on takeoff, a floating glide above the rainbow, then
+    // two deeper beats to brake. The wing noise follows the downstroke.
+    const song=t-b.sing,rest=!v.fly,diving=!!b.trip,now=motionT;
+    const flap=now*(diving?20.3:16.7)+id*1.91;
+    const coast=rest||diving?0:b.flight?
+      smooth(clamp((t-b.flight.start-.55)/.51))*smooth(clamp((1.91-(t-b.flight.start))/.39)):
+      clamp(.38-.9*cos((t-b.route.start)*3.1));
+    const beat=lerp(sin(flap),.67+.09*sin(now*5),coast);
+    if(v.fly){
+      const down=cos(flap)<0&&abs(sin(flap))<.67;
+      if(down&&!b.down&&coast<.62&&!b.trip?.water){
+        const proximity=clamp((v.size-.65)/1.42);
+        audio.play('wing',(.18+.82*proximity)*(1-coast),season,v.x);
+      }
+      b.down=down;
+      // A small lift on each stroke. The beak stays still at the flower.
+      v.y-=cos(flap)*(diving?2.6:5.1)*(1-coast)*v.size;
+      v.tilt=(v.tilt||0)+sin(flap-.45)*.054*(1-coast);
+    }else if(v===roof&&!reduced.matches){
+      const land=clamp((t-(b.settle??-5))/.53);
+      const fold=sin(land*pi*2)*(1-land);
+      const inhale=sin(now*3.23+id);
+      v.y+=fold*9-inhale*1.5;
+      v.tilt=fold*.13-.046*inhale;
+    }
     if(v.fly&&(b.flight||b.route)){
       blurDot(c,v.x,v.y,93,93,'#fff49fb3');
       if(b.shown.length===3){
@@ -7358,7 +7752,7 @@ const aviary=(()=>{
         const clearance=max(0,57*v.size+20-abs(chase.x-v.x)*.32);
         const chickY=min(chase.y-45,v.y-clearance)+7*beat;
         c.save();c.translate(lerp(x,chase.x,away),lerp(y*stretch,chickY,away));c.scale(.78*v.d,.78);
-        bird(c,id,true,-beat,0,false,null,true);c.restore();
+        bird(c,id,true,sin(now*22.35+id),0,false,null,true);c.restore();
       }
     }
     c.save();c.translate(v.x,v.y);c.scale(v.d*v.size,v.size);
@@ -8089,10 +8483,14 @@ function finish(cancel=false){
     if(a.mode==='wind'&&!a.vortex&&!a.lastGust&&(!a.borrowed||a.reached))breeze(a.pos.x,a.pos.y,1,-.21,1.5,true);
     if(a.mode==='water'){
       if(addsWater(a.points,a.width)){
+        const edges=river.falls.length;
         world.streams.push({points:a.points,w:a.width});
         rebuildRiver();relocate();a.changed=true;
+        a.cascade=river.falls.length>edges;
+        if(a.cascade)audio.play('falls',.82,season,a.pos.x);
       }
-      ring(a.pos.x,a.pos.y,true);audio.play('drop',.61,season,a.pos.x);
+      ring(a.pos.x,a.pos.y,true);
+      if(!a.cascade)audio.play('drop',.61,season,a.pos.x);
     }
     if(a.mode==='stroke'&&!a.changed){
       for(const [start,end] of a.lead)laySegment(a,start,end);
@@ -8332,8 +8730,9 @@ function tick(ms){
   const dt=clamp(gap/1000,0,.05);
   t+=dt;if(!reduced.matches)motionT+=dt;
   if(t>=nextSoundScene){
-    const count=world.streams.length;
-    audio.scene(season,count ? .44+.13*count : 0,abs(breezeField.at(0,0).lean));
+    const wind=abs(breezeField.at(0,0).lean);
+    const near=active?.mode==='water'||(active&&river.hit(active.pos.x,active.pos.y));
+    audio.scene(season,river,wind,near);
     nextSoundScene=t+.21;
   }
   if(focusPoint&&t-focusPoint.born>4.5)focusPoint=null;

@@ -1976,7 +1976,9 @@ dialog p,#mix-panel p{color:#e7dfde}
       // Keep normal passages linear. Only unusually dense sums enter the knee.
       const shape=ctx.createWaveShaper(),curve=new Float32Array(4097);
       for(let i=0;i<curve.length;i++){
-        const x=i/2048-1,a=Math.abs(x);
+        // A little more presence on phone speakers at normal levels.
+        // Keep the ceiling and the three independent mixer ratios.
+        const x=(i/2048-1)*2.23,a=Math.abs(x);
         curve[i]=a<=.20?x:Math.sign(x)*(.20+.18*Math.tanh((a-.20)/.18));
       }
       shape.curve=curve;shape.connect(this.master);
@@ -2144,11 +2146,19 @@ dialog p,#mix-panel p{color:#e7dfde}
       }
     }
     start(){
-      clearInterval(this.timer);this.target(this.master,1,.086);
+      clearInterval(this.timer);
+      this.master.gain.cancelScheduledValues(this.ctx.currentTime);
+      this.target(this.master,1,.086);
       this.tick();this.timer=setInterval(()=>this.tick(),325);
     }
     fade(){
-      clearInterval(this.timer);this.target(this.master,0,.009);
+      clearInterval(this.timer);
+      // The tab may freeze its JS timers before suspend() gets a turn.
+      // Finish the fade on the audio clock and hold exactly at silence.
+      const t=this.ctx.currentTime;
+      this.master.gain.cancelScheduledValues(t);
+      this.master.gain.setTargetAtTime(0,t,.007);
+      this.master.gain.setValueAtTime(0,t+.06);
     }
   }
   P.Room=Room;
@@ -2354,6 +2364,54 @@ dialog p,#mix-panel p{color:#e7dfde}
     for(let i=0;i<s.length;i++)s[i]/=peak;
     return b;
   }
+  // The same snow has two scales: individual grains hitting the bank
+  // and the denser, rolling surface of a moving sheet. A soft two-stage
+  // filter keeps the tiny transients audible without brittle white hiss.
+  function snowGrains(ctx, sheet, variant) {
+    const hz=24000, n=Math.round(hz*(sheet?1.8:.48));
+    const buf=ctx.createBuffer(1,n,hz), s=buf.getChannelData(0);
+    const rand=window.Palm.seeded(sheet?902:711+variant*17);
+    const count=sheet?245:39;
+    for(let k=0;k<count;k++){
+      const u=sheet?rand():rand()**1.8;
+      const at=Math.floor(u*(n-.064*hz)),span=Math.floor(hz*(.012+.05*rand()));
+      const strength=(.2+rand()**2)*(sheet?.82+.18*Math.cos(u*52):1-u*.73);
+      const cut=.16+.58*rand();
+      let high=0,mid=0,low=0;
+      for(let i=0;i<span;i++){
+        high+=cut*(rand()*2-1-high);mid+=.39*(high-mid);low+=.11*(mid-low);
+        const a=i/span;
+        s[at+i]+=strength*(mid-low+.23*(high-mid))*a*(1-a)**4;
+      }
+    }
+    let peak=0;
+    for(const v of s)peak=Math.max(peak,Math.abs(v));
+    for(let i=0;i<n;i++)s[i]/=peak;
+    return buf;
+  }
+
+  // One small resonator and its distant answer. The lip speaks first,
+  // the body beats slowly, then the upper partials retreat into the room.
+  // No oscillator or delay survives the end of the recorded envelope.
+  function glassVoice(ctx, distant) {
+    const hz=24000, tau=Math.PI*2;
+    const out=ctx.createBuffer(1,Math.round(hz*(distant?2.27:1.54)),hz);
+    const s=out.getChannelData(0);
+    const partials=distant?[[1,.54,1.77],[1.004,.21,1.91],[2.003,.15,2.1],[3,.046,3.4]]:
+      [[1,.62,3.58],[.998,.13,4.1],[2.008,.18,5.6],[3.014,.089,7.1],[4.75,.048,11]];
+    for(const [ratio,gain,decay] of partials){
+      const w=tau*ratio*(distant?330:294)/hz;
+      const damp=Math.exp(-decay/hz);
+      let a=gain;
+      for(let i=0;i<s.length;i++){s[i]+=Math.sin(w*i)*a;a*=damp;}
+    }
+    for(let i=0;i<s.length;i++){
+      const u=Math.min(1,i/(hz*(distant?.245:.024)),(s.length-i-1)/(.24*hz));
+      s[i]*=u*u*(3-2*u);
+    }
+    return out;
+  }
+
   const songLength = 9.8;
 
   // Compose a stereo sample once. All cue times are in seconds on the scene
@@ -2732,7 +2790,29 @@ dialog p,#mix-panel p{color:#e7dfde}
       const weight = .52 + .48 * Math.min(1, elapsed / (repeated ? .64 : .40));
       this._note(key, (.056 - .008 * pitch) * weight * (.80+.31*unit(pressure)+.09*Math.random()), 0, dx * .58, true);
     }
-    shake(strength = 1) {
+    grains(sheet=false) {
+      const variant=sheet?0:((this.last.grain||0)+1)%3;
+      if(!sheet)this.last.grain=variant;
+      const key=sheet?'flurry':'dust'+variant;
+      return this.buffers[key]??=snowGrains(this.ctx,sheet,variant);
+    }
+    // A frame can contain several landings. Integrate their mass and
+    // position, then use a single spatial voice for the whole cluster.
+    settle(mass,centre) {
+      if(!mass||!this.on||this.paused||!this.ctx||!this.settings.fx)return;
+      const l=this.last, now=this.ctx.currentTime;
+      if(!(now<l.listenUntil))return;
+      l.accumulated=(l.accumulated||0)+mass;
+      l.position=(l.position||0)+centre;
+      if(l.accumulated<1.8||!this._allow('shower',.31))return;
+      const pan=unit(.5+l.position/(l.accumulated*320))-.5;
+      const dense=unit(Math.sqrt(l.accumulated/12));
+      const level=(.003+.0068*dense)*unit((l.listenUntil-now)/2);
+      l.accumulated=0;l.position=0;
+      this._play(this.grains(),.73+Math.random()*.37,level,0,pan*1.26);
+      this._play(this._foley('powder'),.55+.16*dense,level*.61,0,pan*.64,.24+.22*dense,0,true);
+    }
+    shake(strength = 1, direction = 1) {
       const elapsed = (this.ctx?.currentTime ?? 0) - (this.last.shake ?? -Infinity);
       if (!this._allow('shake', .38)) return;
       const power = unit(strength);
@@ -2740,8 +2820,12 @@ dialog p,#mix-panel p{color:#e7dfde}
       const colour = .58 + .19 * power + Math.random() * .08;
       // A broad swell and a quieter return. Extend the tail of each
       // layer instead of using a sharp impact to carry the entire shake.
-      this._play(this._foley('powder'), colour, (.020 + .030 * power) * weight, 0, -.11, .89, 0, true);
-      this._play(this._foley('powder'), colour * .82, (.014 + .023 * power) * weight, .23, .11, 1.10, 0, true);
+      this.last.listenUntil=this.ctx.currentTime+15;
+      const side=direction*.38;
+      this._play(this._foley('powder'),colour,(0.014+0.017*power)*weight,0,-side,.79,0,true);
+      this._play(this.grains(true),.93,0.024*weight,.062,-side*.74,.76,0,true);
+      this._play(this._foley('powder'),colour*.85,(0.010+0.012*power)*weight,.24,side,1.14,0,true);
+      this._play(this.grains(true),.72,0.015*weight,.45,side*1.1,1.28,0,true);
     }
     move(speed, x=.5, pressure=.5) {
       const v = unit(speed, 0);
@@ -2750,8 +2834,11 @@ dialog p,#mix-panel p{color:#e7dfde}
       // let a reversal or a pause be audible before the next stroke.
       const speedCurve = Math.sqrt(v);
       const side = unit(x) - .5;
-      const level = (.0095 + .0125 * speedCurve) * (.84 + .32 * unit(pressure));
+      this.last.listenUntil=this.ctx.currentTime+12;
+      const level = (.012 + .018 * speedCurve) * (.84 + .32 * unit(pressure));
       const rate = .45 + .31 * speedCurve + Math.random() * .07;
+      if(v>.38&&this._allow('scuff',.117))
+        this._play(this.grains(true),rate+.23,level*.46,0,side*1.07,.31,0,true);
       this._play(this._foley('powder'), rate, level * (1 - .54 * Math.abs(side)),
         0, side * .68, .38 - .09 * v, 0, true);
     }
@@ -2765,11 +2852,31 @@ dialog p,#mix-panel p{color:#e7dfde}
       const i = Number.isFinite(index) ? Math.abs(Math.trunc(index)) : 0;
       this._pair(...pairs[i % pairs.length]);
     }
+    paw(x,speed,side,landing=false){
+      if(!this._allow(landing?'pawDown':'paw',.114))return;
+      const pan=(x-300)/210, weight=landing?1.12:.54+.33*speed;
+      this._play(this._foley('step'),.76+.18*speed+.055*side,.020*weight,0,pan);
+      this._play(this.grains(),.84+.04*side,.010*weight,.018,pan);
+    }
     starlight(phrase,pan){
       if(!this._allow('starlight',.76))return;
-      this._play(this.buffers.snow,.65,.011,.06,pan,.82,0,true);
-      phrase.forEach((key,i)=>this._note(key,.034-.0025*i,[0,.15,.36,.67,1.04,1.43][i],
-        pan*(1-i/5)+.17*Math.sin(i*1.65),i!==4));
+      const body=this.buffers.bowl??=glassVoice(this.ctx,false);
+      this._play(body,notes[phrase[0]]/294,.069,0,pan);
+      this._play(this._foley('powder'),.61,.013,.04,pan,.56,0,true);
+      this._note(phrase[1],.041,.135,pan*.71,true);
+      this._note(phrase[2],.032,.34,-.19,true);
+      this._note(phrase[3],.028,.645,.10,true);
+    }
+    afterglow(phrase,companions,reduced){
+      if(!this._allow('answer',.83))return;
+      const air=this.buffers.halo??=glassVoice(this.ctx,true);
+      // With reduced motion the two visual cues share one frame.
+      const delay=reduced?.8:0;
+      this._note(phrase[4],.03,delay,.23,true);
+      this._play(air,notes[phrase[5]]/660,.049,delay,-.24);
+      this._play(air,notes[phrase[3]]/660,.041,delay+.086,.28);
+      if(companions>0)this._play(air,notes[0]/660,.033,delay+.16,-.58);
+      if(companions>1)this._play(air,notes[3]/330,.026,delay+.29,.59);
     }
     constellation(path) {
       if (!this._allow('constellation', .84)) return;
@@ -6768,6 +6875,7 @@ dialog p,#mix-panel p{color:#e7dfde}
       this.taps++;
     }
     step(dt){
+      this.deposited=0;this.moment=0;
       dt=Math.min(dt,1/30);this.maxStep=Math.max(this.maxStep,dt);this.time+=dt;this.stir*=Math.exp(-dt*.8);this.roll*=Math.exp(-dt*.62);this.flowX*=Math.exp(-dt*1.15);this.flowY*=Math.exp(-dt*1.15);
       if(Math.abs(this.roll)<.0005)this.roll=0;
       this.current*=Math.exp(-dt*1.55);
@@ -6837,7 +6945,10 @@ dialog p,#mix-panel p{color:#e7dfde}
         const slowContact=p.y<-95&&Math.hypot(p.vx,p.vy,p.vz)<.8&&(Math.abs(p.y-floor)<1.8||bound-Math.hypot(p.x,p.y,p.z)<.35);
         p.contactTime=slowContact?(p.contactTime||0)+h:0;
         if(p.contactTime>.85){p.rest=true;p.vx=0;p.vy=0;p.vz=0;}
-        if(p.rest){p.landedAt=this.time;p.draft=0;}
+        if(p.rest){
+          p.landedAt=this.time;p.draft=0;
+          this.deposited+=p.mass;this.moment+=p.mass*p.x;
+        }
       }
     }
     snapshot(){const ps=this.particles;return {count:ps.length,active:ps.filter(p=>!p.rest).length,settling:ps.filter(p=>p.rest&&this.time-(p.landedAt??-10)<1).length,swirl:this.roll,taps:this.taps,maxSpeed:Math.max(...ps.map(p=>Math.hypot(p.vx,p.vy,p.vz))),outside:ps.filter(p=>Math.hypot(p.x,p.y,p.z)>LIMIT-p.size+.05).length,nonFinite:ps.filter(p=>![p.x,p.y,p.z,p.vx,p.vy,p.vz].every(Number.isFinite)).length,maxStep:this.maxStep,simulationTime:this.time};}
@@ -7492,7 +7603,7 @@ dialog p,#mix-panel p{color:#e7dfde}
       this.phase='idle';this.time=0;this.night=0;this.figure=0;
       this.signal=0;this.priorSky=null;
       this.pos=homes[this.world];this.type=this.next;
-      this.fox.chase=null;this.runner=355;this.speed=0;
+      this.fox.chase=null;this.runner=355;this.speed=0;this.impact=false;
       this.footprints.length=this.trail.length=0;
     }
     get ready(){return this.phase==='idle'||this.phase==='night';}
@@ -7527,7 +7638,7 @@ dialog p,#mix-panel p{color:#e7dfde}
       this.type=chosen<0?this.next:chosen;this.figure=0;
       if(chosen>=0)this.pos={x:point.x,y:point.y};
       this.trail.length=0;
-      this.runner=355;this.speed=0;this.stride=0;this.facingRight=false;
+      this.runner=355;this.speed=0;this.stride=0;this.facingRight=false;this.setDown=false;
       this.fox.watchStar();
       this.distance=0;this.dragged=false;
       return true;
@@ -7566,12 +7677,15 @@ dialog p,#mix-panel p{color:#e7dfde}
       this.runner+=step;
       this.speed=mix(this.speed,unit(Math.abs(step)/(dt*153)),1-Math.exp(-dt*17));
       this.stride+=Math.abs(step);
-      if(Math.abs(step)>.3&&(!this.footprints.length||Math.abs(this.runner-this.footprints.at(-1).x)>12)){
-        this.footprints.push({x:this.runner,y:414+10*unit((355-this.runner)/64)+3*sin(this.stride/8),age:0});
-        if(this.footprints.length>12)this.footprints.shift();
-      }
+      return step;
     }
-    chase(dt){
+    print(sound,x,y,dir,landing){
+      const side=-(this.footprints.at(-1)?.side||1);
+      this.footprints.push({x,y:y+2.6*side,side,dir,age:0,landing});
+      if(this.footprints.length>10)this.footprints.shift();
+      sound.paw(x,this.speed,side,landing);
+    }
+    chase(dt,sound){
       const fox=this.fox,t=this.time;
       if(this.reduced||this.ready||fox.fetch||fox.touch||fox.playing||this.phase==='rise'&&t>=1.13){
         fox.chase=null;return;
@@ -7580,13 +7694,21 @@ dialog p,#mix-panel p{color:#e7dfde}
       const when=rising?t:falling?t-this.land:-2;
       const leap=arc((when+.26)/.52),crouch=arc((when+.45)/.22)+arc((when-.2)/.23);
       const aim=falling?this.goal:rising?mix(this.goal,355,smooth((t-.32)/.48)):P.clamp(this.pos.x+6,234,403);
-      this.run(dt,aim);
+      const stride=this.stride,step=this.run(dt,aim);
       const u=1-smooth((when-.72)/.41);
       const towards=Math.tanh((this.pos.x-this.runner)/65);
-      const bound=this.speed*(.5-.5*cos(this.stride*.16))*(1-leap)*u;
+      const foot=(this.stride+7)/27;
+      const bound=this.speed*(.5-.5*cos(foot*PI*2))*(1-leap)*u;
       const p={...fox.pose,x:mix(355,this.runner,u)};
       p.y=411+10*unit((355-p.x)/64)*(1-leap);
       p.lift=22*leap+8*bound;
+      // Sound and powder share the precise frame the paws meet the bed.
+      // The fox comes down from the star a quarter beat after the catch.
+      if(rising&&t>=.24&&!this.setDown){
+        this.setDown=true;this.impact=true;this.print(sound,p.x-2,p.y+2,1,true);
+      }else if(leap<.045&&u>.38&&Math.floor(foot)>Math.floor((stride+7)/27)){
+        this.print(sound,p.x-2,p.y+2,Math.sign(step),false);
+      }
       p.squash=.17*crouch-.072*leap-.058*bound;
       p.lean=towards*bound*.27;
       // Turn the feet and brush into the direction of a committed run.
@@ -7609,7 +7731,7 @@ dialog p,#mix-panel p{color:#e7dfde}
       for(const p of this.trail)p.age+=dt;
       for(const p of this.footprints)p.age+=dt;
       while(this.trail.length&&this.trail[0].age>.58)this.trail.shift();
-      while(this.footprints.length&&this.footprints[0].age>1.4)this.footprints.shift();
+      while(this.footprints.length&&this.footprints[0].age>2.3)this.footprints.shift();
       if(this.phase==='hold'||this.phase==='fall'){
         this.night=this.reduced?.44:this.night+P.clamp(.44-this.night,-dt*.68,dt*1.35);
       }
@@ -7636,6 +7758,7 @@ dialog p,#mix-panel p{color:#e7dfde}
         if(u===1){
           this.phase='night';this.round++;this.time=0;
           this.friends=[this.type,...this.friends.filter(i=>i!==this.type)];
+          sound.afterglow(this.palette.song,this.friends.length-1,this.reduced);
           this.next=(this.type+1)%nights.length;
           if(this.friends.length<3&&this.friends.includes(this.next))this.next=(this.next+1)%3;
           this.fox.chase=null;this.pos=summit;
@@ -7656,7 +7779,7 @@ dialog p,#mix-panel p{color:#e7dfde}
           this.trail.push({...this.pos,age:0});
         if(this.trail.length>42)this.trail.shift();
       }
-      this.chase(dt);
+      this.chase(dt,sound);
       return false;
     }
     glowTime(clock){return this.reduced?0:clock*.82;}
@@ -7672,7 +7795,8 @@ dialog p,#mix-panel p{color:#e7dfde}
       const skyline=P.skylines[state.world];if(skyline)c.clip(skyline);
       c.fillStyle=ramp(c,0,65,0,235,'#040d2f','#101546','#191b55',p.fur);
       c.fillRect(88,55,424,195);
-      this.waves(c,300,145,450,183,t,k);
+      this.waves(c,300,145,450,183,t,k*.79);
+      this.fold(c,t,k);
       P.glow(c,308,135,97,'#00133a',.61,.68);
       P.glow(c,318,219,138,p.edge,.95,.31);
       this.specks(c,102,65,397,150,t,k);
@@ -7741,6 +7865,34 @@ dialog p,#mix-panel p{color:#e7dfde}
         c.restore();
       }
     }
+    // A pleat in the curtain lifts where the star passes. The slow
+    // transverse wave travels further out than the brighter lower seam.
+    fold(c,t,k){
+      const p=this.palette,hold=this.phase==='hold';
+      const focus=hold?this.pos.x:300+89*sin(t*.41);
+      const seam=new Path2D(),sky=new Path2D();
+      const crest=this.reduced?0:this.phase==='rise'?arc(this.time/1.15):0;
+      for(let x=84;x<=516;x+=6){
+        const offset=(x-300)/195;
+        const ripple=sin(.048*x-.44*t+1.6*cos(t*.48+x*.013));
+        const drape=15*sin(x*.023+t*.71+this.type)+5.3*ripple;
+        const lift=(hold?28:11+29*crest)*Math.exp(-((x-focus)**2)/5400);
+        const y=223-55*offset*offset+drape-lift;
+        if(x===84){seam.moveTo(x,y);sky.moveTo(x,y);}
+        else{seam.lineTo(x,y);sky.lineTo(x,y);}
+      }
+      sky.lineTo(516,80);sky.lineTo(84,80);sky.closePath();
+      c.save();c.globalCompositeOperation='screen';
+      c.globalAlpha=k*.52;
+      c.fillStyle=ramp(c,0,132,0,226,p.veil+'00',p.mist+'18',p.fur+'69',p.edge+'b9');
+      c.fill(sky);
+      const energy=ramp(c,92,0,504,0,p.mist+'00',p.mist,p.edge,'#fffbd9',p.edge,p.mist,p.mist+'00');
+      for(const [width,v] of [[29,.06],[15,.13],[6,.16],[1.6,.44]]){
+        c.strokeStyle=energy;c.lineWidth=width;
+        c.globalAlpha=k*v;c.stroke(seam);
+      }
+      c.restore();
+    }
     waves(c,x,y,w,h,t,k){
       c.save();c.translate(x,y);
       c.globalCompositeOperation='screen';
@@ -7792,13 +7944,66 @@ dialog p,#mix-panel p{color:#e7dfde}
       }
       c.restore();
     }
-    snow(c){
+    // Cold light follows the rounded, hard-packed snow at the front
+    // of the globe. The broad diffuse reflection stays below the fox.
+    snow(c,state){
       const p=this.palette;
       c.save();
-      for(const {x,y,age} of this.footprints){
-        c.globalAlpha=.9*(1-smooth(age/1.4));
-        P.glow(c,x,y,9,p.fur,.69,.46);
-        P.star(c,x,y,2.7,'#fffac2');
+      const k=this.night,t=this.glowTime(state.clock);
+      c.save();c.beginPath();c.arc(300,269,207,0,2*PI);c.clip();
+      const band=new Path2D('M126 398 Q215 438 313 432 T465 394 L450 486 L140 486Z');
+      c.clip(band);
+      c.fillStyle=ramp(c,0,411,0,478,'#1c467000','#27619337','#224876ad','#0e2444af');
+      c.globalAlpha=k;c.fillRect(110,405,380,77);
+      const cx=300+60*sin(.55*t);
+      P.glow(c,cx,447,129,p.edge,.66,.16);
+      P.glow(c,600-cx,449,113,p.mist,.61,.15);
+      for(let j=0;j<5;j++){
+        c.beginPath();
+        for(let x=141;x<=459;x+=6){
+          const a=(x-300)*.0063;
+          const d=sin(t*.85+j*.91+x*.044+sin(t*.42+x*.014));
+          c.lineTo(x,441+j*5.2-(27+j)*a*a+2.65*d);
+        }
+        c.lineWidth=j===1?2:1;
+        c.strokeStyle=ramp(c,145,0,455,0,p.mist+'00',p.edge+'96','#fffbd89e',p.edge+'bd',p.mist+'00');
+        c.globalAlpha=k*(.65+.24*sin(t*.79+j*3));c.stroke();
+      }
+      c.restore();
+      for(const {x,y,age,side,dir,landing} of this.footprints){
+        // A blue hollow with a light-catching rim and three toe impressions.
+        const weight=1-smooth(age/2.3);
+        c.save();c.globalAlpha=weight;c.translate(x,y);c.scale(dir,1);
+        c.rotate(side*.18);
+        const pad=(a,b,r,col)=>{
+          c.beginPath();c.ellipse(a,b,r,r*.64,0,0,2*PI);c.fillStyle=col;c.fill();
+        };
+        P.glow(c,0,0,11,p.fur,.57,.43);
+        pad(-1,1,4.8,'#fffdf5ec');pad(-1,-.15,4.6,'#6385aaa8');
+        for(let j=-1;j<=1;j++)pad(5-1.6*Math.abs(j),j*2.5,1.54,'#5267909f');
+        const u=unit(age/.49);
+        if(u<1){
+          c.globalAlpha=weight*(1-u*u);
+          for(let j=0;j<(landing?10:5);j++){
+            const dx=landing&&j%2?1:-1;
+            const a=dx*(5+u*(11+11*sin(j*9+x))),b=-arc(u)*(4+8*(.5+.5*sin(y+j*4)));
+            pad(a,b,2.24-.27*(j%5),'#fcffff');
+          }
+        }
+        c.restore();
+      }
+      if(this.phase==='rise'&&!this.reduced){
+        // The catch shines through the snow, followed by a pair of
+        // spreading ripples from the fox's landing, behind its feet.
+        const age=this.time;
+        P.glow(c,this.catch.x,402,84,p.edge,.6*(1-smooth(age)),.4);
+        for(const delay of [.21,.36]){
+          const u=unit((age-delay)/.72);if(u<=0||u>=1)continue;
+          c.save();c.globalAlpha=arc(u)*(1-u);
+          c.strokeStyle=delay<.3?'#fff6c5':p.edge;c.lineWidth=2-u;
+          c.beginPath();c.ellipse(this.goal,416,8+68*Math.sqrt(u),2+12*u,0,0,PI*2);c.stroke();
+          c.restore();
+        }
       }
       if(this.phase==='hold'||this.phase==='fall'||this.phase==='rise'){
         P.glow(c,this.runner,414,53,'#ffbd38',.88,.24);
@@ -7899,6 +8104,8 @@ dialog p,#mix-panel p{color:#e7dfde}
       this.cache=[false,true].map(on=>this.makeCache(scale,ctx=>this.landscape(ctx,on)));
       this.glassCache=this.makeCache(scale,ctx=>this.glass(ctx,0));
       this.reflectionCache=this.makeCache(scale,ctx=>this.reflections(ctx));
+      this.rime=this.frostedEdge();
+      this.plates=this.icePlates();
       this.baseCache=this.makeCache(scale,ctx=>this.base(ctx));
     }
     resize(rect){
@@ -7974,7 +8181,10 @@ dialog p,#mix-panel p{color:#e7dfde}
     }
     sky(index){
       this.skies??=[];
-      return this.skies[index]??=this.makeCache(1.65,ctx=>P.paintSky(ctx,index));
+      return this.skies[index]??=this.makeCache(1.65,ctx=>{
+        P.paintSky(ctx,index);
+        this.refract(ctx);
+      });
     }
     freezeSky(state){
       // One temporary still holds the current mixture for a rapid second change.
@@ -8017,6 +8227,120 @@ dialog p,#mix-panel p{color:#e7dfde}
         P.glow(ctx,x,y,16,'#fff2ac',.88);P.star(ctx,x,y,5,'#fffbe1');
       }
       ctx.restore();
+    }
+    // In the last few millimetres the view folds back on itself.
+    // Bend only the distant scenery, once per sky. Sample the inside of
+    // each radial ray with a small colour separation at glancing angles.
+    refract(ctx){
+      const scale=ctx.canvas.width/P.W,r=Math.ceil(211*scale),size=2*r;
+      const left=Math.round(300*scale)-r,top=Math.round(269*scale)-r;
+      let patch;
+      try{patch=ctx.getImageData(left,top,size,size);}
+      catch{return;} // A privacy setting can block canvas readback.
+      const dst=patch.data,src=dst.slice();
+      for(let y=-r;y<r;y++)for(let x=-r;x<r;x++){
+        const d=x*x+y*y;
+        if(d<34225*scale*scale||d>44100*scale*scale)continue;
+        const rad=Math.sqrt(d)/scale, bend=((rad-185)/25)**2.8/rad;
+        const here=((r+y)*size+r+x)*4;
+        for(let k=0;k<3;k++){
+          const f=1-bend*(20+1.35*k);
+          const i=((r+Math.round(y*f))*size+r+Math.round(x*f))*4;
+          dst[here+k]=src[i+k];
+        }
+      }
+      ctx.putImageData(patch,left,top);
+    }
+    // Frost dendrites follow the rim in mirrored banks, leaving the
+    // cabin and the little snow path open. Cache them as small decals.
+    frostedEdge(){
+      const tile=document.createElement('canvas');tile.width=336;tile.height=306;
+      const c=tile.getContext('2d'),rnd=P.seeded(712);
+      c.scale(2,2);c.translate(-83,-321);
+      c.lineCap='round';c.lineJoin='round';
+      for(let i=0;i<21;i++){
+        const angle=.35+i*.043+.013*rnd(),base=206-4*rnd();
+        const x=300-base*Math.cos(angle),y=269+base*Math.sin(angle);
+        const h=(19+22*rnd())*(.77+.23*Math.sin(i*2.05));
+        c.save();c.translate(x,y);c.rotate(.19-angle+.69*rnd());
+        c.beginPath();c.moveTo(0,0);c.lineTo(0,-h);
+        for(let j=1;j<8;j++){
+          const stem=-h*j/9;
+          for(const dir of [1,-1]){
+            const len=h*(1-j/10)*(.19+.26*rnd());
+            const dx=dir*len*.67;
+            c.moveTo(0,stem);c.lineTo(dx,stem-len);
+            if(len>4){
+              c.moveTo(dx*.6,stem-len*.6);c.lineTo(dx*1.01,stem-len*.6);
+              c.moveTo(dx*.45,stem-len*.45);c.lineTo(dx*.45,stem-len*.81);
+            }
+          }
+        }
+        c.strokeStyle='#90ddff48';c.lineWidth=2.7;c.stroke();
+        c.strokeStyle=i%3?'#e6fcffbd':'#fff6d2bf';c.lineWidth=.61+rnd()*.49;c.stroke();
+        if(i%5===0)P.star(c,0,-h,2.5,'#fffbde');
+        c.restore();
+      }
+      return tile;
+    }
+    // A close plate has a softly defocused edge, a sharp bevel, and a
+    // tiny hollow centre. All three tints share the same six-sided cut.
+    icePlates(){
+      return ['#e2f7ff','#ffe2ab','#9afafa'].map(col=>{
+        const tile=document.createElement('canvas');tile.width=tile.height=72;
+        const c=tile.getContext('2d');c.translate(36,36);
+        P.glow(c,0,0,36,col,.78);
+        c.beginPath();
+        for(let i=0;i<6;i++)c.lineTo(13*Math.cos(i*Math.PI/3),13*Math.sin(i*Math.PI/3));
+        c.closePath();c.fillStyle=col+'99';c.fill();
+        const g=c.createLinearGradient(-8,-8,9,7);
+        g.addColorStop(0,'#fffffe');g.addColorStop(.55,col+'7a');g.addColorStop(1,'#fff3ca');
+        c.strokeStyle=g;c.lineWidth=2.6;c.stroke();
+        c.scale(.48,.48);c.stroke();
+        P.star(c,-19,-13,5,'#fffef2');
+        return tile;
+      });
+    }
+    edgeLight(c,state,snow){
+      const star=state.star,k=star.night;
+      const p=star.phase==='hold'||star.phase==='fall'||star.phase==='rise'?star.pos:state.finger;
+      const shift=state.reduced?0:state.angle*2.3+state.x*.002;
+      const drift=state.reduced?0:Math.sin(state.clock*.94)*.023*k;
+      const force=state.reduced?0:Math.min(1,snow.stir+Math.abs(shift)*3.8);
+      c.save();circle(c,300,269,209);c.clip();
+      // A narrow double image of the nearest glint rides the bevel
+      // when a finger moves. The farther surface moves the other way.
+      c.translate(300,269);
+      for(const side of [-1,1]){
+        c.save();c.scale(side,1);
+        const cool=side>0?(k?star.palette.edge:'#aeefff'):'#ffce83';
+        c.rotate((side>0?-.46:-.69)+side*(shift+drift));
+        c.globalAlpha=.76+.21*force;
+        P.glow(c,202,0,9,cool,.92,8);
+        P.glow(c,206,-6,3,'#fffee9',.94,10);
+        P.glow(c,201,25,2,cool,.94,12);
+        c.fillStyle='#fffdf2cc';
+        c.beginPath();c.ellipse(205,0,1.14,6,0,0,Math.PI*2);c.fill();
+        c.restore();
+      }
+      if(p&&!state.reduced){
+        const a=Math.atan2(p.y-269,p.x-300),v=P.clamp(Math.hypot(p.x-300,p.y-269)/92,0,1);
+        c.save();c.rotate(a);
+        c.globalAlpha=v;
+        P.glow(c,201,0,14,'#ffbc53',.95,3.44);
+        P.glow(c,205,0,5,'#fffde2',.98,4);
+        P.star(c,205,0,4,'#fffbea');
+        c.rotate(Math.PI-.06);P.glow(c,204,0,5,'#b6f3ff',.91,5);
+        c.restore();
+      }
+      c.translate(-300,-269);
+      for(const side of [1,-1]){
+        c.save();c.translate(300,269);c.scale(side,1);c.rotate(side===1?0:.074);c.translate(-300,-269);
+        c.globalAlpha=(side===1?.45:.59)+.23*k-.17*force;
+        c.drawImage(this.rime,83,321,168,153);
+        c.restore();
+      }
+      c.restore();
     }
     rearGlass(ctx){
       ctx.save();
@@ -8185,15 +8509,59 @@ dialog p,#mix-panel p{color:#e7dfde}
       return `rgb(${base.map((v,i)=>Math.round(v+(gold[i]-v)*warm)).join(',')})`;
     }
     snow(ctx,snow,state){
+      const pose=state.fox.chase||state.fox.pose;
+      const bird=state.party.mode==='snow'||state.party.mode==='mist'?state.visitor.pos:null;
+      const man=state.man.stage>=2?state.man.position:null;
       ctx.save();circle(ctx,300,269,P.R-3);ctx.clip();
       for(const p of snow.particles){
         const s=P.project(p);if(!this.visible(p,s))continue;
         const perspective=.62+(s.d+P.R)/(2*P.R)*.73;
         const front=P.clamp((s.d-12)/125,0,1);
-        const size=p.size*perspective*(p.rest?1:1.22+.47*front);
+        const size=p.size*perspective*(p.rest?1:1.22+.55*front);
+        const landingAge=snow.time-(p.landedAt??-10);
         const depth=(s.d+P.R)/(P.R*2),airAlpha=.49+.48*depth;
         const landing=p.rest?Math.exp(-Math.max(0,snow.time-(p.landedAt??-10))*5):1;
         ctx.globalAlpha=p.rest?.22+(airAlpha-.22)*landing:airAlpha;
+        // Ease flakes out of focus as they cross a face or a bright
+        // constellation. Preserve their paths and depth in the rest of the shot.
+        if(!p.rest){
+          const dx=s.x-pose.x,dy=s.y-pose.y+20+pose.lift;
+          let clear=(dx*dx+dy*dy)/1200;
+          if(bird)clear=Math.min(clear,((s.x-bird[0])**2+(s.y-bird[1]+14)**2)/940);
+          if(man)clear=Math.min(clear,((s.x-man.x)**2+(s.y-man.y+12)**2)/820);
+          if(clear<1)ctx.globalAlpha*=.17+.83*clear;
+          if(s.y<227&&state.star.figure>0){
+            const sky=state.star;
+            let d=((s.x-294)/122)**2+((s.y-134)/60)**2;
+            if(sky.friends.length>1&&(s.x<300||sky.friends.length>2))
+              d=Math.min(d,((Math.abs(s.x-300)-118)/72)**2+((s.y-184)/42)**2);
+            if(d<1)ctx.globalAlpha*=1-.94*sky.figure*(1-d*d);
+          }
+        }
+        // Only change the appearance of existing flakes. A plate close
+        // to the viewer catches window light on one side of each turn.
+        if(!p.rest&&s.d>50&&p.kind!==0&&size>2.18){
+          const turn=.5+.5*Math.cos(p.angle*2+p.phase);
+          const warm=state.light>.4&&s.y>294&&s.x>185&&s.x<366;
+          const tint=warm?1:state.star.night>.48?2:0;
+          const radius=(3.1+.62*turn)*size;
+          ctx.save();ctx.translate(s.x,s.y);ctx.rotate(p.angle);
+          ctx.scale(.58+.42*turn,1);
+          ctx.globalAlpha*=.73+.23*turn;
+          ctx.drawImage(this.plates[tint],-radius,-radius,2*radius,2*radius);
+          if(turn>.91&&p.kind===3&&!state.reduced){
+            ctx.globalAlpha*=(turn-.91)/.09;
+            P.star(ctx,0,0,size*1.88,'#fffde9');
+          }
+          ctx.restore();continue;
+        }
+        if(p.rest&&landingAge<.52&&s.d>22&&!state.reduced){
+          const u=landingAge/.52;
+          ctx.save();ctx.globalAlpha=.57*(1-u)**2;
+          ctx.fillStyle='#effdff';
+          ellipse(ctx,s.x,s.y,size*(1+u*4),size*.73);ctx.fill();
+          ctx.restore();
+        }
         ctx.fillStyle=this.flakeColor(s,state.light);
         const angle=p.angle??p.phase,flutter=p.rest?1:.83+.17*Math.cos(angle*2);
         if(!p.rest&&s.d>23&&p.kind===0&&size>1.64){
@@ -8244,7 +8612,7 @@ dialog p,#mix-panel p{color:#e7dfde}
       if(!state.reduced&&!background&&state.party)state.party.reflectedLight(ctx);
       if(state.party?.mode==='snow')state.bank?.sky(ctx,state.fox?.fetch);
       state.bank?.draw(ctx);
-      if(state.star.night)state.star.snow(ctx);
+      if(state.star.night)state.star.snow(ctx,state);
       state.man?.draw(ctx,state.light);
       if(state.showGift)state.gift.draw(ctx,state.reduced,background);
       state.fox?.draw(ctx,state.light,{
@@ -8265,6 +8633,7 @@ dialog p,#mix-panel p{color:#e7dfde}
       if(state.party?.mode==='snow'||state.party?.mode==='mist')state.visitor?.draw(ctx,state.reduced,background);
       this.snow(ctx,snow,state);
       ctx.drawImage(this.glassCache,0,0,P.W,P.H);
+      this.edgeLight(ctx,state,snow);
       // Environment reflections stay almost upright as the globe tilts.
       // Their tiny slide is bounded and never moves the landscape or camera.
       ctx.save();ctx.translate(300-state.x*.035,269-state.y*.025);ctx.rotate(-state.angle*.82);ctx.translate(-300,-269);ctx.drawImage(this.reflectionCache,0,0,P.W,P.H);ctx.restore();
@@ -8950,7 +9319,7 @@ dialog p,#mix-panel p{color:#e7dfde}
       lastShake=state.clock;
       rock=.9+.13*Math.cos(state.clock*1.43)+fast*.22;
       const strength=.82+.17*fast;
-      sound.shake(.83-.17*fast);gust(-pulseDirection,strength);
+      sound.shake(.83-.17*fast,-pulseDirection);gust(-pulseDirection,strength);
       if(!state.reduced) snow.billow(-pulseDirection,.62+.35*fast);
       if(gap>2.45&&star.phase==='idle'){
         if(!star.round&&beckon())return;
@@ -9413,11 +9782,17 @@ dialog p,#mix-panel p{color:#e7dfde}
     }
     wake();
   });
-  document.addEventListener('visibilitychange',()=>{
-    hidden=document.hidden;cancelInput();if(!hidden)today();lastTime=0;clearTimeout(watchTimer);
-    clearTimeout(ambientTimer);
-    if(hidden){sound.suspend();cancelAnimationFrame(raf);raf=0;}else{if(!showPaused)sound.resume().then(resumeScore);attend();wake();}
-  });
+  function visibility(off){
+    if(hidden===off)return;
+    hidden=off;cancelInput();lastTime=0;clearTimeout(watchTimer);clearTimeout(ambientTimer);
+    if(hidden){sound.suspend();cancelAnimationFrame(raf);raf=0;return;}
+    today();
+    if(!showPaused)sound.resume().then(resumeScore);
+    attend();wake();
+  }
+  document.addEventListener('visibilitychange',()=>visibility(document.hidden));
+  window.addEventListener('pagehide',()=>visibility(true));
+  window.addEventListener('pageshow',()=>visibility(document.hidden));
   canvas.addEventListener('contextlost',e=>{e.preventDefault();renderer.enableFallback();syncGuide();notify('已切换为轻量画面，仍可摇雪和开灯。');wake();});
   canvas.addEventListener('contextrestored',()=>{
     try{renderer.ctx=canvas.getContext('2d');if(!renderer.ctx)return;renderer.buildCaches(1.7);renderer.mode='canvas';canvas.hidden=false;canvas.style.display='';$('fallback').setAttribute('hidden','');syncGuide();resize();}catch{renderer.enableFallback();}
@@ -9476,7 +9851,7 @@ dialog p,#mix-panel p{color:#e7dfde}
   $('mix-close').addEventListener('click',()=>mixer(false,true));
   function restoreSound(e){
     if(!pending||hidden||e.target.closest('#mix,#mix-panel,#audio,#help,#save,dialog'))return;
-    if(e.type==='keydown'&&!['Space','Enter','KeyB','KeyT','KeyF','KeyG','KeyL','ArrowLeft','ArrowRight'].includes(e.code))return;
+    if(e.type==='keydown'&&!['Space','Enter','KeyB','KeyT','KeyF','KeyG','KeyL','KeyS','ArrowLeft','ArrowRight'].includes(e.code))return;
     enableSound(true,true);
   }
   document.addEventListener('pointerdown',e=>{
@@ -9678,7 +10053,15 @@ dialog p,#mix-panel p{color:#e7dfde}
     const lit=star.step(elapsed,sound);
     if(wasNight&&star.phase==='idle'&&call.isConnected)hint('划一划摇雪，按住小狐狸拿雪球');
     paintNorthern();
-    snow.step(dt*state.pace);renderer.frame(snow,state);frameCount++;
+    if(star.impact){
+      star.impact=false;
+      // Brush the actual powder out in both directions on landing.
+      snow.brush(star.goal-35,420,-34,6,.42,.11);
+      snow.brush(star.goal+35,420,34,6,.42,.11);
+    }
+    snow.step(dt*state.pace);
+    if(party.mode==='snow'&&!sheltered)sound.settle(snow.deposited,snow.moment);
+    renderer.frame(snow,state);frameCount++;
     if(lit){
       attend();nightHint();
       if(!stamped){

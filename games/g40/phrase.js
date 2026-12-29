@@ -204,7 +204,7 @@
       this.undoUntil = 0;
       if (!letRing) this.audio.stopEcho();
       this.companion = [];
-      this.pond.drops = [];
+      this.visual.falling([]);
       this.draft = [];
       this.phase = this.track.length && this.mode !== 'free' ? 'done' : 'idle';
       this.update();
@@ -215,7 +215,7 @@
       this.undoUntil = 0;
       this.position = Math.max(0,this.now()-this.origin) % this.duration;
       this.audio.stopEcho();
-      this.pond.drops = [];
+      this.visual.falling([]);
       this.phase = 'paused';
       this.update();
     }
@@ -274,7 +274,7 @@
         if (once && cycle>0) continue;
         const left = e.t + cycle*this.duration - elapsed;
         if (left > LEAD) continue;
-        if (left > 0) drops.push({id:e.id,remaining:left});
+        if (left > 0) drops.push({note:e,remaining:left});
         const g = {...e, echo:true, pan:this.input.gesture(e.id,e.kind).pan};
         if (left <= 125 && e.sounded < cycle && this.clock) {
           this.audio.play(e.id,left/1000,g);
@@ -293,7 +293,7 @@
           }
         }
       }
-      this.pond.drops = drops;
+      this.visual.falling(drops);
     }
     draw(now) {
       const canvas = this.score;

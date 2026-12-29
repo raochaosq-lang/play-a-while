@@ -239,6 +239,60 @@
     c.restore();
   }
 
+  // Bend the actual skyline over each pebble. The tiny texture is generated
+  // once per layout. Its lower edge also supplies the reflection in the pond.
+  function polish(canvas,lake,waterline,id) {
+    canvas.width=256; canvas.height=168;
+    const c=canvas.getContext('2d');
+    const tint=RainPiano.notes[id].color;
+    const rand=seed(520+id*17);
+    const dome=c.createRadialGradient(106,59,5,128,84,128);
+    dome.addColorStop(0,'#ffffff55');
+    dome.addColorStop(.48,'#ffffff10');
+    dome.addColorStop(.68,'#17406826');
+    dome.addColorStop(.86,'#16395154');
+    dome.addColorStop(.97,'#eaffff4d');
+    dome.addColorStop(1,'#c4f9ff89');
+    c.fillStyle=tint;
+    c.fillRect(0,0,256,168);
+    c.save();c.translate(0,30);c.scale(1,.65);c.fillStyle=dome;c.fillRect(0,-48,256,263);c.restore();
+    // A lens in the upper hemisphere reflects the moon and the line of pines.
+    const skyHeight=lake.height*waterline;
+    for(let x=5;x<252;x+=2) {
+      const k=(x-128)/123, z=Math.sqrt(Math.max(0,1-k*k));
+      const left=lake.width*(.5+.39*k+(id-3.5)*.028);
+      const width=Math.max(1,lake.width*.78/123);
+      c.globalAlpha=.48*z;
+      c.drawImage(lake,left,0,width,skyHeight,x,73-z*72,2,z*53);
+    }
+    c.globalAlpha=1;
+    const crown=gradient(c,0,92,[[0,'#ffffffec'],[.20,'#ffffff87'],[.57,'#f1ffff47'],[1,'#ffffff00']]);
+    oval(c,126,67,115,64,crown,-.035);
+    glow(c,98,77,92,'#fffefa65',.65);
+    glow(c,153,142,102,tint+'cf',.24);
+    // The lower caustic is deliberately broken up: thicker near the light
+    // source, with a second, much finer band behind it.
+    path(c,'M14 80C21 126 75 149 136 145Q205 142 232 103C205 161 65 179 22 111Z',
+      gradient(c,92,153,[[0,'#ddffff00'],[.63,'#deffff34'],[1,'#fbfffeef']]));
+    path(c,'M51 138Q128 178 216 121Q150 179 51 138Z','#ebffffbf');
+    path(c,'M8 85Q8 17 124 7Q20 22 8 85Z','#fcffffed');
+    path(c,'M24 67Q52 14 141 18Q61 20 36 62Z','#fffffff4');
+    path(c,'M182 15Q247 28 247 84Q237 32 182 15Z','#ffffffaa');
+    path(c,'M206 125Q245 104 222 57Q250 94 206 125Z','#fcfff7a8');
+    for(let n=0;n<33;n++) {
+      const a=rand()*tau, r=.61+rand()*.31;
+      const x=128+116*r*Math.cos(a), b=83+73*r*Math.sin(a);
+      const s=.36+rand()**4*2.6;
+      oval(c,x,b,s,s,'#eaffff99');
+      if(s>1.3) oval(c,x-.25*s,b-.32*s,s*.4,s*.39,'#ffffffdc');
+    }
+    const lightX=54+id*2.2;
+    glow(c,lightX,32,23,'#ffffffdd',.53);
+    glint(c,lightX,32,8,'#ffffffff');
+    glow(c,181,135,16,'#fffde1c7',.37);
+    glint(c,181,135,5,'#fffde9ec');
+  }
+
   class Pond {
     constructor(stage, motion) {
       this.lake=document.querySelector('#lake');
@@ -246,21 +300,31 @@
       this.motion=motion;
       this.stage=stage;
       this.waves=[]; this.floats=[]; this.lastShow=-10000;
-      this.drops=[]; this.refresh=()=>this.resize();
+      this.refresh=()=>this.resize();
       this.observer=new ResizeObserver(this.refresh);
       this.observer.observe(this.lake);
       this.motion.addEventListener('change',this.refresh);
+      // The observer also delivers an initial size notification.
       this.resize();
     }
     resize() {
-      const w=this.w=this.lake.clientWidth,h=this.h=this.lake.clientHeight;
+      const w=this.lake.clientWidth,h=this.lake.clientHeight;
+      if(!w || !h) return;
+      if(w===this.w && h===this.h && this.still===this.motion.matches) return;
+      this.still=this.motion.matches;
+      this.w=w; this.h=h;
       const dpr=Math.min(2,window.devicePixelRatio||1);
       const y=this.y=Math.round(h*parseFloat(getComputedStyle(this.lake).getPropertyValue('--horizon'))/100);
       const r=this.radius=Math.min(y*.17,w*.098);
       this.mx=w*(w>h?.57:.61); this.my=y*.6;
       landscape(fit(this.lake,dpr),w,h,y,this.mx,this.my,r);
+      this.lenses=this.stage.buttons.map((button,id)=>{
+        const surface=button.querySelector('.lens');
+        polish(surface,this.lake,y/h,id);
+        return surface;
+      });
       this.ctx=fit(this.overlay,Math.min(dpr,1.55));
-      this.waves.length=0;
+      this.waves.length=0; this.last=[];
       const rand=seed(55);
       this.rain=Array.from({length:Math.min(130,Math.round(w*.067+18))},()=>({
         x:rand()*w,y:y+(h-y)*rand()*.95,at:rand(),speed:1.3+rand()*1.7,size:rand()
@@ -280,8 +344,14 @@
       }
       const from=previous && previous.id!==id && at-previous.at<920
         ? {x:previous.x,y:previous.y,color:previous.color} : null;
-      if(this.waves.length>=24) this.waves.shift();
-      this.waves.push({id,x:g.x,y:g.y,r:g.rx,at,color,echo:rain,from});
+      const crowded=previous && at-previous.at<160;
+      const power=(gesture.kind==='glide' ? .71 : gesture.kind==='rain' ? .78 : 1)
+        * (crowded ? .77 : 1);
+      const x=g.x+(gesture.x || 0)*g.rx*.19, y=g.y+(gesture.y || 0)*g.ry*.23;
+      const v={id,x,y,r:g.rx,ry:g.ry,at,color,echo:rain,from,power};
+      if(this.waves.length>=16) this.waves.shift();
+      this.last[id]=v;
+      this.waves.push(v);
     }
     thread(c,v,age) {
       const a=v.from, dx=v.x-a.x, dy=v.y-a.y;
@@ -289,7 +359,7 @@
       if (d<1 || age>820) return;
       const curve=Math.min(v.r*1.1,d*.36);
       const cx=a.x+dx*.5+curve*dy/d,cy=a.y+dy*.5-curve*dx/d;
-      const fade=(1-age/820)**1.4;
+      const fade=(1-age/820)**1.4*v.power;
       const blend=c.createLinearGradient(a.x,a.y,v.x,v.y);
       blend.addColorStop(0,a.color);
       blend.addColorStop(.52,'#fffee8');
@@ -298,11 +368,65 @@
       c.beginPath(); c.moveTo(a.x,a.y); c.quadraticCurveTo(cx,cy,v.x,v.y);
       c.lineWidth=5; c.globalAlpha=fade*.23; c.stroke();
       c.lineWidth=1.55; c.globalAlpha=fade; c.stroke();
-      for(let n=0;n<5;n++) {
-        const t=(n+age/310)%5/5, u=1-t;
+      for(let n=0;n<3;n++) {
+        const t=(n+age/440)%3/3, u=1-t;
         const x=a.x*u*u+2*cx*u*t+v.x*t*t;
         const y=a.y*u*u+2*cy*u*t+v.y*t*t;
         glint(c,x,y,n===2?6:3,'#fafff8');
+      }
+    }
+    // The submerged part of the stone appears in broken slivers. The nearest
+    // impact stirs the mirror, which settles sooner than the spreading wave.
+    reflections(c,t,now) {
+      this.stage.geometry.forEach(({x,y,rx,ry},id)=>{
+        const lens=this.lenses[id];
+        const v=this.last[id];
+        const kick=v ? clamp(1-(now-v.at)/840) * v.power : 0;
+        const phase=v ? (now-v.at)*.015 : 0;
+        const drift=Math.sin(t*1.41+id)*1.1;
+        const bottom=y+ry*1.01;
+        for(let i=0;i<7;i++) {
+          const z=i/7;
+          const wiggle=Math.sin(i*2.7+t*1.65+id)*(.6+z);
+          const spread=Math.sin(phase-i*1.65)*kick;
+          const half=rx*(.4+z*.4+wiggle*.08);
+          const dx=drift+wiggle+spread*6;
+          const dy=ry*(.015+z*.41)+spread*1.35;
+          c.globalAlpha=(1-z)**1.4*(.22+.22*kick);
+          c.drawImage(lens,50,150-i*16,156,12,x-half+dx,bottom+dy,2*half,ry*.043);
+          if(i===1 || i===4) {
+            c.globalAlpha*=1.35;
+            const a=x-half*.77+dx;
+            line(c,a,bottom+dy,a+half*(.78+.12*wiggle),bottom+dy,'#f3ffff',.74);
+          }
+        }
+      });
+      c.globalAlpha=1;
+    }
+    wave(c,v,age) {
+      const p=clamp(age/1220);
+      const energy=(1-p)**2.35*v.power;
+      // The back lip and foreground lip have distinct arcs of reflected light.
+      const width=v.r*(.87+1.26*Math.sqrt(p)*v.power);
+      const height=v.ry*(.94+.97*Math.sqrt(p)*v.power);
+      const b=v.y+.18*v.ry;
+      const lip=(scale,lo,hi,color,alpha,weight)=>{
+        c.beginPath();
+        c.ellipse(v.x,b,width*scale,height*scale,0,lo,hi);
+        c.globalAlpha=energy*alpha;
+        c.strokeStyle=color; c.lineWidth=weight; c.stroke();
+      };
+      if(p<.52) {
+        c.globalAlpha=energy*(1-p/.52);
+        glow(c,v.x,b,width*1.45,v.color+'83',height/width);
+      }
+      lip(1,0,tau,v.color,.42,1.05);
+      lip(1,.31+p,2.35-.36*p,'#f6ffff',.62,1.38);
+      lip(.985,3.21+p,4.6+p,v.color,.66,1.15);
+      lip(.945,.5,2.79,'#0f5264',.45,1.45);
+      if(v.echo) {
+        lip(.88,.89,3.75,'#fff9d2',.5,1.1);
+        lip(.89,4.62,6.42,'#fff1b4',.52,1.1);
       }
     }
     light(now) {
@@ -365,35 +489,17 @@
         koi(c,x,z,s*(1-i*.12),angle,t*4+i,i===0);
       }
       c.globalAlpha=1;
+      this.reflections(c,t,now);
       if(still) {
         // Hold a quiet tableau after the response, without ascending lights.
         for (const l of this.floats) lantern(c,l.x*w,y*(.44+.42*l.s),l.s*.78);
         return;
       }
-      this.waves=this.waves.filter(v=>now-v.at<1370);
+      this.waves=this.waves.filter(v=>now-v.at<1220);
       for(const v of this.waves) {
-        if(v.from) this.thread(c,v,Math.max(0,now-v.at));
-        const p=clamp((now-v.at)/1370), size=v.r*(1+1.25*Math.sqrt(p));
-        c.globalAlpha=(1-p)**2.6;
-        glow(c,v.x,v.y,size*1.35,v.color+'85',.75);
-        c.strokeStyle=v.color; c.lineWidth=1.55;
-        c.beginPath(); c.ellipse(v.x,v.y+6,size,size*.69,0,0,tau); c.stroke();
-        for(let j=0;j<(v.echo?14:7);j++) {
-          const a=j*2.4+v.x;
-          const x=v.x+Math.cos(a)*size, b=v.y+Math.sin(a)*size*.64-p*(j%4+3)*11;
-          glint(c,x,b,(2+j%3)*(1-p),j%2?v.color:'#fff8c4');
-        }
-      }
-      for (const drop of this.drops) {
-        const p=1-drop.remaining/380;
-        if(p<0 || p>1) continue;
-        const g=this.stage.geometry[drop.id];
-        const b=g.y-g.ry*.34-(1-p*p)*Math.min(137,h*.184);
-        const x=g.x+12*(1-p);
-        c.globalAlpha=clamp(p*4);
-        glow(c,x,b,17,'#ffd175d4');
-        line(c,x,b,x+2,b-18,'#ffe58e95',1.8);
-        oval(c,x,b,4.3,6.5,'#fff5b0'); glint(c,x,b,10,'#fff');
+        const age=Math.max(0,now-v.at);
+        if(v.from) this.thread(c,v,age);
+        this.wave(c,v,age);
       }
       for(const l of this.floats) {
         const p=(now-l.at)/5700;
@@ -402,8 +508,16 @@
         const x=w*l.x+Math.sin(7*l.x+p*4)*w*.04;
         const z=y*(1.02-p*.84);
         lantern(c,x,z,l.s*Math.min(1,y/160));
-        c.globalAlpha*=.33;
-        glow(c,x,y+5,17,'#ffd574cc',1.6);
+        const brightness=c.globalAlpha*(1-p*.75);
+        const surface=y+3+(y-z)*.24;
+        c.globalAlpha=brightness*.32;
+        glow(c,x,surface,15,'#ffd574cc',1.16);
+        for(let i=0;i<6;i++) {
+          const sway=Math.sin(t*2.4+i*8+l.x*11);
+          const b=surface+i*2.8;
+          c.globalAlpha=brightness*(1-i/6)*.67;
+          line(c,x-4+sway*1.6,b,x+3+sway*4,b,'#ffdd88',1.25);
+        }
       }
       c.globalAlpha=1;
       if(show>7600 && this.floats.length) this.floats.length=0;

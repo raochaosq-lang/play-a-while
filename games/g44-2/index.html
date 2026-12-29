@@ -2360,7 +2360,11 @@ body[data-tool-active=frost] footer[data-notice=false] {opacity:1}
   // D major pentatonic. Offsets and variation steps are semitones from D4.
   // Each phrase is one short mono sample, including the space between notes.
   const chimes = {
-    thaw: { notes: [16,12,9,7,4,0], gap:.094, tail:.72, volume:.016, wait:440 },
+    seed: { ice:587.33,tail:.32,volume:.053,wait:113,steps:[0,2,-3,0,4] },
+    facet: { ice:739.99,tail:.34,volume:.047,wait:192 },
+    crown: { ice:880,tail:.54,volume:.045,wait:290 },
+    thaw: { ice:-1,tail:.67,volume:.054,wait:260,steps:[0,-3] },
+    drop: { ice:-2,tail:.39,volume:.049,wait:124,steps:[7,4,2,0,-3,0,2] },
     farewell: { notes: [7, 4, 0], gap: .16, tail: .83, volume: .024, wait: 1100 },
     welcome:  { notes: [0, 7, 4, 12], gap: .074, tail: .92, volume: .027, wait: 1400 },
     wish:     { notes: [0, 7], gap: .165, tail: .96, volume: .022, wait: 430, steps: [0, 2] },
@@ -2415,10 +2419,17 @@ body[data-tool-active=frost] footer[data-notice=false] {opacity:1}
       if (!this._enabled || this._hidden) {
         this.score.set(0,0);
         this._setGain(this._effects,0);
+        this._setGain(this._gate,0,this._hidden);
+        this._gateClosed=true;
         return;
       }
+      if(this._gateClosed){
+        const time=this._context.currentTime,out=this._gate.gain;
+        out.cancelScheduledValues(time);out.setValueAtTime(0,time);
+        out.setTargetAtTime(1,time+.011,.027);this._gateClosed=false;
+      }
       this._setGain(this._effects,this.mix.effects);
-      if (!this.mix.effects) this._silence();
+      if (!this.mix.effects){this._silence();this._stopCues()}
       this.score.set(this.mix.music,this.mix.air);
       if (this.continuous) {
         clearTimeout(this._sleepTimer);
@@ -2438,11 +2449,16 @@ body[data-tool-active=frost] footer[data-notice=false] {opacity:1}
       this._output=context.destination;
       if (window.SandScore) {
         const bus=context.createGain();
-        bus.gain.value=2.45;
+        bus.gain.value=3.04;
         const limit=context.createDynamicsCompressor();
         limit.threshold.value=-16;limit.knee.value=8;limit.ratio.value=5;
         limit.attack.value=.007;limit.release.value=.24;
-        bus.connect(limit);limit.connect(context.destination);
+        // The compressor retains a few milliseconds of look-ahead even
+        // while suspended. Open a downstream gate only on a fresh fade-in.
+        const gate=this._gate=context.createGain();
+        gate.gain.value=0;this._gateClosed=true;
+        bus.connect(limit);limit.connect(gate);gate.connect(context.destination);
+        this._nodes.push(gate);
         this._output=this._effects=context.createGain();
         this._effects.gain.value=0;
         this._effects.connect(bus);
@@ -2577,6 +2593,36 @@ body[data-tool-active=frost] footer[data-notice=false] {opacity:1}
       return buffer;
     }
 
+    // The frost has its own timbres, with the same voice and rate limits
+    // as the existing score. A tiny cluster of cooled glass above D4 folds
+    // down into the rounder sound of a drop and a little shower of grit.
+    _iceTone({ice,tail}){
+      const sr=24000,buf=this._context.createBuffer(1,Math.ceil(sr*tail),sr);
+      const data=buf.getChannelData(0),tau=2*Math.PI;
+      const cold=ice>0, drop=ice===-2;
+      const hz=cold?ice:drop?293.665:349.23;
+      const ir=1/sr;
+      let smooth=0,low=0,tick=0,next=0;
+      for(let i=0;i<data.length;i++){
+        const t=i*ir,u=t/tail;
+        smooth+=.35*(Math.random()*2-1-smooth);
+        low+=.085*(smooth-low);
+        if(t>=next){next=t+.003+Math.random()*.015;tick=Math.random()*.68+.32}
+        tick*=.982;
+        // Two slightly detuned partials widen the attack. The less
+        // consonant component falls away well before the glass stops.
+        const bend=cold?.001*(1-Math.exp(-t*67)):.008*(1-Math.exp(-t*41));
+        const p=tau*hz*(t+bend);
+        const body=cold
+          ?.49*Math.sin(p)+.29*Math.sin(p*1.003)+.21*Math.sin(p*2.42)*Math.exp(-t*24)
+          :.72*Math.sin(p)+.22*Math.sin(p*1.5)*Math.exp(-t*10);
+        const env=(1-Math.exp(-t*(cold?179:132)))*Math.exp(-u*(drop?6.2:4.7));
+        const grains=(smooth-low)*(.22+tick)+.32*low;
+        const wash=cold?Math.sin(Math.PI*u)*.18:Math.sin(Math.PI*u)**1.3*(drop?.34:.96);
+        data[i]=(env*body+grains*wash)*Math.min(1,(tail-t)*55);
+      }
+      return buf;
+    }
     _makeChime({ notes, gap, tail }) {
       const rate = this._context.sampleRate;
       const length = Math.ceil(rate * (gap * (notes.length - 1) + tail));
@@ -2637,7 +2683,7 @@ body[data-tool-active=frost] footer[data-notice=false] {opacity:1}
       const voices = phrase ? this._chimes : this._blooms;
       // Reserve two places for the year change, even during rapid star taps.
       const transition = kind === 'farewell' || kind === 'welcome';
-      const limit = transition ? 6 : kind === 'line' ? 4 : 2;
+      const limit = transition ? 6 : kind === 'line' || phrase?.ice ? 4 : 2;
       const now = performance.now(), last = this._lastCue.get(kind);
       if (voices.size >= limit || (last && now - last.time < (phrase?.wait ?? 230))) return false;
       const ticket = { time: now, variation: (last?.variation ?? -1) + 1 };
@@ -2654,11 +2700,12 @@ body[data-tool-active=frost] footer[data-notice=false] {opacity:1}
         }
         let buffer, rate, level;
         if (phrase) {
-          if (!this._phrases.has(kind)) this._phrases.set(kind, this._makeChime(phrase));
+          if (!this._phrases.has(kind)) this._phrases.set(kind, phrase.ice?this._iceTone(phrase):this._makeChime(phrase));
           buffer = this._phrases.get(kind);
           const steps = phrase.steps;
           rate = steps ? 2 ** (steps[ticket.variation % steps.length] / 12) : 1;
           if(kind==='line')rate=2**(pitch/12);
+          if(phrase.ice)rate*=.993+.014*Math.random();
           level = phrase.volume;
         } else {
           this._bloomBuffer ??= this._makeBloom();
@@ -2679,7 +2726,7 @@ body[data-tool-active=frost] footer[data-notice=false] {opacity:1}
           gain.connect(voice.pan);
         }
         (voice.pan || gain).connect(this._output);
-        if(this.mix.effects)this.score?.touch(phrase ? .44 : .64,position);
+        if(this.mix.effects)this.score?.touch(phrase?.ice ? .72 : phrase ? .44 : .64,position);
         source.onended = () => this._endCue(voices, voice);
         voices.add(voice);
         source.start();
@@ -2705,8 +2752,14 @@ body[data-tool-active=frost] footer[data-notice=false] {opacity:1}
       this._lastCue.clear();
       for (const voices of [this._blooms, this._chimes]) {
         for (const voice of voices) {
-          try { voice.source.stop(); } catch (_) { /* Already stopped. */ }
-          this._endCue(voices, voice);
+          if(!this._hidden && !this._disposed && this._context.state==='running'){
+            const t=this._context.currentTime;
+            voice.gain.gain.setTargetAtTime(0,t,.007);
+            voice.source.stop(t+.05);voices.delete(voice);
+          }else{
+            try { voice.source.stop(); } catch (_) { /* Already stopped. */ }
+            this._endCue(voices, voice);
+          }
         }
       }
     }
@@ -3608,13 +3661,15 @@ body[data-tool-active=frost] footer[data-notice=false] {opacity:1}
           let light = lamp + 1.05 * (((sand - 1) & 15) - 7.5);
           if (loose) light += 25 + ((sand & 3) === 0 ? 19 : 0);
           else {
-            light += (16 * bevel[top] - 24 * bevel[bottom] + 8 * (bottom - top) / size) * relief;
+            // Tiny cold inclusions catch moonlight on each new snow seam.
+            light += (22 * bevel[top] - 27 * bevel[bottom] + 9 * (bottom - top) / size) * relief;
+            light += (((random >>> 4)&15)-7)*.64;
             light += sun * sky[depth] + 27 * bevel[depth];
             if (depth === 0) light += 27;
           }
           const value = base + Math.min(216, Math.max(16, (88 + light) | 0));
           // Bright inclusions occupy one facet, more often close to the light.
-          const crystal = (random & 255) > (depth < 9 ? 239 : 247);
+          const crystal = (random & 255) > (depth < 9 || top<2 ? 231 : 245);
           const spec = crystal ? Math.min(255 - (value & 255), 68 + ((random >>> 8) & 63)) : 0;
           let tl = swatch[value + ((random >>> 4) & 31) - 12];
           let tr = swatch[value + ((random >>> 11) & 31) - 15];
@@ -4678,9 +4733,27 @@ body[data-tool-active=frost] footer[data-notice=false] {opacity:1}
       c.fillStyle='#fefffd';c.beginPath();c.moveTo(x,y-length);c.lineTo(x-r,y);c.lineTo(x,y+length*.45);c.fill();
       c.fillStyle='#6576c6aa';c.beginPath();c.moveTo(x,y+length);c.lineTo(x+r,y);c.lineTo(x,y-length*.42);c.fill();
     }
+    // Different crystal cuts share the long spine and split side branches.
+    // Higher faces return the blue sky, lower facets pick up the lanterns.
+    function face(x,y,span,length){
+      c.beginPath();c.moveTo(x,y-length);c.lineTo(x-span,y);
+      c.lineTo(x,y+length);c.lineTo(x+span,y);c.closePath();
+      c.fillStyle=tint+'99';c.fill();
+      c.lineWidth=.81;c.strokeStyle='#d8ffff';c.stroke();
+      c.beginPath();c.moveTo(x,y-length);c.lineTo(x-span,y);c.lineTo(x,y+length*.24);
+      c.fillStyle='#fffdfad1';c.fill();
+      c.beginPath();c.moveTo(x,y+length);c.lineTo(x+span,y);c.lineTo(x,y-length*.15);
+      c.fillStyle='#294b8fc4';c.fill();
+      line(x,y-length,x,y+length,.92,'#efffff');
+    }
     c.lineCap='round';
     for(let k=0;k<6;k++){
       c.rotate(Math.PI/3);
+      // Broad translucent facets below the fine etched branches.
+      c.beginPath();c.moveTo(0,-89);c.lineTo(-10,-50);
+      c.lineTo(-16,-29);c.lineTo(0,-6);c.lineTo(16,-29);c.lineTo(10,-50);
+      c.closePath();c.fillStyle=tint+'38';c.fill();
+      c.strokeStyle=tint+'99';c.lineWidth=.8;c.stroke();
       line(0,-6,0,-95,6,'#314b9173');
       line(0,-6,0,-95,4.7,tint);
       line(-.58,-6,-.58,-95,1.7,'#ffffff');
@@ -4697,7 +4770,11 @@ body[data-tool-active=frost] footer[data-notice=false] {opacity:1}
             line(u*j*.32,y,u*j*.32,y-8,1.35,'#e7fffe');
             line(u*j*.32,y,u*j*.32+s*8,y+1,1.6,tint);
           }
-          if(i===1 || i===3)gem(u,v,2.46,4.64);
+          if(i===1 || i===3)gem(u,v,3.14,5.05);
+          if(i===2){
+            line(u,v,u+s*6,v-11,.86,'#fcfdff');
+            line(u,v,u+s*11,v-4,.89,tint);
+          }
         }
         if(kind%2===0){
           line(0,-29,s*15,-53,1.4,'#ffffff');
@@ -4714,12 +4791,14 @@ body[data-tool-active=frost] footer[data-notice=false] {opacity:1}
           c.beginPath();c.arc(x,y,r*.71,0,TAU);c.fill();
         }
       }
-      gem(0,-89,kind===2?7:5,11);
-      gem(0,-27,4.6,10);
+      face(0,-88,kind===2?7.4:5.6,11.3);
+      face(0,-32,5.1,13.6);
+      face(0,-14,6.9,9);
+      line(0,-4,8,-14,.9,'#fff2c7');
       c.save();c.rotate(Math.PI/6);
       const r=kind%2?62:53;
       line(0,-8,0,-r,1.5,tint);
-      gem(0,-r+9,5,10);
+      face(0,-r+9,5.3,11);
       for(const s of [-1,1])line(0,-25,s*9,-34,1.25,'#fff9dc');
       star(c,0,-r-5,2.5);
       c.restore();
@@ -4734,10 +4813,13 @@ body[data-tool-active=frost] footer[data-notice=false] {opacity:1}
       this.p=physics;this.f=festival;
       this.first=!physics.frost.length;
       this.touch=null;this.thaws=[];this.aurora=0;
+      // Live branch fronts are ephemeral. Saved paintings contain only
+      // final cuts, so an interrupted gesture never leaves a half-grown arm.
+      this.buds=new Map();
       this.serial=0;this.stamped=false;this.pigment=-1;
     }
     get radius(){return Math.min(this.f.w*.26,this.f.h*.207)}
-    get active(){return this.thaws.length || this.aurora>0 || (this.touch?.seed && this.touch.seed.size<this.touch.max)}
+    get active(){return this.buds.size || this.thaws.length || this.aurora>0 || (this.touch?.seed && this.touch.seed.size<this.touch.max)}
     get message(){
       if(this.touch?.targets)return '松手，整串化作砂';
       if(this.touch?.seed)return this.touch.seed.size===this.touch.max?'松手后再碰冰花':'按住长大，滑动串起来';
@@ -4782,7 +4864,8 @@ body[data-tool-active=frost] footer[data-notice=false] {opacity:1}
       t.seed={u,v,chain:t.chain,size:.34,kind:this.serial++%4,pigment:this.pigment,angle:.44*Math.sin(u*35+v*22)};
       this.placeSeed();
       this.p.frost.push(t.seed);
-      void this.f.sound.chime('glass',u);
+      if(!this.f.reduced.matches)this.buds.set(t.seed,0);
+      void this.f.sound.chime('seed',u);
     }
     move(u,v,connected=true){
       const t=this.touch;if(!t)return;
@@ -4826,7 +4909,7 @@ body[data-tool-active=frost] footer[data-notice=false] {opacity:1}
       for(let j=0;j<chain.length;j++){
         const step=Math.abs(j-centre);
         const from=step?chain[j+Math.sign(centre-j)]:null;
-        this.thaw(chain[j],Math.min(1.52,.19*step),from,step);
+        this.thaw(chain[j],Math.min(1.52,.19*step),from);
       }
       this.p.frost=this.p.frost.filter(ice=>ice.chain!==hit.chain);
       this.aurora=2.9;
@@ -4837,9 +4920,10 @@ body[data-tool-active=frost] footer[data-notice=false] {opacity:1}
         window.dispatchEvent(new CustomEvent('arcade:stamp'));
       }
     }
-    thaw(ice,delay,from=null,step=0){
+    thaw(ice,delay,from=null){
+      this.buds.delete(ice);
       if(this.thaws.length===20)this.rain(this.thaws.shift(),1);
-      this.thaws.push({ice,age:this.f.reduced.matches?0:-delay,emitted:0,from,step});
+      this.thaws.push({ice,age:this.f.reduced.matches?0:-delay,emitted:0,from});
     }
     rain(m,progress){
       const p=this.p, a=m.ice;
@@ -4862,11 +4946,16 @@ body[data-tool-active=frost] footer[data-notice=false] {opacity:1}
     // Complete the pending colour change before another edit takes a snapshot.
     finish(linger=false){
       for(const thaw of this.thaws)this.rain(thaw,1);
-      if(!linger){this.thaws.length=0;this.aurora=0}
+      if(!linger){this.thaws.length=0;this.aurora=0;this.buds.clear()}
       this.end();
     }
     update(dt,pressed){
       const t=this.touch;
+      for(const [ice,age] of this.buds){
+        const growth=age+dt/(ice===t?.seed && t.max===1 ? 1.06 : .25);
+        if(growth>=1 || this.f.reduced.matches)this.buds.delete(ice);
+        else this.buds.set(ice,growth);
+      }
       if(pressed && t?.seed){
         t.idle+=dt;
         if(t.idle>.14 && t.pt!==t.anchor)this.settleTail(t);
@@ -4875,16 +4964,21 @@ body[data-tool-active=frost] footer[data-notice=false] {opacity:1}
         const before=t.seed.size;t.age+=dt;
         t.seed.size=Math.min(t.max,.34+.66*smooth(t.age/1.3));
         this.placeSeed();
-        if(before<.64 && t.seed.size>=.64)void this.f.sound.chime('flow',t.seed.u);
-        if(t.seed.size===1)void this.f.sound.chime('wish',t.seed.u);
+        if(before<.64 && t.seed.size>=.64)void this.f.sound.chime('facet',t.seed.u);
+        if(t.seed.size===1)void this.f.sound.chime('crown',t.seed.u);
       }
       this.aurora=Math.max(0,this.aurora-dt);
       let added=0;
       for(let j=this.thaws.length-1;j>=0;j--){
         const m=this.thaws[j];
-        if(m.from && m.age<0 && m.age+dt>=0)this.f.sound.pluck(m.ice.u,m.ice.v,m.step);
-        m.age+=dt;
+        const before=m.age;m.age+=dt;
         if(m.age<0)continue;
+        // The notes come from the fronts that actually reach the glass.
+        // An under-load frame or a new edit never plays a backlog of drops.
+        const arrival=m.from ? .06 : .28;
+        if(before<arrival && m.age>=arrival && m.emitted<75+730*m.ice.size*m.ice.size){
+          void this.f.sound.chime('drop',m.ice.u);
+        }
         added+=this.rain(m,clamp(m.age/.86));
         if(m.age>1.2)this.thaws.splice(j,1);
       }
@@ -4914,50 +5008,73 @@ body[data-tool-active=frost] footer[data-notice=false] {opacity:1}
       }
       c.restore();
     }
-    drawIce(c,a,age=-1,held=false){
+    // The six spines advance before the fine branches. A warm front
+    // follows those same paths out of the centre when the strand melts.
+    cut(c,radius,front,reverse){
+      c.beginPath();
+      if(reverse){c.arc(0,0,radius*1.4,0,TAU);c.closePath()}
+      const spread=front*(1-front);
+      for(let j=0;j<60;j++){
+        const a=j*TAU/60,flute=Math.cos(a*6);
+        const reach=reverse?front+.34*spread*(flute-1):front+spread*(.62*flute+.21);
+        const r=radius*reach,x=Math.sin(a)*r,y=-Math.cos(a)*r;
+        if(!j)c.moveTo(x,y);else c.lineTo(x,y);
+      }
+      c.closePath();c.clip('evenodd');
+    }
+    drawIce(c,a,age=-1,held=false,live=true){
       const x=a.u*this.f.w, y=a.v*this.f.h, radius=this.radius*a.size;
       const melt=clamp(age/.86), warm=age>=0, still=this.f.reduced.matches;
-      c.save();c.translate(x,y);
-      c.rotate(a.angle);
-      if(warm)c.globalAlpha=1-clamp((age-.5)/.65);
-      glow(c,0,0,radius*1.47,warm?'#ffc76985':'#152257d4');
-      glow(c,0,0,radius*1.15,warm?'#fff4b868':(tints[a.pigment]||colors[a.kind])+'88');
+      const growth=still || warm || !live ? 1 : (this.buds.get(a)??1);
+      const front=.28+.78*smooth(growth);
+      const tint=tints[a.pigment]||colors[a.kind];
+      c.save();c.translate(x,y);c.rotate(a.angle);
+      if(warm)c.globalAlpha=1-clamp((age-.27)/.73);
+      glow(c,0,0,radius*1.43,warm?'#ff9d4a78':'#121942e1');
+      glow(c,0,0,radius*1.1,warm?'#ffd57d89':tint+'94');
       c.globalAlpha=1;
       if(melt<1){
         c.save();
         if(warm){
-          c.globalAlpha=1-melt*melt;
-          if(!still){
-            c.beginPath();c.arc(0,0,radius*1.3,0,TAU);c.arc(0,0,radius*melt,0,TAU,true);c.clip('evenodd');
-          }
+          c.globalAlpha=1-melt*melt*.74;
+          if(!still && melt)this.cut(c,radius,melt,true);
         }
-        const r=radius*1.2;
+        const scaled=radius*(1+.45*(1-growth));
+        if(front<1)this.cut(c,scaled,front,false);
+        const r=scaled*1.2;
         c.drawImage(crystal(a.kind,a.pigment),-r,-r,2*r,2*r);
         c.restore();
       }
       for(let i=0;i<6;i++){
         c.rotate(TAU/6);
         const pulse=still?.5:.5+.5*Math.sin(i*2.19+this.f.skyTime*3);
-        c.fillStyle=warm?'#fff6c0':'#ffffff';
         if(!warm){
-          star(c,0,-radius*.92,1.1+radius*.048*pulse);
+          const tip=Math.min(.92,front+.83*front*(1-front))*radius*(1+.45*(1-growth));
+          c.fillStyle='#ffffff';
+          star(c,0,-tip,1.2+radius*.048*pulse);
           if(held && !still){
-            for(let j=0;j<6;j++){
-              const t=(this.f.skyTime*1.2+i*.375+j*.162)%1;
-              c.fillStyle=colors[(i+j)%4];
-              c.beginPath();c.arc(7*Math.cos(j*6+t*3),-radius-33*(1-t),1.6*t,0,TAU);c.fill();
+            for(let j=0;j<3;j++){
+              const t=(this.f.skyTime*1.2+i*.375+j*.323)%1;
+              c.fillStyle=j?tint:'#fffced';
+              c.beginPath();c.arc(5*Math.cos(j*6+t*3),-tip-28*(1-t),1.85*t,0,TAU);c.fill();
             }
           }
         }else if(!still){
-          c.save();c.globalAlpha=clamp((1.2-age)*3);
-          star(c,0,-melt*radius,6);
-          for(let j=0;j<12;j++){
-            const t=clamp(age*1.3-j/24), r=radius*(j+1)/14;
-            if(!t)continue;
-            const dx=17*t*Math.sin(j*13),dy=-r-t*(13+j*2);
-            c.fillStyle=j%2?'#fff7be':colors[j%4];
-            c.globalAlpha=1-t;
-            star(c,dx,dy,1.6+(j%3)*.75);
+          // A lens travels along each vein, shedding a drop under gravity.
+          // The white catchlight stays on top even on the lower branches.
+          const theta=a.angle+(i+1)*TAU/6;
+          c.save();c.translate(0,-melt*radius);c.rotate(-theta);
+          c.globalAlpha=clamp((1.02-age)*5);
+          const r=2.8+radius*.029;
+          glow(c,0,0,3.8*r,'#ffba45f2');
+          c.fillStyle='#ffbf64';c.beginPath();c.arc(0,0,r,0,TAU);c.fill();
+          c.strokeStyle='#fff6be';c.lineWidth=.9;c.stroke();
+          c.fillStyle='#fffdf1';star(c,-r*.31,-r*.29,r*.82);
+          if(melt>0){
+            const v=(melt*3+i*.43)%1;
+            c.globalAlpha*=1-v;
+            c.fillStyle=i%2?tint:'#ffedbd';
+            c.beginPath();c.ellipse(0,r+42*v*v,1.7,2+v*2,0,0,TAU);c.fill();
           }
           c.restore();
         }
@@ -4992,14 +5109,14 @@ body[data-tool-active=frost] footer[data-notice=false] {opacity:1}
       if(this.f.reduced.matches || !this.thaws.length)return;
       const p=this.p,w=p.width;
       c.save();
-      for(let j=0;j<Math.min(440,material.count);j++){
+      for(let j=0;j<Math.min(320,material.count);j++){
         const cell=material.traces[j], id=p.cells[cell];
         if(!id || p.velocity[cell]<2)continue;
         const x=(cell%w+.5)/w*this.f.w,y=(Math.floor(cell/w)+.5)/p.height*this.f.h;
         c.fillStyle=['#ffecab','#ffb882','#8ddcff','#ffadbd','#89ffee','#e1c5ff'][(id-1)>>4];
-        const r=1.11+(id%5)*.13;
-        c.globalAlpha=.48;c.fillRect(x-.51,y-r*4,1.14,4*r);
-        c.globalAlpha=.92;c.beginPath();c.arc(x,y,r,0,TAU);c.fill();
+        const r=1.08+(id%5)*.17,stretch=Math.min(8,p.velocity[cell]*.84);
+        c.globalAlpha=.52;c.fillRect(x-.58,y-r*stretch,1.28,r*stretch);
+        c.globalAlpha=.95;c.beginPath();c.ellipse(x,y,r,r*(1+.065*stretch),0,0,TAU);c.fill();
         c.fillStyle='#fffbdf';
         if((id&15)===2)star(c,x,y,r*2.4);
         else c.fillRect(x-r*.6,y-r*.6,r*.68,r*.68);
@@ -5040,7 +5157,7 @@ body[data-tool-active=frost] footer[data-notice=false] {opacity:1}
       if(live)for(const m of this.thaws){
         if(m.from && m.age<.19 && !f.reduced.matches)this.necklace(c,m.from,m.ice,1+m.age/.19);
       }
-      for(const a of ice)this.drawIce(c,a,targets && targets.has(a.chain)?0:-1,live && a===this.touch?.seed);
+      for(const a of ice)this.drawIce(c,a,targets && targets.has(a.chain)?0:-1,live && a===this.touch?.seed,live);
       if(live)for(const thaw of this.thaws)this.drawIce(c,thaw.ice,thaw.age);
     }
   }

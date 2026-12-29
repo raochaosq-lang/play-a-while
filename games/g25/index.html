@@ -1340,7 +1340,7 @@ window.NookRoom = (() => {
         c.save();
         const px = (u, v) => W * (.21 + .19 * v + u * (.26 + .19 * v));
         const py = v => f + (.9 * H - f) * v;
-        const sun = blend(c, 0, f, 0, .9 * H, '#ffdbc751', '#fff4ceca', '#ffedbb7c');
+        const sun = blend(c, 0, f, 0, .9 * H, '#bfdeff52', '#fff6d5cf', '#ffedbb7c');
         if ('filter' in c) c.filter = 'blur(7px)';
         c.beginPath();
         for (const [left, right] of [[0, .108], [.12, .883], [.902, 1]]) {
@@ -2001,6 +2001,21 @@ window.NookRoom = (() => {
         }
         c.restore();
         lantern(c,b,t,Math.max(0,sway),reduced,light);
+        // The reflection shares the shade's pendulum, including a second tap
+        // in mid-swing. The much fainter window light picks up the snow.
+        const lamp=lampPose(b), angle=swings.get(c)?.angles[0]||0;
+        const dx=lamp.x+lamp.k*(angle*15+.8*sin(.91*t));
+        c.save();
+        c.beginPath();c.rect(0,f,W,H-f);c.clip();
+        c.globalAlpha=.77+.11*cos(.86*t)+.12*light;
+        glow(c,x+w*.39,f+w*.10,w*.64,w*.4,'#9bccff57');
+        glow(c,dx,f+w*.35,w*.48,w*.74,'#ffb65976');
+        glow(c,dx,f+w*.19,w*.15,w*.43,'#ffd27d8d');
+        for(let i=0;i<7;i++){
+            const py=f+w*(.088+.047*i+.014*sin(9*i));
+            glow(c,dx+lamp.k*6*sin(i*3),py,w*(.07+.026*cos(i*5)),2.1,'#fff3b06b');
+        }
+        c.restore();
         c.save();
         stringLight(c,W,b,t,night);
         if(reduced) { c.restore(); return; }
@@ -3315,6 +3330,9 @@ window.Shiba = (() => {
    short contacts are rendered from fresh noise at the moment of touch. */
 window.NookAudio = (() => {
     const TAU = Math.PI * 2, rate = 24000, maxVoices = 16;
+    // The nap voices have little energy above 3 kHz. Render those at half
+    // rate to keep a touch from spending a frame in synchronous synthesis.
+    const softRate = 12000;
     const random = (a, b) => a + Math.random() * (b - a);
     const unit = n => Math.min(1, Math.max(0, n));
     const gate = (t, attack, release) => t <= 0 ? 0 : (1 - Math.exp(-t / attack)) * Math.exp(-t / release);
@@ -3326,8 +3344,8 @@ window.NookAudio = (() => {
     };
 
     // Band-limited random texture with approximately equal power across bands.
-    function band(hz, q = .7) {
-        const theta = TAU * hz / rate, a = Math.sin(theta) / (2 * q);
+    function band(hz, q = .7, sampleRate = rate) {
+        const theta = TAU * hz / sampleRate, a = Math.sin(theta) / (2 * q);
         const b0 = Math.sqrt(3 * a / (1 + a)), a1 = 2 * Math.cos(theta) / (1 + a), a2 = (1 - a) / (1 + a);
         let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
         return () => {
@@ -3338,6 +3356,7 @@ window.NookAudio = (() => {
         };
     }
 
+    const softBand = (hz,q) => band(hz,q,softRate);
     return class NookAudio {
         constructor() {
             this.enabled = false;
@@ -3379,6 +3398,17 @@ window.NookAudio = (() => {
                 const level = ctx.createGain();
                 level.gain.value = 1.85;
                 high.connect(level).connect(limit).connect(fade).connect(ctx.destination);
+                // A wood floor and a curtained wall. No feedback path, and both
+                // early reflections end *before* the same master mute/limiter.
+                const wood = ctx.createBiquadFilter();
+                wood.type = 'lowpass'; wood.frequency.value = 1750; wood.Q.value = -.8;
+                high.connect(wood);
+                for(const [delay, pan, amount] of [[.024,-.68,.21],[.049,.61,.145]]) {
+                    const echo = ctx.createDelay(.06), side = ctx.createStereoPanner(), send = ctx.createGain();
+                    echo.delayTime.value = delay;
+                    side.pan.value = pan; send.gain.value = amount;
+                    wood.connect(echo).connect(side).connect(send).connect(level);
+                }
                 this.output = { high, limit, fade };
                 this.lastShot.clear();
                 this.lastFrame = -1;
@@ -3388,8 +3418,8 @@ window.NookAudio = (() => {
                 this.left = this.stream(380, -.6, .59);
                 this.right = this.stream(290, .57, .57);
                 this.leaves = this.stream(1150, -.44, .83);
-                this.nose = this.stream(880, 0, 1.85);
-                this.throat = this.stream(380, 0, 2.9);
+                this.nose = this.stream(790, 0, 1.62);
+                this.throat = this.stream(330, 0, 3.1);
             } catch {
                 if (session === this.session) {
                     this.failed = true;
@@ -3456,11 +3486,13 @@ window.NookAudio = (() => {
             if (t - this.lastFrame < .03) return;
             this.lastFrame = t;
             const s = t + this.seed, gust = .5 + .26 * Math.sin(s * .37) + .18 * Math.sin(s * .89) + .06 * Math.sin(s * 2.37);
-            this.left.gain.gain.setTargetAtTime((.009 + .005 * gust)*(this.letterOpen?.68:1), t, .45);
-            this.right.gain.gain.setTargetAtTime((.007 + .004 * (1 - gust))*(this.letterOpen?.71:1), t, .65);
-            this.leaves.gain.gain.setTargetAtTime(.001 + .0049 * gust ** 3, t, .23);
+            const room = this.letterOpen ? .67 : dog.tucked ? .61 : 1;
+            this.left.gain.gain.setTargetAtTime((.008 + .005 * gust)*room, t, .45);
+            this.right.gain.gain.setTargetAtTime((.006 + .004 * (1 - gust))*room, t, .65);
+            this.leaves.gain.gain.setTargetAtTime(room * (.0009 + .0031 * gust ** 3), t, .23);
             this.leaves.filter.frequency.setTargetAtTime(720 + gust * 460, t, .27);
-            if (!this.letterOpen && t >= this.nextBird && this.voices < maxVoices) {
+            if (dog.tucked && t >= this.nextBird-3) this.nextBird = t + random(8,16);
+            if (!dog.tucked && !this.letterOpen && t >= this.nextBird && this.voices < maxVoices) {
                 this.bird();
                 this.nextBird = t + random(21, 53);
             }
@@ -3475,12 +3507,12 @@ window.NookAudio = (() => {
             const flutter = 1 + catchBreath * (inhale ? .13 : .28) * Math.sin(t*84+Math.sin(t*5));
             const flow = Math.sin(Math.PI * phase ** (inhale ? 1.2 : .78)) ** (inhale ? 2.8 : 2.1)
                 * turbulence * flutter * (.86 + .14*Math.sin(s*.51));
-            const amount = flow * (this.letterOpen?.52:.86) * (t < this.hushUntil ? .08 : 1 - .8 * dog.posture);
-            this.nose.filter.frequency.setTargetAtTime((inhale ? 1130 : 624) + flow * 160, t, .08);
-            this.nose.gain.gain.setTargetAtTime(amount * (inhale ? .029 : .044), t, .048);
-            this.throat.filter.frequency.setTargetAtTime(273 + flow*82 - 54*catchBreath + 7*Math.sin(t*15), t, .07);
-            this.throat.filter.Q.setTargetAtTime(2.8+catchBreath*3.1,t,.1);
-            this.throat.gain.gain.setTargetAtTime(amount * (inhale ? .032 : .090 + catchBreath*.049), t, .072);
+            const amount = flow * (this.letterOpen?.52:.89) * (t < this.hushUntil ? .08 : 1 - .8 * dog.posture);
+            this.nose.filter.frequency.setTargetAtTime((inhale ? 845 : 489) + flow * (inhale ? 237 : 141) - 45 * sleep, t, .08);
+            this.nose.gain.gain.setTargetAtTime(amount * (inhale ? .026 : .034), t, .048);
+            this.throat.filter.frequency.setTargetAtTime(244 + flow*94 - 42*catchBreath + 11*Math.sin(t*13), t, .07);
+            this.throat.filter.Q.setTargetAtTime(3.3+catchBreath*2.7,t,.1);
+            this.throat.gain.gain.setTargetAtTime(amount * (inhale ? .049 : .104 + catchBreath*.053), t, .072);
             this.nose.panner.pan.setTargetAtTime(this.pan, t, .1);
             this.throat.panner.pan.setTargetAtTime(this.pan, t, .1);
         }
@@ -3489,17 +3521,24 @@ window.NookAudio = (() => {
             if (!this.live) return;
             const t = this.ctx.currentTime, e = unit(energy);
             const [body, brush, rough] = fabric[material] || fabric.round;
-            const fur = material === 'fur';
+            const fur = material === 'fur', wool = material === 'blanket';
             if (!this.rubbing) {
                 if (this.voices > maxVoices - 2) return;
-                const pan = fur ? this.pan : 0;
+                const pan = fur || wool ? this.pan : 0;
                 this.rubbing = [this.stream(body * 1.65, pan), this.stream(brush, pan, .95)];
             }
             const [low, high] = this.rubbing;
-            low.filter.frequency.setTargetAtTime(body * (1.45 + e * .55), t, .044);
-            low.gain.gain.setTargetAtTime((fur ? .022 : .031) + e * (fur ? .034 : .041), t, .046);
-            high.filter.frequency.setTargetAtTime(brush * (.76 + .46 * e + (fur ? .14*direction : 0)), t, .041);
-            high.gain.gain.setTargetAtTime((.031 + .107 * e) * rough * (fur ? .81 : 1) * (.97 + .16 * Math.cos(39 * t) + .09 * Math.cos(21 * t)), t, .048);
+            // The folded underside is heavier. Let a ridge pass under the
+            // finger in proportion to travel, not at a fixed oscillator rate.
+            const distance = (this.grain || 0) + e * Math.min(.09,t-(this.lastRub ?? t));
+            this.lastRub = t; this.grain = distance;
+            const ridge = .77 + .17 * Math.sin(distance * 49) + .12 * Math.sin(distance * 78);
+            const texture = wool ? ridge : fur ? .68+.09*direction : .88;
+            low.filter.frequency.setTargetAtTime(body * (1.42 + e * .45), t, .044);
+            low.gain.gain.setTargetAtTime((fur ? .019 : .028) + e * (fur ? .029 : .043), t, .046);
+            high.filter.frequency.setTargetAtTime(brush * (.64 + .34 * e + (fur ? .13*direction : 0)), t, .041);
+            high.filter.Q.setTargetAtTime(wool ? 1.8 : 1.15,t,.045);
+            high.gain.gain.setTargetAtTime((.031 + .086 * e) * rough * texture, t, .047);
             clearTimeout(this.rubTimer);
             this.rubTimer = setTimeout(() => this.endRub(), 119);
         }
@@ -3514,16 +3553,109 @@ window.NookAudio = (() => {
             this.rubbing = null;
         }
 
-        sample(seconds, pan, render) {
-            const buffer = this.ctx.createBuffer(1, Math.ceil(seconds * rate), rate);
+        sample(seconds, pan, render, endPan = pan, sampleRate = rate) {
+            const buffer = this.ctx.createBuffer(1, Math.ceil(seconds * sampleRate), sampleRate);
+            const smooth = 1 - Math.pow(.54, rate/sampleRate);
             const data = buffer.getChannelData(0);
             let last = 0;
             for (let i = 0; i < data.length; i++) {
                 // Gentle roll-off of the very top of procedural textures.
-                last += .46 * (render(i / rate) - last);
+                last += smooth * (render(i / sampleRate) - last);
                 data[i] = last * Math.min(1, (data.length - i - 1) / 500);
             }
-            this.source(buffer, pan).src.start();
+            const {src,panner} = this.source(buffer, pan);
+            if(pan!==endPan)panner.pan.linearRampToValueAtTime(endPan,this.ctx.currentTime+seconds*.73);
+            src.start();
+        }
+        cue(name, gap) {
+            if(!this.live || this.voices >= maxVoices-1) return false;
+            const t = this.ctx.currentTime;
+            if(t-(this.lastShot.get(name) ?? -30)<gap) return false;
+            this.lastShot.set(name,t);
+            return true;
+        }
+        fold(duration, fromHand, open=false) {
+            if(!this.cue('fold',.24))return;
+            const lining=softBand(random(365,427),1.2), wool=softBand(random(745,840),1.65), pad=softBand(201,1.4);
+            const land=duration*(fromHand?.23:open?.79:.65);
+            const drift=open?.27:fromHand?.14:.22;
+            const from=(fromHand?this.pan:.29), to=this.pan-.08;
+            // Fingertip lift, lining sliding off the top fold, weight on the
+            // pillow. A hand-drag has already played the first two sounds.
+            this.sample(land+.78,open?to:from,u=>{
+                const billow=gate(u,.049,drift)+(fromHand?0:.65*gate(u-land*.44,.084,.136));
+                const fall=gate(u-land,.041,.124);
+                const seam=gate(u-land-.12,.04,.093);
+                return (open?.82:1)*(
+                    .016*pad()*fall + .013*lining()*(.79*billow+fall+.52*seam)
+                    + .009*wool()*(billow*(.89+.13*Math.sin(u*53))+.67*seam));
+            },open?from:to,softRate);
+        }
+        yawn(volume) {
+            if(!this.cue('yawn',3.1))return;
+            const pitch=random(208,236), air=softBand(809,1.44), throat=softBand(355,2.71);
+            this.hushUntil=this.ctx.currentTime+1.74;
+            let phase=0;
+            // Small intake, a voiced open vowel that bends down as the chin
+            // closes, then only the air through the nose.
+            this.sample(2.03,this.pan,u=>{
+                const p=unit((u-.29)/.88), round=Math.sin(Math.PI*p);
+                const intake=gate(u,.095,.15), sigh=gate(u-.64,.16,.34);
+                phase+=TAU/softRate*pitch*(1.19+.13*round-.44*p+.02*Math.sin(27*u)+random(-.067,.067));
+                const vowel=Math.sin(phase)+(.32-.17*p)*Math.sin(2*phase+.17)
+                    +.083*round*Math.sin(3*phase+.9);
+                return volume*(.014*vowel*round**3*(.89+.09*Math.sin(74*u)+.08*Math.cos(56*u))+
+                    air()*(.014*intake+.008*sigh)+throat()*(.009*round+.015*sigh));
+            },this.pan,softRate);
+        }
+        dream(action,kind) {
+            if(!this.cue(action,action==='pet'?.58:.22))return;
+            const pet=action==='pet', stitch=action==='stitch', small=pet||stitch;
+            const leap=action==='leap', turn=action==='turn';
+            const anchor=[293.66,392,440][kind]*random(.996,1.004);
+            const pan=this.pan-.09;
+            if(small) {
+                // A thread pulled snug against the cloth. The felt tap is at
+                // contact, the little chime opens on the last loop of thread.
+                const thread=softBand(807,1.45), pad=softBand(283,1.24);
+                this.sample(stitch?1.14:.92,pan,u=>{
+                    const pull=gate(u,.016,.067)+.64*gate(u-.155,.022,.073);
+                    const a=TAU*anchor*(stitch?1.5:1)*u;
+                    const tip=Math.sin(a)+.32*Math.sin(.5*a)+.33*Math.sin(2.01*a)*Math.exp(-u*6);
+                    const b=TAU*anchor*2*(u-.38);
+                    const loop=stitch?.016*(Math.sin(b)+.25*Math.sin(2.01*b))*gate(u-.38,.023,.162):0;
+                    return loop+(.008*pad()+.006*thread())*pull+
+                        (stitch?.031:.017)*tip*gate(u-(stitch?.092:.019),.039,.233);
+                },pan,softRate);
+                return;
+            }
+
+            // The whale and its answering harmonic share a single voice. The
+            // three skies change the register, overtone and distance of the reply.
+            const a=leap?.052:turn?.082:.166, tail=leap?.275:turn?.36:.62;
+            const start=leap?.18:turn?-.57:pan, end=leap?pan:turn?.31:.42;
+            const swell=softBand(284,1.36), spray=softBand(leap?1154:638,1.61);
+            const root=anchor*(leap?1:.5), reply=anchor*[1.5,1.25,4/3][kind];
+            const wait=(leap?.208:turn?.35:.61)+random(-.045,.04);
+            const voice=[.030,.026,.024][kind], sheen=[.21,.29,.32][kind];
+            const space=[.32,.218,.417][kind]*(leap?.74:1);
+            let phase=0;
+            this.sample(leap?1.76:turn?2.09:2.64,start,u=>{
+                const crest=unit(u/(leap?.34:.74));
+                const glide=leap?-.125*(1-crest)**3:.014*Math.sin(crest*Math.PI);
+                phase+=TAU/softRate*root*(1+glide+.004*Math.sin(13*u));
+                const call=Math.sin(phase)+.53*Math.sin(2*phase+.14)
+                    +sheen*Math.sin(3*phase+.06)*Math.exp(-u*2.1);
+                const v=Math.max(0,u-wait), b=reply*TAU*v;
+                const answer=Math.sin(b)+.37*Math.sin(b*1.003)+sheen*Math.sin(b*(kind===2?2.71:2.01))*Math.exp(-5*v);
+                const w=Math.max(0,v-space), point=anchor*TAU*(turn?1:kind===1?1.5:2)*w;
+                const glint=Math.sin(point)+.19*Math.sin(point*2.14)*Math.exp(-6*w);
+                const wave=.009*swell()*gate(u,.078,.29)+
+                    (leap?.009:.0051)*spray()*gate(u-.062,.075,.225);
+                return wave+voice*call*gate(u,a,tail)
+                    +.026*answer*gate(v,kind===1?.026:.047,kind===2?.47:.29)
+                    +.021*glint*gate(w,kind===0?.081:.042,kind===1?.218:.347);
+            },end,softRate);
         }
         // Short, individually shaped tones. No persistent music track and
         // nothing on a wall-clock timer that can leak across a hidden tab.
@@ -3558,7 +3690,7 @@ window.NookAudio = (() => {
         bird() {
             // A distant warble, sometimes just one note, through the window.
             const hz = random(1590, 2340), delay = random(.18, .31);
-            const answer = Math.random() < .68, trill = random(.009, .032), gain = random(.008, .013);
+            const answer = Math.random() < .68, trill = random(.009, .032), gain = random(.007, .010);
             const firstLength = random(.10, .165), secondLength = random(.145, .265);
             let angle = 0;
             this.sample(delay + .33, random(-.7, -.35), t => {
@@ -4809,8 +4941,18 @@ window.NookWorld = class {
         d.ear=this.reduced ? 0 : Math.sin(earPhase*Math.PI)**2*.08*(d.attentionGain ?? 1);
 
         this.life(dt);
-        if (d.state !== 'yawn')
+        if (d.state !== 'yawn') {
             d.yawn *= Math.exp(-dt * 8);
+            if (d.tucked && d.state === 'rest') {
+                const u = Math.max(0, Math.min(1, (this.clock-d.tuckYawnAt)/1.84));
+                if (u > .08 && !d.tuckYawned) {
+                    d.tuckYawned = true;
+                    this.audio.yawn(.82);
+                }
+                const lift = this.reduced ? .17 : .83;
+                d.yawn = Math.max(d.yawn,lift*Math.sin(Math.PI*u)**2*(1-.35*d.pet));
+            }
+        }
         if (d.state !== 'stretch')
             d.stretch *= Math.exp(-dt * 7);
         if (d.state !== 'nest')
@@ -5129,7 +5271,7 @@ window.NookWorld = class {
         }
         else if (d.state === 'yawn') {
             const p = Math.min(1, d.time / (this.reduced ? .65 : 2.3));
-            if (d.yawn<.7 && p<.5 && Math.sin(Math.PI*p)**2>=.7) this.audio.play('exhale',.82);
+            if (d.yawn<.7 && p<.5 && Math.sin(Math.PI*p)**2>=.7) this.audio.yawn(.94);
             d.yawn = Math.pow(Math.sin(p * Math.PI), 2);
             ease('awake', .2, 3);
             if (p === 1) {
@@ -5374,7 +5516,7 @@ window.NookTouch = class {
                 this.trace.unshift({x,y,t,zone,direction,speed});
                 if(this.trace.length>12)this.trace.pop();
             }
-            w.audio.rub?.('fur',pressure*(.08+.67*speed),direction*Math.sign(d.facing));
+            w.audio.rub?.(d.tucked && zone==='back' ? 'blanket' : 'fur',pressure*(.08+.67*speed),direction*Math.sign(d.facing));
             this.rubAt=t;
         }
         if(this.sweeps>=3 && this.travel>34 && t>this.cooldown){
@@ -5993,7 +6135,7 @@ window.NookInput = class {
         this.w.audio.endRub?.();
         if (!cancel && this.w.dog.pet > .8 && this.w.clock - (this.w.dog.exhaleAt ?? -30) > 20) {
             this.w.dog.exhaleAt = this.w.clock;
-            this.w.audio.play('exhale', .65);
+            if(!this.w.dog.tucked)this.w.audio.play('exhale', .65);
         }
         this.w.dog.petUntil = this.w.clock + (cancel ? 0 : .16);
         if (cancel)
@@ -6486,9 +6628,9 @@ window.NookNap=(()=>{
     const shade=(c,y,h,...colors)=>grad(c,0,y,0,h,colors.map((v,i)=>[i/(colors.length-1),v]));
     const dip=(t,length)=>sin(PI*clamp(t/length))**2;
     const dreams=[
-        {name:'星河',night:'#13215c',mist:'#559de0',sky:'#b9f4ff',wave:'#2d76bb',fin:'#2e3f8a',gold:'#ffd489',note:2},
-        {name:'花海',night:'#51235b',mist:'#f28b91',sky:'#ffe8cb',wave:'#d95f83',fin:'#83407d',gold:'#ffd099',note:4},
-        {name:'极光',night:'#122955',mist:'#42beaf',sky:'#c5fff3',wave:'#28a394',fin:'#254685',gold:'#b7f8ff',note:5}
+        {name:'星河',night:'#13215c',mist:'#559de0',sky:'#b9f4ff',wave:'#2d76bb',fin:'#2e3f8a',gold:'#ffd489'},
+        {name:'花海',night:'#51235b',mist:'#f28b91',sky:'#ffe8cb',wave:'#d95f83',fin:'#83407d',gold:'#ffd099'},
+        {name:'极光',night:'#122955',mist:'#42beaf',sky:'#c5fff3',wave:'#28a394',fin:'#254685',gold:'#b7f8ff'}
     ];
     function halo(c,x,y,r,color){
         const g=c.createRadialGradient(x,y,0,x,y,r);
@@ -6515,11 +6657,15 @@ window.NookNap=(()=>{
     }
     function tucked(c,d,r,a,light,preview,nap){
         const side=d.facing<0?-1:1;
-        const rise=d.reduced?0:d.breath*4.1;
+        // The top edge rises first. A pressed patch follows the cloth while
+        // the fringe, resting on the rug, barely lifts.
+        const rise=d.reduced?0:d.breath*5.8+2.1*d.yawn-1.4*(d.snug||0);
         const dipX=clamp((d.touchX||0)*side,-78,12);
         const press=d.reduced?0:(d.backRub||0);
         const bend=x=>press*Math.exp(-((x-dipX)**2)/630);
-        const shoulder=-68-rise+3*bend(4),hip=-65-rise*.6+3*bend(-47);
+        const shoulder=-68-rise+5*bend(4),hip=-65-rise*.64+5*bend(-47);
+        const depth=(x,y)=>5.6*bend(x)*Math.exp(-((y-(d.touchY||0))**2)/630);
+        const lift=(x,y)=>rise*clamp(-y/68)*(.91+.003*x)-depth(x,y);
         const fall=d.reduced?0:(1-a)*22;
         c.save();c.scale(side,1);c.translate(0,r.base-fall+nap.pull*32);
         c.scale(1,1-nap.pull*.34);
@@ -6532,10 +6678,10 @@ window.NookNap=(()=>{
         c.save();c.clip(bound);
         weave(c,'blanket',(x,y)=>{
             const u=x-33, h=y-29;
-            const breathing=1-clamp((h+62)/68);
+            const breathing=clamp(-h/68);
             const fold=sin(.115*(u+38));
             return [u+(.0033*u+.07)*h+fold*1.8+.035*h*fold,
-                h-rise*breathing+5.6*bend(u)*Math.exp(-((h-(d.touchY||0))**2)/630)
+                h-lift(u,h)
                 -3.3*sin((u+54)*.061)*breathing+2.4*fold*(1-breathing)];
         },false);
         c.save();c.translate(-22,-29);wool(c,1.18);c.restore();
@@ -6543,7 +6689,23 @@ window.NookNap=(()=>{
             shade(c,-22,11,'#74303300','#673c4143','#603c4e91'));
         path(c,'M-72 -41Q-55 -65 -25 -57Q-66 -53 -79 -14M-73 5Q-62 -16 -65 -28Q-57 -12 -64 6',
             '#fffbda71');
+        // Feathered folds, in the same coordinate system as the checks.
+        c.save();c.translate(-35,-15);c.scale(1,1+rise*.016);
+        path(c,'M-57 10Q-34 -2 -40 -24C-29 -2 -47 16 -38 23L-56 25',
+            grad(c,-49,7,-34,10,[[0,'#5f365500'],[.57,'#77495156'],[.8,'#ffecca96'],[1,'#fffae100']]));
+        path(c,'M-19 23Q-3 10 -7 -9C7 2 -13 26 -5 28',
+            grad(c,-20,10,0,14,[[0,'#5f365500'],[.57,'#73404b62'],[.84,'#fff3cfa8'],[1,'#fffada11']]));
+        path(c,'M31 -44Q21 -31 33 -9Q14 -30 31 -44',
+            shade(c,-44,-10,'#77435c00','#80505675','#82576400'));
+        c.restore();
         path(c,'M30 -63C0 -45 2 -5 21 12L36 8Z','#784b4963');
+        c.save();c.translate(-30,hip+5);c.rotate(-.09);c.scale(1,.44);
+        halo(c,0,0,49,'#fffcdaaf');c.restore();
+        if(press>.01){
+            c.save();c.globalAlpha*=press;
+            shadow(c,dipX,d.touchY,23,11,.74);
+            halo(c,dipX,d.touchY+7,12,'#ffdc9d6d');c.restore();
+        }
         path(c,'M-100 0Q-82 9 -57 3Q-41 -1 -24 3Q-8 5 35 0',null,'#fff9ddc0',2);
         c.restore();
         for(let i=0;i<29;i++){
@@ -6553,16 +6715,22 @@ window.NookNap=(()=>{
             c.strokeStyle='#814a396e';c.lineWidth=2.4;c.stroke();
             c.strokeStyle='#fff3d6';c.lineWidth=1.44;c.stroke();
         }
-        path(c,top,null,'#fffbe0',1.4);
+        path(c,top,null,'#fffbe0',1.65);
+        c.save();c.translate(0,3.8);c.setLineDash([2.6,2.2]);
+        path(c,top,null,'#87534b9c',1.08);c.translate(0,1);
+        path(c,top,null,'#fff9db',.89);c.restore();
+        const hem='M-90 1Q-73 7 -57 2Q-44 -2 -30 2Q-10 6 15 2';
+        path(c,hem,null,'#94555785',3.7);path(c,hem,null,'#ffedc8',2.44);
+        c.setLineDash([2.4,2]);path(c,hem,null,'#b6604d',1.09);c.setLineDash([]);
         const edge='M23 '+(shoulder+6)+'Q1 -44 10 -14Q14 1 24 6';
         path(c,edge,null,'#80524974',14);
         path(c,edge,null,shade(c,-60,8,'#fffde5','#ecd0ad','#fff8de'),11);
         c.setLineDash([1,2]);path(c,edge,null,'#9c705fa3',.9);c.setLineDash([]);
-        nap.stitches(c,side,rise);
+        nap.stitches(c,side,lift);
         tab(c,-55,6,1.1,light);
         if(press>.01){
             c.globalAlpha*=press;
-            halo(c,dipX,d.touchY,29,'#ffbb4d91');
+            halo(c,dipX,d.touchY,21,'#ffca6171');
             star(c,dipX-7,d.touchY-9,3,'#fffada');
         }
         c.restore();
@@ -6671,6 +6839,32 @@ window.NookNap=(()=>{
         }
         c.restore();
     }
+    // Small gold couching stitches around each appliqué. The last needle
+    // loop tightens against the fabric just after it touches down.
+    function embroidery(c,kind,k,done){
+        const m=motifs[kind];
+        c.save();c.scale(k,k);c.rotate(kind===1?.36:-.11);
+        const rim=new Path2D(),count=kind===2?15:20;
+        const point=i=>{
+            const a=i*PI*2/count-PI/2;
+            const r=kind===2?12:kind===1?12.1+.84*cos(i*PI*.5):11.5+2.17*cos(i*PI*.5);
+            return [r*cos(a),r*sin(a)];
+        };
+        for(let i=0;i<count*done;i++){
+            rim.moveTo(...point(i));rim.lineTo(...point(i+.57));
+        }
+        c.lineWidth=2.07;c.strokeStyle=m.edge+'b6';c.stroke(rim);
+        c.translate(0,-.28);c.lineWidth=1.1;c.strokeStyle='#fff5d2';c.stroke(rim);
+        if(done<1){
+            const [x,y]=point(done*count);
+            const r=sin(PI*done);
+            c.save();c.translate(x,y);c.rotate(done*PI*2);c.scale(r,r);
+            path(c,'M0 0C14 -17 28 7 12 8Q5 8 7 -4',null,m.edge+'bb',1.83);
+            path(c,'M0 0C14 -17 28 7 12 8Q5 8 7 -4',null,m.thread,1.17);
+            halo(c,0,0,10,'#ffde62d6');star(c,0,0,3.7,'#fffbe2');c.restore();
+        }
+        c.restore();
+    }
     function palette(kind,u){
         const target=dreams[kind];
         if(u===1)return target;
@@ -6687,22 +6881,51 @@ window.NookNap=(()=>{
     }
     function whale(c,t,kind,age,moving,ink,liftRoom){
         const jump=dip(age,1.63)*liftRoom,beat=sin(t*2.5);
-        const bob=jump*8+sin(t*1.91)*3;
+        const bob=jump*10+sin(t*1.91)*4;
+        tide(c,t,ink,jump);
         c.save();c.translate(0,bob);c.rotate(.026*beat-.097*jump+moving);
         halo(c,0,0,153,ink.mist+'cc');
-        c.save();c.translate(-73,7);
-        c.rotate(beat*.23-.38*jump);
-        path(c,'M9 -1C-25 -2 -6 -45 -52 -40Q-49 -19 -32 -12Q-48 -20 -69 -3Q-54 7 -33 2C-23 20 -8 27 12 24',
-            shade(c,-41,28,ink.sky,ink.wave,ink.fin),'#fff5be',1.3);
+        // Only the flukes turn. The two roots stay tangent to the back
+        // and the belly, even if the player steers during a jump.
+        const tail=sin(t*2.5-.69)*.26-.41*jump-moving*.73;
+        c.beginPath();c.moveTo(-78,5.15);
+        c.save();c.translate(-73,7);c.rotate(tail);
+        c.bezierCurveTo(-20,-3,-6,-45,-52,-40);
+        c.quadraticCurveTo(-49,-19,-32,-12);
+        c.quadraticCurveTo(-48,-20,-69,-3);
+        c.quadraticCurveTo(-54,7,-33,2);
+        c.restore();
+        c.bezierCurveTo(-99,15,-94,14,-83,21.7);
+        c.fillStyle=shade(c,-35,32,ink.sky,ink.wave,ink.fin);c.fill();
+        c.strokeStyle='#fff5be';c.lineWidth=1.3;c.stroke();
+        c.save();c.translate(-73,7);c.rotate(tail);
+        path(c,'M-52 -40Q-37 -35 -27 -20Q-39 -28 -52 -40M-61 -5Q-43 -13 -28 -7Q-39 -5 -61 -5',ink.gold+'8c');
         path(c,'M-46 -36Q-25 -31 -24 -17M-63 -3Q-44 -10 -29 -7',null,ink.sky,1.2);
         c.restore();
         const body='M-79 5C-29 13 -21 -39 49 -40C99 -41 121 -10 114 15C105 50 27 62 -31 42Q-68 32 -84 21';
         c.save();c.clip(path(c,body,shade(c,-41,51,ink.sky,ink.wave,ink.fin),'#fff1b4',1.5));
-        path(c,'M-79 18C-18 50 34 1 113 5L114 68H-83Z',shade(c,4,50,'#fff8dd','#c9e6f0','#82addc'));
-        for(let i=-2;i<8;i++){
-            const x=34+i*10;
-            path(c,'M'+x+' '+(7+(.01*(x-85)**2))+'q-3 23 -37 40',null,'#477aa94f',1);
+        // Moving caustic arcs, clipped to the whale, and an ivory ribbed belly.
+        c.save();c.translate(24+9*sin(.72*t),-33+3*cos(.8*t));
+        c.rotate(-.17);c.scale(1,.47);
+        halo(c,0,5,83,'#fffac086');
+        for(let i=0;i<4;i++){
+            c.translate(-23,8);
+            c.rotate(.1*sin(i+t));
+            path(c,'M-21 -12Q9 3 3 30Q8 11 32 12Q9 6 7 -18Q4 5 -21 -12',
+                shade(c,-14,28,ink.sky+'00','#fffccd4e',ink.sky+'00'));
         }
+        c.restore();
+        const chest='M-84 21C-18 50 34 1 113 5L114 68H-84Z';
+        path(c,chest,shade(c,4,52,'#fffde5','#ffefd5',ink.sky,'#799fcd'));
+        c.save();c.clip(new Path2D(chest));
+        for(let i=0;i<11;i++){
+            const x=6+i*10;
+            const pleat='M'+x+' 4q-3 '+(38-i*.61)+' '+(-48+i*2)+' 51';
+            path(c,pleat,null,ink.fin+'4e',1.08);
+            c.save();c.translate(1.51,0);path(c,pleat,null,'#fffbe7b0',1.35);c.restore();
+        }
+        path(c,'M-76 26Q29 74 114 -2Q78 71 -31 59',shade(c,16,52,ink.sky+'00',ink.fin+'4d'));
+        c.restore();
         path(c,'M-77 4Q-16 7 25 -32Q-17 -6 -38 16M47 -36Q98 -35 110 -11Q94 -24 47 -36','#ffffed5e');
         for(let i=0;i<53;i++){
             const u=(i*.43563%1)*184-80,v=(i*.73204%1)*40-33;
@@ -6715,18 +6938,20 @@ window.NookNap=(()=>{
             flurry(c,x,y,r,kind,'#fff4ad');
         }
         path(c,'M91 7Q101 14 114 7',null,ink.fin,1.8);
-        if(jump>.16)path(c,'M65 -4Q71 -12 77 -4',null,'#152e55',2.4);
+        if(jump>.16||cos(t*.97+2.4)>.996)path(c,'M65 -4Q71 -12 77 -4',null,'#152e55',2.4);
         else {
             ellipse(c,71,-6,4.9,5.32,'#182647');ellipse(c,72.4,-8.1,1.7,1.7,'#fffede');
             ellipse(c,69,-4,.72,.72,'#9ee2ff');
         }
         ellipse(c,63,2,7.8,2.8,'#ffb09891');
-        c.save();c.translate(23,18);c.rotate(.29*beat+jump*.73);
+        c.save();c.translate(23,18);c.rotate(.31*sin(t*2.5-1.14)+jump*.85-moving*.56);
         path(c,'M9 -3C7 11 -19 30 -46 19Q-45 15 -33 12Q-14 5 -13 -3',
             shade(c,-2,23,ink.wave,ink.fin,ink.mist),ink.sky,1.05);
-        path(c,'M-37 19Q-20 18 -10 10',null,ink.sky+'ad',1);c.restore();
+        path(c,'M-41 18Q-19 19 -8 9M-25 19Q-12 16 -5 7',null,ink.sky+'af',.98);
+        path(c,'M-43 18Q-31 13 -26 13Q-31 17 -43 18',ink.gold+'ce');c.restore();
         c.save();c.translate(11,-28);c.rotate(-.34);
         ellipse(c,0,0,19-8*jump,3,ink.fin+'72');c.restore();
+        fountain(c,53,-40,1,age,kind,ink);
         rider(c,t,jump,sin(PI*2*clamp(age/1.63))*jump,kind);
         c.restore();
     }
@@ -6738,6 +6963,101 @@ window.NookNap=(()=>{
         path(c,'M-51 5Q-43 -7 -30 -1Q-8 -28 21 0Q31 -7 44 -2',null,ink.sky+'99',.83);
         c.restore();
     }
+    // Three different horizons live behind the same moon. Only the outgoing
+    // and incoming sky paintings blend during a turn, never a white flash.
+    function horizon(c,W,g,t,kind,alpha){
+        if(!alpha)return;
+        const {k,y}=g;
+        c.save();c.globalAlpha*=alpha;
+        if(kind===0){
+            // Near edge of the Milky Way, seen almost edge-on.
+            c.translate(W*.74,y*.31);c.rotate(-.38+.035*sin(t*.29));
+            c.scale(min(W/374,k*2),k*.86);
+            c.save();c.scale(2.94,.65);halo(c,0,0,79,'#92bcff7c');c.restore();
+            c.save();c.scale(2.59,.35);halo(c,1,0,73,'#ffdea185');c.restore();
+            const dust=grad(c,-170,0,134,0,[[0,'#a4ceff00'],[.48,'#a7deff47'],[.73,'#fff5e484'],[1,'#a7deff00']]);
+            for(let i=0;i<4;i++){
+                c.save();c.scale(i%2?-1:1,1);
+                c.rotate(.041*i);c.translate(0,i*4-6);
+                path(c,'M-181 21C-89 -1 4 -24 41 -13C102 4 -89 24 -52 2C-38 -6 13 -4 49 -3C94 -1 101 -10 182 -21C128 -8 105 5 46 3C-36 0 -68 9 -36 10C1 12 63 -1 33 -8Q7 -17 -181 21',dust);
+                c.restore();
+            }
+            path(c,'M-142 5Q-61 -11 4 -2T146 -8',null,dust,1);
+            for(let i=0;i<31;i++){
+                const x=(i*.6419%1-.5)*224, y=sin(i*5.04)*21-x*.09;
+                ellipse(c,x,y,.7,.83,i%3?'#ffffebbe':'#a4e4ffb3');
+            }
+            halo(c,0,0,26,'#ffe7abab');star(c,0,0,8,'#fffcec');
+            c.restore();return;
+        }
+        if(kind===1){
+            // Plum blossoms grow from the same corner as the lantern cord.
+            c.translate(W,y*.12);c.scale(k,k);c.rotate(.03*sin(t*.83));
+            c.lineJoin=c.lineCap='round';
+            path(c,'M16 -9Q-24 -4 -42 14T-101 31Q-114 32 -135 25Q-106 40 -89 37Q-64 39 -79 56Q-53 37 -43 31Q-38 28 -35 22Q-18 5 10 8',
+                shade(c,-8,41,'#482356','#82375c','#b96069'),'#feb5a0a8',1.2);
+            path(c,'M4 3Q-22 1 -57 28M-34 13Q-50 -13 -71 -13M-15 7Q-26 24 -17 53M-49 30Q-70 53 -99 59M-96 33Q-113 23 -119 7',
+                null,'#bb666b',2.7);
+            const buds=[[-19,48,7],[-91,57,6],[-136,23,7],[-118,12,5],[-64,-8,8],
+                [-34,3,14],[-57,34,11],[-78,32,6],[-105,31,11],[-17,21,11],[-73,49,8],[-122,29,6]];
+            for(const [x,v,r] of buds){
+                c.save();c.translate(x,v);c.rotate(x+.12*sin(t*.71+x));
+                halo(c,0,0,r*2.6,'#ffb2a963');
+                const petal=shade(c,-r,0,'#fff8d7','#ffb197','#cf5971');
+                for(let i=0;i<5;i++){
+                    ellipse(c,0,-r*.53,.37*r,.55*r,petal);
+                    path(c,'M0 0L0 '+(-r*.58),null,'#fff5a1c3',.68);
+                    c.rotate(PI*.4);
+                }
+                ellipse(c,0,0,r*.19,r*.19,'#fff6a5');c.restore();
+            }
+            c.restore();return;
+        }
+        // Aurora curtains. The lower edge undulates on two timescales.
+        const base=y*.435, h=min(y*.53,138*k);
+        for(let j=0;j<2;j++){
+            const wave=u=>base+h*(j*.28-.24+.29*sin(u*7.5+t*.32+j)+.11*cos(14*u-.47*t+1.8*j));
+            const bank=new Path2D();
+            for(let i=0;i<=65;i++){
+                const u=i/65;
+                bank.lineTo(W*u,wave(u));
+            }
+            const veil=new Path2D(bank);
+            veil.lineTo(W,0);veil.lineTo(0,0);veil.closePath();
+            c.save();c.clip(veil);
+            c.fillStyle=shade(c,0,y*.66,'#6be8ff00',j?'#73fcd934':'#9386ff71','#98ffe1b8');
+            c.fillRect(0,0,W,y);
+            const opacity=c.globalAlpha;
+            c.lineWidth=W*.023;
+            const ray=shade(c,0,y*.62,'#86fff200','#92ffe964','#f5fffbc9');
+            c.strokeStyle=ray;
+            for(let i=0;i<65;i++){
+                const u=i/65,x=u*W,v=wave(u);
+                const power=.5+.27*cos(i*.56+t*.69)+.23*sin(i*.95-t*.53);
+                c.globalAlpha=opacity*.26*power*power;
+                c.beginPath();c.moveTo(x,v);c.lineTo(x+h*.13,0);c.stroke();
+            }
+            c.restore();
+            c.strokeStyle=j?'#9fffe681':'#ccbfff69';c.lineWidth=k*1.25;c.stroke(bank);
+        }
+        c.restore();
+    }
+    function tide(c,t,ink,jump){
+        // The shadow stretches over the cloud sea. The whale lifts it into
+        // separate arcs when it dives, then the water settles back to glass.
+        c.save();c.translate(0,56);c.scale(1,.24);
+        halo(c,6,0,141,ink.fin+'88');halo(c,17,0,88,ink.sky+'5f');
+        c.scale(1,1/.24);c.lineCap='round';
+        for(let i=0;i<3;i++){
+            const p=.5+.5*sin(t*1.28-i*.54);
+            const ring=new Path2D();
+            const rx=78+i*23+11*p+24*jump, ry=6+i*4+4*p;
+            ring.ellipse(8,0,rx,ry,-.027,.08+i*.14,1.04*PI-i*.097);
+            c.strokeStyle=i===1?ink.gold+'91':ink.sky+'87';
+            c.lineWidth=1.46-.32*i;c.stroke(ring);
+        }
+        c.restore();
+    }
     // Everything above the room is measured in the visible camera, so even
     // a saved dog in a corner or close-up can share the frame with its dream.
     function sky(c,W,H,g,t,kind,alpha,ink,turn){
@@ -6747,6 +7067,8 @@ window.NookNap=(()=>{
         c.fillStyle=shade(c,0,bottom,ink.night+'f8',ink.night+'eb',ink.night+'92',ink.night+'00');
         c.fillRect(0,0,W,bottom);
         halo(c,g.x,g.y,226*g.k,ink.mist+'72');
+        horizon(c,W,g,t,(kind+2)%3,1-turn);
+        horizon(c,W,g,t,kind,turn);
         const ribbon=kind===2?turn:kind===0?1-turn:0;
         for(let i=0;i<5;i++){
             const v=g.y+(i*6-18)*g.k;
@@ -6754,14 +7076,14 @@ window.NookNap=(()=>{
             p.bezierCurveTo(W*.25,v+109*g.k,W*.48,v-164*g.k,W*.74,v-74*g.k);
             p.quadraticCurveTo(.85*W,v-43*g.k,W,v-91*g.k+sin(t*.65+i*.063)*21*g.k);
             if(ribbon){
-                c.save();c.globalAlpha*=.45*ribbon;
+                c.save();c.globalAlpha*=.21*ribbon;
                 const q=new Path2D(p);q.lineTo(W,-100);q.lineTo(0,-100);
                 c.fillStyle=shade(c,0,max(1,v),'#54ffd000','#68ffeb64','#7c94ff53');c.fill(q);
                 c.restore();
             }
             c.strokeStyle=ink.sky+Math.round(mix(37,76,ribbon)).toString(16);c.lineWidth=g.k*(i===0?2:.78);c.stroke(p);
         }
-        for(let i=0;i<90;i++){
+        for(let i=0;i<68;i++){
             const x=(i*.6180339887%1)*W, v=(i*.831245%1);
             const y=v*(g.y+74*g.k)+4*g.k*sin(t*.36+i);
             const light=.555+.445*sin(t*1.62+i*4);
@@ -6826,7 +7148,7 @@ window.NookNap=(()=>{
             this.trip=0;this.start=-100;this.end=-100;this.offset={x:0,y:0};
             this.leap=this.switchAt=this.starAt=-100;
             this.grip=null;this.rested=false;
-            this.notes=[];this.trail=[];this.wake=wake;
+            this.trail=[];this.wake=wake;
             this.sewn=new Map();this.parcels=[];this.nextDream=0;
             this.pull=0;this.corner=null;this.starLink=0;this.flightScale=1;
             this.traces=[];
@@ -6904,7 +7226,11 @@ window.NookNap=(()=>{
                         w.petHolding=true;
                     }
                 }
-                if(h.mode==='pull')this.pull=clamp((dy-5)/h.span);
+                if(h.mode==='pull'){
+                    const previous=this.pull;
+                    this.pull=clamp((dy-5)/h.span);
+                    if(abs(this.pull-previous)>.006)w.audio.rub('blanket',min(.58,.11+abs(this.pull-previous)*2));
+                }
                 else if(h.mode==='pet'&&input.pet)input.strokeAt(e);
             };
             hem.addEventListener('pointermove',track);
@@ -6930,6 +7256,7 @@ window.NookNap=(()=>{
             if(!h)return;
             this.corner=null;
             if(h.mode==='pet')this.input.finishPet(cancel);
+            if(h.mode==='pull')this.w.audio.endRub();
             if(this.hem.hasPointerCapture(h.id))this.hem.releasePointerCapture(h.id);
         }
         steer(e,p,g){
@@ -7037,13 +7364,14 @@ window.NookNap=(()=>{
             this.pull=0;this.flightScale=1;this.offset={x:0,y:0};this.starLink=0;
             this.source=from||this.blanket;this.fromHand=!!from;
             this.duration=w.reduced ? .16 : from ? .33 : .77;
+            d.tuckYawnAt=w.clock+this.duration*.78+.18;
+            d.tuckYawned=false;
             this.rested=false;this.previousSky=this.reveal;
             this.previousNight=this.night;
             if(!this.previousSky)this.kind=this.nextDream;
             this.sewn.clear();this.parcels.length=0;this.traces.length=0;this.lastGift=null;
-            this.notes.length=0;
             this.starAt=this.switchAt=this.leap=-100;
-            w.audio.play('land',.72,'blanket');
+            w.audio.fold(this.duration,!!from);
             this.story.textContent='被子盖好啦。轻抚小柴，陪它入梦。';
             if(this.fold.matches(':focus-visible')&&!this.fold.classList.contains('pointer-focus')){
                 this.hem.hidden=false;this.hem.focus({preventScroll:true});
@@ -7064,16 +7392,12 @@ window.NookNap=(()=>{
                 w.dog.peekAt=w.clock+.76;w.dog.peekGain=.82;
                 w.dog.exhaleAt=w.clock;
             }
-            this.notes.length=0;
             w.dog.leftAt=w.clock+.28;w.nextIdle=w.clock+31;
-            w.audio.play('land',.54,'blanket');
+            w.audio.fold(.92,false,true);
             this.story.textContent='格子毯放回去了。';
             const keyboard=[this.hem,this.moon,this.whale].some(b=>b.matches(':focus-visible'));
             this.sync();w.onChange();
             if(keyboard)this.fold.focus({preventScroll:true});
-        }
-        tune(notes){
-            this.notes=notes.map((n,i)=>({at:this.w.clock+i*.285,n}));
         }
         sendGift(){
             const {w,kind}=this,t=w.clock;
@@ -7091,19 +7415,22 @@ window.NookNap=(()=>{
                 const {kind}=parcels.shift();
                 this.sewn.set(kind,t);
                 w.dog.dreamAt=t;w.dog.snugAt=t-.14;
-                w.audio.holiday('bell',dreams[kind].note,.34,-.15);
+                w.audio.dream('stitch',kind);
                 this.story.textContent=motifs[kind].name+'落在小柴的格子毯上了。';
             }
         }
-        stitches(c,side,rise){
+        stitches(c,side,lift){
             for(const [kind,at] of this.sewn){
                 const m=motifs[kind],age=this.w.clock-at;
-                const k=this.w.reduced?1:1+.32*dip(age,.89);
-                const y=m.y-rise*(-m.y/69);
+                const k=this.w.reduced?1:1+.21*dip(age,.72);
+                const y=m.y-lift(m.x,m.y);
                 c.save();c.translate(m.x,y);c.scale(side,1);
                 halo(c,0,0,17,'#fff8b997');
                 if(k>1)halo(c,0,0,30*k,m.thread+'c8');
+                const done=this.w.reduced?1:smooth(age/.82);
+                shadow(c,0,1.4,16*k,13.7*k,.68);
                 patch(c,kind,0,0,11.4*k,kind===1 ? .36 : -.11);
+                embroidery(c,kind,k,done);
                 c.restore();
             }
         }
@@ -7112,7 +7439,8 @@ window.NookNap=(()=>{
             const u=clamp((w.clock-at)/1.94),m=motifs[kind],k=g.k;
             const startX=parcel.x*W,startY=parcel.y*H;
             const endX=g.dx+Math.sign(dog.facing)*g.s*m.x;
-            const endY=g.dy+g.s*(m.y-(dog.supportHeight||0)+this.pull*32);
+            const rise=w.reduced?0:dog.breath*5.8+2.1*dog.yawn-1.4*(dog.snug||0);
+            const endY=g.dy+g.s*(m.y*(1+rise*(.91+.003*m.x)/68)-(dog.supportHeight||0)+this.pull*32);
             // The fountain first rises, then curls out around the rider and
             // drifts down to the shoulder, drawing a thread in its wake.
             const bend=startX<endX?1:-1;
@@ -7134,7 +7462,8 @@ window.NookNap=(()=>{
             const [x,y]=point(u);
             const scale=mix(9*k,11.4*g.s,u)+12*k*sin(PI*u);
             halo(c,x,y,scale*2.86,m.thread+'ae');
-            patch(c,kind,x,y,scale,.36*sin(u*PI*2)-.11);
+            c.setLineDash([]);
+            patch(c,kind,x,y,scale,.36*sin(u*PI*2)-.11+(kind===1?.47*u:0));
             c.restore();
         }
         play(){
@@ -7143,7 +7472,7 @@ window.NookNap=(()=>{
             this.leap=t;
             w.dog.dreamAt=t+.16;w.dog.offerAt=t+.37;w.dog.offerExtent=.74;
             w.dog.wagAt=t+.04;
-            this.tune([dreams[this.kind].note,7,9]);
+            w.audio.dream('leap',this.kind);
             this.story.textContent=['鲸鱼喷出一束星光，小柴在梦里蹬了蹬爪。','小柴跃进花雨里，尾巴尖也跟着动了。','鲸鱼喷出雪花，小柴伸爪去接。'][this.kind];
             this.wake();
         }
@@ -7153,7 +7482,7 @@ window.NookNap=(()=>{
             this.switchAt=t;this.kind=(this.kind+1)%dreams.length;
             this.nextDream=(this.kind+1)%dreams.length;
             w.dog.rightAt=t+.92;w.dog.leftAt=t+1.01;w.dog.snugAt=t+.56;
-            this.tune([7,dreams[this.kind].note,1]);
+            w.audio.dream('turn',this.kind);
             this.story.textContent='小柴梦见了'+dreams[this.kind].name+'。';
             this.wake();
         }
@@ -7164,7 +7493,7 @@ window.NookNap=(()=>{
             this.starAt=w.clock;
             if(!this.rested)this.assist=min(1.55,this.assist+.47);
             else w.dog.dreamAt=w.clock+.76;
-            w.audio.holiday('pluck',this.rested?6:3,.46,.03);
+            w.audio.dream('pet',this.kind);
         }
         tick(dt){
             const {w}=this,t=w.clock,d=w.dog;
@@ -7183,7 +7512,7 @@ window.NookNap=(()=>{
                 if(!this.rested&&age+this.assist>=4.46){
                     this.rested=true;this.trip++;this.rise=t;
                     d.dreamAt=t+.42;d.snugAt=t;d.exhaleAt=t;
-                    this.tune([0,2,4,7,6]);
+                    w.audio.dream('arrive',this.kind);
                     this.story.textContent='小柴梦见了'+dreams[this.kind].name+'。碰一碰鲸鱼，点月亮换梦。';
                 }
                 if(this.rested){
@@ -7193,10 +7522,6 @@ window.NookNap=(()=>{
                         this.stamped=true;
                         window.dispatchEvent(new CustomEvent('arcade:stamp'));
                     }
-                }
-                if(this.notes.length&&t>=this.notes[0].at){
-                    const {n}=this.notes.shift();
-                    w.audio.holiday('pluck',n,.53,.12);
                 }
                 while(this.trail.length&&t-this.trail[0].at>1.5)this.trail.shift();
             }else{
@@ -7320,7 +7645,13 @@ window.NookNap=(()=>{
             const g=c.createRadialGradient(x,y,38*w.ds,x,y,259*w.ds);
             for(const [at,col] of [[0,'#ffd68215'],[.24,'#ffa85429'],[.57,'#48285283'],[1,'#12193bcc']])g.addColorStop(at,col);
             c.fillStyle=g;c.fillRect(0,0,w.W,w.H);
-            halo(c,x,y,139*w.ds,'#ffe29667');c.restore();
+            halo(c,x,y,139*w.ds,'#ffe29656');
+            // Let the last light through the curtains as the room falls asleep.
+            const lamp=NookRoom.targets(w.W,w.H,w.roomLayout).lantern;
+            const size=lamp.w*(w.reduced ? 1 : 1+.07*d.breath);
+            halo(c,lamp.x,lamp.y-size*.23,size*1.67,'#ff922d9e');
+            halo(c,lamp.x,lamp.y-size*.23,size*.47,'#ffec9399');
+            c.restore();
         }
         backdrop(c,card){
             const {w,kind,reveal}=this;
@@ -7374,7 +7705,7 @@ window.NookNap=(()=>{
                     const birth=(now-this.rise)/2.67;
                     if(birth<1){
                         c.save();c.globalAlpha*=sin(PI*birth);
-                        for(let i=0;i<44;i++){
+                        for(let i=0;i<25;i++){
                             const a=i*2.399,r=k*(90+(i*51%169))*(1-(1-birth)**3);
                             star(c,x+r*cos(a),y+r*sin(a)*.73,(2+i%5)*k,ink.gold);
                         }
@@ -7386,11 +7717,12 @@ window.NookNap=(()=>{
                 if(!w.reduced){
                     for(let i=0;i<4;i++)shooting(c,mx,my,pawX+(-111+i*28)*s,pawY,
                         (age-.16*i)/1.66,k,kind);
-                    for(let i=0;i<36;i++){
+                    for(let i=0;i<24;i++){
                         const u=(t*(.092+.014*(i%4))+(i*.61803399%1))%1;
                         const a=(i*.741257%1)*W+sin(5*u+i)*17*k;
                         const b=g.y+(H-g.y)*u;
-                        c.save();c.globalAlpha*=.76*sin(u*PI);
+                        const face=hypot(a-(dx+d.facing*44*s),b-nose)/s;
+                        c.save();c.globalAlpha*=.76*sin(u*PI)*smooth((face-40)/36);
                         flurry(c,a,b,(1.9+i%5)*k,kind,i%3?ink.sky:ink.gold);c.restore();
                     }
                 }
@@ -7417,8 +7749,7 @@ window.NookNap=(()=>{
                     }
                 }
                 whale(c,t,kind,w.reduced?99:leap,lean,ink,liftRoom);
-                if(!w.reduced)fountain(c,53,-40,1,leap,kind,ink);
-                else if(leap<2){
+                if(w.reduced&&leap<2){
                     c.globalAlpha*=smooth((2-leap)*2);
                     for(let i=0;i<7;i++)flurry(c,51+i*9,-50-31*sin(i*.5),6,kind,ink.gold);
                 }

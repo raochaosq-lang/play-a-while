@@ -2742,7 +2742,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       this.reflection=gain(ctx,.176,this.room);this.fx.connect(this.reflection);
       this.bar=0;this.cycle=0;this.night=false;
       this.song=null;this.changeAt=-10;this.queue=[];
-      this.path=paths[0];this.next=0;this.last=-100;this.busy=0;this.reveal=-10;
+      this.path=paths[0];this.next=0;this.last=-100;this.busy=0;this.reveal=-10;this.shavingUntil=-1;
       this.breeze(340,.57,-.3,.72);this.breeze(750,.54,.36,1.05);
     }
     target(g,to,tc){
@@ -2814,7 +2814,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       this.changeAt=now;
       this.song=song;this.night=night;
       this.queue=[];this.bar=0;this.cycle=0;this.path=paths[0];
-      this.busy=0;this.last=-100;this.reveal=-10;
+      this.busy=0;this.last=-100;this.reveal=-10;this.shavingUntil=-1;
       this.releaseVoices(rapid?.065:.205);
       this.level=1;this.target(this.bed,1,.32);
       this.next=now+(rapid?.315:night?.225:.16);
@@ -2889,13 +2889,19 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         this.nextEmber=now+5.6+Math.random()*8;
       }
       if(now-this.last>1)this.busy=0;
-      const level=now-this.reveal<1.47?.32:now-this.last<1.3?.81:1;
+      const level=now-this.reveal<1.47 ? .32 : now<this.shavingUntil ? .30 : now-this.last<1.3 ? .81 : 1;
       if(level!==this.level){
         this.target(this.bed,level,level<this.level?.22:now-this.reveal<3?.64:1.35);this.level=level;
       }
     }
     action(kind){
       const t=this.c.currentTime;
+      if(kind==='shave'){
+        if(t>=this.shavingUntil){
+          this.level=.30;this.target(this.bed,.30,.076);
+        }
+        this.shavingUntil=t+.89;
+      }
       if(kind==='celebrate'){
         this.releaseVoices(.14);
         this.reveal=t;this.level=.32;this.target(this.bed,.32,.09);
@@ -3080,6 +3086,12 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       this._resuming = null;
       this._sleeping = false;
       this._events = new Set();
+      this._foley = new Set();
+      this._waxBank = new Map();
+      this._contactAt = -1;
+      this._nextSlip = 0;
+      this._grainIndex = 0;
+      this._slipAt = -1;
       this._lastEvent = Object.create(null);
       this._eventOffset = 0;
       this._nextPreview = 0;
@@ -3122,6 +3134,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       const generation = ++this._generation;
       this._cancelSuspension();
       if (!value) {
+        this.onMute?.();
         this.enabled = false;
         this._sleeping = true;
         this.score?.pause();
@@ -3321,6 +3334,96 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       parameter.setTargetAtTime(target, time, smoothing);
     }
 
+    // Short, dry, mono samples built on demand. A fibre separates in two
+    // stages: a compressed body and finer burrs just behind its leading edge.
+    // They have different lifetimes, so slowing the blade exposes each catch.
+    _waxSample(kind, mode) {
+      const key=kind+mode;
+      if(this._waxBank.has(key))return this._waxBank.get(key);
+      const dry=mode==='crisp',wet=mode==='wave';
+      const rate=Math.min(24000,this.context.sampleRate);
+      const duration={enter:.088,slip:.072,tear:.108,roll:.172}[kind];
+      const buf=this.context.createBuffer(1,Math.ceil(rate*duration),rate);
+      const a=buf.getChannelData(0),noise=this._noiseBuffer.getChannelData(0);
+      const color=dry?1.30:wet?.72:1;
+      const pulse=(start,hz,width,gain,grit,off)=>{
+        let core=0,edge=0,phase=0;
+        const first=Math.floor(start*rate);
+        const fast=1-Math.exp(-(wet?8800:dry?22000:15100)/rate);
+        for(let i=first;i<a.length;i++){
+          const t=(i-first)/rate,u=t/width;
+          if(u>6)break;
+          const n=noise[i+off];
+          core+=(n-core)*.085;edge+=(n-edge)*fast;
+          phase+=Math.PI*2*hz*color*(1+.45*Math.exp(-u*2.1))/rate;
+          const soft=(edge-core)*3.2+(n-edge)*(dry?1.25:.41);
+          const pop=Math.sin(phase)*.47+Math.sin(phase*1.66)*.16;
+          a[i]+=gain*Math.exp(-u)*(1-Math.exp(-t*1040))*(soft*grit+pop*(1-grit));
+        }
+      };
+      if(kind==='enter'){
+        pulse(0,330,.015,.88,.32,200);
+        pulse(.006,965,.012,.72,.78,2400);
+        pulse(.021,540,.009,.42,.92,8200);
+      }else if(kind==='slip'){
+        pulse(0,wet?420:690,.010,.80,wet?.47:.74,3300);
+        pulse(dry?.007:.015,1120,.008,.53,.86,6800);
+        if(dry)pulse(.025,1360,.006,.39,.80,4100);
+      }else if(kind==='tear'){
+        pulse(0,624,.010,.82,.44,4600);
+        pulse(.008,880,.015,.92,.76,7300);
+        pulse(.024,405,.019,.55,.54,9200);
+      }else{
+        // The small second contact lands as the curl finishes rocking.
+        pulse(0,290,.022,.86,.25,9000);
+        pulse(.005,943,.012,.51,.64,3100);
+        pulse(.073,431,.016,.42,.43,7700);
+        pulse(.105,670,.010,.16,.81,4400);
+      }
+      let previous=0;
+      const smooth=1-Math.exp(-(dry?28500:wet?16100:21800)/rate);
+      for(let i=0;i<a.length;i++){
+        previous+=(a[i]-previous)*smooth;
+        a[i]=previous*Math.min(1,(a.length-i)/(rate*.006));
+      }
+      this._waxBank.set(key,buf);
+      return buf;
+    }
+
+    _waxVoice(kind, detail, power) {
+      if(!this.levels.fx||!this._ready())return;
+      const c=this.context,now=c.currentTime;
+      const grain=kind==='slip';
+      if(this._foley.size>=(grain?3:5))return;
+      const mode=detail.mode||'silk';
+      const speed=clamp((detail.speed||0)/6,0,1);
+      const dry=mode==='crisp',wet=mode==='wave';
+      const source=c.createBufferSource(),gain=c.createGain();
+      const pan=c.createStereoPanner?.();
+      source.buffer=this._waxSample(kind,mode);
+      const jitter=Math.sin(++this._grainIndex*4.17);
+      source.playbackRate.value=.91+.20*speed+.10*jitter-(wet?.056:0);
+      gain.gain.value=power*(wet?1.1:dry?.87:1)/Math.sqrt(1+.22*this._foley.size);
+      if(pan){
+        pan.pan.value=clamp((detail.x||0)*.17,-.34,.34);
+        gain.connect(pan);pan.connect(this._fx);
+      }else gain.connect(this._fx);
+      source.connect(gain);
+      const event={source,gain,start:now};
+      this._foley.add(event);
+      source.onended=()=>{
+        this._foley.delete(event);
+        source.disconnect();gain.disconnect();pan?.disconnect();
+      };
+      source.start(now);
+    }
+
+    peel(mode,front,turn){
+      const x=front*(turn%2?-1:1);
+      this._waxVoice(turn===6?'tear':'slip',{mode,x,speed:6-turn*.83},
+        .075+.058*Math.sin(turn*Math.PI/7));
+    }
+
     // Call only for actual removed material. detail is optional and may contain
     // mode, speed (world units / second), x (world position), width and actual
     // distance removed (world units, not the interval between pointer events).
@@ -3333,6 +3436,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       detail = detail && typeof detail === 'object' ? detail : {};
       const time = this.context.currentTime;
       const interval = time - this._lastCutTime;
+      const onset=interval>.205;
       // Sparse samples should feel like brushing the bar, not a succession
       // of hard taps. Ignore repeated surface samples at the same clock time.
       if (interval >= .004 && interval < .8) {
@@ -3350,6 +3454,17 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       this._cutDistance += clamp(distance, 0, 8);
       this._lastCutTime = time;
       this._lastCutIntensity = intensity;
+      // Contact can be resampled hundreds of times in one pointermove.
+      // Preserve the path length but automate the sound only once per block.
+      if(!onset&&time-this._contactAt<.004)return;
+      this._contactAt=time;
+      const pace=clamp((detail.speed||0)/6,0,1);
+      if(onset || (time>this._slipAt&&this._cutDistance>=this._nextSlip)){
+        const variation=Math.sin(this._grainIndex*7.93);
+        this._nextSlip=this._cutDistance+(detail.mode==='crisp'?.088:detail.mode==='wave'?.21:.15)*(.93+.25*variation);
+        this._slipAt=time+(detail.mode==='crisp'?.03:.046);
+        this._waxVoice(onset?'enter':'slip',detail,(onset?.205:.108+.039*pace)*(.62+.57*Math.sqrt(intensity)));
+      }
       // Spatially sampled slow cuts may arrive 60–90 ms apart. Briefly bridging
       // their actual cadence prevents a row of disconnected ticks. Every call
       // still schedules silence, even if no pointerup or stop ever arrives.
@@ -3387,18 +3502,18 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
 
     _scrapeContact(intensity, detail, time, hold, profile) {
       const strength = Math.sqrt(intensity);
-      const speed = Number.isFinite(detail.speed) ? clamp(detail.speed / 2.4, 0, 1) : strength * .42;
+      const speed = Number.isFinite(detail.speed) ? clamp(detail.speed / (profile===foam?2.4:6), 0, 1) : strength * .42;
       const width = Number.isFinite(detail.width) ? clamp(detail.width / .27, .2, 1.2) : 1;
       // Two unequal textures pass the lip as the blade travels. Holding still
       // cannot run the pattern, and sub-step movement never counts twice.
       const phase = this._cutDistance * profile.rate;
       const texture = .5 + .32 * Math.sin(phase) + .18 * Math.sin(phase * 1.67 + .7);
-      if (this.levels.fx > 0) this.score?.action('rub');
+      if (this.levels.fx > 0) this.score?.action(profile===foam?'rub':'shave');
       const pressure = 1 - profile.ripple * texture;
       const tone = profile.tone * (1 + profile.ripple * (.5 - texture));
       const brisk = profile === crisp, froth = profile === foam;
       // A broad, soft shaving and a brittle wafer have different edges.
-      const contour = froth ? 292 : brisk ? 665 : profile === wave ? 312 : 460;
+      const contour = froth ? 292 : brisk ? 520 : profile === wave ? 191 : 285;
       this._tone(this._highpass.frequency,contour+texture*38,time,.073);
       this._hold(this._scrape.gain, time);
       const glide = profile === foam ? 1 : .93 + .07 * speed;
@@ -3406,15 +3521,16 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       // Broad soft curls stay close. The ripples roll over one another,
       // while the small breaks on a crisp edge have more space between them.
       const notch = brisk ? .63 + .37 * Math.pow(1-texture, 2) : profile === wave ? .94 : .90;
-      const touch = (.015 + .064 * strength) * pressure * glide * notch * (1 - .48*space);
-      this._scrape.gain.linearRampToValueAtTime(touch, time + .023 + .035*space);
+      const power=froth?.015+.064*strength:(.059+.176*strength)*(.91+.45*speed);
+      const touch = power * pressure * glide * notch * (1 - .36*space);
+      this._scrape.gain.linearRampToValueAtTime(touch, time + .015 + .023*space);
       this._scrape.gain.setTargetAtTime(0, time + hold, .028);
-      this._scrape.gain.setValueAtTime(0, time + hold + .084);
+      this._scrape.gain.setValueAtTime(0, time + hold + .128);
       // A soft fabric edge with a finer, brighter lip for brittle chips.
-      this._tone(this._lowpass.frequency, (717 + strength * 322 + speed * 172) * tone, time, .041);
+      this._tone(this._lowpass.frequency, (708 + strength * 354 + speed * (froth?172:581)) * tone, time, .041);
       this._tone(this._body.gain, .80 + width * .08, time);
-      const grainCutoff = profile === foam ? 1950 + speed * 300 : (1450 + speed * 450 + strength * 180) * tone;
-      const grainLevel = froth ? .072 : (brisk ? .093 : .037) + speed * .043 + strength * .024;
+      const grainCutoff = profile === foam ? 1950 + speed * 300 : (1870 + speed * 1090 + strength * 340) * tone;
+      const grainLevel = froth ? .072 : (brisk ? .36 : profile===wave ? .082 : .21) + speed * .12 + strength * .061;
       this._tone(this._grainLowpass.frequency, grainCutoff, time, .021);
       this._tone(this._grain.gain, grainLevel * pressure, time, .025);
       if (Number.isFinite(detail.x)) this._lastContactX = clamp(detail.x, -1.65, 1.65);
@@ -3429,7 +3545,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       this._cutCadence = 1 / 60;
       this._spacing = 0;
       if (!this.context || this.context.state === 'closed') return;
-      this._fade(this._scrape.gain, 0, 0.035);
+      this._fade(this._scrape.gain, 0, 0.042);
     }
 
     // A direct pointer/key press on the scored bar may resume the device even
@@ -3816,6 +3932,11 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       const shape = envelope(kind, blade(detail?.mode), strength);
       if (kind === 'snap' || kind === 'land') {
         const pressure = clamp(.54 + gap * 3.1, .66, 1);
+        if(!detail?.cube&&detail?.mode){
+          const roll=kind==='land';
+          this._waxVoice(roll?'roll':'tear',detail,(roll?.184:.249)*strength*pressure);
+          shape.level*=roll?.82:1.25;
+        }
         shape.level *= pressure;
         shape.start *= 1 + .065 * Math.sin(this._eventOffset * 12.1);
       }
@@ -3913,6 +4034,8 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
 
     _silenceEvents() {
       if (!this.context || this.context.state === 'closed') return;
+      for (const event of this._foley) this._retire(event);
+      this._foley.clear();
       for (const event of this._events) this._retire(event);
       this._resetMusic();
     }
@@ -3961,7 +4084,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         this._silenceEvents();
         this.context.close().catch(() => {});
       }
-      this._events.clear();
+      this._events.clear();this._waxBank.clear();this._foley.clear();
     }
   }
 
@@ -4002,8 +4125,13 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
   const vertexSource=`
     attribute vec3 aPosition;attribute vec3 aNormal;attribute vec3 aColor;attribute float aWear;
     uniform vec3 uRight,uUp,uView;uniform vec2 uScale,uOffset;uniform float uSoap,uMoment,uWish;uniform vec3 uPress;uniform vec4 uRing[3];
-    varying vec3 vPos,vNormal,vColor;varying float vWear;
+    varying vec3 vPos,vNormal,vColor;varying float vWear,vBurr;
     void main(){vPos=aPosition;vNormal=aNormal;vColor=aColor;vWear=aWear;
+      vBurr=0.;
+      if(uSoap==1.){
+        float mag=max(.001,length(aNormal));
+        vNormal=aNormal/mag;vBurr=(mag-1.)*5.;
+      }
       // An elastic dent affects the actual projected position and light,
       // never the stored heights or the enamel's original texture coordinates.
       vec3 p=aPosition;
@@ -4028,7 +4156,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       gl_Position=vec4(dot(p,uRight)*uScale.x+uOffset.x,dot(p,uUp)*uScale.y+uOffset.y,-dot(p,uView)/12.0,1.0);}`;
   const fragmentSource=`
     precision highp float;
-    varying vec3 vPos,vNormal,vColor;varying float vWear;uniform float uSoap,uShadow;uniform vec3 uColors[4],uThresholds;uniform float uWish,uFestival;uniform vec2 uOrigin;uniform vec4 uFold,uLip;uniform float uMoment;uniform sampler2D uPrint;uniform vec4 uCore;uniform vec4 uCarve;uniform vec4 uWarp;uniform vec2 uLayerBlend;
+    varying vec3 vPos,vNormal,vColor;varying float vWear,vBurr;uniform float uSoap,uShadow;uniform vec3 uColors[4],uThresholds;uniform float uWish,uFestival;uniform vec2 uOrigin;uniform vec4 uFold,uLip;uniform float uMoment;uniform sampler2D uPrint;uniform vec4 uCore;uniform vec4 uCarve;uniform vec4 uWarp;uniform vec2 uLayerBlend;
     float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
     vec3 litPrint(vec3 base,vec4 art){
       float sweep=(uMoment-.89)*4.35-1.67;
@@ -4060,7 +4188,12 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         float border=smoothstep(.39,.5,abs(vColor.z));
         float light=abs(dot(normalize(vNormal),normalize(vec3(-.32,.31,1.))));
         ink=mix(ink,vec3(1.,.91,.64),.7*border);
-        gl_FragColor=vec4(ink*(.72+.28*light)+vec3(.16,.12,.09)*pow(light,9.),1.);
+        float roll=abs(dot(normalize(vNormal),normalize(vec3(.16,.78,-.74))));
+        float frost=pow(1.-roll,2.);
+        float lip=1.-smoothstep(.01,.068,abs(abs(vColor.x)-uCore.x));
+        vec3 cream=ink*(.68+.32*light)+vec3(.21,.17,.12)*pow(light,9.);
+        cream=mix(cream,vec3(1.,.96,.815),.39*frost+.39*lip+.17*border);
+        gl_FragColor=vec4(cream,1.);
         return;
       }
       if(uSoap>1.5){
@@ -4112,6 +4245,15 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
           // Read each real cut in cross section: enamel, marbled bands,
           // the illustrated heart, then the ordinary coloured wax beneath.
           c=mix(c,skin.rgb,skin.a*(1.-under)*smoothstep(.34,.89,n.z)*rim);
+          if(under<.02&&skin.a>.04&&uCore.w<.5){
+            vec2 offset=vec2(.0015,.0021);
+            vec4 sun=texture2D(uPrint,uv-offset);
+            vec4 shade=texture2D(uPrint,uv+offset);
+            float emboss=dot(shade.rgb*shade.a-sun.rgb*sun.a,vec3(.26,.56,.18));
+            float gloss=smoothstep(.57,.93,dot(skin.rgb,vec3(.21,.58,.21)));
+            c+=clamp(emboss,-.84,.84)*vec3(.175,.157,.130)*skin.a;
+            c=mix(c,vec3(1.,.974,.85),.064*gloss*skin.a);
+          }
           if(under>.001){
             vec4 stripe=texture2D(uPrint,uv+vec2(0.,.5));
             float centre=1.-smoothstep(.56,.579,centreDepth);
@@ -4223,6 +4365,43 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         rgb+=side*(1.-shell)*vec3(.056,.037,.03);
         rgb=mix(rgb,vec3(.32,.22,.37),bounce*.36);
         rgb+=vec3(.048,.034,.016)*cut*frost;
+        if(uWish<0. && uCore.w<.5){
+          // Glazed lip, translucent poured bands, and a few small cavities
+          // under the clear side wall. The printed centre stays intact.
+          float rimLight=smoothstep(.0,.025,inset)*(1.-smoothstep(.04,.105,inset));
+          rgb=mix(rgb,vec3(1.,.947,.785),.36*rimLight*uncut);
+          float lamina=min(seam,abs(depth-uThresholds.z));
+          float gel=side*(1.-cut)*smoothstep(.025,.10,vPos.z);
+          rgb*=1.-gel*.11*(1.-smoothstep(.004,.038,lamina));
+          rgb+=vec3(.22,.18,.13)*gel*(1.-smoothstep(.002,.012,lamina));
+          if(gel>.08){
+            vec2 cell=vec2((vPos.x+vPos.y*.83)*8.,vPos.z*10.);
+            float seed=hash(floor(cell));
+            vec2 r=fract(cell)-vec2(.38+.21*sin(seed*38.),.50+.24*cos(seed*28.));
+            float fleck=1.-smoothstep(.0,.10+seed*.14,length(r));
+            float pin=.79*smoothstep(.60,.97,seed)*fleck*gel;
+            rgb=mix(rgb,vec3(1.,1.,.915),pin);
+            rgb+=gel*.053*sin(38.*depth+.1);
+          }
+        }
+        if(uWish<0. && cut>.0){
+          // A real concave cut catches light on one wall, with a darker
+          // collar opposite. The longitudinal fibres stay in the blade's
+          // own frame, including when two gestures cross.
+          float furrow=cut*(1.-.76*uCore.w)*smoothstep(.036,.23,inset);
+          vec2 crossBlade=vec2(-direction.y,direction.x);
+          float slope=dot(n.xy,crossBlade);
+          float rake=dot(n.xy,vec2(-.65,.76));
+          float strata=sin(across*69.+.8*sin(dot(direction,vPos.xy)*2.7));
+          float flute=pow(.5+.5*strata,5.);
+          float groove=smoothstep(.08,.83,-vBurr);
+          float bevel=smoothstep(.02,.52,abs(slope));
+          float burr=smoothstep(.12,.80,vBurr);
+          float lightWall=smoothstep(-.01,.28,rake);
+          rgb*=1.-furrow*(.158*groove+.147*bevel*(1.-lightWall)+.034*(1.-flute));
+          rgb=mix(rgb,vec3(1.,.974,.87),furrow*(.58*burr+.32*bevel*lightWall+.080*flute));
+          rgb+=furrow*vec3(.13,.088,.057)*bevel*lightWall;
+        }
         // A single satin glint trails the real point of contact and lifts
         // with the blade. It leaves no accumulated highlights after a rush.
         float touch=length(uLip.zw);
@@ -4230,7 +4409,12 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
           vec2 axis=uLip.zw/touch,delta=vPos.xy-uLip.xy;
           vec2 spot=vec2((dot(delta,axis)+.21)*3.6,dot(delta,vec2(-axis.y,axis.x))*6.);
           float sheen=exp(-dot(spot,spot))*cut*touch;
-          rgb=mix(rgb,vec3(1.,.988,.887),sheen*(.22+.18*frost));
+          float leading=dot(delta,axis);
+          float lateral=abs(dot(delta,vec2(-axis.y,axis.x)));
+          float pressure=exp(-46.*leading*leading-23.*lateral*lateral);
+          float silk=1.-smoothstep(.004,.076,abs(leading+.11+.78*lateral*lateral));
+          rgb*=1.-.32*pressure*touch;
+          rgb=mix(rgb,vec3(1.,.976,.82),sheen*(.25+.19*frost+.47*silk));
         }
         if(uWish>.5){
           float evening=smoothstep(.05,.95,uMoment);
@@ -4270,6 +4454,25 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         rgb+=vec3(.059,.028,.019)*clamp(-vPos.x*.36+vPos.y*.25,-.25,1.);
         if(uWish>.5)rgb*=vec3(.948,.947,1.);
         rgb*=.92+.08*smoothstep(.0,.19,vPos.z);
+        if(vWear<-.25){
+          // The tight inner turn sits in shade. Back-light shines through
+          // the thin feathered sides, with two moving window reflections.
+          bool inside=vWear<-2.&&vWear>-4.;
+          float s=vWear<-4.?.5:abs(vWear+(inside?3.:1.));
+          float rim=smoothstep(.286,.498,s);
+          vec3 eye=normalize(vec3(-.15,-.65,.74));
+          float scatter=pow(1.-abs(dot(n,eye)),2.);
+          float wrap=dot(n,light);
+          float windowLight=pow(max(0.,dot(n,normalize(vec3(-.51,-.24,.87)))),24.);
+          float gold=pow(max(0.,dot(n,normalize(vec3(.62,-.51,.58)))),14.);
+          vec3 wax=c*(.865+.21*wrap+.10*exposed);
+          wax*=inside?.81+.14*rim:1.;
+          vec3 edgeLight=mix(vec3(1.,.80,.53),vec3(1.,.99,.94),rim);
+          wax=mix(wax,edgeLight,.19*scatter+.24*rim+.14*max(0.,-wrap)*exposed);
+          wax+=vec3(1.,.97,.89)*(.25*windowLight+.13*gold+.085*rim*rim);
+          wax*=.83+.17*smoothstep(.0,.17,vPos.z);
+          rgb=mix(rgb,wax,.88);
+        }
       }
       gl_FragColor=vec4(rgb,1.0);
     }`;
@@ -4310,7 +4513,15 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
           const soft=1-.52*Math.min(1,Math.max(0,(initial[i]-z-.027)*17));
           gx*=soft;gy*=soft;
         }
-        const inv=1/Math.sqrt(gx*gx+gy*gy+1);
+        // Compare local removal to the neighbouring wax, not to a flat
+        // sheet, so the rounded factory bevel does not look like a cut.
+        let ridge=0;
+        if(initial[i]-z>.0001 && x>2 && y>2 && x<nx-3 && y<ny-3){
+          const a=i+3,b=i-3,c=i+nx*3,d=i-nx*3;
+          const mean=(initial[a]+initial[b]+initial[c]+initial[d]-heights[a]-heights[b]-heights[c]-heights[d])*.25;
+          ridge=clamp((mean-(initial[i]-z))*91,-1,1);
+        }
+        const inv=(1+.2*ridge)/Math.sqrt(gx*gx+gy*gy+1);
         v[o]=x*dx-width/2;v[o+1]=y*dy-depth/2;v[o+2]=z;v[o+3]=-gx*inv;v[o+4]=-gy*inv;v[o+5]=inv;v[o+6]=m.directionsX?.[i]??1;v[o+7]=m.directionsY?.[i]??0;v[o+8]=m.die?.[i]||0;v[o+9]=Math.max(0,initial[i]-(this.welcome?m.heights[i]:z));
       }
       const gl=this.gl;gl.bindBuffer(gl.ARRAY_BUFFER,this.soapBuffer);gl.bufferData(gl.ARRAY_BUFFER,v,gl.DYNAMIC_DRAW);
@@ -4628,20 +4839,24 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
             const w=.067+.046*t;
             return grip(w*Math.sin(i),t*span,.09+.089*t+.048*Math.cos(i));
           };
-          const ivory=j===2||j===9?[1,.73,.34]:j===0||j>9?handle:[1,.95,.87];
+          const ivory=j===2||j===9?[1,.70,.31]:j===8?[1,.87,.57]:
+            j===0||j>9?handle:j===3?[.92,.82,.75]:[1,.97,.88];
           for(let i=0;i<10;i++){
             const a=i*TAU/10,b=(i+1)*TAU/10;
             quad(out,rail(a,lo),rail(a,hi),rail(b,hi),rail(b,lo),ivory);
           }
         }
         ellipsoid(out,grip(0,span,.18),[.11*k,.112*k,.06*k],handle);
+        // Pearl in the enamel grip catches the same window as the blade.
+        if(k>.08)ellipsoid(out,grip(0,span,.236),[.051*k,.048*k,.023*k],[1,.86,.49]);
       }
       const steps=m.mode==='wave'?32:2;
-      const lip=q=>p(q,.036,.013+m.passDepth-m.bladeDepthAt(q));
+      const lip=q=>p(q,.048,.013+m.passDepth-m.bladeDepthAt(q));
       for(let i=0;i<steps;i++){
         const l=half*(2*i/steps-1),r=l+2*half/steps;
         quad(out,lip(l),lip(r),p(r,-.037,.07),p(l,-.037,.07),[.76,.86,.89]);
-        quad(out,lip(l),lip(r),p(r,.027,.038),p(l,.027,.038),[1,.99,.98]);
+        quad(out,lip(l),lip(r),p(r,.025,.038),p(l,.025,.038),[1,.99,.98]);
+        quad(out,p(l,.025,.038),p(r,.025,.038),p(r,.008,.061),p(l,.008,.061),[.56,.72,.78]);
       }
       return out;
     }
@@ -4784,6 +4999,20 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       if(welcome&&moment<.66)this.peel(folds,moment);
       if(!year&&bloom?.before)this.split(bloom);
       const cast=[];
+      // Small contact shadows keep the shavings grounded on uneven wax.
+      for(const chip of shavings.burrs){
+        const k=clamp((chip.life-chip.age)/.56,0,1),z=this.material.sample(chip.x,chip.y);
+        if(z<=.001)continue;
+        const h=Math.max(0,chip.z-z),px=chip.x+.018+.21*h,py=chip.y-.02-.12*h;
+        const radius=chip.r*(1.75+h*3)*k,light=1-.41*k/(1+h*11);
+        for(let i=0;i<8;i++){
+          vertex(cast,[px,py,this.material.sample(px,py)+.003],[0,0,1],[light,light,light]);
+          for(let j=i;j<=i+1;j++){
+            const x=px+radius*Math.cos(j*TAU/8),y=py+radius*.81*Math.sin(j*TAU/8);
+            vertex(cast,[x,y,this.material.sample(x,y)+.003],[0,0,1],[1,1,1]);
+          }
+        }
+      }
       const casters=shavings.active?[shavings.active]:[];
       if(tool)casters.push(tool);
       for(const p of casters){const px=p.x+.05,py=p.y-.02,cz=this.material.sample(px,py)+.002;if(cz<.004)continue;
@@ -4821,7 +5050,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
   // Four flutes, sampled at each crest, trough and inflection. Fewer sections
   // along the curl keep the new profile's vertex count comparable to silk.
   const WAVE_RAILS = Array.from({ length: 17 }, (_, i) => i / 16 - .5);
-  const COIL_RAILS = [-.5, -.405, -.3, .3, .405, .5];
+  const COIL_RAILS = [-.5, -.432, -.327, 0, .327, .432, .5];
   const railsFor = piece => piece.mode === 'wave' ? WAVE_RAILS : piece.striped ? COIL_RAILS : CROSS_RAILS;
   const modeFor = mode => mode === 'crisp' || mode === 'wave' ? mode : 'silk';
   const releaseLength = piece => piece.mode === 'crisp' ? .28 + .045 * Math.sin(piece.phase)
@@ -4838,7 +5067,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
   const sweepShift = piece => piece.x < -1.65 ? .09 : .20;
   // A slight three-quarter view reveals the curl's inner face. Pointing exactly
   // up-screen collapses its centerline into a straight, board-like silhouette.
-  const touchYaw = piece => (piece.striped ? 1.34 : 1.6912) + Math.sin(piece.phase) * .05;
+  const touchYaw = piece => (piece.striped ? 1.32-.91*Math.cos(piece.curlAngle??piece.angle) : 1.6912) + Math.sin(piece.phase) * .05;
   const clockSeconds = () => (typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now()) / 1000;
 
   class Shavings {
@@ -4854,11 +5083,99 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       this.motionRevision = 0;
       this.reduced = reduced;
       this.onLand = onLand;
+      this.quietPieces=new WeakSet();
+      this.resetBurrs();
       this.active = null;
       this.pieces = [];
       this.sweeping = null;
       this.serial = 0;
       this.removedVolume = 0;
+    }
+
+    muteFlight(){
+      for(const piece of this.pieces)if(!piece.landed)this.quietPieces.add(piece);
+    }
+    resetBurrs(){
+      this.burrs=[];
+      this.wick=0;this.burrId=0;
+      this.flex=0;this.flexV=0;
+    }
+
+    // The main ribbon takes .97 of the shaving length. Its ragged margin
+    // gathers into much smaller curled slivers, only on a real removal.
+    // The parent piece owns the mass. These transient details have no
+    // independent pickup, undo, score, or save slot.
+    pareEdge(p,sample){
+      if(this.reduced||this.material.recipe==='new-year')return;
+      const pace=Math.min(1,p.speed/6);
+      this.flexV=Math.min(14,this.flexV+sample.length*(16+pace*26));
+      this.wick+=.03*sample.volume;
+      const brittle=p.mode==='crisp';
+      const unit=(brittle?.000062:.000102)*(1+.29*Math.cos(this.burrId*17.3));
+      if(this.wick<unit)return;
+      this.wick-=unit;
+      const phase=++this.burrId*2.39996323;
+      const left=this.burrId%2?1:-1;
+      const nx=-Math.sin(p.angle)*left,ny=Math.cos(p.angle)*left;
+      const x=p.x+nx*p.width*.43,y=p.y+ny*p.width*.43;
+      const rgb=sample.color||colorAt(sample.colorHeight);
+      const tint=global.SoapPalette.get(sample.recipe).colors[this.burrId%4];
+      const paint=rgb.map((v,k)=>mix(v,tint[k],.60));
+      const sideways=.64+.36*pace+.23*Math.sin(phase);
+      const lead=.29*Math.cos(phase*2.73)+pace*.52;
+      const size=Math.cbrt(unit);
+      const chip={x,y,z:Math.max(p.z,this.material.sample(x,y))+.027,
+        vx:nx*sideways+Math.cos(p.angle)*lead,vy:ny*sideways+Math.sin(p.angle)*lead,
+        vz:1.0+.45*pace+.32*Math.cos(phase),theta:phase,spin:left*(5+3*pace),
+        r:size*(1.05+.24*Math.sin(phase)),width:size*(1+.19*Math.cos(phase)),
+        age:0,life:1.85+.48*Math.cos(phase*.73),paint,impacts:0,brittle};
+      this.burrs.push(chip);
+      if(this.burrs.length>15)this.burrs.shift();
+    }
+
+    settleBurrs(dt){
+      if(this.reduced)this.burrs.length=0;
+      // Damped spring: thin ribbons relax as soon as a moving cut slows.
+      this.flexV+=(-138*this.flex-15*this.flexV)*dt;
+      this.flex+=this.flexV*dt;
+      for(const c of this.burrs){
+        c.age+=dt;
+        if(c.impacts>=2)continue;
+        c.x+=c.vx*dt;c.y+=c.vy*dt;c.theta+=c.spin*dt;
+        c.vz-=9.8*dt;c.z+=c.vz*dt;
+        const floor=this.material.sample(c.x,c.y)+.008;
+        if(c.z<=floor&&c.vz<0){
+          c.z=floor;c.vz*=-.23;c.vx*=.37;c.vy*=.37;c.spin*=.38;
+          c.impacts++;
+        }
+      }
+      if(this.burrs.length)this.burrs=this.burrs.filter(c=>c.age<c.life);
+    }
+
+    edgeGeometry(out,c){
+      const shrink=1-ease(clamp((c.age-c.life+.56)/.56,0,1));
+      const radius=c.r*shrink,cs=Math.cos(c.theta),sn=Math.sin(c.theta);
+      const sink=c.impacts>=2?this.material.sample(c.x,c.y)+.008:c.z;
+      const ink=c.paint,light=ink.map((v,k)=>mix(v,PAPER[k],.67));
+      const crest=c.brittle?1.47:3.35;
+      let prev;
+      // A narrow tapering C-shaped offcut tumbles onto the actual
+      // height field, including the floor of an older cut.
+      for(let i=0;i<=7;i++){
+        const t=i/7,angle=crest*(t-.53);
+        const along=Math.sin(angle)*radius,lift=(1-Math.cos(angle))*radius;
+        const span=c.width*shrink*(.12+.38*Math.sin(Math.PI*t));
+        const x=c.x+along*cs,y=c.y+along*sn;
+        const z=sink+lift;
+        const left=[x+sn*span,y-cs*span,z],right=[x-sn*span,y+cs*span,z];
+        const normal=[-cs*Math.sin(angle),-sn*Math.sin(angle),Math.cos(angle)];
+        if(i){
+          const [l,r,n]=prev;
+          vertex(out,l,n,ink,-1);vertex(out,left,normal,ink,-1);vertex(out,right,normal,light,-1);
+          vertex(out,l,n,ink,-1);vertex(out,right,normal,light,-1);vertex(out,r,n,light,-1);
+        }
+        prev=[left,right,normal];
+      }
     }
 
     // motion is optional: speed in world units / second, curvature in radians,
@@ -4891,6 +5208,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         piece.length += sample.length * .97;
         piece.width = mix(piece.width || sample.width, sample.width, .18);
         piece.volume += sample.volume;
+        this.pareEdge(piece,sample);
         const band = { at: piece.length, height: sample.colorHeight };
         if (sample.color && sample.color.length >= 3) band.rgb = Array.from(sample.color).slice(0, 3);
         piece.colors.push(band);
@@ -4974,7 +5292,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         highest = Math.max(highest, this.material.sample(mix(piece.x, tx, t), mix(piece.y, ty, t)));
       }
       this.pieces.push({
-        ...piece,
+        ...piece, flex:this.flex,
         colors: piece.colors.map(c => ({ ...c, ...(c.rgb ? { rgb: c.rgb.slice() } : {}) })),
         startX: piece.x, startY: piece.y, startZ: piece.z, startAngle: piece.angle,
         curlYawOffset: angleDelta(piece.angle, piece.touch ? touchYaw(piece) : piece.curlAngle),
@@ -5007,6 +5325,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     // Retire the entire tray as a single, transient mesh. No further pickups,
     // impact sounds or saved pieces, even if the player cuts again immediately.
     sweep() {
+      this.resetBurrs();
       if (!this.pieces.length) return false;
       this.cancelNudge();
       this.sweeping = null;
@@ -5083,6 +5402,10 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         // needs no RAF; only its released glide advances without input.
         moving = !!this.nudge && !this.nudge.held;
       }
+      if(this.burrs.length||Math.abs(this.flex)+Math.abs(this.flexV)>.005){
+        this.settleBurrs(dt);
+        moving=true;
+      }
       // Keep some breathing room between pieces, accounting for the extra
       // space of wide flutes. Tiny chips can stay on the rim for longer.
       // Limit visible side length rather than count, so a broad wave
@@ -5133,7 +5456,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
           }
           if (piece.age >= piece.duration && !piece.landed) {
             piece.landed = true;
-            if (this.onLand) this.onLand(clamp(piece.volume * 140, .12, .65), { x: piece.x, mode: modeFor(piece.mode) });
+            if (this.onLand&&!this.quietPieces.has(piece)) this.onLand(clamp(piece.volume * 140, .12, .65), { x: piece.x, mode: modeFor(piece.mode), speed: piece.speed });
           }
           if (piece.age >= piece.duration + SETTLE_TIME) this._settle(piece);
         }
@@ -5386,9 +5709,11 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       const gather = ease(clamp(tFlight / .72, 0, 1));
       // Release the stored bend first, then let the lip gather back into a coil.
       const spring = piece.striped && !this.reduced ? Math.sin(tFlight * Math.PI * 2.8) * Math.exp(-tFlight * 3.4) * long : 0;
+      const slack=piece.striped&&!this.reduced?(isActive?this.flex:piece.flex||0)*(1-gather):0;
       const short=piece.striped?1-ease(clamp((length-.20)/.54,0,1)):0;
-      const bendRate=touch?mix(2.15+.08*long,gatheredCurvature,gather):gatheredCurvature;
-      const curvature = (1 - .39 * spring) * (bendRate + short*(touch?4.7:2.7)) * (1 - soft * .06);
+      const open=piece.striped?2.19+.82*long+.22*soft:2.15+.08*long;
+      const bendRate=touch?mix(open,gatheredCurvature,gather):gatheredCurvature;
+      const curvature = (1 - .39 * spring + .063*slack) * (bendRate + short*(touch?4.7:2.7)) * (1 - soft * .06);
       const recoil = piece.recoil || 0;
       const roll = piece.roll || 0;
       // Short chips relax into low, slightly cupped tiles. A touch curl loses
@@ -5414,11 +5739,12 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         // twist make one soap scroll; never a repeated metal spring.
         // The free end turns back a little sooner than the upright middle. It
         // shows a soft lip without reducing the reach that clears a fingertip.
-        const tipCurl = touch ? 1.3 * long * Math.pow(t, 8) * (1 - gather) : 0;
+        const tipCurl = touch ? (piece.striped?1.73:1.3) * long * Math.pow(t, piece.striped?5:8) * (1 - gather) : 0;
         const bend = .87 + .13 * t + coil * (-.043 + lip * t * t);
         const theta = baseAngle + Math.min(Math.PI * 2 * 1.47, distance * curvature * bend * (1 + recoil)) + tipCurl;
         const twist = Math.sin(t * Math.PI) * (Math.sin(piece.phase + .3) * .075 + (piece.curvature || 0) * .045);
-        const localRoll = roll + twist + spring * .54 * t;
+        const flare=piece.striped ? long*(1-gather)*t*t : 0;
+        const localRoll = roll + twist + (spring * .54 + .085*slack) * t + .33*flare*Math.cos(piece.phase*.41);
         const cosRoll = Math.cos(localRoll), sinRoll = Math.sin(localRoll);
         const tangent = [dx * Math.cos(theta) - nx * sinRoll * Math.sin(theta), dy * Math.cos(theta) - ny * sinRoll * Math.sin(theta), cosRoll * Math.sin(theta)];
         if (i) {
@@ -5437,21 +5763,29 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         const edgeDrift = arch * Math.sin(piece.phase + t * 3.1) * (crisp ? .023 : .012);
         for (let axis = 0; axis < 3; axis++) center[axis] += across[axis] * edgeDrift;
         // Occlusion deepens gradually at the inner turn; clean cut edges catch light.
-        const shade = 1 - long * (arch * .15 + t * t * (.054 + .22 * gather));
+        const shade = 1 - long * (arch * .15 + t * t * (.054 + .143 * gather));
         const glare = (crisp ? .18 : .067) * arch + .42 * Math.pow(t, 14);
         const sourceColor = this._sourceColor(piece, distance);
         if(piece.striped){
+          // Tint the milk-white body with the freshest pour. The back of
+          // the shaving keeps its sampled hue, right down to the tray.
+          const palette=global.SoapPalette.get(this.material.recipe).colors;
+          const layer=.5+.5*Math.cos((piece.length-distance)*7.+.6*piece.phase);
+          for(let k=0;k<3;k++){
+            const pour=mix(palette[3][k],palette[2][k],layer);
+            sourceColor[k]=mix(sourceColor[k],pour,.36);
+          }
           const middle=(sourceColor[0]+sourceColor[1]+sourceColor[2])/3;
-          for(let k=0;k<3;k++)sourceColor[k]=clamp(middle+(sourceColor[k]-middle)*1.44+.038,0,1);
+          for(let k=0;k<3;k++)sourceColor[k]=clamp(middle+(sourceColor[k]-middle)*1.42+.012,0,1);
         }
         // The normal points into the roll. The outside stays more luminous
         // than the tucked-in face, especially along its unrolling lip.
-        const outerInk = sourceColor.map((v, k) => mix(v, PAPER[k], glare + .14 * arch));
+        const outerInk = sourceColor.map((v, k) => mix(v, PAPER[k], glare + .054 * arch));
         for (let k = 0; k < 3; k++) {
           sourceColor[k] = mix(sourceColor[k] * shade, PAPER[k], glare);
         }
         const color = sourceColor.map((v, axis) => mix(PAPER[axis], v, fade));
-        const cup = (crisp ? .014 : .016 * (.4 + .6 * long)) * arch;
+        const cup = (crisp ? .018 : .027 * (.4 + .6 * long)) * arch;
         const flute = wave ? Math.min(.012, ribbonWidth * .034) * ease(clamp(distance / .07, 0, 1)) : 0;
         const point = { center, width: ribbonWidth, normal, across, tangent, color, sourceColor, outerInk, cup, flute };
         points.push(point);
@@ -5462,7 +5796,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       const rebound = piece.landed ? Math.max(0, piece.z - piece.tz) : 0;
       const floorLift = isActive ? 0 : Math.max(0, .004 + rebound - minimum);
       const at = (point, side, face, crown) => {
-        const edgeThickness = thickness * (1 - Math.abs(side) * .12);
+        const edgeThickness = thickness * (1 - side * side * 1.26);
         const p = point.center.map((v, axis) => v + point.across[axis] * point.width * side + point.normal[axis] * (crown + edgeThickness * face));
         p[2] += floorLift;
         // The same material field protects every pose, including deep grooves and
@@ -5510,7 +5844,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
             const outside=index===0||index===rails.length-1;
             const rail=point.rails[index],ink=outside?PAPER:palette[index===1?2:1];
             rail.rims=[point.outerInk,point.sourceColor].map(tone=>{
-              const raw=tone.map((v,i)=>mix(v,ink[i],outside?.62:.89));
+              const raw=tone.map((v,i)=>mix(v,ink[i],outside?.72:.94));
               return {raw,rgb:raw.map((v,i)=>mix(PAPER[i],v,fade))};
             });
           }
@@ -5519,7 +5853,8 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       const emit = (point, index, face) => {
         const rail = point.rails[index];
         const rim=rail.rims?.[face];
-        vertex(out, rail.positions[face], rail.normals[face], rim?.rgb||point.faceColors[face]);
+        vertex(out, rail.positions[face], rail.normals[face], rim?.rgb||point.faceColors[face],
+          (face?-3:-1)+rails[index]);
         if (sourceColors) sourceColors.push(...(rim?.raw||(face ? point.sourceColor : point.outerInk)));
       };
       for (let i = 0; i < segments; i++) {
@@ -5537,7 +5872,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         for (const rail of [0, rails.length - 1]) {
           for (const [point, face] of [[a, 0], [b, 0], [b, 1], [a, 0], [b, 1], [a, 1]]) {
             const position = point.rails[rail].positions[rail === 0 ? face : 1 - face];
-            vertex(out, position, rail === 0 ? point.across.map(value => -value) : point.across, point.edgeColor);
+            vertex(out, position, rail === 0 ? point.across.map(value => -value) : point.across, point.edgeColor,-5);
             if (sourceColors) sourceColors.push(...point.edgeInk);
           }
         }
@@ -5549,7 +5884,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
           const normal = point.tangent.map(n => end ? n : -n);
           for (let i = 0; i < rails.length - 1; i++) {
             for (const [offset, face] of [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]]) {
-              vertex(out, point.rails[i + offset].positions[end ? face : 1 - face], normal, point.edgeColor);
+              vertex(out, point.rails[i + offset].positions[end ? face : 1 - face], normal, point.edgeColor,-5);
               if (sourceColors) sourceColors.push(...point.edgeInk);
             }
           }
@@ -5626,6 +5961,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
           if (lift) for (let i = start + 2; i < out.length; i += 10) out[i] += lift;
         }
       }
+      for(const chip of this.burrs)this.edgeGeometry(out,chip);
       if (this.active) this.ribbon(out, this.active);
       return out;
     }
@@ -5664,6 +6000,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     }
     snapshot() { return JSON.parse(JSON.stringify({ pieces: this.pieces, serial: this.serial, removedVolume: this.removedVolume })); }
     restore(snapshot) {
+      this.resetBurrs();
       this.sweeping = null;
       this.staticDirty = true;
       this.settledCache = new WeakMap();
@@ -5677,6 +6014,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       this.removedVolume = snapshot.removedVolume;
     }
     clear() {
+      this.resetBurrs();
       this.sweeping = null;
       this.staticDirty = true;
       this.settledCache = new WeakMap();
@@ -9866,6 +10204,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       if(!this.reduced.matches){
         this.before=this.material.heights.slice();
         this.surface=new Float32Array(this.before.length);
+        this.peelStep=0;
         this.start=performance.now();
       }
       this.shavings.removedVolume+=this.material.expose();
@@ -9901,6 +10240,11 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         if(quiet||u===1)this.endRoll();
         else{
           const {nx,heights,dx,width}=this.material;
+          const edge=Math.floor(this.front/.31);
+          if(edge>this.peelStep&&edge<7){
+            this.peelStep=edge;
+            this.audio.peel(this.mode,this.front,edge);
+          }
           for(let i=0;i<nx;i++){
             const w=clamp((this.front-Math.abs(i*dx-width/2))/.095);
             const a=w*w*(3-2*w);
@@ -10744,6 +11088,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
   const reduced=window.matchMedia('(prefers-reduced-motion: reduce)');
   const material=new SoapMaterial({recipe:'spring-roll'}),audio=new SoapAudio();
   const shavings=new SoapShavings(reduced.matches,(intensity,detail)=>audio.land(intensity,detail),material);
+  audio.onMute=()=>shavings.muteFlight();
   const bloom=new SoapBloom(material,shavings,audio,reduced);
   const saveStore=window.SoapSave?new window.SoapSave():null;
   let restored=null;
@@ -10880,6 +11225,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     finish(true);tool=null;foam?.clear();fireworks?.clear();
     mode=next;
     if(mode==='cubes'){
+      shavings.resetBurrs();shavings.muteFlight();
       if(!board)board=new window.SoapCubes(renderer,audio,reduced.matches);
     }else if(mode!=='foam')material.setMode(mode);
     keyPoint={x:0,y:0};canvas.classList.remove('nudgeable');
@@ -10920,7 +11266,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     contactSurface=Object.create(material);contactSurface.heights=material.heights.slice();
     if(screen){last=pointAt(screen);material.beginStroke(last);}
   }
-  function detach(){if(shavings.detach())audio.snap(.45,{mode,x:tool?.x});}
+  function detach(silent=false){if(shavings.detach()&&!silent)audio.snap(.45,{mode,x:tool?.x,speed:motionSpeed});}
   function beginNudge(piece){
     if(!piece||!shavings.startNudge(piece))return false;
     pending=snapshot('nudge');clearTimeout(saveTimer);clearTimeout(focusTimer);material.endStroke();audio.stop();
@@ -10948,7 +11294,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     }
     gift?.press(p,mode);
     touchedDigits=0;pending=snapshot('cut');clearTimeout(saveTimer);
-    last=p;lastCutTime=0;hasRemoved=false;hasHeading=false;turnTrail=[];
+    last=p;lastCutTime=0;motionSpeed=.5;hasRemoved=false;hasHeading=false;turnTrail=[];
     material.beginStroke(p);toolVisibleUntil=performance.now()+2000;wake();
   }
   function move(p,motion={}){
@@ -10988,7 +11334,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       tool={...contact,angle,pressed:true};
       if(material.opened&&material.relief<1)bloom.travel+=result.samples.length*material.step;
       const released=shavings.feed(result.samples,angle,contact,{speed:motionSpeed,curvature:delta,touch:touchInput,mode});
-      if(released)audio.snap(.35,{mode,x:contact.x});
+      if(released)audio.snap(.35,{mode,x:contact.x,speed:motionSpeed});
       const time=motion.time??performance.now();
       const elapsed=lastCutTime?clamp((time-lastCutTime)/1000,.004,.12):.016;lastCutTime=time;
       const speed=motion.speed??(d/elapsed);motionSpeed+=(clamp(speed,0,6)-motionSpeed)*.18;
@@ -11056,7 +11402,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     setArmed(false);special()?.end(cancel);finishNudge(cancel);pending=null;
     const id=activePointer;activePointer=null;delivered=null;last=null;lastScreen=null;screenCarry=0;contactSurface=null;lastContactScreen=null;hasRemoved=false;hasHeading=false;turnTrail=[];keys.clear();space=false;toolAngle=angle;
     thumbGap=0;bladeEngaged=false;
-    material.endStroke();detach();audio.stop();
+    material.endStroke();detach(cancel);audio.stop();
     if(blade&&bloom.enabled){
       if(cancel)bloom.tip();
       else bloom.release(touch,cut,tap,renderer);
@@ -11153,7 +11499,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
   });
   canvas.addEventListener('focus',()=>{if(activePointer===null){keyboard=true;canvas.classList.add('keyboard-mode');wake();}});
   canvas.addEventListener('blur',()=>{finish(true);keyboard=false;canvas.classList.remove('keyboard-mode');tool=null;});
-  function pause(){finish(true);bloom.clear();renderedVersion=-1;gift?.pause();bloom.tip();fireworks?.clear();renderer.reveal=null;clearTimeout(focusTimer);appRoot?.classList.remove('engaged');tool=null;audio.suspend();lastTime=0;saveNow();}
+  function pause(){finish(true);shavings.muteFlight();shavings.resetBurrs();bloom.clear();renderedVersion=-1;gift?.pause();bloom.tip();fireworks?.clear();renderer.reveal=null;clearTimeout(focusTimer);appRoot?.classList.remove('engaged');tool=null;audio.suspend();lastTime=0;saveNow();}
   window.addEventListener('blur',pause);
   document.addEventListener('visibilitychange',()=>{hidden=document.hidden;if(hidden){pause();if(raf)cancelAnimationFrame(raf);raf=0;}else{lastTime=0;wake();}});
   window.addEventListener('pagehide',pause);
@@ -11344,7 +11690,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
   }
   // Read-only diagnostics aid repeatable local acceptance without adding any product UI.
   Object.defineProperty(window,'soapDebug',{value:Object.freeze({
-    stats:()=>({...material.stats(),mode,heart:material.opened?bloom.name:null,relief:material.relief,progress:bloom.enabled?bloom.progress:0,rolling:!!bloom.before,smiling:bloom.wink,year:welcomed?2027:2026,armed,sketch:!!fireworks?.sketch,celebrating:fireworks?.started!=null,shells:fireworks?.shells.length||0,foam:foam?.count||0,cubes:board?.remaining,cycle:board?.cycle,undo:history.length,activePointer,space,gestureMode,activeRibbon:!!shavings.active,activeLength:shavings.active?.length||0,cutAngle:angle,toolAngle:tool?.angle??null,thumbGap,pieces:shavings.pieces.length,moving:shavings.movingCount,removedVolume:shavings.removedVolume,version:material.version,recipe:material.recipe,saveAvailable:!!saveStore,sound:audio.enabled,renderMs:frameTimes.length?frameTimes.reduce((a,b)=>a+b,0)/frameTimes.length:0}),
+    stats:()=>({...material.stats(),mode,offcuts:shavings.burrs.length,heart:material.opened?bloom.name:null,relief:material.relief,progress:bloom.enabled?bloom.progress:0,rolling:!!bloom.before,smiling:bloom.wink,year:welcomed?2027:2026,armed,sketch:!!fireworks?.sketch,celebrating:fireworks?.started!=null,shells:fireworks?.shells.length||0,foam:foam?.count||0,cubes:board?.remaining,cycle:board?.cycle,undo:history.length,activePointer,space,gestureMode,activeRibbon:!!shavings.active,activeLength:shavings.active?.length||0,cutAngle:angle,toolAngle:tool?.angle??null,thumbGap,pieces:shavings.pieces.length,moving:shavings.movingCount,removedVolume:shavings.removedVolume,version:material.version,recipe:material.recipe,saveAvailable:!!saveStore,sound:audio.enabled,renderMs:frameTimes.length?frameTimes.reduce((a,b)=>a+b,0)/frameTimes.length:0}),
     pieces:()=>shavings.pieces.map(p=>({x:p.x,y:p.y,z:p.z,angle:p.angle,roll:p.roll,length:p.length,fade:p.fade})),
     shavingAt:(x,y)=>shavings.pieces.indexOf(renderer.pickShaving(shavings,x,y,5)),
     operationPoint:()=>keyboard?{...keyPoint}:null,

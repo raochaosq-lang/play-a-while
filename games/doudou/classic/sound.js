@@ -4,7 +4,7 @@
 
   let ctx, out, room, noise, score, timer, suspendTimer;
   let enabled = false, live = false, beat = 0, next = 0, chorus = 0;
-  let quiet = false, composing = false;
+  let quiet = false, composing = false, unlocked = false, away = false, unfocused = false, wind;
   const previous = new Map();
   const active = new Set();
   const fingers = new Map();
@@ -29,23 +29,23 @@
 
     // Short stereo reflections, damped like a furnished room.
     const rate = ctx.sampleRate;
-    const impulse = ctx.createBuffer(2, Math.floor(rate * 1.95), rate);
+    const impulse = ctx.createBuffer(2, Math.floor(rate * .92), rate);
     for (let ch = 0; ch < 2; ch++) {
       const data = impulse.getChannelData(ch);
       let mellow = 0;
       for (let i = Math.floor(0.022 * rate); i < data.length; i++) {
         mellow = 0.72 * mellow + 0.28 * rand(-1, 1);
-        data[i] = mellow * Math.exp(-3.6 * i / rate);
+        data[i] = mellow * Math.exp(-6.8 * i / rate);
       }
     }
     const verb = ctx.createConvolver();
     verb.buffer = impulse;
     room = ctx.createGain();
-    room.gain.value = 0.35;
+    room.gain.value = 0.29;
     room.connect(verb);
     verb.connect(out);
     score = ctx.createGain();
-    score.gain.value = quiet ? 0 : 0.84;
+    score.gain.value = quiet ? 0 : .63;
     score.connect(out);
     score.connect(room);
 
@@ -149,9 +149,12 @@
     }
   }
 
-  function sync(pageAway = false) {
+  function sync() {
+    if (enabled && unlocked && !ctx && !away && !unfocused && !document.hidden) {
+      try { init(); } catch { ctx = null; }
+    }
     if (!ctx) return;
-    const shouldPlay = enabled && !document.hidden && !pageAway;
+    const shouldPlay = enabled && unlocked && !document.hidden && !away && !unfocused;
     if (shouldPlay && ctx.state !== 'running') ctx.resume().catch(() => {});
     if (shouldPlay === live) return;
     live = shouldPlay;
@@ -159,13 +162,14 @@
     clearTimeout(suspendTimer);
     clearInterval(timer);
     out.gain.cancelScheduledValues(now);
-    out.gain.setTargetAtTime(live ? 0.79 : 0, now, live ? 0.06 : 0.013);
+    out.gain.setTargetAtTime(live ? 1.23 : 0, now, live ? 0.027 : 0.009);
     if (live) {
       next = now + 0.06;
       schedule();
       timer = setInterval(schedule, 130);
     } else {
       // Let the gain settle before stopping even notes scheduled in the future.
+      wind = null;
       fingers.clear();
       for (const s of active) s.stop(now + 0.085);
       previous.clear();
@@ -236,14 +240,14 @@
     f.pressure=p;
     const frequency=freq*(1-.24*p+.62*v);
     // Compress the loudest strokes, so quick scrubbing stays behind the short accents.
-    const volume=weight*(.18+.145*p)*Math.sqrt(v)/(1+.36*v)/Math.sqrt(fingers.size);
+    const volume=weight*(.134+.114*p)*Math.sqrt(v)/(1+.36*v)/Math.sqrt(fingers.size);
     // Separate the cushion of the undercoat from the finer, faster outer hairs.
     f.body.frequency.setTargetAtTime(frequency, t, .032);
     f.fine.frequency.setTargetAtTime(frequency*2.85, t, .023);
     f.source.playbackRate.setTargetAtTime(.63+.33*v, t, .04);
     if (f.pan.pan) f.pan.pan.setTargetAtTime(pan,t,.026);
     soften(f.gain.gain,volume,t);
-    soften(f.detail.gain,volume*(.09+.14*v),t);
+    soften(f.detail.gain,volume*(.082+.105*v),t);
   }
   function release(id) {
     const f=fingers.get(id);
@@ -260,7 +264,7 @@
       hush(t,460,910,.09+.09*f.pressure,.23,.035,pan);
       if (t-f.start>1.35 && f.kind!=='sleep' && ready('content',2.9,t)) {
         if (f.travel>.42) key(t+.08,f.x>.5 ? 76 : 74,.033,pan*.76);
-        else hush(t+.04, 610, 270, .20, .82, .16, pan, 1.7);
+        else hush(t+.04, 610, 270, .09, .58, .105, pan, 1.7);
       }
     }
   }
@@ -311,7 +315,91 @@
     }
   }
 
+  // One moving sound source follows the projected rim, even during slow motion.
+  // Air rushing by the rim and the hollow resonance inside it share a pan.
+  function fly(x, u, power, loop) {
+    if (!live || ctx.state !== 'running') return;
+    const t = ctx.currentTime;
+    if (!wind) {
+      if (active.size > 108) return;
+      const source = ctx.createBufferSource(), air = ctx.createBiquadFilter();
+      source.buffer = noise; source.loop = true;
+      air.type = 'bandpass'; air.Q.value = 1.05;
+      const rim = ctx.createBiquadFilter();
+      rim.type = 'bandpass'; rim.Q.value = 5;
+      const gain = ctx.createGain(), inside = ctx.createGain();
+      gain.gain.value = 0; inside.gain.value = .61;
+      const pan = ctx.createStereoPanner ? ctx.createStereoPanner() : ctx.createGain();
+      source.connect(air).connect(gain);
+      source.connect(rim).connect(inside).connect(gain);
+      gain.connect(pan).connect(out);
+      source.onended = () => {source.disconnect();pan.disconnect();active.delete(source)};
+      active.add(source);
+      source.start(t,rand(0,1));
+      wind = {source, air, rim, gain, pan};
+    }
+    const {air,rim,gain,pan} = wind;
+    const gust = Math.sin(Math.PI*unit(u*2.25));
+    const returnArc = loop ? Math.sin(Math.PI*unit((u-.31)*1.84)) : 0;
+    const speed = unit(.2 + .46*power + .39*gust);
+    const pressure = (.062 + .117*gust + .093*returnArc)*(.68+.38*power)*(1-.37*u)*unit(u*13);
+    air.frequency.setTargetAtTime(380+642*speed*(1-u)+312*returnArc,t,.037);
+    rim.frequency.setTargetAtTime(260+432*speed*(1-u)+136*returnArc,t,.034);
+    if(pan.pan)pan.pan.setTargetAtTime(panFor(x)*1.6,t,.034);
+    gain.gain.cancelScheduledValues(t);
+    gain.gain.setTargetAtTime(pressure,t,.039);
+    gain.gain.setTargetAtTime(0,t+.105,.072);
+  }
+  function stopFlight() {
+    if (!wind) return;
+    const t=ctx.currentTime;
+    wind.gain.gain.cancelScheduledValues(t);
+    wind.gain.gain.setTargetAtTime(0,t,.014);
+    wind.source.stop(t+.09);
+    wind=null;
+  }
+  // Soft plastic bends under tension. A distant catch has less high end
+  // than the little double tick directly below the player's hand.
+  function disc(kind, x=.5, strength=.6) {
+    if (!live || ctx.state !== 'running' || active.size>108) return;
+    const t=ctx.currentTime+.002, p=panFor(x), v=unit(strength), f=rand(.94,1.06);
+    if (!ready('disc-'+kind,kind==='pad'?.075:.139,t)) return;
+    if(kind==='bite'){
+      tone(t,310*f,.071,.161,.008,p,131*f);
+      hush(t,1230,423,.27,.155,.007,p,1.14);
+      hush(t+.043,770,322,.18,.134,.014,p,.86);
+      tone(t+.047,426*f,.031,.157,.006,p,283*f);
+      // A single sympathetic chime leaves the mouth sound unobscured.
+      tone(t+.107,pitch(79),.026,.82,.022,p);
+      tone(t+.163,pitch(74),.021,.69,.024,p);
+    }else if(kind==='pull'){
+      hush(t,533,1130,.135+.064*v,.205,.039,p,1.1);
+      tone(t,174*f,.027+.018*v,.196,.024,p,232*f);
+      hush(t+.049,1780,761,.093,.118,.011,p,1.7);
+    }else if(kind==='free'){
+      hush(t,1060,1700,.14,.142,.017,p,1.7);
+      tone(t+.012,340*f,.033,.121,.004,p,645*f);
+      hush(t+.051,631,304,.168,.28,.052,p,.9);
+    }else if(kind==='pad'){
+      tone(t,191*f,.037+.035*v,.149,.008,p,98*f);
+      hush(t,750,368,.123+.079*v,.163,.013,p,.86);
+      hush(t+.023,1638,885,.049,.11,.008,p);
+    }else if(kind==='rest'){
+      tone(t,226*f,.063,.219,.011,p,107*f);
+      hush(t,642,335,.22,.202,.022,p,.91);
+      tone(t+.118,pitch(71),.028,.92,.052,p);
+      tone(t+.246,pitch(67),.032,1.14,.057,p);
+    }
+  }
+
   const cues = {
+    // One soft exhale as the head settles into a still palm.
+    settle(t) {
+      hush(t,625,318,.174,.91,.18,0,1.22);
+      tone(t+.053,165,.031,.98,.141,0,120);
+      tone(t+.067,328,.011,.61,.098,0,232);
+      hush(t+.187,1080,472,.066,.74,.127,0,1.54);
+    },
     pet(t) {
       hush(t, 1550, 580, 0.21, 0.34, 0.08, -0.16, 0.65);
       hush(t + 0.22, 900, 1550, 0.15, 0.31, 0.09, 0.19, 0.8);
@@ -321,8 +409,8 @@
     },
     sniff(t) {
       for (const dt of [0, 0.19]) {
-        hush(t + dt, 390, 930, 0.47, 0.19, 0.075, 0, 1.65);
-        hush(t + dt, 1200, 2600, 0.13, 0.16, 0.083, 0, 1.5);
+        hush(t + dt, 390, 930, 0.34, 0.19, 0.075, 0, 1.65);
+        hush(t + dt, 1200, 2600, 0.092, 0.16, 0.083, 0, 1.5);
       }
     },
     treat(t) {
@@ -372,36 +460,37 @@
   };
 
   document.addEventListener('visibilitychange', () => sync());
-  window.addEventListener('pagehide', () => sync(true));
-  window.addEventListener('pageshow', () => sync());
-  // A stored preference can enable audio before the first permitted gesture.
-  function unlock() {
-    if (enabled && ctx?.state !== 'running') sync();
+  window.addEventListener('blur', () => {unfocused=true;sync()});
+  window.addEventListener('focus', () => {unfocused=false;sync()});
+  window.addEventListener('pagehide', () => {away=true;sync()});
+  window.addEventListener('pageshow', () => {away=false;sync()});
+  // Remember the preference, but let the first real action open the audio
+  // path. This also applies on browsers that grant autoplay permission.
+  function unlock(e) {
+    if (!e.isTrusted || document.hidden) return;
+    unlocked = true;unfocused=false;
+    if (enabled && (!live || ctx?.state !== 'running') && !e.target.closest?.('#sound')) sync();
   }
-  document.addEventListener('pointerdown', unlock, true);
-  document.addEventListener('keydown', unlock, true);
+  for(const type of ['pointerdown','keydown','click'])document.addEventListener(type,unlock,true);
 
   window.dogSound = {
     foleyBus: () => out,
-    touch, release, impact,
+    touch, release, impact, fly, stopFlight, disc,
     quiet(off) {
       quiet = !!off;
       if (!ctx) return;
-      score.gain.setTargetAtTime(quiet ? 0 : .84, ctx.currentTime, .06);
+      score.gain.setTargetAtTime(quiet ? 0 : .63, ctx.currentTime, .06);
       if (!quiet && live) schedule();
     },
     enable(on) {
       enabled = !!on;
-      if (enabled && !ctx) {
-        try { init(); } catch { ctx = null; }
-      }
       sync();
     },
     play(name) {
       if (!live || active.size > 112 || !Object.prototype.hasOwnProperty.call(cues, name)) return;
       if (ctx.state !== 'running') sync();
       const t = ctx.currentTime + 0.012;
-      const minGap = name === 'pet' ? 0.34 : name === 'click' ? 0.055 : 0.21;
+      const minGap = name === 'settle' ? 2.9 : name === 'pet' ? 0.34 : name === 'click' ? 0.055 : 0.21;
       if (!ready(name,minGap,t)) return;
       cues[name](t);
     }

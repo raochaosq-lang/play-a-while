@@ -597,6 +597,20 @@ button:enabled:active {transform:translateY(1px) scale(.97);transition-duration:
         const x=r()*W,y=h+r()*(H-h),z=.38+y/H;
         ellipse(g,x,y,(1+r()*29)*z,(.4+r()*2.4)*z,pick(daubs),r()*.23-.14);
       }
+      // Broad penumbras from the timber posts. Paint into the paving
+      // before the rocks, never through the leaves or over the puppy.
+      const step=W/Math.max(4,Math.round(W/(109*u)));
+      g.save();
+      g.beginPath();g.rect(0,h,W,H-h);g.clip();
+      for(let x=-4;x<=W;x+=step){
+        const dx=.17+.83*(x-sun)/W;
+        g.save();g.translate(x,h);g.transform(1,0,dx,1,0,0);
+        glow(g,0,31*u,10*u,149*u,'#6b404e25','#6e415319','#7f435312');
+        glow(g,0,.119*H,24*u,H*.24,'#75415a1b','#77445414','#7843570a');
+        glow(g,step*.45,.11*H,step*.4,H*.3,'#ffe79a58','#ffedaa36');
+        g.restore();
+      }
+      g.restore();
       for(let i=0;i<4;i++){
         const x=W*.03+i*52*u,y=h+(34+i*26)*u;
         g.save();g.translate(x,y);g.rotate(r()*.25-.16);g.scale(.72*u,.71*u);
@@ -608,7 +622,7 @@ button:enabled:active {transform:translateY(1px) scale(.97);transition-duration:
         g.restore();
       }
       // Fence: dark timber and ridges of fresh snow, section by section.
-      const step=W/Math.max(4,Math.round(W/(109*u))),deep=clamp(h*.256,22,39);
+      const deep=clamp(h*.256,22,39);
       box(0,h-deep*.93,W,deep*1.08,wash(h-deep,h,'#855653','#a5755c','#835755'));
       for(let x=-4;x<W;x+=step){
         for(let j=0;j<7;j++){
@@ -699,6 +713,9 @@ button:enabled:active {transform:translateY(1px) scale(.97);transition-duration:
       glow(g,44*u,h*.98,11*u,h*2.41,'#fff6da27','#ffecb21b');
       glow(g,-48*u,h*.98,14*u,h*2.41,'#fff6da27','#ffecb21b');
       g.restore();
+      // A break in the high clouds reveals the low disk through the haze.
+      glow(g,sun,h*.364,43*u,42*u,'#ffffd7d1','#fff2a868','#ffcc7f36');
+      ellipse(g,sun,h*.364,13*u,13*u,'#fffde2ee');
       // Tufts of winter grass protruding from the snow.
       r=rng(243);
       function sedge(x,y,k){
@@ -977,6 +994,12 @@ button:enabled:active {transform:translateY(1px) scale(.97);transition-duration:
   function festivalSweep(x,y,strength){winterGarden.pulse(x,y,strength);}
   function festivalGesture(event){winterGarden.gesture(event);}
 
+  // Short puffs separated by sheltered stretches. Wind and the few loose
+  // leaves on the ridge share the same clock even when sound is turned off.
+  function breeze(){
+    return ease((.72*Math.sin(clock*.71+.73)+.38*Math.sin(clock*1.15-.92)+.56)/1.36);
+  }
+
   // All synthesis and timing use a separate source of randomness. Hearing a bird
   // must never affect where a leaf lands, or what the puppy chooses to do.
   const audio = (() => {
@@ -1061,6 +1084,45 @@ button:enabled:active {transform:translateY(1px) scale(.97);transition-duration:
       return buffer;
     }
 
+    // A spray of tiny folds, each with its own size, pitch and damping.
+    // Render once, then cut at different offsets under the moving hand.
+    function folds(c) {
+      const buffer=c.createBuffer(1,2*sampleRate,sampleRate), data=buffer.getChannelData(0);
+      for(let i=0;i<data.length;i+=Math.floor(between(210,760))){
+        const strength=between(.18,.56),count=between(2,6);
+        for(let j=0;j<count;j++){
+          const at=i+Math.floor(between(0,560)),len=Math.floor(between(128,704));
+          const pitch=between(720,2930),k=1.9*Math.cos(TAU*pitch/sampleRate);
+          let a=0,b=0,air=0;
+          for(let n=0;n<len && at+n<data.length;n++){
+            const t=n/len;
+            air+=.52*(2*r()-1-air);
+            const y=.19*air+k*a-.924*b;
+            b=a;a=y;
+            data[at+n]+=strength*Math.min(1,t*17)*(1-t)**3*(y+.11*air);
+          }
+        }
+      }
+      return buffer;
+    }
+    // The pad compresses first, the toes and soft fur arrive a moment later.
+    // Two heavily damped modes leave body without a pitched ringing tail.
+    function palmTap(c) {
+      const buffer=c.createBuffer(1,Math.floor(.19*sampleRate),sampleRate),data=buffer.getChannelData(0);
+      let p=0,q=0,noise=0,low=0;
+      for(let i=0;i<data.length;i++){
+        const t=i/sampleRate;
+        noise+=.37*(2*r()-1-noise);
+        low+=.24*(noise-low);
+        p+=TAU*(167+147*Math.exp(-96*t))/sampleRate;
+        q+=TAU*(490+89*Math.exp(-127*t))/sampleRate;
+        const body=.39*Math.sin(p)*Math.exp(-38*t)+.16*Math.sin(q)*Math.exp(-76*t);
+        const toes=.26*Math.exp(-((t-.021)**2)/.000069)+.14*Math.exp(-((t-.038)**2)/.00012);
+        data[i]=Math.min(1,t*430)*(body+(noise-low)*(.59*Math.exp(-47*t)+toes));
+      }
+      return buffer;
+    }
+
     // A quiet, irregular two- or three-note call, always behind the near sounds.
     function bird(c) {
       const buffer=c.createBuffer(1,sampleRate,sampleRate), data=buffer.getChannelData(0);
@@ -1102,12 +1164,21 @@ button:enabled:active {transform:translateY(1px) scale(.97);transition-duration:
         this.master=c.createGain();
         this.master.gain.value=0;
         this.master.connect(c.destination);
+        // Bring foreground textures closer while keeping the distant air soft.
+        this.near=c.createGain();
+        this.near.gain.value=2.34;
+        const body=c.createBiquadFilter(),soft=c.createBiquadFilter();
+        body.type='highpass';body.frequency.value=68;body.Q.value=-1;
+        soft.type='lowpass';soft.frequency.value=5600;soft.Q.value=-2;
+        this.near.connect(body);body.connect(soft);soft.connect(this.master);
         this.samples={};
         for(const [kind,len] of Object.entries({air:7.31,paper:4.87,dry:4.03,soil:1.28,fur:2.81,nose:1.83,throat:2.23}))
           this.samples[kind]=texture(c,kind,len);
+        this.samples.folds=folds(c);
+        this.samples.palm=palmTap(c);
         this.coat=this.source('fur',0,.88);
         this.layers=[
-          this.source('air',-.64,.82), this.source('air',.60,1.07),
+          this.source('air',-.64,.82,true), this.source('air',.60,1.07,true),
           this.source('paper',0,.8), this.source('dry',0,.92), this.coat
         ];
         for(const {source} of this.layers) {
@@ -1116,14 +1187,14 @@ button:enabled:active {transform:translateY(1px) scale(.97);transition-duration:
           source.start(0,between(.15,source.buffer.duration-.2));
         }
       },
-      source(kind,pan,rate) {
+      source(kind,pan,rate,far=false) {
         const c=this.context, source=c.createBufferSource(), gain=c.createGain();
         const panner=c.createStereoPanner?c.createStereoPanner():c.createGain();
         source.buffer=kind==='bird'?bird(c):this.samples[kind];
         source.playbackRate.value=rate;
         gain.gain.value=0;
         if(panner.pan) panner.pan.value=pan;
-        source.connect(gain); gain.connect(panner); panner.connect(this.master);
+        source.connect(gain); gain.connect(panner); panner.connect(far||kind==='bird'?this.master:this.near);
         return {
           source, gain:gain.gain, pan:panner.pan,
           disconnect() {
@@ -1164,7 +1235,7 @@ button:enabled:active {transform:translateY(1px) scale(.97);transition-duration:
       suspend() {
         this.paused=true;
         this.level=this.energy=this.voices=0;
-        this.last={};
+        this.last={};this.landing=null;
         const generation=++this.generation, c=this.context;
         if(!c || !this.master) return;
         const t=c.currentTime, volume=this.master.gain;
@@ -1217,7 +1288,7 @@ button:enabled:active {transform:translateY(1px) scale(.97);transition-duration:
           this.active.delete(source);
           this.voices=this.active.size;
         };
-        const offset=kind==='bird'?0:r()*Math.max(0,source.buffer.duration-duration*Math.max(rate,end)-.08);
+        const offset=kind==='bird'||kind==='palm'?0:r()*Math.max(0,source.buffer.duration-duration*Math.max(rate,end)-.08);
         source.start(t,offset); source.stop(t+duration+.002);
       },
       due(kind,interval) {
@@ -1236,22 +1307,25 @@ button:enabled:active {transform:translateY(1px) scale(.97);transition-duration:
       update(dt) {
         if(!this.playing) return;
         const t=this.context.currentTime;
+        const gust=breeze();
         if(t>=this.nextWind) {
-          this.nextWind=t+between(.9,2.5);
-          const gust=between(.013,.029);
-          for(const layer of this.layers.slice(0,2)) {
-            layer.gain.setTargetAtTime(gust*between(.68,1.15),t,between(.69,1.4));
-            layer.source.playbackRate.setTargetAtTime(between(.78,1.23),t,1.8);
+          this.nextWind=t+.24;
+          for(let i=0;i<2;i++){
+            const layer=this.layers[i],s=i?1:-1;
+            const swell=(.002+.029*gust)*(1+s*.23*Math.sin(clock*.94));
+            layer.gain.setTargetAtTime(swell,t,i?.38:.23);
+            layer.source.playbackRate.setTargetAtTime(.72+i*.18+gust*.26,t,.61);
           }
         }
-        if(t>=this.nextBough) {
-          this.nextBough=t+between(4.3,13.7);
-          if(this.level<.09) {
+        if(t>=this.nextBough && gust>.72) {
+          this.nextBough=t+between(6.1,13.7);
+          if(this.level<.045) {
             const side=between(-.88,.88);
-            this.grain('paper',side,.027,1.57,.83,.37,0,1.01);
-            this.grain('dry',side,.009,1.17,.69,.31,.22,.92);
+            this.grain('paper',side,.012,1.22,.76,.37,0,.97);
+            this.grain('folds',side,.008,.68,.78,.25,.27,.92);
           }
         }
+        this.settle();
         if(t>=this.nextBird) {
           this.nextBird=t+between(19,51);
           if(this.level<.1) this.grain('bird',between(-.77,.77),.026,1,.97,.17);
@@ -1264,8 +1338,8 @@ button:enabled:active {transform:translateY(1px) scale(.97);transition-duration:
         const {level,dry,speed,pan}=this;
         // Keep a soft continuous bed under the leaf tips. Low-speed contact
         // is audible even when the previous stroke has already died away.
-        const weight=level*(1.20-.47*level);
-        const paper=weight*(.189-.064*dry), crisp=weight*(.016+.086*dry)*(.58+.42*speed);
+        const weight=level*(1.49-.85*level);
+        const paper=weight*(.148-.024*dry), crisp=weight*(.013+.049*dry)*(.71+.29*speed);
         for(let i=2;i<4;i++) {
           const layer=this.layers[i], gain=layer.gain;
           // If rendering stalls, release on the audio clock anyway.
@@ -1273,20 +1347,31 @@ button:enabled:active {transform:translateY(1px) scale(.97);transition-duration:
           gain.setTargetAtTime(i===2?paper:crisp,t,.018);
           gain.setTargetAtTime(0,t+.082,.059);
           if(layer.pan) layer.pan.setTargetAtTime(pan,t,.057);
-          layer.source.playbackRate.setTargetAtTime((i===2 ? .63 : .72)+speed*.26,t,.084);
+          layer.source.playbackRate.setTargetAtTime((i===2 ? .59 : .76)+speed*.19,t,.084);
         }
-        if(level>.065 && this.due('fold',between(.092,.181)+.064*(1-speed))) {
-          const k=r()<dry*(.38+.45*speed)?'dry':'paper';
-          this.grain(k,pan+between(-.06,.06),weight*between(.058,.104),between(.14,.23),between(.62,.94));
+        if(level>.045 && this.active.size<10 && this.due('fold',between(.082,.14)+.062*(1-speed))) {
+          const k=between(.76,.97)+.24*dry;
+          this.grain('folds',pan+between(-.08,.08),Math.sqrt(weight)*(.1+.066*dry),.19,k,.1,0,k*.86);
         }
       },
+      // A sheet of falling leaves reaches the ground in ripples. Accumulate
+      // the impact positions rather than letting the first leaf mute the rest.
       rustle(strength,landing=false,x=dog.x/W,dry=.5) {
         if(!landing) { this.contact(strength,x,dry,.3); return; }
-        if(!this.playing || strength<=0 || !this.due('land',between(.106,.187))) return;
+        if(!this.playing || strength<=0)return;
+        const a=this.landing??={weight:0,x:0,dry:0};
+        a.weight+=strength;a.x+=strength*x;a.dry+=strength*dry;
+      },
+      settle() {
+        const a=this.landing;
+        if(!a||!this.due('land',between(.057,.087)))return;
+        this.landing=null;
+        if(this.active.size>=11)return;
         stats.soundBursts++;
-        const volume=(.024+.087*clamp(strength,0,1))*(1-.57*this.level), pan=panAt(x);
-        this.grain('paper',pan,volume,.174,between(.66,.96),.16);
-        if(dry>.36)this.grain('dry',pan,volume*(.14+.29*dry),.122,between(.73,1.03),.19,.034);
+        const v=Math.min(1,Math.sqrt(a.weight)*.65)*(1-.65*this.level);
+        const pan=panAt(a.x/a.weight), dry=a.dry/a.weight;
+        this.grain('paper',pan,.091*v,.162,between(.71,.95),.081,0,.61);
+        this.grain('folds',pan,.087*v,.164,.76+.32*dry,.1,between(.015,.041),.73);
       },
       strokeCoat(pan,v) {
         // A single bed follows the hand instead of restarting an envelope
@@ -1316,7 +1401,7 @@ button:enabled:active {transform:translateY(1px) scale(.97);transition-duration:
           this.grain('nose',pan,.073*v,.104,rate*1.14,.29,span*.93,rate*.86);
         }
       },
-      cue(kind,x,strength=.7) {
+      cue(kind,x,strength=.7,crisp=.5) {
         const foot=kind==='step'||kind==='pad';
         const interval=foot ? .116 : spacing[kind]??.095;
         if(!this.playing || strength<=0 || !this.due(foot?'foot':kind,interval)) return;
@@ -1329,13 +1414,15 @@ button:enabled:active {transform:translateY(1px) scale(.97);transition-duration:
           case 'crinkle':
             this.grain('paper',pan,.139*v,.31,.65*pitch,.23,0,.92);
             this.grain('dry',pan,.063*v,.183,.78*pitch,.26,between(.037,.084),.97);
-            this.grain('paper',pan,.083*v,.196,.93,.17,.155,.65*pitch);
+            this.grain('folds',pan,(.092+.148*crisp)*v,.28,(.71+.34*crisp)*pitch,.15,.073,.67*pitch);
             break;
           case 'toss': {
             const scatter=between(.07,.16);
             this.grain('air',pan,.118*v,.41,.83,.22,0,1.48*pitch);
             this.grain('paper',pan-scatter,.126*v,.355,.69*pitch,.14,.018,1.09);
-            this.grain('dry',pan+scatter,.071*v,.31,.87,.22,.074,.71*pitch);
+            this.grain('dry',pan+scatter,.063*v,.31,.87,.22,.074,.71*pitch);
+            this.grain('folds',pan+scatter,(.079+.106*crisp)*v,.33,.89*pitch,.19,.12,.91+.38*crisp);
+            this.grain('folds',pan-scatter,.083*v,.29,.81+.34*crisp,.26,.244,.75*pitch);
             break;
           }
           case 'nuzzle':
@@ -1369,6 +1456,17 @@ button:enabled:active {transform:translateY(1px) scale(.97);transition-duration:
             }
             break;
           }
+          case 'highFive':
+            this.grain('palm',pan,.298*v,.169,pitch,.024,0,.91*pitch);
+            this.grain('fur',pan,.14*v,.24,1.27,.12,.018,.77);
+            this.grain('throat',pan,.084*v,.35,1.21*pitch,.19,.113,.86);
+            this.grain('nose',pan,.049*v,.24,1.06,.25,.163,.74*pitch);
+            break;
+          case 'peek':
+            this.grain('folds',pan,.123*v,.21,.81,.13,0,1.12);
+            this.grain('nose',pan,.14*v,.184,.84*pitch,.41,.028,1.15*pitch);
+            this.grain('nose',pan,.105*v,.113,.97*pitch,.38,.204,1.23*pitch);
+            break;
           case 'paw':
             this.grain('soil',pan,.131*v,.153,pitch,.09);
             this.grain('paper',pan,.172*v,.242,.68,.22,.007,.98);
@@ -1408,7 +1506,7 @@ button:enabled:active {transform:translateY(1px) scale(.97);transition-duration:
   // Ninety small, deterministic paintings. Texture is generated outside the
   // animation loop with its own noise source, independent of the garden layout.
   const leafBacks=[];
-  function makeLeafSprite(type,seed){
+  function makeLeafSprite(type,seed,back=false){
     const r=rng(seed),c=document.createElement('canvas');
     c.width=96;c.height=112;
     const g=c.getContext('2d');
@@ -1420,8 +1518,17 @@ button:enabled:active {transform:translateY(1px) scale(.97);transition-duration:
     const lum=fan?52+r()*8:maple?47+r()*10:43+r()*12;
     const tint=(h,s,v,a=1)=>`hsl(${hue+h} ${sat+s}% ${lum+v}% / ${a})`;
     const glow=g.createLinearGradient(-9,-21,11,18);
-    glow.addColorStop(0,tint(10,5,24));glow.addColorStop(.34,tint(1,2,6));
-    glow.addColorStop(.74,tint(-6,-4,-2));glow.addColorStop(1,tint(-10,-11,-13));
+    if(back){
+      // Transmitted light is strongest at the thin rim, leaving the veins
+      // in warm relief. Reuse exactly the same seed and scalloped silhouette.
+      glow.addColorStop(0,fan?'#fff9b1':maple?'#ffbc66':'#ffd987');
+      glow.addColorStop(.25,fan?'#ffe25a':maple?'#ff7836':'#efa543');
+      glow.addColorStop(.5,fan?'#ffb724':maple?'#ff5125':'#dc782d');
+      glow.addColorStop(1,fan?'#f4901e':maple?'#c92816':'#ab5522');
+    }else{
+      glow.addColorStop(0,tint(10,5,24));glow.addColorStop(.34,tint(1,2,6));
+      glow.addColorStop(.74,tint(-6,-4,-2));glow.addColorStop(1,tint(-10,-11,-13));
+    }
     // Irregular scallops, forked lobes and creases break the geometric outlines.
     const notch=fan?-8-r()*8:0;
     let outline;
@@ -1479,6 +1586,20 @@ button:enabled:active {transform:translateY(1px) scale(.97);transition-duration:
       path(g,'M6-16 Q9-2 1 10 Q12-3 20-2 L14-15Z','#723d2738');
       path(g,'M6-17Q10-3 2 9Q11-8 23-6 L22-20Z','#ffe9b555');
     }
+    if(back){
+      const edge=g.createLinearGradient(-15,-19,5,13);
+      edge.addColorStop(0,'#fffcd1');edge.addColorStop(.7,'#ffeb9590');edge.addColorStop(1,'#ffcc6320');
+      path(g,outline,null,edge,2.9);
+      path(g,axis,null,'#7f2c158a',1.95);
+      path(g,axis,null,'#fff0a4',.81);
+      if(maple){
+        for(const s of [-1,1]){
+          g.save();g.scale(s,1);
+          path(g,'M0 12Q7 1 20-13M0 12Q7 5 20 4 M-1-3L6-14',null,'#ffd992c7',1);
+          g.restore();
+        }
+      }
+    }
     g.restore();
     const stem=fan?'M1 13Q3 19 -2 26':maple?'M0 13Q1 20 -5 25':'M-1 16Q1 20 5 25';
     path(g,stem,null,'#865833',1.23);path(g,stem,null,'#e9ad69',.52);
@@ -1493,7 +1614,7 @@ button:enabled:active {transform:translateY(1px) scale(.97);transition-duration:
   for(let i=0;i<90;i++){
     const sprite=makeLeafSprite(i%3,i*671+99);
     sprites.push(sprite);
-    leafBacks.push(leafTint(sprite,'#ffe6ab90','source-atop'));
+    leafBacks.push(makeLeafSprite(i%3,i*671+99,true));
     const shape=leafTint(sprite,'#493641','source-in');
     // Bake the penumbra into the cache. No per-leaf blur in the frame loop.
     const soft=document.createElement('canvas');soft.width=64;soft.height=72;
@@ -1656,7 +1777,7 @@ button:enabled:active {transform:translateY(1px) scale(.97);transition-duration:
     }
   }
   function updateLeaves(dt) {
-    const spinFriction = Math.exp(-dt * 5.4);activeLeaves=0;
+    const spinFriction = Math.exp(-dt * 5.4), gust=breeze();activeLeaves=0;
     // Exact damped spring. Pressure follows the finger on contact. Only
     // release stores energy and continues to move after the hand has left.
     const decay=Math.exp(-dt*16),wave=Math.sin(dt*25),co=Math.cos(dt*25);
@@ -1688,10 +1809,20 @@ button:enabled:active {transform:translateY(1px) scale(.97);transition-duration:
       if (Math.hypot(l.vx, l.vy) < .6 && clock-l.touched>.16) l.vx = l.vy = 0;
       if (Math.abs(l.spin) < .012) l.spin = 0;
       if(l.z>0||l.vz>0){
-        const gravity=395-63*brittle;
+        // A broad face catches air during the descent. Leave the special
+        // catch arc alone, so a player can still intercept the same leaf.
+        const sail=!reduced&&l.vz<0&&l.id!==dog.seek?.tossId&&!l.quietFall
+          ? ease(l.z/26)*ease(-l.vz/96)*Math.abs(Math.cos(l.flip)) : 0;
+        const gravity=395-63*brittle-sail*(l.sprite%3===0?246:180);
         l.z+=l.vz*dt-.5*gravity*dt*dt;l.vz-=gravity*dt;
         l.flip+=dt*(2.4+brittle*3.9+Math.abs(l.spin)*.36);
-        if(!reduced)l.vx+=dt*Math.sin(l.flip*1.3)*Math.min(l.z*11,185);
+        if(!reduced){
+          l.vx+=dt*Math.sin(l.flip*1.3)*Math.min(l.z*11,185);
+          if(sail){
+            l.vx+=dt*sail*(114*gust+Math.sin(l.flip*1.43+l.id)*205);
+            l.spin+=dt*sail*Math.sin(l.flip+.6*l.id)*7;
+          }
+        }
         if(l.z<=0){
           const impact=clamp(-l.vz/320,.12,.6);
           if(!l.quietFall)audio.rustle(impact,true,l.x/W,brittle);
@@ -1713,15 +1844,31 @@ button:enabled:active {transform:translateY(1px) scale(.97);transition-duration:
 
   function leafTilt(l){
     if(reduced||l.z<=0)return 1;
-    const air=ease(l.z/7);
-    return 1-(1-Math.abs(Math.cos(l.flip)))*.89*air;
+    return lerp(1,Math.cos(l.flip),ease(l.z/12));
+  }
+  function flyingLeaf(l,size,flight){
+    const flip=leafTilt(l),fold=flight*Math.sin(l.flip);
+    const img=(flip<0?leafBacks:sprites)[l.sprite];
+    const h=size*1.167;
+    // Both lobes stay attached at the midrib. The far side turns first,
+    // the curled lip catches the light as the broad face rolls through.
+    for(const side of [-1,1]){
+      const slope=flip+side*fold*.26;
+      const k=(slope<0?-1:1)*Math.max(.092,Math.abs(slope));
+      const left=side<0;
+      ctx.save();
+      ctx.transform(k,fold*(.1+side*.21),0,1,0,0);
+      ctx.drawImage(img,left?0:47,0,49,112,left?-size/2:-size/96,-h/2,size*49/96,h);
+      ctx.restore();
+    }
   }
   function drawLeafShadow(l){
     const high=ease(l.z/45), stack=ease(l.stack/11);
-    const size=l.size*(1.16+.34*high+.055*(l.squash||0));
+    const size=l.size*(1.25+.39*high+.055*(l.squash||0));
     ctx.save();
-    ctx.globalAlpha=(.285-.06*stack-.175*high)/(1+.105*l.density);
-    ctx.translate(l.x+1.7+l.z*.20+l.stack*.14,l.y+2.1+l.z*.09-l.stack*.64);
+    ctx.globalAlpha=(.32-.052*stack-.201*high)/(1+.105*l.density);
+    const side=.24+.49*(l.x/W-.335);
+    ctx.translate(l.x+1.9+l.z*side+l.stack*.22,l.y+3+l.z*.27-l.stack*.5);
     ctx.scale(1,.81);ctx.rotate(l.a);
     ctx.drawImage(leafShadows[l.sprite],-size/2,-size*.57,size,size*1.15);
     ctx.restore();
@@ -1734,19 +1881,15 @@ button:enabled:active {transform:translateY(1px) scale(.97);transition-duration:
     const settle=!reduced&&l.z===0&&age>=0&&age<.38
       ? l.rock*Math.sin(age*17)*(1-ease(age/.38)) : 0;
     const curl=reduced?0:ease(speed/210)*(1-flight)+Math.abs(settle)*1.55;
-    const size=l.size*(.86+.26*l.y/H+.12*flight);
+    const size=l.size*(.87+.26*l.y/H+flight*(l.held?.58:.41));
     const lean=(flight?flight*Math.sin(l.flip)*.29:0)+curl*l.spin*.038+settle;
     ctx.save();
     const press=l.held?0:l.squash||0;
     ctx.translate(l.x,l.y-l.z-l.stack-1.8*curl+press*(1.2+.32*l.stack));
     ctx.scale(1+.13*press,.86+.14*flight-.12*curl-.19*press);
     ctx.rotate(l.a+lean+press*.09*Math.sin(l.id));
-    ctx.scale(leafTilt(l),1);
-    ctx.drawImage(sprites[l.sprite],-size/2,-size*.58,size,size*1.167);
-    if(flight>0&&Math.cos(l.flip)<0){
-      ctx.globalAlpha=flight*ease(-Math.cos(l.flip)*2.5);
-      ctx.drawImage(leafBacks[l.sprite],-size/2,-size*.58,size,size*1.167);
-    }
+    if(flight)flyingLeaf(l,size,flight);
+    else ctx.drawImage(sprites[l.sprite],-size/2,-size*.58,size,size*1.167);
     ctx.restore();
   }
 
@@ -2217,7 +2360,7 @@ button:enabled:active {transform:translateY(1px) scale(.97);transition-duration:
       d.answered=true;d.twitch=clock+.1;d.earSide=m.inviteSide;
       d.blinkAt=clock+.04;d.lickAt=clock+.2;d.nuzzleAt=clock;
       m.wagAt=clock;m.burst=1;
-      stats.pawTouches++;audio.cue('paw',p.x/W,.57);
+      stats.pawTouches++;audio.cue('highFive',p.x/W,.84);
     }else if(!first&&pad&&d.rubArea==='paw'){
       m.pawRelease=Math.min(m.pawAt+1.5,clock+.9);
     }else if(headDist>59)d.rubArea='back';
@@ -2964,6 +3107,7 @@ button:enabled:active {transform:translateY(1px) scale(.97);transition-duration:
     g.restore();
     hairs(g,faceShape,6700,0,-2,53,50,sable,flow,1,.44,true);
     path(g,'M-49-9Q-40-49-2-47Q14-48 24-41',null,'#fff4ab99',1.6);
+    hairs(g,faceShape,940,-29,-24,25,25,['#ffeba1','#ffdd84'],flow,1.55,.73,true);
     const cheeks='M-51-3 C-36-6-32 7-21 8 Q-8 11 0 13 Q13 12 24 6 C34 1 39-5 51-3 Q55 3 54 13 Q46 34 23 39 Q1 49-27 37 Q-50 29-54 13Z';
     path(g,cheeks,ramp(g,-14,-2,1,45,'#ffe4a9','#fff9e4','#fcf0d5','#d5a77e'));
     hairs(g,cheeks,4200,0,20,54,25,cream,(x,y)=>Math.atan2(y-9,x),1.32,.66,true);
@@ -2981,6 +3125,8 @@ button:enabled:active {transform:translateY(1px) scale(.97);transition-duration:
     path(g,'M-4 6 Q6-12 10-14 Q12 0 6 11',ramp(g,4,-12,4,11,'#8b493d','#c57963','#7c422c'));
     path(g,'M-17 14 C-9-9 7-30 12-29 Q16-28 17-17',null,'#ffe195',2.1);
     hairs(g,e,1100,0,-2,19,29,sable,()=>-1.26,1.08,.4,true);
+    path(g,'M-14 3 C-5-14 8-33 13-29 Q18-27 17-16',null,'#fff2ad',1.65);
+    hairs(g,e,260,4,-18,18,13,['#ffeb99','#fff8d3'],()=>-1.28,1.56,.77,true);
     const r=rng(260);
     for(let i=0;i<155;i++){
       const x=r()*30-16,y=13+r()*6-Math.abs(x)*.6;
@@ -3128,7 +3274,12 @@ button:enabled:active {transform:translateY(1px) scale(.97);transition-duration:
     if(d.headLeaf!==null){
       const l=leaves[d.headLeaf],a=attachedPose();
       g.save();g.translate(a.x,a.y);g.rotate(a.a);
-      ellipse(g,1,3,l.size*.42,5,'#5426064a');g.drawImage(sprites[l.sprite],-l.size/2,-l.size*.58,l.size,l.size*1.167);g.restore();
+      const w=l.size*1.28;
+      g.rotate(reduced?0:.08*Math.sin(clock*5.3)+.22*d.wag);
+      g.globalAlpha=.41;
+      g.drawImage(leafShadows[l.sprite],-w*.53+1,-w*.55+3,w*1.08,w*1.18);
+      g.globalAlpha=1;
+      g.drawImage(sprites[l.sprite],-w/2,-w*.58,w,w*1.167);g.restore();
     }
   }
   function softShadow(g,x,y,w,h,opacity,angle=0){
@@ -3190,7 +3341,7 @@ button:enabled:active {transform:translateY(1px) scale(.97);transition-duration:
     if(!f?.offer||f.lift<9)return;
     const u=ease((f.lift-9)/36);
     const age=clock-d.mind.pawAt;
-    const press=age<.36?Math.sin(Math.PI*age/.36):0;
+    const press=reduced?0:age<.46?Math.sin(Math.min(1,age/.21)*Math.PI)-.42*Math.sin(Math.PI*ease((age-.21)/.25)):0;
     const side=d.mind.inviteSide;
     // Foreshortened forearm in front of the bib. The elbow stays below
     // the shoulder while the wrist arcs out towards the player's finger.
@@ -3202,10 +3353,14 @@ button:enabled:active {transform:translateY(1px) scale(.97);transition-duration:
     g.restore();
     g.save();g.translate(f.x,f.y-f.lift);
     g.rotate(side*(.18+(reduced?0:.095*Math.sin(clock*5))));
-    g.scale(.76+.32*u+.07*press,.3+.8*u-.11*press);
+    g.scale(.76+.32*u+.14*press,.3+.8*u-.19*press);
     g.globalAlpha=u;
     ellipse(g,1,7,25,18,halo(g,1,7,25,'#693218a8','#a7583038','#a7583000'));
     palm(g);
+    if(age<.47){
+      g.globalAlpha=u*(1-ease((age-.07)/.40));
+      ellipse(g,0,4,15,11,halo(g,0,4,14,'#ffa485b5','#ff846148','#ff9d6400'));
+    }
     g.restore();
   }
   function drawPawCue(){
@@ -3357,6 +3512,7 @@ button:enabled:active {transform:translateY(1px) scale(.97);transition-duration:
     if(!behind)softShadow(g,lerp(chest.x,hx,.55),hy+26,47,19,.37);
     g.restore();
     if(!behind)drawHead(g,d,p);
+    hideAndSeek.paintFur();
     if(!behind)drawOfferedPaw(g,feet[near],d);
     // A short cloud of condensed breath forms just outside the lips, in
     // rhythm with the chest. Wind takes it away from the eyes.
@@ -3382,7 +3538,7 @@ button:enabled:active {transform:translateY(1px) scale(.97);transition-duration:
     const free='free', hiding='hiding';
     const makeRound=()=>({
       phase:free, count:0, side:-1, start:0, progress:0, foundAt:-99,
-      sniffAt:-99, wrongAt:-99, pawAt:-99, from:null, sideHit:0, opening:0, tossId:null
+      tufts:[], sniffAt:-99, wrongAt:-99, pawAt:-99, from:null, sideHit:0, opening:0, tossId:null
     });
     const round=()=>dog.seek??=makeRound();
     function banks(){
@@ -3431,7 +3587,7 @@ button:enabled:active {transform:translateY(1px) scale(.97);transition-duration:
         const l=blade(x,y,25+r()*14);
         surface.push({...l,dx:0,z:0,vx:0,vz:0,spin:0,turn:0,phase:r()*TAU});
       }
-      return {coat,surface:surface.sort((a,b)=>a.y-b.y),bounce:0,v:0};
+      return {coat,surface:surface.sort((a,b)=>a.y-b.y),bounce:0,v:0,push:0,from:0,hit:-99};
     });
     function paintBlade(g,l,x,y,angle,flip,shadow){
       const w=l.size,h=w*1.167;
@@ -3447,7 +3603,7 @@ button:enabled:active {transform:translateY(1px) scale(.97);transition-duration:
     }
     function settle(){
       for(const b of beds){
-        b.bounce=b.v=0;
+        b.bounce=b.v=b.push=0;
         for(const l of b.surface)l.dx=l.vx=l.z=l.vz=l.turn=l.spin=0;
       }
     }
@@ -3456,7 +3612,8 @@ button:enabled:active {transform:translateY(1px) scale(.97);transition-duration:
     function scatter(index,point,power,bias=0){
       const b=beds[index],c=banks()[index];
       if(reduced)return;
-      b.v=clamp(b.v+power*3,-3,4);
+      b.v=clamp(b.v+power*2.3,-3,3.1);
+      b.hit=clock;b.push=power;b.from=point.x-c.x;
       for(const l of b.surface){
         const dx=c.x+l.x+l.dx-point.x,dy=c.y+l.y-l.z-point.y;
         const falloff=1-ease((Math.hypot(dx,dy)-20)/(68+power*110));
@@ -3474,7 +3631,8 @@ button:enabled:active {transform:translateY(1px) scale(.97);transition-duration:
       const open=r.phase===hiding||r.phase==='peek'?r.progress:0;
       r.opening=reduced?open:smooth(r.opening,open,13,dt);
       if(reduced)return;
-      for(const b of beds){
+      const locations=audio.playing?banks():null;
+      for(const [index,b] of beds.entries()){
         // Semi-implicit springs use small steps even on a busy frame.
         const n=Math.ceil(dt/.016),step=dt/n;
         for(let i=0;i<n;i++){
@@ -3486,11 +3644,13 @@ button:enabled:active {transform:translateY(1px) scale(.97);transition-duration:
           for(let i=0;i<n;i++){
             const air=l.z>0||l.vz>0;
             if(air){
-              l.vz-=step*(515+l.size*3);
+              const sail=l.vz<0?Math.abs(Math.cos(l.turn*.76))*ease(l.z/25):0;
+              l.vz-=step*(505+l.size*3-282*sail);
               l.z+=l.vz*step;
-              l.vx+=Math.sin(l.phase+clock*10)*step*97;
+              l.vx+=Math.sin(l.phase+clock*10)*step*(97+292*sail);
               if(l.z<0){
-                l.z=0;l.vz=0;l.vx*=.26;l.spin*=.2;
+                if(locations&&l.vz< -87)audio.rustle(Math.min(.19,-l.vz/1370),true,(locations[index].x+l.x+l.dx)/W,.54);
+                l.z=0;l.vz=0;l.vx*=.26;l.spin*=.31;
                 l.turn=arc(l.turn);
               }
             }
@@ -3563,7 +3723,7 @@ button:enabled:active {transform:translateY(1px) scale(.97);transition-duration:
       r.progress=Math.min(1,before+value);
       if(before===0||r.progress===1){
         r.sniffAt=clock;dog.earSide=p.x<dog.x?-1:1;
-        audio.cue('sniff',dog.x/W,.65);
+        audio.cue('peek',dog.x/W,.77);
       }
       if(r.progress===1&&!handAction){
         // Only a completed, player-driven search can enter this phase.
@@ -3585,7 +3745,7 @@ button:enabled:active {transform:translateY(1px) scale(.97);transition-duration:
       scatter(i,p,.55);
       audio.cue('flick',p.x/W,.86);
       if(i===r.side)uncover(.55,p);
-      else{r.wrongAt=r.sniffAt=clock;updateHint();}
+      else{r.wrongAt=r.sniffAt=clock;audio.cue('peek',dog.x/W,.48);updateHint();}
     }
     function rake(a,b,speed){
       const r=round();
@@ -3615,7 +3775,7 @@ button:enabled:active {transform:translateY(1px) scale(.97);transition-duration:
           r.pawAt=clock;r.sideHit=i;
         }
         if(clue)uncover(touch/Math.min(82,60/scale),tip);
-        else if(r.phase===hiding&&clock-r.wrongAt>.96){r.wrongAt=r.sniffAt=clock;}
+        else if(r.phase===hiding&&clock-r.wrongAt>.96){r.wrongAt=r.sniffAt=clock;audio.cue('peek',dog.x/W,.48);}
       }
     }
     // Launch one actual ground leaf into the shower. Only a descending blade
@@ -3653,6 +3813,68 @@ button:enabled:active {transform:translateY(1px) scale(.97);transition-duration:
       dog.leafStay=6.5;dog.giftAt=clock;dog.blinkAt=clock+.09;dog.earSide=r.facing;
       audio.cue('drop',p.x/W,.55);r.tossId=null;queueSave();
     }
+    // Borrow actual blades disturbed by the jump. Keep the forehead free
+    // for the falling catch. A sparse bank naturally leaves less in the fur.
+    function catchInFur(r,b){
+      if(reduced)return;
+      const pool=nearby(b.x,b.y,114).filter(l=>l.mode==='ground'&&!l.held&&!l.overDog&&
+        l.id!==r.tossId&&dist(l,b)<114&&l.z<16);
+      for(const [spot,kind,stay] of [['ear',1,4.87],['bib',1-r.side,4.18],['cheek',0,1.08]]){
+        if(!pool.length)break;
+        const rank=l=>dist(l,b)*.15+(l.sprite%3===kind?0:24)-l.size;
+        pool.sort((a,b)=>rank(a)-rank(b));
+        const l=pool.shift();
+        l.mode='fur';l.stack=l.targetStack=l.spin=l.z=l.vz=l.vx=l.vy=0;
+        r.tufts.push({id:l.id,spot,side:spot==='ear'?r.facing:-r.facing,until:clock+stay});
+        orderDirty=hashDirty=dirty=true;
+      }
+    }
+    function tuftPose(t,p){
+      const d=dog,s=t.side,ear=t.spot==='ear';
+      const slip=reduced?0:ease((clock-t.until+.38)/.38);
+      const flick=ear?(s<0?d.leftEar:d.rightEar):d.wag*.42;
+      const angle=s*((ear?.64:1.1)+.38*slip+.55*flick+.18*Math.sin(clock*6+t.id));
+      if(t.spot==='bib'){
+        const {chest}=torso();
+        return {x:d.x+chest.x+13*s,y:d.y+chest.y+22+slip*10,a:angle+.4};
+      }
+      const q=ear?toWorld(p,s*(34-9*p.yaw**2+slip*6)+p.yaw*9,-38+5*flick+8*slip):
+        toWorld(p,s*(47+slip*3),14+6*slip);
+      return {...q,a:p.angle+angle};
+    }
+    function furStep(){
+      const r=round(),d=dog;
+      if(!r.tufts.length)return;
+      const p=headPose();
+      for(let i=r.tufts.length-1;i>=0;i--){
+        const t=r.tufts[i],l=leaves[t.id];
+        const rub=Math.max(d.mind.pawAt,d.lastRub);
+        if(rub>r.foundAt)t.until=Math.min(t.until,rub+.09+.16*i);
+        if(!reduced&&clock<t.until&&r.phase!=='run'&&d.shake<.08)continue;
+        const q=tuftPose(t,p);
+        l.mode='ground';l.x=clamp(q.x,13,W-13);l.y=clamp(d.y+18+i*6,H*.245,H-16);
+        l.z=reduced?0:Math.max(0,l.y-q.y);l.overDog=l.z>0;
+        l.vx=reduced?0:t.side*(93+26*i);l.vy=reduced?0:19;
+        l.a=q.a;l.flip=0;l.spin=reduced?0:3.6*t.side;
+        if(!reduced)audio.cue('drop',q.x/W,.36);
+        r.tufts.splice(i,1);hashDirty=orderDirty=dirty=true;
+      }
+    }
+    function paintFur(){
+      const r=round();
+      if(!r.tufts.length)return;
+      const p=headPose();
+      for(const t of r.tufts){
+        const l=leaves[t.id],q=tuftPose(t,p);
+        const w=l.size*(t.spot==='ear'?1.39:1.1),h=w*1.167;
+        ctx.save();ctx.translate(q.x,q.y);ctx.rotate(q.a);
+        ctx.globalAlpha=.41;
+        ctx.drawImage(leafShadows[l.sprite],-w*.54+2,-h*.53+3,w*1.09,h*1.08);
+        ctx.globalAlpha=1;
+        ctx.drawImage(sprites[l.sprite],-w/2,-h/2,w,h);
+        ctx.restore();
+      }
+    }
     function springOut(found){
       const r=round();
       r.phase='leap';r.start=clock;r.caught=found;
@@ -3661,7 +3883,7 @@ button:enabled:active {transform:translateY(1px) scale(.97);transition-duration:
         r.count++;r.foundAt=clock;
         scatter(r.side,{x:b.x,y:b.y-36},1.29);
         stirPile(b,137,1.08,176,214);
-        tossForCatch(r,b);
+        tossForCatch(r,b);catchInFur(r,b);
         audio.cue('puff',b.x/W,.83);
         audio.cue('toss',b.x/W,.9);
         festivalGesture({...b,kind:'found',turn:r.facing,color:r.side,energy:1});
@@ -3817,11 +4039,18 @@ button:enabled:active {transform:translateY(1px) scale(.97);transition-duration:
       ctx.save();ctx.translate(b.x,b.y);ctx.scale(spread,high);
       bed.coat(ctx,0,-38);
       ctx.restore();
+      const gust=reduced?0:breeze();
       for(const l of bed.surface){
-        const flip=reduced?1:Math.cos(l.turn*.76*ease(l.z/40));
+        const flip=reduced?1:Math.cos((l.turn*.76+(l.phase-.8)*.52)*ease(l.z/47));
         const split=(l.x<0?-1:1)*parted*(1-ease(Math.abs(l.x)/88));
-        paintBlade(ctx,l,b.x+(l.x+split*37)*spread+l.dx,b.y+(l.y+Math.abs(split)*12)*high-l.z,
-          l.angle+l.turn+.55*split,flip,l.z<8);
+        // The ridge yields first under the finger, then the skirt rolls
+        // outward. Only a few of the tips twitch in the breeze.
+        const delay=clock-bed.hit-Math.abs(l.x-bed.from)/525;
+        const roll=delay>0&&delay<.57&&!reduced?bed.push*Math.sin(delay*12)*(1-ease(delay/.57)):0;
+        const tip=gust&&l.y< -26&&l.phase>2?gust*Math.sin(clock*4.8+l.phase)*.12:0;
+        paintBlade(ctx,l,b.x+(l.x+split*37)*spread+l.dx+roll*l.x*.09,
+          b.y+(l.y+Math.abs(split)*12)*high-l.z+roll*8+tip*12,
+          l.angle+l.turn+.55*split+roll*.29+tip,flip,l.z<8);
       }
     }
     function paint(front){
@@ -3905,7 +4134,7 @@ button:enabled:active {transform:translateY(1px) scale(.97);transition-duration:
       return {phase:r.phase,side:r.side,count:r.count,progress:r.progress,
         piles:banks().map(b=>({x:b.x,y:b.y-34}))};
     }
-    return {onBank,tap,rake,commitSwipe,step,drift,settle,catchLeaf,paint,cue,updateHint,key,info};
+    return {onBank,tap,rake,commitSwipe,step,drift,settle,catchLeaf,paint,paintFur,furStep,cue,updateHint,key,info};
   })();
 
   // A single contact can turn into a rake or a handful of leaves. World
@@ -3963,7 +4192,8 @@ button:enabled:active {transform:translateY(1px) scale(.97);transition-duration:
       l.vx=l.vy=l.vz=l.spin=l.stack=l.targetStack=0;
       l.held=true;l.quietFall=false;l.z=i.z;l.rebound=l.squash=0;
     }
-    audio.cue('crinkle',brush.x/W,.42+.04*a.items.length);
+    a.crisp=a.items.reduce((sum,i)=>sum+dryness(leaves[i.id]),0)/a.items.length;
+    audio.cue('crinkle',brush.x/W,.42+.04*a.items.length,a.crisp);
     noticeLeaf(leaves[a.first],85,.81);
     hashDirty=orderDirty=true;stats.handfuls++;
   }
@@ -3981,16 +4211,19 @@ button:enabled:active {transform:translateY(1px) scale(.97);transition-duration:
       const i=a.items[n],l=leaves[i.id],slot=i.slot;
       const phase=slot*2.4,fan=Math.sqrt(slot)*lift,edge=slot/9;
       const spring=1-Math.exp(-dt*(reduced?37:37-16*edge));
-      const x=brush.x+i.dx*(1-.51*lift)+Math.sin(phase)*fan*8;
-      const y=brush.y+i.dy*(1-.55*lift)+lift*5*Math.cos(phase)+Math.cos(phase)*fan*4;
+      const span=reduced?8:16;
+      const x=brush.x+i.dx*(1-.71*lift)+Math.sin(phase)*fan*span;
+      const y=brush.y+i.dy*(1-.76*lift)+lift*5*Math.cos(phase)+Math.cos(phase)*fan*(reduced?4:8);
       const lag=reduced?0:clamp((x-l.x)/26,-1,1);
       l.x=clamp(lerp(l.x,x,spring),13,W-13);
       l.y=clamp(lerp(l.y,y,spring),H*.245,H-16);
-      l.z=lerp(i.z,rise+Math.cos(phase)*6+(reduced?0:Math.sin(clock*3+phase)*1.8),level);
-      l.a=i.angle+level*(Math.sin(phase+.9)*.63-lag*(.27+.45*edge));
+      l.z=lerp(i.z,rise+Math.cos(phase)*6+(reduced?0:fan*5+Math.sin(clock*3+phase)*2.7),level);
+      const spread=arc(Math.sin(phase)*1.02+.19*Math.sin(l.id)-i.angle);
+      l.a=i.angle+level*(reduced?Math.sin(phase+.9)*.63:spread-lag*(.28+.57*edge));
       // A blade caught edge-on in mid-flip turns its broad face up.
       const flat=Math.round(i.flip/Math.PI)*Math.PI;
-      l.flip=lerp(i.flip,flat+(reduced?0:edge*(lag*.73+Math.sin(clock*2.7+phase)*.14)),lift);
+      const roll=!reduced&&slot%3===1?Math.PI:0;
+      l.flip=lerp(i.flip,flat+roll+(reduced?0:(.16+edge)*(lag*.73+Math.sin(clock*2.7+phase)*.19)),lift);
     }
     smellOffer(dt,a);
     hashDirty=orderDirty=dirty=true;
@@ -4130,7 +4363,13 @@ button:enabled:active {transform:translateY(1px) scale(.97);transition-duration:
       endStroke(false);brush.rubbing=false;from=a.outside;
       a.kind='sweep';a.path=[{...from}];stats.petSweeps++;
     }
-    if(a.kind==='press'){rockHand(a,from,to,elapsed);return;}
+    if(a.kind==='press'){
+      // The outer blades brush past each other when carried. A steady
+      // hand leaves space for the puppy's sniffs, even on a long hold.
+      const speed=ease((Math.hypot(a.vx,a.vy)-36)/431);
+      audio.contact((.06+.018*a.items.length)*speed,to.x/W,a.crisp,speed);
+      rockHand(a,from,to,elapsed);return;
+    }
     if(a.kind==='tap'||a.kind==='crown'||a.kind==='bank'){
       // Small thumb drift should still count as a tap on a bank.
       const slop=pointerType==='touch'?(a.kind==='bank'?10/scale:6):3.8;
@@ -4212,7 +4451,7 @@ button:enabled:active {transform:translateY(1px) scale(.97);transition-duration:
           noticeLeaf(lead,85+370*power,.9);
           if(a.kind==='toss')followLeaf(lead,'toss',power,a);
         }
-        audio.cue('toss',brush.x/W,.33+.55*power);
+        audio.cue('toss',brush.x/W,.33+.55*power,a.crisp);
       }
     }else if(!cancel&&a.kind==='tap'&&a.first!==null){
       let rank=0;const face=headPose();
@@ -4287,7 +4526,9 @@ button:enabled:active {transform:translateY(1px) scale(.97);transition-duration:
   function saveScene(){
     if(!storageAvailable||leaves.length!==LEAF_COUNT||!dog||!dirty)return;
     try{
-      const state={version:2,resetIndex,leaves:leaves.map(l=>({id:l.id,x:l.x/W,y:l.y/H,a:l.a,size:l.size,sprite:l.sprite,mode:l.mode})),
+      // The brief fur animation is never a new save state. A reload mid-jump
+      // returns these blades to their original spots, preserving v2 saves.
+      const state={version:2,resetIndex,leaves:leaves.map(l=>({id:l.id,x:l.x/W,y:l.y/H,a:l.a,size:l.size,sprite:l.sprite,mode:l.mode==='fur'?'ground':l.mode})),
         dog:{x:dog.x/W,y:dog.y/H,facing:dog.facing,headLeaf:dog.headLeaf,visits:dog.visits}};
       localStorage.setItem(STORAGE_KEY,JSON.stringify(state));dirty=false;
     }catch{storageAvailable=false;}
@@ -4325,7 +4566,7 @@ button:enabled:active {transform:translateY(1px) scale(.97);transition-duration:
       else if(e.code==='Tab'){e.preventDefault();$('close-preview').focus();}
     }else if(e.code==='Escape'&&immersive){e.preventDefault();setImmersive(false);}
   });
-  window.addEventListener('pagehide',()=>{saveScene();audio.suspend();});
+  window.addEventListener('pagehide',()=>{finishInput();saveScene();audio.suspend();});
   window.addEventListener('pageshow',e=>{if(e.persisted&&!document.hidden)audio.resume();});
 
   function finishInput(cancel=true) {
@@ -4462,7 +4703,7 @@ button:enabled:active {transform:translateY(1px) scale(.97);transition-duration:
     const dt=lastFrame?Math.min((now-lastFrame)/1000,.05):.016;lastFrame=now;clock+=dt;stats.frames++;
     if(keys.size){let x=(keys.has('ArrowRight')?1:0)-(keys.has('ArrowLeft')?1:0),y=(keys.has('ArrowDown')?1:0)-(keys.has('ArrowUp')?1:0);const n=Math.hypot(x,y)||1;
       const a={x:brush.x,y:brush.y};brush.x=clamp(brush.x+x/n*220*dt,10,W-10);brush.y=clamp(brush.y+y/n*220*dt,H*.245,H-10);if(keys.has('Space'))sweep(a,brush,dt);}
-    handStep(dt);updateLeaves(dt);if(hashDirty)rebuildHash();dogStep(dt);updatePaws(dt);scanTimer+=dt;layersTimer+=dt;audio.update(dt);
+    handStep(dt);updateLeaves(dt);if(hashDirty)rebuildHash();dogStep(dt);hideAndSeek.furStep();updatePaws(dt);scanTimer+=dt;layersTimer+=dt;audio.update(dt);
     if(scanTimer>.19){scanTimer=0;findInterest();hideAndSeek.updateHint();}if(layersTimer>.14){layersTimer=0;if(activeLeaves||orderDirty)updateLayers();}
     if(quiet&&dirty&&clock-latestSweep>2)saveScene();
     const brushVisible=brush.visible&&(pointerType==='keyboard'?document.activeElement===canvas:clock-brush.lastMotion<1.1);
@@ -4473,7 +4714,7 @@ button:enabled:active {transform:translateY(1px) scale(.97);transition-duration:
   // Read-only observability for acceptance checks. No controls that bypass play.
   Object.defineProperty(window,'gardenDiagnostics',{value:Object.freeze({snapshot:()=>({
     version:10,seek:hideAndSeek.info(),gesture:handAction&&{kind:handAction.kind,count:handAction.items.length,turn:handAction.turn},pose:headPose(),nose:nosePose(),world:{width:W,height:H,scale,dpr},time:clock,reduced,activePointer,keys:[...keys],immersive,brush:{visible:brush.visible,alpha:brush.alpha,down:brush.down},storage:{available:storageAvailable,restored},activeLeaves,sound:{enabled:audio.enabled,state:audio.context?.state||'uncreated',voices:audio.voices,level:audio.level},
-    dog:structuredClone(dog),head:attachedPose(),crown:crownPose(),leaves:leaves.map(l=>({id:l.id,x:l.x,y:l.y,vx:l.vx,vy:l.vy,z:l.z,a:l.a,spin:l.spin,tilt:leafTilt(l),held:!!l.held,press:l.press||0,overDog:!!l.overDog,mode:l.mode,touched:l.touched,stack:l.stack})),stats:{...stats}
+    dog:structuredClone(dog),head:attachedPose(),crown:crownPose(),leaves:leaves.map(l=>({id:l.id,x:l.x,y:l.y,vx:l.vx,vy:l.vy,z:l.z,a:l.a,spin:l.spin,tilt:Math.abs(leafTilt(l)),held:!!l.held,press:l.press||0,overDog:!!l.overDog,mode:l.mode,touched:l.touched,stack:l.stack})),stats:{...stats}
   })}),writable:false});
   resize();layLeaves();restoreScene();new ResizeObserver(resize).observe(canvas);raf=requestAnimationFrame(frame);
 })();

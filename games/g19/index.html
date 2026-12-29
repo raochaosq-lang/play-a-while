@@ -395,7 +395,8 @@ body.letter-open footer,body.letter-open .ball-hint{opacity:0}
     const sock=far?'#ebcc9e':grad(0,hockY,0,y,'#f5dab0',cream,'#f4dfb9');
     if(front||far||sit<.88)path('M '+hockX+' '+hockY+' Q '+knuckleX+' '+knuckleY+' '+x+' '+(y-5),null,sock,front?12.8:14);
     c.save();c.translate(x+f*1.6,y);c.rotate(-f*min(.62,lift*.031));
-    const load=clip(1-lift/4)*g.w*(1+sin(g.gait))*.5;
+    const planted=clip(1-lift/4)*g.snow;
+    const load=planted*max(g.pressure,g.w*(1+sin(g.gait))*.5);
     c.scale(1+load*.08,1-load*.075);
     path('M-9 -4 C-9 -12 6 -13 9 -5 Q11 1 4 .85 L-4 .85 Q-9 .8 -9 -4',sock,far?'#b88756':'#ae7949',.83);
     if(!far){
@@ -403,6 +404,13 @@ body.letter-open footer,body.letter-open .ball-hint{opacity:0}
       path('M-2 .1 Q-1 -2 -2 -3 M2 -.1 Q3 -2 1.5 -3.4',null,'#bd9367',.83);
     }
     c.restore();
+    if(planted>.01){
+      c.save();c.translate(x+f*1.6,foot.floor);c.globalAlpha*=planted;
+      c.scale(1+load*.17,.72+load*.97);
+      path('M-14 .4 Q-10 -3 -7 -1 Q-4 -1 1 0 Q5 -2 8 -1 Q11 -3 14 0 Q6 4 -14 .4Z',
+        grad(0,-1,0,3,'#fffdfa','#d9e4f8','#afaad740'));
+      oval(-8,-2.3,1.29,1.04,'#fffefa');c.restore();
+    }
   }
 
   function tail(p,d,g){
@@ -477,7 +485,7 @@ body.letter-open footer,body.letter-open .ball-hint{opacity:0}
   function scarf(p,d,g){
     const {c,path,oval,grad}=p,{shoulder:s,head:h,f,z,bend,gait,w}=g;
     const x=mix(s.x,h.x,.42),y=mix(s.y,h.y,.40)+6;
-    const swing=(d.reduced?.27:1)*(w*sin(gait-.83)*.22+(d.turnWeight||0)*.34+(d.arch||0)*.78);
+    const swing=(d.reduced?.27:1)*(w*sin(gait-.83)*.22+(d.turnWeight||0)*.34+(d.arch||0)*.78+(d.flutter||0));
     c.save();c.translate(x,y);
     c.rotate(-f*(.19+bend*.84));
     const wool=grad(-27,-2,22,6,'#9a2231','#df4239','#bf2534','#ff6251','#952339');
@@ -671,6 +679,8 @@ body.letter-open footer,body.letter-open .ball-hint{opacity:0}
   function draw(c,d){
     const g=geometry(d),p=painter(c),paws=legs(d,g);
     c.save();c.lineJoin='round';c.lineCap='round';
+    g.snow=clip(1-(d.air||0)/3);
+    g.pressure=clip((d.crouch||0)*.93);
     if(!d.air)for(const a of paws){
       c.save();c.globalAlpha=.22*clip(1-a.lift/11);
       p.oval(a.x+2*g.f,a.floor+.5,11,3.1,'#574168');c.restore();
@@ -873,6 +883,27 @@ body.letter-open footer,body.letter-open .ball-hint{opacity:0}
     path('M1002 552 Q980 594 910 600 Q862 627 837 633 Q822 642 848 654 Q868 674 857 680 Q740 719 701 799 H1002Z','#6177a61d');
     path('M34 737 Q97 699 299 705 Q126 729 0 775Z','#eaf0ff96');
     c.restore();
+    // Wind has combed the loose edges into small shaded shelves. Keep the
+    // open lane between them smooth for paw prints and finger drawings.
+    for(const side of [-1,1]){
+      c.save();c.translate(side===1?w:0,0);c.scale(-side*Math.min(w/458,1.7),1);
+      const edges=side>0?[[403,85],[549,51],[573,98],[708,72]]:[[449,39],[501,84],[633,67],[732,115]];
+      for(const [i,[y,reach]] of edges.entries()){
+        c.save();c.translate(-2,y);c.scale(reach/102,(i+6)/8);c.globalAlpha=.69;
+        const cool=side===1&&i<1;
+        path('M-2 14 Q18 -5 54 -8 Q76 -16 103 -13 Q70 -8 68 -4 Q33 1 26 14 L-2 34Z',
+          wash(-14,32,cool?'#fff4d5a3':'#ffffffe0','#e4edfc36','#afbed900'));
+        path('M-2 15 Q28 -2 53 -3 Q24 7 18 15 L0 27Z',
+          wash(0,22,'#899bcb43','#6d82be00'));
+        path('M43 -6 Q65 -13 77 -11 Q66 -11 49 -5Z','#fffdf9b3');
+        for(let j=0;j<9;j++){
+          const x=20+j*9+7*Math.sin(j*i*3.6),b=9*Math.cos(j*4.8+i*5)-x*.19;
+          oval(x,b,2.4+Math.cos(i*2+j),.96,'#fffcf499',-.35);
+        }
+        c.restore();
+      }
+      c.restore();
+    }
     haze(w*.56,699,w*.44,150,'#ffefd3b0','#fff3e100');
     // Scalloped marks where the light grazes the surface.
     for(let i=0;i<w*1.28;i++){
@@ -1705,18 +1736,52 @@ body.letter-open footer,body.letter-open .ball-hint{opacity:0}
     }
     c.restore();
   }
+  // Raised lips catch the warm light, with a cooler recess on the far side.
+  // Keep the lighting vertical even as the dog turns on the snow.
+  const print=new Path2D('M-5 0 Q-6 -4 -3 -6 Q0 -5 3 -6 Q6 -5 5 -1 Q1 4 -1 3 Z');
+  for(const side of [-1,1]){
+    print.moveTo(side*6,3);print.ellipse(side*6,3,1.85,2.48,-side*.42,0,tau);
+    print.moveTo(side*2.3,6.1);print.ellipse(side*2.3,6.1,1.94,2.67,-side*.17,0,tau);
+  }
+  const hollow=new Path2D();
+  hollow.ellipse(0,0,11,6.1,0,0,tau);
+  const crest=new Path2D('M0 0 Q4 -7 9 -5 Q15 -10 21 -4 Q25 -5 29 -1 C19 2 8 3 0 0Z');
   function ground(c,g){
     if(g.dog.reduced)return;
     for(const mark of g.tracks){
       const age=g.clock-mark.time;
-      if(age>6)continue;
+      if(age>5.4)continue;
       const pos=Garden.point(mark),s=Garden.characterScale(mark.y);
-      c.save();c.translate(pos.x,pos.y+1);c.scale(s,s*.56);c.rotate(-mark.angle);
-      c.globalAlpha=clip((6-age)/4)*(.21+.24*mark.weight);
-      for(const [x,y,r] of [[0,-2,4.3],[-5,2,1.65],[-1.7,4.7,1.72],[1.7,4.7,1.72],[5,2,1.65]]){
-        dot(c,x,y+1.12,r+.34,'#fffdf2');dot(c,x,y,r,'#a093b5');
-      }
-      c.restore();
+      const {ball,angle,weight}=mark;
+      const size=ball?1:mark.front?1.19:1.06;
+      const spread=size*(.83+.17*clip(age/.095)+.09*weight);
+      c.save();c.translate(pos.x,pos.y);c.scale(s*spread,s*spread*.65);
+      c.globalAlpha=clip((5.4-age)/4.4)*(ball?.41:.36+.30*weight);
+      const shape=ball?hollow:print;
+      c.save();c.translate(.15,1.55);c.rotate(-angle);
+      c.lineWidth=2;c.strokeStyle='#fffdf6';c.stroke(shape);c.restore();
+      const dx=sin(angle),dy=cos(angle);
+      const tint=c.createLinearGradient(7*dx,-7*dy,-9*dx,9*dy);
+      tint.addColorStop(0,'#776e96');tint.addColorStop(.46,'#9c9fc5');tint.addColorStop(1,'#dae3f4');
+      c.fillStyle=tint;c.rotate(-angle);c.fill(shape);c.restore();
+    }
+  }
+  // A low curling front of powder pushed aside by the pads. It shares the
+  // same ground contact as the imprint, so it cannot follow a lifted paw.
+  function spray(c,g){
+    if(g.dog.reduced)return;
+    for(const m of g.tracks){
+      if(!m.kick)continue;
+      const u=(g.clock-m.time)/.43;
+      if(u>=1)continue;
+      const q=Garden.point(m),s=Garden.characterScale(m.y),h=4*u*(1-u);
+      c.save();c.translate(q.x,q.y);c.scale(s*m.kick,s*abs(m.kick));
+      c.globalAlpha=(1-u*u)*clip(u/.05);
+      c.translate(3+24*u,1-4*h);c.scale(.56+u*.64,.32+h*1.2);
+      const fill=c.createLinearGradient(0,-7,0,2);
+      fill.addColorStop(0,'#fffef5');fill.addColorStop(.45,'#fffefe');
+      fill.addColorStop(1,'#bfcae785');c.fillStyle=fill;c.fill(crest);
+      dot(c,20+7*u,-6-h*3,1.7,'#fffef8');dot(c,11,-9-h*3,1.1,'#fffefa');c.restore();
     }
     for(const flake of g.blades){
       const u=flake.time/.37,q=Garden.point(flake),s=Garden.characterScale(flake.y);
@@ -1739,7 +1804,9 @@ body.letter-open footer,body.letter-open .ball-hint{opacity:0}
       for(let i=0;i<3;i++){
         const a=clip(v-i*.07);
         c.globalAlpha=pulse(a)*.52;
-        haze(c,side*(12+19*a+i*2),4-12*a+i*4,6+15*a,4+10*a,'#fffdf4ed');
+        const x=side*(14+25*a+i*2),y=6-17*a*a+i*3;
+        haze(c,x,y,7+13*a,5+10*a,'#fffdf4ed');
+        haze(c,x+side*9*a,y-5*a,3+7*a,3+5*a,'#fffaf2c9');
       }
       c.restore();
     }
@@ -1760,7 +1827,7 @@ body.letter-open footer,body.letter-open .ball-hint{opacity:0}
       c.restore();
     }
   }
-  window.Winter={sky,ground,light,breath};
+  window.Winter={sky,ground,spray,light,breath};
 })();
 
 </script>
@@ -2072,12 +2139,23 @@ body.letter-open footer,body.letter-open .ball-hint{opacity:0}
     p.x+=(b.lean||0)*scale;
     const y=p.y-h-(held?12*scale:r);
     const squash=held ? .53*(1-d.jaw):b.squash+(b.press||0);
+    const sink=held?0:Math.max(0,1-h/(r*.52));
     if(!held){
+      if(sink>0){
+        ctx.save();ctx.globalAlpha=sink;ctx.translate(p.x,p.y);
+        ctx.scale(r,r);
+        oval(0,.09,1.32,.41,'#fffffad9');oval(0,0,1.19,.38,'#8a85ab77');
+        oval(.2,.12,.9,.2,'#eab5a899');ctx.restore();
+      }
       ctx.save();ctx.globalAlpha=1/(1+(b.z+(b.loft||0))*.025);
       oval(p.x-h*.13,p.y+1,r*1.14+h*.054,r*.38,'#695d8a52');
       oval(p.x,p.y,r*.83,r*.24,'#5e394957');ctx.restore();
     }
-    ctx.save();ctx.translate(p.x,y+r*squash*.12);ctx.scale(r*(1+squash*.12),r*(1-squash*.12));
+    if(b.owner==='pass'){
+      ctx.save();ctx.globalAlpha=.92;
+      oval(p.x,y,1.15*r,1.15*r,'#ffffea');ctx.restore();
+    }
+    ctx.save();ctx.translate(p.x,y+r*(squash*.12+sink*.066));ctx.scale(r*(1+squash*.12),r*(1-squash*.12));
     const grad=ctx.createRadialGradient(.25,-.53,.04,.12,-.22,1.28);
     grad.addColorStop(0,'#ff9b60');grad.addColorStop(.38,'#e64a37');grad.addColorStop(.74,'#bb2330');grad.addColorStop(1,'#85223c');
     oval(0,0,1,1,grad);ctx.strokeStyle='#9e332b';ctx.lineWidth=.067;ctx.stroke();ctx.clip();
@@ -2094,7 +2172,16 @@ body.letter-open footer,body.letter-open .ball-hint{opacity:0}
     ctx.restore();
     const shade=ctx.createLinearGradient(0,-1,0,1);
     shade.addColorStop(0,held?'#541c1688':'#ffffff08');shade.addColorStop(.46,'#b3371600');shade.addColorStop(1,'#8b180d55');
-    oval(0,0,1,1,shade);oval(.31,-.56,.16,.082,'#fffbe6a6',.51);ctx.restore();
+    oval(0,0,1,1,shade);
+    ctx.strokeStyle='#ffd8af70';ctx.lineWidth=.056;ctx.beginPath();ctx.arc(0,0,.93,.65,2.49);ctx.stroke();
+    oval(.31,-.56,.16,.082,'#fffbe6bb',.51);oval(.53,-.44,.043,.042,'#fff8d9');ctx.restore();
+    if(sink>0){
+      ctx.save();ctx.translate(p.x,p.y);ctx.scale(r,r);ctx.globalAlpha=sink;
+      const bank=ctx.createLinearGradient(0,-.1,0,.34);
+      bank.addColorStop(0,'#fffdf6');bank.addColorStop(1,'#ced6edb0');
+      ctx.fillStyle=bank;ctx.fill(new Path2D('M-1.36 .1 Q-1 -.28 -.66 -.08 Q-.51 -.13 -.33 0 Q0 .09 .35 .01 Q.55 -.2 .85 -.1 Q1.18 -.2 1.39 .11 Q.25 .61 -1.36 .1'));
+      oval(-.74,-.18,.11,.09,'#fffdfa');oval(.53,-.14,.086,.091,'#f0faff');ctx.restore();
+    }
   }
   function preview(f,ball){
     const t=point(f.to),r=dogScale(f.to.y);
@@ -2141,6 +2228,7 @@ body.letter-open footer,body.letter-open .ball-hint{opacity:0}
     soft.addColorStop(0,'#69497962');soft.addColorStop(.66,'#7f648d39');soft.addColorStop(1,'#8880a100');
     oval(0,0,1,1,soft);ctx.restore();
     ctx.translate(0,-(d.air||0));Shiba.draw(ctx,d);Winter.breath(ctx,game);ctx.restore();
+    Winter.spray(ctx,game);
     if(game.touchPoint){
       const q=point(game.touchPoint);
       oval(q.x,q.y,16,10,'#91769c38');
@@ -2277,7 +2365,8 @@ body.letter-open footer,body.letter-open .ball-hint{opacity:0}
       let low = 0, peak = ceiling;
       for (let i = 0; i < samples.length; i++) {
         low += (samples[i] - low) * (1 - k);
-        samples[i] = low + (i >= delay ? samples[i - delay] * .05 : 0);
+        const endFade = Math.min(1, (samples.length - 1 - i) / (.011 * rate));
+        samples[i] = (low + (i >= delay ? samples[i - delay] * .05 : 0)) * endFade;
         peak = Math.max(peak, Math.abs(samples[i]));
       }
       if (peak > ceiling) {
@@ -2290,28 +2379,71 @@ body.letter-open footer,body.letter-open .ball-hint{opacity:0}
 
   // The four lanterns introduce the notes that open the New Year phrase.
   const lamps = { lamp0: 293.66, lamp1: 369.99, lamp2: 440, lamp3: 493.88 };
-  const pitched = kind => lamps[kind] || kind === 'year' || kind === 'star' || kind === 'paper';
+  // Nine replies in D pentatonic. The nose contact and the two answering
+  // fish are one short voice, so a fast return cannot pile up bell tails.
+  const replies = {
+    tip1: [293.66], tip2: [329.63], tip3: [440, 587.33, 739.99],
+    tip4: [369.99], tip5: [440], tip6: [493.88, 659.25, 880],
+    tip7: [440], tip8: [369.99], tip9: [587.33, 440, 293.66]
+  };
+  function answer(kind) {
+    const [note, nearFish, farFish] = replies[kind];
+    const {tone, pluck, band, finish} = clip(nearFish ? 1.35 : .73);
+    // Soft felt, hollow ball, then a string ringing from the same attack.
+    band(0, .055, 760, 1.4, .019, .16);
+    tone(.002, .081, 348, 164, .103, .12);
+    tone(.003, .055, 660, 419, .044, .14);
+    pluck(.029, note, .084, .65);
+    tone(.034, .31, note * 2.012, note * 2, .024, .081);
+    if (nearFish) {
+      pluck(.148, nearFish, .056, .63);
+      pluck(.311, farFish, .043, .86);
+      if (kind === 'tip3') {
+        // A small struck blossom, with a thin, uneven upper partial.
+        tone(.133, .58, 879, 880, .017, .032);
+        tone(.149, .39, 1319, 1318, .009, .043);
+      } else if (kind === 'tip6') {
+        // A soft swell and a pair of water drops rising in pitch.
+        band(.014, .55, 1010, 1.32, .008, .38);
+        band(.07, .57, 2350, 2.1, .005, .4);
+        tone(.102, .096, 580, 1020, .031, .18);
+        tone(.209, .078, 780, 1300, .022, .19);
+      } else {
+        // Air over a bamboo edge. The last note resolves onto the first.
+        band(.026, .77, note * 1.99, 5.3, .005, .17);
+        tone(.04, .784, note * .98, note, .029, .21, 2.3);
+        tone(.313, .96, note, note, .02, .065, 1.45);
+        tone(.332, .85, farFish / 2, farFish / 2, .022, .11);
+      }
+    }
+    return finish(.86, .18);
+  }
+  const pitched = kind => replies[kind] || lamps[kind] || kind === 'year' || kind === 'star' || kind === 'paper';
   const music = new Map();
   const lengths = {
     lamp0: 1.4, lamp1: 1.4, lamp2: 1.4, lamp3: 1.4, paper: .65, star: 1.16, year: 3.6,
     squeeze: .20, pop: .19, brush: .27, spark: .96,
-    step: .21, skid: .35, throw: .32, roll: .56, land: .24, drop: .23, wish: 1.54,
+    spring: .30, settle: .37, pass: .43, catch: .43, shoot: .43,
+    step: .21, skid: .35, throw: .43, roll: .56, land: .24, drop: .23, wish: 1.54,
     nudge: .21, pick: .24, sniff: .35, breath: .95, pant: .32, pet: .43, stretch: 1.12
   };
   const intervals = {
     lamp0: .144, lamp1: .144, lamp2: .144, lamp3: .144, paper: .16, star: .32, year: 3.65,
     squeeze: .092, pop: .119, brush: .085, spark: 1.5,
-    step: .051, skid: .16, throw: .16, roll: .22, land: .049, drop: .13, wish: 2.5,
+    spring: .32, settle: .32, pass: .21, catch: .21, shoot: .21,
+    step: .056, skid: .16, throw: .16, roll: .22, land: .049, drop: .13, wish: 2.5,
     nudge: .12, pick: .13, sniff: .32, breath: .90, pant: .22, pet: .18, stretch: 1
   };
   // Keep sustained textures below the short transients.
   const limit = {
     lamp0: .077, lamp1: .077, lamp2: .077, lamp3: .077, paper: .094, star: .044, year: .109,
-    brush: .065, squeeze: .11, pop: .15, spark: .042, pet: .091, step: .148 };
+    brush: .091, squeeze: .104, pop: .194, spark: .042, pet: .091, step: .135,
+    spring: .14, settle: .169, skid: .142, land: .178, drop: .133, roll: .116,
+    throw: .18, pass: .175, catch: .18, shoot: .18 };
   function foley(kind, near, power) {
     const { band, tone, voice, bell, pluck, finish } =
       clip(lengths[kind], kind === 'year' ? 16000 : 24000);
-    const pitch = rand(.90, 1.12), pressure = clamp(power, 0, 1);
+    const pitch = rand(.92, 1.09), pressure = clamp(power, 0, 1);
     // Short grains collapse together as pressure builds. The release is
     // softer and lower than the first contact, even during a quick gallop.
     function powder(start, span, level, count) {
@@ -2383,25 +2515,26 @@ body.letter-open footer,body.letter-open .ball-hint{opacity:0}
         break;
       }
       case 'squeeze':
-        // The felt rub and soft collapse make the press audible before release.
-        band(0, .082, 292 * pitch, 1.8, .022, .24);
-        band(.008, .131, 777 * pitch, 1.4, .014, .31);
-        band(.017, .061, 1330 * pitch, 2.2, .008, .51);
-        tone(.006, .095, 213 * pitch, 123 * pitch, .024, .18);
+        band(0, .094, 402 * pitch, 2.1, .019, .22);
+        band(.008, .126, 1490 * pitch, 2.4, .009, .31);
+        tone(.005, .098, 256 * pitch, 157 * pitch, .054, .15);
+        powder(.014, .068, .004, 6);
         break;
       case 'pop':
-        // A short flexing skin over a hollow resonance, distinct from landing.
-        band(0, .064, 537 * pitch, 1.2, .019, .19);
-        tone(.003, .073, 398 * pitch, 217 * pitch, .089, .11);
-        tone(.044, .078, 203 * pitch, 258 * pitch, .045, .23);
-        tone(.007, .058, 642 * pitch, 421 * pitch, .032, .12);
-        band(.022, .116, 917 * pitch, 1.4, .008, .36);
+        // A compressing shell, with a smaller upward flick as the felt clears
+        // the snow. The two partials converge then separate on release.
+        tone(.001, .114, 407 * pitch, 213 * pitch, .119, .077);
+        tone(.003, .079, 815 * pitch, 538 * pitch, .051, .14);
+        tone(.038, .139, 387 * pitch, 527 * pitch, .048, .26);
+        band(.002, .056, 1170 * pitch, 1.8, .014, .18);
+        band(.033, .108, 2370, 1.5, .005, .46);
         break;
       case 'brush':
-        // Crossfade adjacent strokes. Faster drawing frees a few brighter grains.
-        band(0, .184, 448 * pitch, 1.2, .009, .35, .65);
-        band(.006, .19, (669 + 370 * pressure) * pitch, 1.5, .0058, .37, .63);
-        powder(.003, .132, .0025 + pressure * .0015, 7);
+        // Overlap strokes, the glove rubbing below a layer of loose grains.
+        band(0, .184, 485 * pitch, 1.48, .012, .35, .65);
+        band(.006, .19, (881 + 505 * pressure) * pitch, 1.6, .008, .37, .63);
+        band(.012, .197, 2300 * pitch, 2.6, .003 + .004 * pressure, .47);
+        powder(.003, .136, .004 + pressure * .0018, 9);
         break;
       case 'spark': {
         // A handful of light, uneven glass ticks following the rising snow.
@@ -2418,28 +2551,62 @@ body.letter-open footer,body.letter-open .ball-hint{opacity:0}
         break;
       }
       case 'step': {
-        const size = rand(.91, 1.16) - pressure * .15;
-        const press = rand(.16, .29);
-        // Soft back paw, firmer front pad and sometimes a trailing scuff.
-        band(.004, .096 * size, 167 * pitch, 1.8, .028 + pressure * .011, press);
-        band(.009, .116 * size, 369 * pitch, 1.5, rand(.011,.017), press);
-        powder(0, .082 * size, rand(.008,.013), Math.floor(rand(4,9)));
-        if (Math.random() < .38) powder(.082, .042, .005, 3);
+        // Two time scales, a pad sinking into the snow then ice grains
+        // giving way at the leading edge. Faster steps leave less tail.
+        const size = rand(.93, 1.09) - pressure * .18;
+        tone(.002, .075 * size, 188 * pitch, 116 * pitch, .059, .22);
+        band(0, .103 * size, 324 * pitch, 2.3, .022, .18);
+        band(.016, .097 * size, 1520 * pitch, 2.1, .009, .3);
+        band(.022, .106 * size, 2480 * pitch, 1.8, .005, .41);
+        powder(.004, .067 * size, .011, 7);
         break;
       }
+      case 'spring':
+        // Hind paws push snow backwards as the scarf trails the jump.
+        band(0, .11, 269 * pitch, 1.4, .033, .17);
+        powder(0, .092, .011, 9);
+        band(.034, .223, 1270 * pitch, 1.6, .013, .27);
+        band(.062, .203, 2320, 1.4, .007, .25);
+        tone(.026, .183, 312, 408, .021, .25);
+        break;
+      case 'settle':
+        // Two contacts 55 ms apart, tied to the front and rear paw poses.
+        for (const at of [0, .055]) {
+          const load = at ? .69 : 1;
+          tone(at, .118, (at ? 216 : 178) * pitch, 119, load * .094, .14);
+          band(at, .143, 314 * pitch, 1.35, .027 * load, .19);
+          powder(at, .094, .009 * load, 8);
+        }
+        band(.019, .241, 1870 * pitch, 1.24, .012, .31);
+        band(.047, .228, 3100 * pitch, 2.13, .0043, .24);
+        break;
       case 'skid':
-        band(0, .17, 204 * pitch, 1.4, .034, .26);
-        band(.021, .248, 578 * pitch, 1.3, .017, .36);
-        powder(.013, .219, .015, 18);
+        band(0, .17, 223 * pitch, 1.6, .024, .26);
+        band(.021, .248, 608 * pitch, 1.6, .018, .36);
+        band(.043, .224, 1920 * pitch, 1.7, .012, .28);
+        powder(.013, .186, .011, 17);
         break;
-      case 'throw':
-        band(0, .08, 370, 1.5, .028);
-        band(.008, .24, 635 * pitch, 1, .015, .32);
-        band(.026, .125, 1750 * pitch, 1.6, .011, .19);
-        band(.08, .205, 230 * pitch, 1.2, .019);
+      case 'throw': case 'pass': case 'catch': case 'shoot': {
+        const fast = kind === 'catch', gold = kind === 'shoot';
+        const size = fast ? .78 : 1;
+        // Palm release, felt turning through the air, then its wake.
+        tone(.002, .102, (fast ? 513 : 378) * pitch, 221, .12, .086);
+        tone(.009, .073, 711 * pitch, 422, .042, .17);
+        band(.005, .076, 955, 1.5, .017, .18);
+        band(.034, .301 * size, 580 * pitch, 1.7, .017, .41);
+        band(.056, .277 * size, 1350 * pitch, 2.4, .009, .3);
+        band(.105, .264 * size, 249 * pitch, 2.1, .016, .25);
+        if (fast || gold) {
+          const f = gold ? 880 : 659.25;
+          tone(.038, .296, f * .996, f, .034, .079);
+          tone(.084, .279, f * 1.5, f * 1.5, .013, .088);
+        }
         break;
+      }
       case 'roll':
-        band(0, .49, 346 * pitch, 1.5, .014, .12);
+        band(0, .49, 346 * pitch, 1.5, .015, .12);
+        band(.032, .409, 1610 * pitch, 2.3, .009, .37);
+        band(.089, .303, 2170 * pitch, 2, .004, .42);
         for (let i = 0; i < 6; i++) {
           const t = .004 + .039 * i + .007 * i * i, fade = 1 - i / 7;
           band(t, .091, rand(139, 226), 2.1, .018 * fade, .28);
@@ -2448,13 +2615,12 @@ body.letter-open footer,body.letter-open .ball-hint{opacity:0}
         break;
       case 'land':
       case 'drop': {
-        // Rubber still flexes, but snow absorbs the higher ringing modes.
-        const soft = kind === 'drop', base = (soft ? 165 : 204) * pitch;
-        tone(0, soft ? .077 : .098, base * 1.12, base * .73, soft ? .096 : .128, .12);
-        tone(.003, .051, base * 2.21, base * 1.58, .033, .12);
-        band(.002, .108, 305 * pitch, 1.3, .026, .22);
-        band(.012, .139, 588, 1.5, .012, .34);
-        powder(.003, .092, soft ? .009 : .013, 10);
+        const soft = kind === 'drop', base = (soft ? 174 : 221) * pitch;
+        tone(.001, soft ? .11 : .127, base * 1.2, base * .78, soft ? .107 : .14, .107);
+        tone(.004, .074, base * 2.19, base * 1.73, .047, .12);
+        band(0, .106, 368 * pitch, 1.4, .018, .22);
+        band(.019, .142, 1760, 1.9, .01, .28);
+        powder(.008, .098, soft ? .008 : .011, 11);
         break;
       }
       case 'nudge':
@@ -2517,7 +2683,7 @@ body.letter-open footer,body.letter-open .ball-hint{opacity:0}
     return finish(near, limit[kind]);
   }
 
-  function send(buffer, pan, gain, ambient = false, kind = '') {
+  function send(buffer, pan, gain, ambient = false, kind = '', endPan = pan) {
     const src = context.createBufferSource(), level = context.createGain();
     const stereo = context.createStereoPanner?.();
     src.buffer = buffer;
@@ -2529,6 +2695,10 @@ body.letter-open footer,body.letter-open .ball-hint{opacity:0}
     src.connect(level);
     if (stereo) {
       stereo.pan.value = pan;
+      if (endPan !== pan) {
+        stereo.pan.setValueAtTime(pan, context.currentTime + .028);
+        stereo.pan.linearRampToValueAtTime(endPan, context.currentTime + .31);
+      }
       level.connect(stereo);
       stereo.connect(bus);
     } else level.connect(bus);
@@ -2540,24 +2710,34 @@ body.letter-open footer,body.letter-open .ball-hint{opacity:0}
     };
     src.start();
   }
-  // Only the five fixed musical phrases are reused. On capable browsers
-  // prepare one at a time between frames after the sound button is pressed.
-  // If the page is busy, the same buffer will be created on the first tap.
+  // Cache only fixed phrases. Synthesize them one at a time during idle
+  // periods after opt-in. No player action is needed to finish preparing.
+  const phrases = [...Object.keys(replies), ...Object.keys(lamps), 'year'];
   function musicalBuffer(kind) {
-    if (!music.has(kind)) music.set(kind, foley(kind, .65, 1));
+    if (!music.has(kind)) music.set(kind, replies[kind] ? answer(kind) : foley(kind, .65, 1));
     return music.get(kind);
   }
   let preparation = 0;
   function prepareMusic() {
-    if (!window.requestIdleCallback || !bus) return;
-    const kind = ['year', ...Object.keys(lamps)].find(name => !music.has(name));
+    if (!bus || preparation) return;
+    const kind = phrases.find(name => !music.has(name));
     if (!kind) return;
+    if (!window.requestIdleCallback) {
+      // On mobile WebKit, give each short reply its own gap between frames.
+      // Leave the longer New Year letter until it is explicitly requested.
+      if (replies[kind]) later(() => { musicalBuffer(kind); prepareMusic(); }, .31);
+      return;
+    }
     preparation = window.requestIdleCallback(deadline => {
       preparation = 0;
-      if (!bus || deadline.timeRemaining() < (kind === 'year' ? 13 : 6)) return;
-      musicalBuffer(kind);
+      if (!bus) return;
+      if (deadline.didTimeout || deadline.timeRemaining() > (kind === 'year' ? 15 : 5)) musicalBuffer(kind);
+      else {
+        later(prepareMusic, .24);
+        return;
+      }
       prepareMusic();
-    });
+    }, {timeout: 520});
   }
   function stopYear() {
     // Skipping the greeting need not silence the dog or the courtyard.
@@ -2569,23 +2749,27 @@ body.letter-open footer,body.letter-open .ball-hint{opacity:0}
     }
     last.delete('year');
   }
-  function play(kind, x = 500, y = 680, power = 1) {
-    if (!bus || context.state !== 'running' || !Object.prototype.hasOwnProperty.call(lengths, kind)) return;
-    if (![x, y, power].every(Number.isFinite) || power <= 0) return;
+  function play(kind, x = 500, y = 680, power = 1, toward = x) {
+    if (!bus || context.state !== 'running' || document.hidden) return;
+    const reply = Object.prototype.hasOwnProperty.call(replies, kind);
+    if (!reply && !Object.prototype.hasOwnProperty.call(lengths, kind)) return;
+    if (![x, y, power, toward].every(Number.isFinite) || power <= 0) return;
     const now = context.currentTime;
     const gap = now - (last.get(kind) ?? -10);
-    if (gap < intervals[kind] || voices.size >= (kind === 'year' ? 13 : 12)) return;
+    if (gap < (reply ? .45 : intervals[kind]) || voices.size >= (kind === 'year' ? 13 : 12)) return;
     last.set(kind, now);
     const near = clamp((y - 250) / 430, 0, 1);
     // Consecutive little contacts merge softly instead of piling up in volume.
     const overlap = kind === 'step' && gap < .096 ? .72 :
+      kind === 'pop' && gap < .24 ? .77 :
       kind === 'pet' && gap < .27 ? .8 : kind === 'squeeze' && gap < .22 ? .68 : 1;
     const depth = pitched(kind) ? .84 + .16 * near : .52 + .48 * near;
-    const pan = kind === 'year' ? 0 : clamp((x - 500) / 540, -.74, .74);
+    const pan = kind === 'year' ? 0 : clamp((x - 500) / 606, -.69, .69);
+    const endPan = reply ? pan * .32 : toward === x ? pan : clamp((toward - 500) / 765, -.47, .47);
     const crowd = lamps[kind] ? Array.from(voices).filter(v => lamps[v.kind]).length : 0;
-    const gain = depth * clamp(power, .04, 1.2) ** .8 * rand(.90, 1) * overlap / Math.sqrt(1 + .23 * crowd);
-    const buffer = lamps[kind] || kind === 'year' ? musicalBuffer(kind) : foley(kind, near, power);
-    send(buffer, pan, gain, false, kind);
+    const gain = depth * clamp(power, .04, 1.2) ** .8 * rand(.94, 1) * overlap / Math.sqrt(1 + .23 * crowd);
+    const buffer = reply || lamps[kind] || kind === 'year' ? musicalBuffer(kind) : foley(kind, near, power);
+    send(buffer, pan, gain, false, kind, endPan);
   }
 
   function later(callback, seconds) {
@@ -2611,8 +2795,9 @@ body.letter-open footer,body.letter-open .ball-hint{opacity:0}
   function bird() {
     // Let the last string die away before a winter bird answers.
     const refrain = Math.max((last.get('year') ?? -10) + 4.2,
-      (last.get('star') ?? -10) + 1.28) - context.currentTime;
-    if (refrain > 0) { later(bird, refrain); return; }
+      (last.get('star') ?? -10) + 1.28,
+      ...Object.keys(replies).map(key => (last.get(key) ?? -10) + 1.48)) - context.currentTime;
+    if (refrain > 0 || window.FetchGame?.game.rally) { later(bird, Math.max(2, refrain)); return; }
     const { tone, band, finish } = clip(1.05);
     const f = rand(1390, 1740);
     if (Math.random() > .5) {
@@ -2635,7 +2820,7 @@ body.letter-open footer,body.letter-open .ball-hint{opacity:0}
   // A fresh bus for each resume isolates even very rapid mute/unmute gestures.
   // The single permanent output connection is never replaced or doubled.
   function open() {
-    if (bus || !enabled || paused || context.state !== 'running') return;
+    if (bus || !enabled || paused || document.hidden || context.state !== 'running') return;
     bus = context.createGain();
     bus.gain.value = 0;
     bus.gain.setTargetAtTime(1, context.currentTime, .018);
@@ -2668,7 +2853,7 @@ body.letter-open footer,body.letter-open .ball-hint{opacity:0}
       context ||= new (window.AudioContext || window.webkitAudioContext)();
       if (!master) {
         master = context.createGain();
-        master.gain.value = 1.28;
+        master.gain.value = 1.52;
         // Transparent at normal levels. Only soften peaks when many actions
         // coincide. This also protects the brief overlap on a rapid unmute.
         const guard = context.createWaveShaper();
@@ -2699,6 +2884,13 @@ body.letter-open footer,body.letter-open .ball-hint{opacity:0}
       if (context.state !== 'running') close();
     });
   }
+  // Some devices keep a context interrupted until the first gesture after
+  // foregrounding. Retry only a sound session the player already enabled.
+  function retry() {
+    if (enabled && !paused && !document.hidden && (!bus || context.state !== 'running')) wake();
+  }
+  window.addEventListener('pointerdown', retry, {passive:true});
+  window.addEventListener('keydown', retry);
   window.GardenAudio = {
     setEnabled, play, hush, wake, stopYear, onBird: null,
     get enabled() { return enabled; },
@@ -2835,7 +3027,7 @@ body.letter-open footer,body.letter-open .ball-hint{opacity:0}
     get ready(){return (this.state==='ready'||this.state==='settle')&&!this.paused}
   };
   const d=game.dog,b=game.ball;
-  const sound=(kind,power=1,pos=d)=>GardenAudio.play(kind,pos.x,pos.y,power);
+  const sound=(kind,power=1,pos=d,toward=pos)=>GardenAudio.play(kind,pos.x,pos.y,power,toward.x);
   function say(text){
     if(status.textContent!==text){
       status.textContent=text;
@@ -2938,6 +3130,7 @@ body.letter-open footer,body.letter-open .ball-hint{opacity:0}
       const downSpeed=Math.sqrt(max(0,b.spring**2+2*gravity*(b.loft-noseHeight)));
       game.volley={at:game.clock+(b.spring+downSpeed)/gravity,hit:false};
     }
+    if(!b.loft)imprint(b,.9,0,0,true);
     b.press=.88;b.spin+=.16*game.restFace;
     game.juggle=repeat?min(4,(game.juggle||1)+1):1;
     if(game.juggle===3)window.NewYear?.luckyBounce();
@@ -3017,7 +3210,8 @@ body.letter-open footer,body.letter-open .ball-hint{opacity:0}
     game.pace=random(.99,1.045)*(.98+.135*f.power);
     cancelAim();
     Object.assign(b,{...home,z:0,owner:f.duration?'air':'ground',squash:0});
-    sound(f.duration?'throw':'roll',(f.kind==='long'?.94:.75)*(.77+.42*f.power),b);
+    if(!b.loft)imprint(b,.85,0,0,true);
+    sound(f.duration?'throw':'roll',(f.kind==='long'?.94:.75)*(.77+.42*f.power),b,f.to);
     // For the short sideways shuffle keep the same shoulder leading,
     // even when the ball crosses the centre of the chest.
     game.pickFace=f.distance<184?game.restFace:toward(d,game.target);
@@ -3032,17 +3226,39 @@ body.letter-open footer,body.letter-open .ball-hint{opacity:0}
     if(counter)game.launchTime+=.065;
     return true;
   }
+  function imprint(pos,weight,angle,kick=0,ball=false){
+    if(d.reduced)return;
+    const marks=game.tracks;
+    // Refresh a repeated contact in the same hollow rather than overprinting it.
+    for(let i=marks.length-1;i>=0;i--){
+      const mark=marks[i];
+      if(mark.ball===ball&&hypot((mark.x-pos.x)*Garden.sx,(mark.y-pos.y)*Garden.sy)<8*Garden.characterScale(pos.y)){
+        marks.splice(i,1);break;
+      }
+    }
+    marks.push({x:pos.x,y:pos.y,front:pos.front,time:game.clock,angle,weight,kick,ball});
+    if(marks.length>38)marks.shift();
+  }
   function contact(pos,height){
     const weight=clamp(height/15);
     const power=(.18+min(d.speed,490)/790)*(pos.front?1:.8)*(.5+.5*weight);
     if(power>.125)sound('step',power,pos);
-    if(!d.reduced&&d.speed>50){
-      game.tracks.push({...pos,time:game.clock,angle:d.travelYaw,weight});
-      if(game.tracks.length>38)game.tracks.shift();
-      if(power>.52)scatter(pos,.38);
+    if(d.speed>50){
+      const kick=power>.50&&!pos.front ? .67*(pos.side*.59-.41*sin(d.travelYaw)):0;
+      imprint(pos,weight,d.travelYaw,kick);
+    }
+  }
+  function pawPair(front,force){
+    if(d.reduced)return;
+    const s=Garden.characterScale(d.y);
+    for(const foot of d.feet||Shiba.targets(d)){
+      if(foot.front!==front)continue;
+      const x=d.x+foot.x*s/Garden.sx,y=d.y+foot.floor*s/Garden.sy;
+      imprint({x,y,front},1,d.yaw,foot.side*force);
     }
   }
   function scatter(pos,power){
+    if(pos===b)imprint({x:b.x+(b.lean||0)*Garden.scale/Garden.sx,y:b.y},power,0,.64*power,true);
     if(d.reduced||game.blades.length>16)return;
     for(let i=0;i<Math.round(4*power);i++)game.blades.push({
       x:pos.x+random(-7,7),y:pos.y,time:0,vx:random(-19,19),
@@ -3114,9 +3330,7 @@ body.letter-open footer,body.letter-open .ball-hint{opacity:0}
       const {air,star}=r;
       game.cycleTime=0;
       Object.assign(b,r.origin,{owner:'pass',spring:0,loft:0,lean:0,press:.76,squash:0});
-      sound(n>1?'pop':'throw',.84,b);
-      if(star)sound('star',.65,home);
-      if(air)sound('lamp3',.68,b);
+      sound(air?'catch':star?'shoot':n>1?'pass':'throw',.87,b,r.goal.ball);
       say(air?'空中截回！':trick(n)?'第三朵梅花要开了！':n===1?'等小柴顶回来，点雪地回传':star?'刚好接住！送它一颗流星':'接得好，再来一球！');
     }
     function start(style){
@@ -3131,7 +3345,8 @@ body.letter-open footer,body.letter-open .ball-hint{opacity:0}
     }
     function clear(){
       game.rally=null;game.duet=null;
-      d.air=d.arch=0;
+      d.air=d.arch=d.flutter=0;
+      game.touchdown=null;
       status.parentElement.classList.remove('rally');
     }
     function finish(){
@@ -3277,12 +3492,23 @@ body.letter-open footer,body.letter-open .ball-hint{opacity:0}
         d.yaw=r.side*mix(.99,.44,turn);d.look=r.side*mix(1.24,.05,turn);
         d.sit=0;
       }
-      const dip=sin(PI*clamp((time+span+.23)/.24))+.86*sin(PI*clamp((time-span+.025)/.28));
+      // An airborne catch can hold the ball clock or start the next pass
+      // within one stride. Finish the landing on the dog's own clock.
+      const landing=r.lifted&&!r.landed&&t===1;
+      if(landing)game.touchdown={at:game.clock};
+      const elapsed=game.touchdown?game.clock-game.touchdown.at:1;
+      const dip=sin(PI*clamp((time+span+.23)/.24))+.86*sin(PI*clamp(elapsed/.245));
       d.crouch=dip*(d.reduced?.26:.91);d.headLift=3-6*dip;
       d.reach=0;d.tilt=r.side*.065*dip;d.arch=0;
       rotatePose(pose,leap);
       d.air=pose.air*up;
-      d.ear=-.21*up+.19*dip;d.earOther=-.26*up+.13*dip;
+      // Follow-through lags the nose by part of a beat. Preserve the exact
+      // contact pose at the apex used by the preview and the live ball.
+      const settle=clamp(elapsed/.39);
+      const rebound=d.reduced?0:sin(2*PI*settle)*(1-settle);
+      d.flutter=d.reduced?0:-.32*sin(TAU*t)*up+.45*rebound;
+      d.crouch+=.25*rebound;d.headLift-=5*rebound;
+      d.ear=-.21*up+.19*dip+.33*rebound;d.earOther=-.26*up+.13*dip+.22*rebound;
       d.gazeX=clamp((b.x-d.x)*Garden.sx/(Garden.scale*84),-1,1);
       d.gazeY=mix(-.94,.74,smooth((time-.23)/.64));
       d.jaw=.21+.57*smooth((time-.19)/.4);d.tongue=.77*smooth((time-.34)/.38);
@@ -3298,19 +3524,26 @@ body.letter-open footer,body.letter-open .ball-hint{opacity:0}
       }
       d.blink=max(d.blink,.78*sin(PI*clamp((time-.008)/.14)));
       if(up>0){
-        if(!r.lifted){r.lifted=true;scatter(d,.86);sound('step',.78)}
+        if(!r.lifted){r.lifted=true;pawPair(false,.92);sound('spring',.77)}
         Footing.reset(d);
         d.feet=Shiba.targets(d).map(f=>{
           const lead=f.side*r.side;
           const fold=(f.front?17+lead*5:7-lead*3)*up*(d.reduced?.25:1);
           f.x+=r.side*(f.front?18-13*t+lead*6:-17+20*t)*up;
-          f.lift+=fold;f.y-=fold;return f;
+          const trail=f.front||d.reduced?0:4.7*smooth((t-.84)/.16);
+          f.lift+=fold+trail;f.y-=fold+trail;return f;
         });
       }else{
-        if(r.lifted&&!r.landed){
-          r.landed=true;scatter(d,1.36);sound('skid',.59);Footing.reset(d);
+        if(landing){
+          r.landed=true;sound('settle',trick(r.n)?.82:.71);Footing.reset(d);
         }
         ground(dt);
+        if(landing)pawPair(true,trick(r.n)?1.32:1.03);
+        if(game.touchdown&&!game.touchdown.done){
+          const delay=d.reduced?0:clamp(1-elapsed/.055);
+          for(const f of d.feet)if(!f.front){f.lift+=delay*4.7;f.y=f.floor-f.lift}
+          if(!delay){game.touchdown.done=true;pawPair(false,.79)}
+        }
       }
     }
     function tip(r){
@@ -3319,12 +3552,11 @@ body.letter-open footer,body.letter-open .ball-hint{opacity:0}
       r.goal.ball={x:d.x+(p.x+10*r.side)*s/Garden.sx,y:d.y,z:(d.air-p.y+1)*s/Garden.scale};
       Object.assign(b,r.goal.ball,{press:.92});
       r.phase='back';r.time=0;r.spin=b.spin;
-      sound('nudge',.89,b);sound('lamp'+slot(r.n),.78,b);
+      sound('tip'+(1+(r.n-1)%9),.98,b);
       game.energy=clamp(game.energy+.12);
       if(trick(r.n)){
         game.duet={at:game.clock,n:r.n,side:r.side};
         window.NewYear.carpLights(Math.floor(r.n/3));
-        sound('wish',.79,b);
         window.dispatchEvent(new CustomEvent('arcade:stamp'));
       }
       if(trick(r.n))say('双鲤'+title(r.n)+(r.pass?'，接得好！':'！点球或雪地继续'));
@@ -3427,10 +3659,12 @@ body.letter-open footer,body.letter-open .ball-hint{opacity:0}
       const paint=c.createLinearGradient(0,-12,0,14);
       [shine,red,red,gold].forEach((color,i)=>paint.addColorStop(i/3,color));
       c.save();c.translate(-21,7);c.rotate(wave*.39-.19);c.translate(21,-7);
+      c.save();c.translate(1.3,1.45);path(c,koi.tail,'#62284554');c.restore();
       path(c,koi.tail,red,dark,1.3);path(c,koi.thread,null,gold,1.2);
       c.restore();
       c.save();c.translate(-1,-8);c.rotate(.39+wave*.19);path(c,koi.fin,red,dark,1.1);c.restore();
-      path(c,koi.body,paint,dark,1.2);path(c,koi.cheek,null,gold,1.55);
+      c.save();c.translate(.85,1.84);path(c,koi.body,'#63254c55');c.restore();
+      path(c,koi.body,null,'#fff1ae',2.42);path(c,koi.body,paint,dark,1.2);path(c,koi.cheek,null,gold,1.55);
       path(c,koi.flash,gold);path(c,koi.scales,null,gold,1.25);
       c.save();c.translate(0,9);c.rotate(-.52-wave*.18);c.scale(1,-1);path(c,koi.fin,shine,dark,1.2);c.restore();
       oval(c,21,-.6,4,4,gold);oval(c,21,-.6,2.55,2.55,'#461d32');oval(c,22,-1.45,.92,.92,'#fff');
@@ -3469,11 +3703,14 @@ body.letter-open footer,body.letter-open .ball-hint{opacity:0}
     }
     function guide(c,r,back,u,alpha=1){
       c.save();c.lineCap='round';
+      let last=screen(flight(r,back,u));
       for(let i=1;i<=25;i++){
         const at=i/25;
         if(at<u+.025)continue;
         const p=screen(flight(r,back,at));
         const major=i%5===0,dot=major?2.45:1.53;
+        if(!major&&hypot(last.x-p.x,last.y-p.y)<7)continue;
+        last=p;
         c.globalAlpha=alpha*(major?.99:.81)*clamp((at-u)*10);
         oval(c,p.x,p.y,dot+1.05,dot+1.05,'#fff9dd');
         oval(c,p.x,p.y,dot,dot,back?'#356781':'#b24030');
@@ -3518,43 +3755,47 @@ body.letter-open footer,body.letter-open .ball-hint{opacity:0}
       if(n>0)label(c,small?-left:gap*2+22,below-1,n+' 连传',small?12:14);
       c.restore();
     }
+    // Sample the live curve, then offset its two edges along the normal.
+    // A moving silk fold marks interceptions, even on near-vertical paths.
     function tail(c,r,u,back){
-      const comet=!back&&r.star;
-      if(r.air&&!back){
-        // Paired silk streamers follow the actual line of the interception.
-        c.save();c.lineCap='round';
-        for(const side of [-1,1]){
-          let a=screen(flight(r,false,u));
-          for(let i=1;i<=22;i++){
-            const age=i/22,v=u-i*.012;
-            if(v<=0)break;
-            const p=screen(flight(r,false,v));
-            const width=Garden.scale*sin(PI*age);
-            const dx=(p.x-a.x),dy=(p.y-a.y),len=max(1,hypot(dx,dy));
-            p.y+=side*width*6*dx/len;
-            c.beginPath();c.moveTo(a.x,a.y);c.lineTo(p.x,p.y);
-            c.globalAlpha=1-age*.86;c.lineWidth=2.3*width+1;
-            c.strokeStyle=side<0?'#09888e':'#ffa62d';c.stroke();
-            a=p;
+      const comet=!back&&r.star,air=r.air&&!back;
+      const span=min(u,air?.29:comet?.25:.16);
+      if(span<.008)return;
+      const pts=[],s=Garden.scale;
+      let length=0;
+      for(let i=0;i<=18;i++){
+        const p=screen(flight(r,back,u-i*span/18));
+        if(i)length+=hypot(p.x-pts[i-1].x,p.y-pts[i-1].y);
+        pts.push(p);
+      }
+      if(length<8*s)return;
+      const color=air?'#178e9f':comet||trick(r.n)?'#ec8e19':back?'#27848b':'#d6412b';
+      const first=pts[0],last=pts[18];
+      function silk(tint,offset,width){
+        const ribbon=new Path2D();
+        for(const side of [1,-1]){
+          for(let j=0;j<=18;j++){
+            const i=side===1?j:18-j,t=i/18;
+            const a=pts[max(i-1,0)],b=pts[min(18,i+1)];
+            const dx=b.x-a.x,dy=b.y-a.y;
+            const fold=sin(PI*t)*cos(PI*t+u*5);
+            const k=s*(side*width*(1-t)**.7+offset*fold)/max(.05,hypot(dx,dy));
+            ribbon.lineTo(pts[i].x-k*dy,pts[i].y+k*dx);
           }
         }
-        c.restore();
+        const dye=c.createLinearGradient(first.x,first.y,last.x,last.y);
+        dye.addColorStop(0,tint);dye.addColorStop(.62,tint+'aa');dye.addColorStop(1,tint+'00');
+        path(c,ribbon,dye);
       }
-      const color=r.air&&!back?'#52cabb':comet||trick(r.n)?'#ffab25':back?'#3d9fa4':'#e45e30';
-      c.save();
-      for(let i=15;i>=1;i--){
-        const f=u-i*(comet?.016:.008);
-        if(f<0)continue;
-        const p=screen(flight(r,back,f)),k=1-i/16,w=k*Garden.scale;
-        c.globalAlpha=k*.48;
-        oval(c,p.x,p.y,w*8,w*8,color);
-        c.globalAlpha=k*.75;
-        oval(c,p.x,p.y,w*4,w*4,'#fff7c0');
-        if(comet){
-          c.globalAlpha=k;
-          if(i%2===0)star(c,p.x+sin(f*31)*9,p.y+cos(f*43)*9,k*1.18);
-          else oval(c,p.x+cos(i)*12,p.y,2.5,2.5,'#ffad28');
-        }else if(i%4===0)star(c,p.x+sin(f*43)*9,p.y-6,k*.68);
+      c.save();c.globalAlpha=clamp((length/s-8)/36);
+      if(air){
+        silk('#fff6d1',0,8);silk(color,-11,3.75);silk('#ed9222',11,3);
+      }else{
+        silk('#fff6ca',0,10);silk(color,1,6);
+      }
+      silk('#ffffec',.55,2.3);
+      if(comet||air||trick(r.n))for(let i=3;i<=15;i+=4){
+        const p=pts[i];star(c,p.x+sin(u*9+i)*s*10,p.y+cos(u*7+i)*s*8,(1-i/20)*s*.96);
       }
       c.restore();
     }
@@ -3582,24 +3823,70 @@ body.letter-open footer,body.letter-open .ball-hint{opacity:0}
     }
     // A moon hare echoes the snow rabbit sitting by the fence.
     const cloud=new Path2D('M-43 0 H-20 Q-4 0 -8 -10 Q-12 -16 -16 -9 Q-18 -4 -13 -5 M-37 5 H15 Q40 4 34 -10 Q28 -20 17 -13 C20 -28 -3 -31 -7 -17 M-3 0 H22 Q30 -1 26 -7 Q22 -11 20 -6 M2 -17 Q10 -20 10 -11 Q10 -5 4 -5');
-    function moon(c,r,t,sideOfLeap){
-      c.save();c.scale(r/100,r/100);
-      const moonlight=c.createLinearGradient(0,-84,0,83);
-      moonlight.addColorStop(0,'#fffde1');moonlight.addColorStop(.48,'#ffebaf');moonlight.addColorStop(1,'#fbb07d');
-      oval(c,0,-6,84,84,moonlight);c.lineWidth=1.6;c.strokeStyle='#fff7d2';c.stroke();
-      for(const side of [-1,1]){
-        c.save();c.translate(side*(68+sin(t*2+side)*7),side*55);
-        c.scale(-side*.97,.93);c.lineCap='round';
-        path(c,cloud,null,'#c0835e',4);path(c,cloud,null,'#fff1bd',2.35);
-        c.restore();
+    // The hare jumps between two layers of cut paper. Its ears and paws
+    // flex independently around the same arc that carries the haunches.
+    const ridge=new Path2D('M-94 51 Q-79 46 -68 27 Q-59 15 -47 29 Q-31 13 -26 22 Q-7 43 9 44 Q31 40 49 19 Q55 12 74 30 L93 37 V91 H-94Z');
+    const branches=new Path2D('M-78 -65 Q-55 -59 -55 -43 Q-51 -27 -34 -29 Q-21 -30 -12 -24 M-55 -43 Q-46 -36 -33 -49 L-27 -54 M-39 -43 L-38 -55 M-48 -33 Q-41 -22 -44 -16 M-35 -29 L-31 -36 M-67 -58 Q-67 -31 -59 -29');
+    const paperEar=new Path2D('M-2 2 C-3 -3 -5 -17 0 -18 C5 -16 4 -5 2 1Z');
+    const hareBack=new Path2D('M-16 2 C-13 -8 -7 -9 5 -6 Q10 0 10 5 Q3 14 -9 11 Q-18 10 -16 2Z');
+    function hare(c,t){
+      const hop=clamp((t+.5)/1.18),up=sin(PI*hop);
+      const land=sin(PI*clamp((t-.63)/.28));
+      c.save();c.translate(-59+37*smooth(hop),-24-20*up+2*land);
+      c.rotate(-.27*cos(PI*hop)+.055*land);c.scale(1.12,1.1-.1*land);
+      const tint=c.createLinearGradient(0,-20,0,12);
+      tint.addColorStop(0,'#dd6144');tint.addColorStop(.65,'#bc3b38');tint.addColorStop(1,'#8d2140');
+      const gold='#fff6cc';
+      const tailY=5-up*6+sin(9*t);
+      oval(c,-16,tailY,4.4,4.4,'#eab26e');oval(c,-16.5,tailY-1,4.1,4.1,gold);
+      oval(c,7,6+2*up,9,2.1,'#9e3241',.38*up);
+      oval(c,-6-8*up,10,9,2.6,'#9e3241',-.44*up);
+      path(c,hareBack,tint,gold,.83);
+      oval(c,-7,5,8,6,'#cc4539',-.5);
+      oval(c,7,7,11,2.48,tint,-.38*up);
+      oval(c,-3-11*up,10,9.8,2.75,'#c54133',-.56*up);
+      c.save();c.translate(9,-4);c.rotate(-.14-.12*up);
+      for(const i of [0,1]){
+        c.save();c.translate(1-4*i,-3);
+        c.rotate(-.23-.56*i-.39*up+.21*sin(5*t-i*.72));
+        path(c,paperEar,i?'#9c2a40':tint,gold,.7);
+        oval(c,0,-9,1.07,6,'#ffb979');c.restore();
       }
-      c.save();c.translate(-sideOfLeap*39,-42);c.scale(sideOfLeap,1);
-      c.rotate(-.11*cos(t*3));
-      oval(c,-17,4,4,4,'#fffbe4');oval(c,-3,3,13,9,'#cd744f');
-      oval(c,7,-3,7.5,8,'#cb734b');oval(c,2,-14,2.6,10,'#cb734b',-.55);
-      oval(c,7,-14,2.9,11,'#cb734b',-.18);oval(c,11,-4,1.45,1.45,'#fffadc');
-      oval(c,10,7,10,2,'#cb734b',-.25);oval(c,-13,11,9,2.6,'#cb734b',-.55);
+      oval(c,.2,0,8.3,7.7,tint);oval(c,5,1.5,4.5,3.75,'#cd4434');
+      oval(c,3,-1.2,1.48,1.55,gold);oval(c,9,1,1.24,.8,'#9a3445');
+      c.restore();
+      for(let i=0;i<5;i++){
+        const a=TAU*i/5+t*.66;
+        oval(c,-7+cos(a)*3.25,4+sin(a)*3.25,2.24,1.1,gold,a);
+      }
+      oval(c,-7,4,.86,.86,gold);c.restore();
+    }
+    function moon(c,r,t,sideOfLeap){
+      c.save();c.scale(sideOfLeap*r/100,r/100);
+      const moonlight=c.createRadialGradient(-12,-31,12,0,-5,99);
+      moonlight.addColorStop(0,'#fffef0');moonlight.addColorStop(.64,'#ffeeb4');moonlight.addColorStop(1,'#ffbd71');
+      oval(c,0,-6,86,86,'#ae496a5c');
+      oval(c,0,-8,85,85,moonlight);c.lineWidth=2;c.strokeStyle='#fff7d2';c.stroke();
+      c.save();c.clip();
+      c.lineJoin='round';c.lineCap='round';
+      for(let i=0;i<2;i++){
+        c.save();c.translate((i?1:-1)*6*sin(t*.81),i?17:0);c.scale(i?-1:1,1);
+        path(c,ridge,i?'#da4c4859':'#f89d635e','#fff7d6',1.24);c.restore();
+      }
+      c.save();c.scale(-1,1);c.translate(17,-43+1.6*sin(t*1.3));c.scale(.82,.82);c.rotate(-.19);c.globalAlpha*=.82;
+      path(c,branches,null,'#c54938c4',1.65);
+      for(const [x,y,s] of [[-56,-48,.87],[-39,-53,.67],[-27,-54,.39],[-48,-32,.59],[-31,-33,.97],[-12,-24,.44],[-44,-17,.47]]){
+        blossom(c,x,y,s,true);
+      }
       c.restore();c.restore();
+      c.lineCap='round';
+      for(const side of [1,-1]){
+        if(side<0)hare(c,t);
+        c.save();c.translate(side*(72+sin(t*1.63+side)*6),side<0?40:-53);
+        c.scale(-side*.94,.85);path(c,cloud,null,'#c883538f',5);
+        c.translate(0,-1.38);path(c,cloud,null,'#fff9d6',3.15);c.restore();
+      }
+      c.restore();
     }
     function flourish(c,w,h,top){
       const r=game.rally,a=game.duet;
@@ -3614,7 +3901,11 @@ body.letter-open footer,body.letter-open .ball-hint{opacity:0}
       const t=d.reduced?.12:age;
       const radius=min(w*.361,h*.268)*(d.reduced?1:.77+.23*rise+.22*dissolve);
       const wide=smooth((w/h-.6)/.84);
-      const x=w*.5+side*wide*radius*.57,y=h*(.48+.035*wide)-(d.reduced?0:dissolve*h*.24);
+      // A wide court puts the raised tail across the middle of the disc.
+      // Slide the hare's side of the moon into the clear beyond the tail.
+      const cross=smooth((w/h-.56)/.25);
+      const shift=mode===2?cross*(.56*smooth((w/h-1.06)/.72)-.37):wide*.57;
+      const x=w*.5+side*shift*radius,y=h*(.48+.035*wide)-(d.reduced?0:dissolve*h*.24);
       c.save();c.globalAlpha=alpha;c.translate(x,y);
       if(!top){
         halo(c,0,0,radius*1.55,['#ffbb4dae','#72d9d5aa','#9478c58f'][mode]);
@@ -3655,7 +3946,8 @@ body.letter-open footer,body.letter-open .ball-hint{opacity:0}
       // Crossing the near edge of the ring brings the fish in front of the paws.
       for(let i=0;i<2;i++){
         const riseAngle=.99-2.15*(1-(1-clamp((t+.54)/1.98))**2.15);
-        const angle=mode===1?(i?PI-riseAngle:riseAngle):i*PI+side*(t*(mode===2?-1.86:2.55)-.64+.64*wide);
+        const turn=mode===2?-1.86*t-.64+cross*1.14:2.55*t-.64+.64*wide;
+        const angle=mode===1?(i?PI-riseAngle:riseAngle):i*PI+side*turn;
         const direction=mode===1?(i?1:-1):mode===2?-side:side;
         if(top!==(sin(angle)>.78))continue;
         const px=cos(angle)*radius,py=sin(angle)*radius;
@@ -3671,7 +3963,8 @@ body.letter-open footer,body.letter-open .ball-hint{opacity:0}
         halo(c,px,py,radius*.5,'#fffbc6');
         c.save();c.translate(px,py);c.rotate(angle+direction*PI/2);
         c.scale(1,direction);
-        fish(c,0,0,-.06,radius*.0094,colours[i],sin(7*t+i));
+        const depth=1+.14*sin(angle);
+        fish(c,0,0,-.06,radius*.0094*depth,colours[i],sin(7*t+i));
         c.restore();
       }
       c.restore();
@@ -3685,7 +3978,12 @@ body.letter-open footer,body.letter-open .ball-hint{opacity:0}
       }
       flourish(c,w,h,false);
       receive(c,r,h);
-      if(r.phase==='out'||r.phase==='back')guide(c,r,r.phase==='back',fraction(r));
+      const back=r.phase==='back';
+      if(back||r.phase==='out'){
+        const u=fraction(r);
+        guide(c,r,back,u);
+        if(!d.reduced&&!(back&&r.hand&&r.time>=r.hand.when))tail(c,r,u,back);
+      }
     }
     function handGuide(c,r){
       if(r.hand&&(r.hand.drag||game.clock-r.hand.at>.135)){
@@ -3702,9 +4000,6 @@ body.letter-open footer,body.letter-open .ball-hint{opacity:0}
       if(!r)return;
       flourish(c,w,h,true);
       const back=r.phase==='back';
-      if((back||r.phase==='out')&&!d.reduced&&!(back&&r.hand&&r.time>=r.hand.when)){
-        tail(c,r,fraction(r),back);
-      }
       handGuide(c,r);
       if(r.air&&r.phase==='out'&&r.time<.47&&!d.reduced){
         const p=screen(r.origin),u=r.time/.47;
