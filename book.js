@@ -202,6 +202,7 @@
       try { history.replaceState({...history.state,returnToBook:null},'') } catch {}
     } else refresh();
   });
+  addEventListener('arcade:return', refresh);
   addEventListener('hashchange', incoming);
   refresh();
   incoming();

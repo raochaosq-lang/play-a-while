@@ -7,7 +7,7 @@
   <meta name="description" content="指尖落雨，八颗琴石在月下回唱你的旋律。">
   <title>雨滴小琴 · 月下回唱</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%23e9efec'/%3E%3Cpath d='M32 10C27 21 16 30 16 40a16 16 0 0032 0c0-10-11-19-16-30z' fill='%235e8580'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="pond.css?v=3c2a234f17ac">
+  <link rel="stylesheet" href="pond.css?v=26a63dd0195f">
 <style data-arcade-gestures>
   /* Suppress double-tap zoom, keeping each game's more specific touch rules. */
   * { touch-action: manipulation }
@@ -157,11 +157,11 @@
     makeGraph() {
       const Audio = window.AudioContext || window.webkitAudioContext;
       if (!Audio) throw new Error('Audio is unavailable');
-      // On Chromium, opening the default device can block the very first
-      // pointer event. Create the graph on a silent sink and connect to the
-      // browser default asynchronously, still within the user's gesture.
-      let ctx;
-      if (window.isSecureContext && Audio.prototype.setSinkId && 'sinkId' in Audio.prototype) {
+      // Use the context activated on the game card, even when the load
+      // took longer than the duration of transient user activation.
+      let ctx = window.frameElement?.rainContext;
+      if (ctx?.state === 'closed') ctx = null;
+      if (!ctx && window.isSecureContext && Audio.prototype.setSinkId && 'sinkId' in Audio.prototype) {
         try { ctx = new Audio({ latencyHint:'interactive', sampleRate:48000, sinkId:{type:'none'} }); }
         catch (_) { /* Older implementations may reject the silent sink. */ }
       }
@@ -230,8 +230,8 @@
       this.space.disconnect();
       this.space = null;
     }
-    // Open the device asynchronously, outside the first pointer event. The
-    // context is kept suspended, with no sources until a player strikes.
+    // Prepare the graph with zero gain and no sources. On an already
+    // activated device, avoid a suspend/resume cycle for the first note.
     routeDevice() {
       const ctx = this.context;
       if (this.route || ctx.sinkId?.type !== 'none') return this.route;
@@ -243,14 +243,27 @@
       if (this.state !== 'off' || !this.volume || document.hidden || this.context || !Audio) return;
       try {
         this.makeGraph();
-        const ctx = this.context;
         this.master.gain.value = 0;
-        if (ctx.state === 'running') ctx.suspend().catch(() => {});
+        this.parkLater();
         this.openSpace();
         this.routeDevice()?.catch(() => {}); // Retry from a gesture if unavailable.
       } catch {
         // Some platforms require creating the context from the gesture itself.
       }
+    }
+    parkLater() {
+      clearTimeout(this.suspendTimer);
+      this.suspendTimer = setTimeout(() => this.park(), 12000);
+    }
+    park() {
+      if (this.state === 'off' && this.context?.state === 'running') this.context.suspend().catch(() => {});
+    }
+    prime() {
+      if (this.state !== 'off' || !this.volume || document.hidden) return;
+      this.prepare();
+      if (!this.context || this.route || this.context.sinkId?.type === 'none') return;
+      if (this.context.state !== 'running') this.context.resume().catch(() => {});
+      this.parkLater();
     }
     // Arm one dry attack against the suspended audio clock. It starts on
     // the first allowed render quantum, even if the UI thread is painting.
@@ -269,7 +282,7 @@
       this.lead = null;
       for (const voice of this.voices) this.dispose(voice);
     }
-    async start() {
+    async start(stillHeld) {
       if (this.state === 'starting' || this.state === 'on') return;
       const generation = ++this.generation;
       // A first long touch may spend several seconds waiting for the browser's
@@ -287,17 +300,23 @@
           this.master.gain.setValueAtTime(0, this.context.currentTime);
         }
         const timeout = new Promise((_, reject) => {
-          timeoutId = setTimeout(() => reject(new Error('Audio did not resume')), waitForLift ? 12000 : 2500);
-          this.startTimer = timeoutId;
+          const check = () => {
+            if (waitForLift && stillHeld?.()) {
+              timeoutId = this.startTimer = setTimeout(check, 1800);
+            } else reject(new Error('Audio did not resume'));
+          };
+          timeoutId = this.startTimer = setTimeout(check, 2500);
         });
         const ctx = this.context;
         // Resume during activation, but never send the leading notes to a
         // silent device. A new attempt after a route error can retry here.
         const route = this.routeDevice();
-        const ready = route
-          ? route.then(() => generation === this.generation && ctx.resume())
-          : ctx.resume();
-        await Promise.race([ready, timeout]);
+        if (route || ctx.state !== 'running') {
+          const ready = route
+            ? route.then(() => generation === this.generation && ctx.resume())
+            : ctx.resume();
+          await Promise.race([ready, timeout]);
+        }
         const remainingFade = this.quietUntil - performance.now();
         if (remainingFade > 0) await new Promise(resolve => setTimeout(resolve, remainingFade));
         if (generation !== this.generation) return;
@@ -316,7 +335,12 @@
         this.openSpace();
         this.setState('on');
       } catch (_) {
-        if (generation === this.generation) this.stop('error');
+        // A denied swipe is not a device error. Drop its pending sound
+        // so the next real gesture cannot play a stale note.
+        if (generation === this.generation) {
+          const gated = this.context && stillHeld && navigator.userActivation?.hasBeenActive === false;
+          this.stop(gated ? 'off' : 'error');
+        }
       } finally { clearTimeout(timeoutId); }
     }
     // Touch browsers can grant audio activation only on release. Resume the
@@ -1041,15 +1065,13 @@
     document.body.dataset.sound = state;
     const messages = {
       off: ['声音','轻触琴石发声，点此静音'],
-      starting: input?.pointers.size && navigator.userActivation?.isActive === false
-        ? ['松开发声','松开手指后开启声音'] : ['开启中','正在开启声音'],
+      starting: ['开启中','正在开启声音'],
       on: ['声音','静音'],
       muted: ['已静音','开启声音'],
       interrupted: ['恢复声音','重新开启声音'],
       error: ['重试声音','暂时无法发声，点此重试'],
     };
     label.textContent = messages[state][0];
-    label.toggleAttribute('data-wait',state === 'starting' && navigator.userActivation?.isActive === false);
     toggle.setAttribute('aria-label',messages[state][1]);
     if (!audio.volume && state !== 'error') {
       label.textContent = '已静音';
@@ -1074,7 +1096,7 @@
   });
   function strike(id, offset, g) {
     if (audio.state === 'off' || audio.state === 'interrupted') {
-      if (audio.volume) audio.start();
+      if (audio.volume) audio.start(() => input.pointers.size > 0);
       else audio.stop();
     }
     if (audio.state === 'starting') {
@@ -1122,9 +1144,15 @@
     else warmFrame = requestAnimationFrame(prepare);
   });
   bind(document,'visibilitychange',prepare);
-  // Some WebKit versions grant activation only to the touch event.
-  if (!window.AudioContext?.prototype.setSinkId) bind(stage,'touchstart',()=>audio.unlock(),{passive:true});
-  bind(stage,'touchend',()=>audio.unlock(),{passive:true});
+  // A tap outside the keys (such as choosing a playing mode) can be
+  // the only activation before a long press. Preserve it without a sound.
+  function activation(e) {
+    if (!e.isTrusted || (e.type === 'keydown' && (e.metaKey || e.ctrlKey || e.key === 'Escape'))) return;
+    if (audio.state === 'starting') audio.unlock();
+    else if (audio.state === 'off' && !e.composedPath().includes(toggle)) audio.prime();
+  }
+  for (const type of ['touchend','click','keydown']) bind(document,type,activation,{passive:true,capture:true});
+  bind(stage,'touchstart',()=>audio.unlock(),{passive:true});
   bind(stage,'pointerup',() => {
     if (audio.state === 'error' && audio.context && audio.context.state !== 'running' && audio.volume) audio.start();
     else audio.unlock();
@@ -1174,6 +1202,7 @@
   bind(document.getElementById('undo'),'click',()=>phrase.undo());
   const pause = () => {
     input.reset(true); visual.reset(); phrase.pause();
+    audio.park();
     if (audio.state === 'on' || audio.state === 'starting') audio.stop('interrupted');
   };
   bind(window, 'blur', pause);
