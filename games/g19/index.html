@@ -235,7 +235,7 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
       </nav>
     </header>
     <section class="garden" aria-label="柴犬的小院">
-      <canvas id="garden" tabindex="0" role="application" aria-label="接球雪地。点爪印或按 J 开始传球。回球时点雪地或按空格，点空中的球可截回。连传三球会有双鲤飞跃。点红球颠球，拖球或轻点雪地投掷。在雪地上滑动画画。按住轻揉耳根、脸颊，或顺着背摸一摸。数字键 1 到 4 点灯，N 拆开新年信。键盘方向键选落点，Enter 或空格投球，P 摸摸头，Escape 取消瞄准。">请使用支持 Canvas 的浏览器打开本作品。</canvas>
+      <canvas id="garden" tabindex="0" role="application" aria-label="接球雪地。把球递到嘴边或按 T 拔河，方向键拉绳，空格松手。点爪印或按 J 开始传球。回球时点雪地或按空格，点空中的球可截回。连传三球会有双鲤飞跃。点红球颠球，拖球或轻点雪地投掷。在雪地上滑动画画。按住轻揉耳根、脸颊，或顺着背摸一摸。数字键 1 到 4 点灯，N 拆开新年信。键盘方向键选落点，Enter 或空格投球，P 摸摸头，Escape 取消瞄准。">请使用支持 Canvas 的浏览器打开本作品。</canvas>
       <section id="note" hidden aria-label="写给你的新年信">
         <div id="poem" aria-live="polite" aria-atomic="true"><b id="verse"></b><span id="line"></span></div>
         <div class="letter-actions">
@@ -257,20 +257,20 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
       <div class="help-panel" id="helpPanel" role="dialog" aria-label="玩法与恢复" hidden>
         <button id="closeHelp" class="close-help" type="button" aria-label="关闭玩法说明">×</button>
         <h2>陪小柴玩一会儿</h2>
-        <p>轻揉耳根，顺着后背摸一摸。手停一会儿，看看它的呼吸。</p>
-        <p>点红球轻弹，按一会儿再松开。拖近了滚，拖远了抛。</p>
+        <p>把红球拖到嘴边，等它咬住绳结，拉一拉再松手。点空中的球可以接着传。</p>
+        <p>摸摸耳朵，顺顺后背。点球轻弹，拖远了抛。它叼回来时也能接过球。</p>
         <p>点爪印开球。小柴顶回来时，轻点雪地回传，也可以按住球，左右滑动再松手。</p>
         <details><summary>小院里的小惊喜</summary>
           <p>三次顶球后，双鲤会跃起来。用手指在雪上画画，点灯笼听铃声。打开信封，可以把画留在贺卡里。</p>
         </details>
         <details><summary>键盘操作</summary>
-          <p>方向键瞄准，Enter 抛球，P 摸头，J 开球，空格回传，Esc 结束传球或取消瞄准。1–4 点灯，N 读信。</p>
+          <p>方向键瞄准，Enter 抛球，P 摸头，T 拔河，方向键拉绳，空格松手。J 开球，空格回传，Esc 结束传球或取消瞄准。1–4 点灯，N 读信。</p>
         </details>
         <label class="quiet"><input type="checkbox" id="calm"> 减少动态效果</label>
         <button id="recover" class="recover" type="button">放回红球</button>
       </div>
     </section>
-    <footer><p id="status" role="status" aria-live="polite" aria-atomic="true">按住摸摸小柴，或拖动红球</p></footer>
+    <footer><p id="status" role="status" aria-live="polite" aria-atomic="true">摸摸小柴，或把球递到嘴边</p></footer>
   </main>
   <script>
 /* 小柴骨架。原点在四爪之间，朝向 0 为面对镜头，正角转向画面右方。
@@ -1429,7 +1429,11 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
   function drawLip(c,d){
     c.save();c.lineCap='round';c.lineJoin='round';head(painter(c),d,geometry(d),true);c.restore();
   }
-  window.Shiba={draw,drawLip,geometry,legs,targets,noseTip,radius,mouth:d=>geometry(d).mouth};
+  function knot(g,d){
+    const q=project(g,0,7,35),h=g.head;
+    return mat(h.x,h.y,h.tilt,q.x+g.hf*2.9,q.y+7.15+d.jaw*4.4);
+  }
+  window.Shiba={draw,drawLip,geometry,legs,targets,noseTip,knot,radius,mouth:d=>geometry(d).mouth};
 })();
 
 </script>
@@ -2073,7 +2077,12 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
   const lens={x:0,y:0,zoom:1,phase:0};
   function dolly(g,dt){
     const p=g.petting,d=g.dog;
-    if(!lens.phase&&!p?.held)return;
+    const tug=g.tug;
+    if(tug&&!tug.free&&!d.reduced){
+      const s=dogScale(d.y);
+      if(!lens.phase){lens.x=d.x*sx-70*s*g.restFace;lens.y=d.y*sy-71*s}
+      if(g.clock-tug.at>.24)lens.phase=clamp(lens.phase+dt*.78,0,Math.max(.46,lens.phase));
+    }else if(!lens.phase&&!p?.held)return;
     if(d.reduced){lens.zoom=1;lens.phase=0;return}
     if(!lens.phase&&p?.held){
       const s=dogScale(d.y),q=point(d);
@@ -2084,8 +2093,8 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
       lens.y=clamp(q.y+clamp(p.point.y,-106,-56)*s,0,height);
     }
     // An ordinary tap, a quick scratch or a cancelled touch never zooms.
-    const next=p?.held?g.clock-p.start>.62?1:0:
-      p&&g.clock-p.lifted<.24?0:g.ready&&!g.hold&&!g.drawing?-1.46:-3.1;
+    const next=tug&&!tug.free?0:p?.held?g.clock-p.start>.62?1:0:
+      p&&g.clock-p.lifted<.24?0:tug||g.toss?-.94:g.ready&&!g.hold&&!g.drawing?-1.46:-3.1;
     lens.phase=clamp(lens.phase+next*dt*.71,0,1);
     const t=lens.phase;
     const room=clamp((height*.095)/(Math.max(1,height*.85-lens.y)+19*scale),.18,.51);
@@ -2201,12 +2210,21 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
     ctx.globalAlpha=1/(1+h/(3*s));
     cast(p.x+.21*r,p.y,1.34*r,.39*r,'#422832d6');ctx.restore();
   }
-  function drawBall(b,d){
+  function drawBall(b,d,game){
     const held=b.owner==='mouth',s=dogScale(held?d.y:b.y),r=R*s;
     const p=point(b),h=(b.z+(b.loft||0))*scale;
     p.x+=(b.lean||0)*scale;
     const y=p.y-h-r,sink=held?0:clamp(1-h/(r*.6),0,1);
-    const squash=held ? .53*(1-d.jaw):b.squash+(b.press||0);
+    const take=game.receive?clamp((game.clock-game.receive.at)/.11,0,1):0;
+    if(!game.tug&&!game.toss&&(b.owner!=='ready'||game.volley)){
+      ctx.save();
+      if(b.owner==='pass'){
+        const xy=headSpot(d),gap=Math.hypot(xy.x-p.x,xy.y-y);
+        ctx.globalAlpha=clamp((gap/s-40)/29,0,1);
+      }
+      folded(game,p.x,y,s,held);ctx.restore();
+    }
+    const squash=held ? .53*(1-d.jaw)+.44*take:b.squash+(b.press||0);
     const angle=held?d.tilt:(b.contact||0)*.76;
     ctx.save();ctx.translate(p.x,y+r*sink*(squash*.14+.047));
     ctx.rotate(angle);ctx.scale(r*(1+squash*.137),r*(1-squash*.153));ctx.rotate(-angle);
@@ -2228,6 +2246,108 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
       ctx.restore();
     }
   }
+  // Two sides of one cotton loop. Project twists at equal distances on
+  // each strand; the loop hangs below the chord until the dog pulls it taut.
+  function cord(x,y,mx,my,tx,ty,r,phase){
+    const length=Math.hypot(mx-x,my-y)+Math.hypot(tx-mx,ty-my);
+    const steps=Math.ceil(length/1.18);
+    ctx.beginPath();ctx.moveTo(x,y);ctx.quadraticCurveTo(mx,my,tx,ty);
+    ctx.lineWidth=r*2+.83;ctx.strokeStyle='#583122b0';ctx.stroke();
+    ctx.lineWidth=r*2;ctx.strokeStyle='#ba713f';ctx.stroke();
+    const n=Math.max(3,Math.round(length/7.5));
+    for(let j=0;j<4;j++){
+      ctx.beginPath();
+      for(let i=0;i<=steps;i++){
+        const t=i/steps,s=1-t;
+        const ax=(mx-x)*s+(tx-mx)*t,ay=(my-y)*s+(ty-my)*t;
+        const len=Math.max(.01,Math.hypot(ax,ay));
+        const p=phase+t*n*6.283+j*1.571;
+        const nx=-ay/len,ny=ax/len;
+        const a=s*s*x+2*s*t*mx+t*t*tx;
+        const b=s*s*y+2*s*t*my+t*t*ty;
+        const skew=Math.sin(p)*r*.87;
+        if(Math.cos(p)<-.08)continue;
+        ctx.moveTo(a+nx*skew,b+ny*skew);
+        ctx.lineTo(a+nx*skew*.41+ax/len*.95,b+ny*skew*.41+ay/len*.95);
+      }
+      ctx.lineWidth=r*.91;
+      ctx.strokeStyle=['#8c3425','#efb66c','#b44727','#ffe4a4'][j];ctx.stroke();
+    }
+    // Grazing sunlight on the rounded upper fibres. Both rim strokes
+    // follow the same bend, including the little coils on a slack toy.
+    const k=r*.59;
+    ctx.lineWidth=r*.72;
+    ctx.beginPath();ctx.moveTo(x-k,y-k);ctx.quadraticCurveTo(mx-k,my-k,tx-k,ty-k);
+    ctx.strokeStyle='#ffe0af40';ctx.stroke();
+    ctx.beginPath();ctx.moveTo(x+k,y+k);ctx.quadraticCurveTo(mx+k,my+k,tx+k,ty+k);
+    ctx.strokeStyle='#58231c62';ctx.stroke();
+  }
+  function handle(game,pose,base,s){
+    const a=game.tug,b=game.ball;
+    if(!a&&!game.toss&&(!game.ready||b.owner!=='ready'||game.volley))return;
+    const X=(b.x*Garden.sx-base.x+(b.lean||0)*scale)/s;
+    const Y=(b.y*Garden.sy-base.y-((b.loft||0)+R)*scale)/s;
+    const side=game.restFace;
+    const contact=a?.contact||0;
+    const drop=clamp((b.loft||0)/40,0,1);
+    const freeX=X-side*(27-13*drop)-Math.sin(b.spin)*3*drop;
+    const freeY=Y+8+11*drop;
+    const grip=Shiba.knot(pose,game.dog);
+    const x=freeX+(grip.x-freeX)*contact;
+    const y=freeY+(grip.y-freeY)*contact;
+    const len=Math.max(.01,Math.hypot(X-x,Y-y));
+    const taut=a?clamp(a.taut*contact,0,1):0;
+    const slack=(1-taut)*contact;
+    const sag=(.7+14*slack)-(a?.wave||0)*7*contact;
+    const width=6+7*slack-3*taut;
+    const mx=(x+X)*.5-(a?.swing||0)*(4+8*slack)*contact;
+    const my=(Y+y)*.5+sag+contact*Math.max(0,(y-Y)*.42);
+    const nx=(y-Y)/len,ny=(X-x)/len;
+    ctx.save();ctx.translate(base.x,base.y);ctx.scale(s,s);
+    ctx.lineJoin=ctx.lineCap='round';
+    if(!a&&drop<1)cast((X+x)*.5,Y+14,22,4,'#431e297d');
+    cord(x,y,mx-width*nx,my-width*ny,X-4*nx,Y-4*ny,1.82,.2);
+    cord(x,y,mx+width*nx,my+width*ny,X+4*nx,Y+4*ny,2.16,1.9);
+    ctx.save();ctx.translate(x,y);ctx.rotate(Math.atan2(Y-y,X-x));
+    const thread=ctx.createLinearGradient(0,-4,0,4);
+    thread.addColorStop(0,'#e08237');thread.addColorStop(.28,'#ffedb3');
+    thread.addColorStop(.62,'#d19238');thread.addColorStop(1,'#76271b');
+    oval(0,0,5.6,3.87,'#782313');
+    for(let j=-2;j<=2;j++)oval(j*1.47,.19,1.1,3.67-.18*Math.abs(j),j%2?'#b63126':thread,-.17);
+    ctx.restore();ctx.restore();
+    if(contact>.12){
+      // Put the bite behind the upper lip. The ball stays in front.
+      ctx.save();ctx.translate(base.x,base.y);ctx.scale(s,s);
+      ctx.beginPath();ctx.arc(grip.x,grip.y,11,0,Math.PI*2);ctx.clip();
+      Shiba.drawLip(ctx,game.dog);ctx.restore();
+    }
+  }
+  // On the run the handle hangs from the toy. Close to contact it folds
+  // behind the ball to leave the nose, eyes and the seam unobstructed.
+  function folded(game,x,y,s,held){
+    const b=game.ball,d=game.dog;
+    const side=held?Math.sin(d.look):game.restFace;
+    const down=held?clamp((d.y*sy-y)/s/42,0,1):clamp((b.z+b.loft)/43,0,1);
+    const reach=game.receive;
+    const take=reach?clamp((game.clock-reach.at)/.115,0,1):0;
+    const lead=take?clamp((reach.p.x*sx-x)/(74*s),-1,1):0;
+    const roll=held?Math.sin(d.gait)*d.walkWeight:Math.sin(b.spin*.62);
+    const turn=down*(roll*.34-.18*side)+.5*lead;
+    const len=held?22+5*take:23;
+    const tx=-side*24*(1-down)+Math.sin(turn)*len*down;
+    const ty=6*(1-down)+Math.cos(turn)*len*down;
+    ctx.save();ctx.translate(x,y);ctx.scale(s,s);
+    ctx.lineCap=ctx.lineJoin='round';
+    const dir=Math.atan2(ty,tx);
+    ctx.rotate(dir);
+    const u=Math.hypot(tx,ty);
+    cord(0,-3,u*.64,-6,u,0,1.72,1.4);
+    cord(0,3,u*.59,6,u,0,1.85,.48);
+    oval(u,0,4.17,3.7,'#712310');
+    for(let i=-1;i<=1;i++)oval(u+i*1.66,0,1.15,3.37,i?'#e4984b':'#b6391f',.23);
+    ctx.restore();
+  }
+  const homeBall={lean:0,loft:0};
   function preview(f,ball){
     const t=point(f.to),r=dogScale(f.to.y);
     ctx.save();ctx.beginPath();
@@ -2269,8 +2389,9 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
       rally.field(ctx,width,height);ctx.restore();
     }else rally.field(ctx,width,height);
     if(!held)ballShadow(b);
-    if(behind)drawBall(b,d);
-    if(game.preview&&!rally.aimed())preview(game.preview,b);
+    if(behind)drawBall(b,d,game);
+    if(game.preview&&(!game.offer||game.clock-game.offer.since<.065)&&!rally.aimed())preview(game.preview,b);
+    if(game.receive?.preview)preview(game.receive.preview,homeBall);
     const facing=Math.abs(Math.sin(d.yaw)),pose=Shiba.geometry(d);
     ctx.save();ctx.translate(p.x,p.y);ctx.scale(s,s);
     const elevation=d.air||0;
@@ -2303,9 +2424,10 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
       ctx.strokeStyle='#fff4dc';ctx.lineWidth=1.6;ctx.stroke();
     }
     rally.over(ctx,width,height);
-    if(!behind)drawBall(b,d);
+    handle(game,pose,p,s);
+    if(!behind)drawBall(b,d,game);
     const mouth=point(mouthWorld(d)),gap=Math.hypot(mouth.x-b.x*sx,mouth.y-b.y*sy+R*s)/s;
-    const grip=held?1:!game.rally&&!behind&&!b.z&&d.jaw>.25?clamp((10-gap)/6,0,1):0;
+    const grip=held?1:!game.tug&&!game.rally&&!behind&&!b.z&&d.jaw>.25?clamp((10-gap)/6,0,1):0;
     if(grip){
       ctx.save();ctx.globalAlpha=grip;ctx.translate(p.x,p.y);ctx.scale(s,s);Shiba.drawLip(ctx,d);ctx.restore();
     }
@@ -2483,21 +2605,21 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
     felt: .25, squeeze: .20, pop: .23, brush: .27, spark: .96,
     spring: .30, settle: .37, pass: .43, catch: .43, shoot: .43,
     step: .21, skid: .35, throw: .43, roll: .56, land: .24, drop: .23,
-    nudge: .21, pick: .24, sniff: .35, breath: .95, pant: .32, pet: .43, stretch: 1.12
+    nudge: .21, pick: .24, sniff: .35, breath: .95, pant: .32, pet: .43, stretch: 1.12, tug: .38, flick: .58
   };
   const intervals = {
     lamp0: .144, lamp1: .144, lamp2: .144, lamp3: .144, paper: .16, star: .32, year: 3.65,
     felt: .127, squeeze: .125, pop: .115, brush: .085, spark: 1.5,
     spring: .32, settle: .32, pass: .21, catch: .21, shoot: .21,
     step: .056, skid: .16, throw: .16, roll: .22, land: .049, drop: .13,
-    nudge: .12, pick: .13, sniff: .32, breath: .90, pant: .22, pet: .18, stretch: 1
+    nudge: .12, pick: .13, sniff: .32, breath: .90, pant: .22, pet: .18, stretch: 1, tug: .245, flick: .29
   };
   // Keep sustained textures below the short transients.
   const limit = {
     lamp0: .077, lamp1: .077, lamp2: .077, lamp3: .077, paper: .094, star: .044, year: .109,
     brush: .091, felt: .080, squeeze: .095, pop: .167, spark: .042, pet: .091, step: .135,
     spring: .14, settle: .169, skid: .142, land: .178, drop: .133, roll: .116,
-    throw: .18, pass: .175, catch: .18, shoot: .18 };
+    tug: .105, flick: .14, throw: .18, pass: .175, catch: .18, shoot: .18 };
   function foley(kind, near, power) {
     const { band, tone, voice, bell, pluck, finish } =
       clip(lengths[kind], kind === 'year' ? 16000 : 24000);
@@ -2719,6 +2841,19 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
         band(0, .157, 532 * pitch, 4.5, .021, .22);
         band(.017, .16, 906 * pitch, 3.3, .013, .3);
         band(.143, .121, 1540 * pitch, 3.4, .014, .55);
+        break;
+      case 'tug':
+        // Short chesty exhale and a soft rasp of twisted cotton.
+        voice(.013, .21, 225 * pitch, 150 * pitch, .011);
+        band(.02, .29, 357 * pitch, 1.4, .016, .32);
+        band(0, .14, 720 * pitch, 2.2, .012, .22);
+        band(.05, .18, 1430 * pitch, 1.38, .007, .38);
+        break;
+      case 'flick':
+        band(0, .15, 380 * pitch, 1.46, .026, .12);
+        band(.016, .18, 1360 * pitch, 1.66, .009, .24);
+        tone(0, .09, 232 * pitch, 140 * pitch, .045, .105);
+        pluck(.035, pressure > .78 ? 587.33 : 440, .028, .49);
         break;
       case 'pet': {
         const speed = rand(.99, 1.12) - pressure * .18;
@@ -3148,7 +3283,7 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
   const game={home,state:'ready',elapsed:0,cycleTime:0,clock:0,aim:null,preview:null,hold:false,
     manualPaused:false,systemPaused:false,helpOpen:false,cycles:0,restFace:1,energy:0,blades:[],
     ball:{...home,z:0,owner:'ready',spin:.1,roll:0,squash:0},dog:baseDog(),
-    target:null,lastFrame:0,recovery:false,petting:null,
+    target:null,lastFrame:0,recovery:false,petting:null,offer:null,receive:null,tug:null,toss:null,
     idleEvent:null,nextIdleAt:3.2,nextBlinkAt:2.5,blinkStart:-10,nextBreathAt:1.7,
     get paused(){return this.readingCard||this.manualPaused||this.systemPaused||this.menuOpen||this.helpOpen},
     get ready(){return (this.state==='ready'||this.state==='settle')&&!this.paused}
@@ -3188,7 +3323,7 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
     if(game.state==='settle')setState('ready');
     game.idleEvent=null;game.volley=null;quietHint();return true;
   }
-  function cancelAim(){game.aim=null;game.preview=null;game.hold=false;game.heldAt=null;game.lastPull=null;game.sweep=null}
+  function cancelAim(){game.offer=game.offeredAt=null;game.caughtLean=0;game.aim=null;game.preview=null;game.hold=false;game.heldAt=null;game.lastPull=null;game.sweep=null}
   function hover(point){
     if(game.ready&&!game.aim&&!game.hold&&!game.petting){
       game.interest=point?{...point,until:game.clock+1.4}:null;
@@ -3203,7 +3338,10 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
   function holdBall(){
     if(!available())return;
     if(!game.hold){
-      game.caughtHeight=b.spring?b.loft:0;
+      game.offeredAt=Garden.headSpot(d);
+      game.caughtHeight=b.spring||game.toss?b.loft:0;
+      game.caughtLean=game.toss?b.lean:0;
+      game.toss=null;
       b.spring=0;
       sound('squeeze',.83,b);
       b.press=max(b.press||0,.26);b.compression=7;
@@ -3331,6 +3469,7 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
     if(!available())return false;
     window.NewYear?.release();
     game.target=Garden.safe(point);game.juggle=0;game.tappedAt=null;
+    game.toss=null;d.arch=0;
     const f=game.flight={...BallMotion.plan(home,game.target,style),time:0,progress:0,lastHit:-1,spin:b.spin,roll:b.roll||0,lean:b.lean||0,loft:b.loft||0};
     game.near=f.near;
     if(f.kind==='roll'){
@@ -3374,6 +3513,250 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
     if(counter)game.launchTime+=.065;
     return true;
   }
+  // A braided handle is sewn to the felt ball. The dog grips the
+  // handle, the player's end is the ball. Work in local dog units so the
+  // rope, muzzle, hand and landing stay registered on narrow screens.
+  const tugPlay=(()=>{
+    function nearFace(p){
+      const s=Garden.characterScale(d.y),h=Garden.headSpot(d);
+      const x=p.x*Garden.sx,y=p.y*Garden.sy;
+      const here=hypot(x-h.x,y-h.y-16*s);
+      const at=game.offeredAt;
+      const rest=at?hypot(x-at.x,y-at.y-16*s):Infinity;
+      const far=hypot((p.x-500)*Garden.sx,(p.y-680)*Garden.sy+13*s);
+      return min(here,rest)<max(26,36*s)&&far>max(22,27*s);
+    }
+    function offer(p){
+      if(!game.hold||!nearFace(p)||rally.hit(p)){game.offer=null;return}
+      // A pass through the cheek is still a throw. Only catch a ball
+      // that pauses here, or one released right at the mouth.
+      const q=game.offer??={since:game.clock,anchor:p};
+      if(hypot((p.x-q.anchor.x)*Garden.sx,(p.y-q.anchor.y)*Garden.sy)>max(8,9*Garden.scale)){
+        q.since=game.clock;q.anchor=p;
+      }
+      q.p=p;
+    }
+    function take(point,keyboard=false){
+      if(!available())return;
+      const side=game.restFace;
+      const a=game.tug={side,point,keyboard,at:game.clock,load:0,force:0,turn:0,
+        slip:0,pull:0,lastBeat:-4,lastSound:-4,work:0,
+        axis:side*.7,swing:0,wave:0,vx:0,vy:0,
+        reach:d.bend>.5||d.rest>.45?.32:.175};
+      if(!keyboard)handle(point);
+      quietHint();cancelAim();
+      d.arch=0;
+      game.petting=game.interest=game.idleEvent=game.volley=game.toss=game.flight=game.route=null;
+      game.tappedAt=null;game.playAt=null;game.juggle=0;game.cycleTime=0;
+      Object.assign(b,home,{z:0,owner:'rope',spring:0,squash:0,compression:0,contact:0});
+      setState('tug');
+      sound('pick',.69,b);
+      if(!game.triedTug&&!keyboard){
+        game.triedTug=true;say('左右拉一拉，松手后点球',true);
+      }
+      return a;
+    }
+    function enter(p){
+      if(!nearFace(p))return false;
+      if(!game.hold||rally.hit(p))return false;
+      return !!take(p);
+    }
+    function handle(p){
+      const a=game.tug;
+      if(!a||a.free)return;
+      const l=Garden.lens;
+      a.point=p;
+      a.screen={x:l.x+(p.x*Garden.sx-l.x)*l.zoom,y:l.y+(p.y*Garden.sy-l.y)*l.zoom};
+    }
+    function letGo(cancelled=false){
+      const a=game.tug;
+      if(!a||a.free)return;
+      a.free=true;a.cancelled=cancelled;
+      a.release=max(game.clock,a.at+(cancelled?0:a.reach+.055));
+      a.strength=clamp(.84*a.load+.37*a.work+.19*a.force);
+      a.twist=clamp(.6*a.turn+.4*a.axis,-1,1);
+      if(game.fadeAt)game.fadeAt=min(game.fadeAt,game.clock+.18);
+    }
+    // Take the next toy straight from the returning muzzle. While the
+    // feet are still moving a drag reserves a throw; a held touch waits
+    // for the dog to brace. Never turn this gesture into a snow drawing.
+    function fetch(p){
+      if(game.paused||b.owner!=='mouth'||game.rally||game.tug)return false;
+      const scale=Garden.characterScale(d.y);
+      if(hypot((p.x-b.x)*Garden.sx,(p.y-b.y)*Garden.sy+13*scale)>max(36,32*scale))return false;
+      game.receive={from:p,p,at:game.clock,held:true};
+      sound('squeeze',.46,b);
+      return true;
+    }
+    function lead(p){
+      const r=game.receive;
+      if(!r?.held)return;
+      r.p=p;
+      r.drag=hypot((p.x-r.from.x)*Garden.sx,(p.y-r.from.y)*Garden.sy)>max(20,23*Garden.scale);
+      r.preview=r.drag?BallMotion.plan(home,Garden.safe(p),{power:.55}):null;
+    }
+    function deliver(){
+      const r=game.receive;
+      game.receive=null;
+      if(!r)return;
+      if(r.held)take(r.p);
+      else if(!r.drag)bounce(.48);
+      else throwBall(r.preview.to,{power:.55});
+    }
+    function spring(a,dt){
+      const age=game.clock-a.at,side=a.side,small=d.reduced;
+      const scale=Garden.characterScale(d.y),now=game.clock;
+      const lens=Garden.lens;
+      const hand=a.screen&&!a.free?Garden.unproject(a.screen.x,a.screen.y):Garden.point(a.point);
+      const X=(hand.x-d.x*Garden.sx)/scale;
+      const Y=(hand.y-d.y*Garden.sy)/scale;
+      if(!a.free&&a.screen){a.point.x=hand.x/Garden.sx;a.point.y=hand.y/Garden.sy}
+      const dx=X-30*side,dy=Y+80;
+      const len=hypot(dx,dy),strain=smooth((len-34)/96);
+      const t=a.free?max(0,now-a.release):0;
+      const casting=a.free&&now>=a.release;
+      const windup=casting?smooth(t/.116):0;
+      const toss=casting?smooth((t-.096)/.145):0;
+      const settle=smooth(age/a.reach);
+      const along=clamp(dx/85,-1,1),down=clamp(dy/81,-1,1);
+      const old=a.turn;
+      a.turn=damp(a.turn,along,16,dt);
+      a.slip=damp(a.slip,down,15,dt);
+      a.load=damp(a.load,casting?0:strain,18,dt);
+      const change=abs(a.turn-old)/dt;
+      a.force=damp(a.force,clamp(change*.135),17,dt);
+      if(!a.free){
+        a.work=clamp(a.work+abs(a.turn-old)*.28+dt*(strain*.38-.14));
+        if(abs(a.turn)>.29&&Math.sign(a.turn)!==a.direction){
+          if(a.direction)a.lastBeat=now;
+          a.direction=Math.sign(a.turn);
+        }
+        // A taut cord gives two small, distinct tugs and then rests.
+        if(a.load>.5&&!a.braced){a.braced=now;a.lastBeat=now}
+        if(a.load<.22)a.braced=0;
+        if(a.braced&&now-a.braced>.69&&now-a.braced<.74&&now-a.lastBeat>.52)a.lastBeat=now;
+        if(now-a.lastBeat<.05&&now-a.lastSound>.29){
+          a.lastSound=now;game.exhale=now;
+          sound('tug',.55+.36*a.load,d);
+          if(a.load>.55&&d.feet&&!small){
+            const paw=d.feet.find(f=>f.front&&f.side===(a.turn>0?1:-1));
+            if(paw&&paw.lift<.3)pawMark(paw,.44*a.load);
+          }
+        }
+      }
+      const response=sin(PI*clamp((now-a.lastBeat)/.345))**2;
+      const pull=(.53*a.load+.67*response)*(small?.32:1);
+      const wag=sin(PI*clamp((now-a.lastBeat)/.39)*2)*response;
+      const send=(a.cancelled?0:1)*(small?.33:1)*(.65+.35*(a.strength||0));
+      const scoop=(windup-1.58*toss)*send;
+      const turn=clamp(a.turn*(small?.55:1)+.12*side,-1,1);
+      // Forefeet take the strain first. The shoulders give, the haunches
+      // sit back, then the neck pulls. Do not translate the planted feet.
+      const track=.89*turn-.16*side*pull+.19*wag*side*(small?.22:1);
+      d.look=rotate(d.look,mix(track,.84*side,toss),1-Math.exp(-15*dt));
+      d.yaw=rotate(d.yaw,.65*side+.19*turn,1-Math.exp(-6*dt));
+      d.tilt=damp(d.tilt,small?0:.16*a.turn-.19*wag-.16*side*scoop,16,dt);
+      d.shift=damp(d.shift,(3-8*pull)*side*turn,10,dt);
+      d.sway=damp(d.sway,turn*(9-15*pull),13,dt);
+      d.walkWeight=damp(d.walkWeight,0,15,dt);
+      d.reach=damp(d.reach,5+2*a.load-11*pull,14,dt);
+      d.bend=game.start.bend*(1-settle);d.chin=0;
+      d.rest=damp(d.rest,0,10,dt);d.nap=damp(d.nap,0,8,dt);
+      d.sit=damp(d.sit,max(0,.39-.29*a.load-.24*response+.14*max(0,a.slip)),9,dt);
+      d.crouch=damp(d.crouch,max(0,.14+.31*pull+.25*scoop),19,dt);
+      d.bow=damp(d.bow,max(0,.13+.23*a.load+.19*a.slip+.19*scoop),12,dt);
+      d.headLift=damp(d.headLift,2-14*a.slip+3*pull-13*scoop,16,dt);
+      d.jaw=damp(d.jaw,age<a.reach*.67?.89:.29+.09*pull+.44*toss,25,dt);
+      d.tongue=damp(d.tongue,0,25,dt);d.lick=damp(d.lick,0,26,dt);
+      d.blink=max(d.blink,.36*response,.62*sin(PI*clamp((age-a.reach+.06)/.14)));
+      d.ear=damp(d.ear,.12+.14*pull+.18*turn+.12*wag,15,dt);
+      d.earOther=damp(d.earOther,.08+.16*pull-.2*turn-.14*wag,17,dt);
+      d.tailMood=damp(d.tailMood,.4+.25*a.load+.24*a.force+.16*response,8,dt);
+      d.paw=damp(d.paw,0,16,dt);d.pet=damp(d.pet,0,16,dt);
+      d.strokeDepth=damp(d.strokeDepth,0,23,dt);d.earRub=damp(d.earRub,0,22,dt);
+      d.backRub=damp(d.backRub,0,19,dt);
+      const grip=Shiba.knot(Shiba.geometry(d),d);
+      const gap=X-grip.x;
+      // Keep a slack loop below the muzzle when the hand crosses the
+      // eyes. The rope turns through the underside of the jaw.
+      const yFloor=32-(gap*side<0?.69:1.04)*abs(gap);
+      const v=max(yFloor,Y-grip.y),length=max(.001,hypot(gap,v));
+      const distance=clamp(length,32,72)+31*(1-Math.exp(-max(0,length-72)/48));
+      const dir=clamp(gap/length,-1,1);
+      a.axis=damp(a.axis,dir,25,dt);
+      const tension=smooth((distance-39)/45);
+      const recoil=pull*(small?2:8);
+      const extent=(distance-recoil)*(1-.62*windup);
+      // Underhand scoop. Even a cross-body pull travels out to the
+      // clear side of the nose before the ball starts rising.
+      const castOut=a.cancelled?0:smooth((t-.052)/.14);
+      const homeX=(home.x-d.x)*Garden.sx/scale;
+      const clear=side*max(side*grip.x+36,side*homeX+14);
+      const ax=mix(grip.x+dir*extent,clear,castOut);
+      const ay=grip.y+mix(v/length*extent,10,castOut)+18*sin(PI*castOut);
+      const aimX=(d.x-home.x)*Garden.sx/scale+ax;
+      const radius=Shiba.radius;
+      const center=500*Garden.sx;
+      const lo=(lens.x*(1-1/lens.zoom)-center)/scale+radius+2;
+      const targetX=clamp(aimX,lo,lo+2*center/(scale*lens.zoom)-2*(radius+2));
+      const targetY=clamp(-ay-radius,.5,home.y*Garden.sy/scale-72/scale);
+      // The ball is a mass at the end of the cord; reversal first rolls
+      // it in the palm and only then pulls the head to the other side.
+      const x=b.lean||0,y=b.loft||0;
+      a.vx+=dt*((targetX-x)*1350-61*a.vx);
+      a.vy+=dt*((targetY-y)*1350-61*a.vy);
+      b.lean=x+a.vx*dt;
+      const space=b.lean-(d.x-home.x)*Garden.sx/scale-grip.x;
+      const clearance=clamp((abs(space)-5)/39);
+      const under=-grip.y-radius-16+clearance*52;
+      b.loft=max(0,min(y+a.vy*dt,under));
+      if(b.loft<y+a.vy*dt)a.vy=min(0,a.vy);
+      b.spin+=clamp((b.lean-x)/30,-.33,.33);
+      b.roll+=dt*(a.slip+.6*wag);b.press=.16+.24*tension+.14*response;
+      a.contact=settle*(1-smooth((t-.168)/.074));
+      a.taut=tension;a.pull=pull;
+      a.swing=damp(a.swing,clamp(a.vx/390,-1,1),10,dt);
+      a.wave=damp(a.wave,clamp(a.vy/420,-1,1),9,dt);
+      if(casting&&t>=(a.cancelled?.11:.241))release(a);
+    }
+    function release(a){
+      const s=Garden.scale;
+      const soft=a.cancelled||d.reduced;
+      const height=soft?0:41+95*a.strength;
+      // Solve a ballistic return using the actual position and available
+      // headroom. Spin reflects the final side of the tug, not a random roll.
+      const room=max(0,(home.y*Garden.sy-74)/s-Shiba.radius-b.loft);
+      const vy=Math.sqrt(2*gravity*min(room,height));
+      const duration=(vy+Math.sqrt(vy*vy+2*gravity*b.loft))/gravity;
+      game.toss={start:game.clock,x:b.lean,h:b.loft,vy,duration:max(soft&&!a.cancelled?.62:.22,duration),
+        spin:b.spin,roll:b.roll,turn:a.twist||0,side:a.side,soft,quiet:a.cancelled};
+      game.tug=null;game.nextIdleAt=game.clock+4.2;game.cycleTime=0;
+      game.yawned=false;game.justReturned=false;game.nextBreathAt=game.clock+1.5;
+      b.owner='ready';b.press=.19;d.bend=0;d.carry=false;
+      if(!a.cancelled){
+        sound('flick',.65+.26*a.strength,b);
+        if(a.strength>.42)game.pantUntil=game.clock+1.1*a.strength;
+      }
+      setState('ready');
+    }
+    function fly(dt){
+      const f=game.toss;
+      const time=game.clock-f.start,u=clamp(time/f.duration);
+      const wave=4*u*(1-u);
+      const ease=1-(1-u)**2;
+      const side=f.side;
+      b.lean=f.x*(1-ease)+wave*(f.soft?0:side*(32+f.turn*side*18));
+      b.loft=f.soft?f.h*(1-smooth(u)):
+        max(0,f.h*(1-u)+.5*gravity*f.duration*f.duration*u*(1-u));
+      b.spin=f.spin+u*(f.soft?.4:side*3.6+f.turn*2);b.roll=f.roll-u*(f.soft?.47:3.7);
+      if(u<1)return;
+      b.lean=b.loft=0;b.press=f.soft?.23:.68;
+      b.spring=f.soft?0:clamp((f.duration*gravity-f.vy)*.37,78,182);
+      if(!f.quiet){sound('land',f.soft?.31:.63,b);scatter(b,f.soft?.18:.64)}
+      game.toss=null;
+    }
+    return {take,offer,enter,handle,letGo,fetch,lead,deliver,spring,fly};
+  })();
   function imprint(pos,weight,angle,kick=0,ball=false){
     if(d.reduced)return;
     const marks=game.tracks;
@@ -3416,7 +3799,7 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
     const offset=()=>min(231,171*Garden.scale/Garden.sx);
     const mark=()=>({x:500+game.restFace*offset(),y:392});
     const hit=p=>{
-      if(!game.ready||game.readingLetter||game.petting?.held||!p)return false;
+      if(!game.ready||game.readingLetter||game.petting?.held||game.toss||!p)return false;
       const spot=mark(),dx=(p.x-spot.x)*Garden.sx,dy=(p.y-spot.y)*Garden.sy,r=size();
       // The medallion no longer has a caption. Its old label area is
       // open snow again, separate from the pass target.
@@ -3465,7 +3848,7 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
       const extra=back?0:(r.star?16:0)+(r.lift||0)*34;
       // A high interception already starts in the air. Keep its apex clear
       // of the toolbar even on a very shallow landscape screen.
-      const room=r.air&&!back?max(5,(min(screen(a).y,screen(end).y)-57)/s-12):Infinity;
+      const room=(r.air||a.z>82)&&!back?max(5,(min(screen(a).y,screen(end).y)-57)/s-12):Infinity;
       const arc=min(room,d.reduced?42:high+(back?[17,32,22]:[22,6,36])[k]+extra);
       const hook=d.reduced?16:(back?[46,46,55]:r.air?[24,33,19]:[-46,39,-62])[k]+(back?0:r.curve*23*side);
       // Ease into the nose from above, then clear the ears on the way back.
@@ -3489,7 +3872,7 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
     function start(style){
       if(!game.ready)return;
       if(game.readingLetter)NewYear.close();
-      quietHint();cancelAim();endPet();
+      quietHint();cancelAim();endPet();game.toss=null;d.arch=0;
       Object.assign(game,{flight:null,route:null,volley:null,petting:null,interest:null,
         tappedAt:null,playAt:null,idleEvent:null,justReturned:false,pantUntil:0,juggle:0,
         near:false,yawned:false});
@@ -4157,7 +4540,7 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
     function field(c,w,h){
       const r=game.rally;
       if(!r){
-        if(!game.ready||game.readingLetter||game.drawing||game.petting?.held||game.paused)return;
+        if(!game.ready||game.readingLetter||game.drawing||game.petting?.held||game.toss||game.paused)return;
         if(aimed())guide(c,shot(game.restFace,1,game.preview.curve),false,0);
         serve(c);return;
       }
@@ -4240,7 +4623,7 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
   // If a distant bird is audible, an ear turns towards it first. A sleeping
   // Shiba only twitches an ear, and attention to the player always takes priority.
   GardenAudio.onBird=pan=>{
-    if(!game.ready||game.aim||game.hold||game.petting||game.idleEvent)return;
+    if(!game.ready||game.aim||game.hold||game.petting||game.toss||game.idleEvent)return;
     game.idleEvent={type:d.nap>.6?'ear':'listen',side:pan<0?-1:1,start:game.clock,duration:1.9};
     game.nextIdleAt=game.clock+6;
   };
@@ -4533,6 +4916,21 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
       head+=beyond.side*.58*curious;
       glanceY-=curious;lift+=10*curious;
     }
+    if(game.offer){
+      const take=smooth((now-game.offer.since-.032)/.098);
+      lift-=3*take;ear-=.21*take;tail=max(tail,.8);
+    }
+    if(game.toss&&!aim&&!pet){
+      const f=game.toss,u=clamp((now-f.start)/f.duration);
+      const target=(home.x-d.x)*Garden.sx/Garden.scale+b.lean;
+      const up=clamp((b.loft-69)/78,-1,1);
+      head=clamp(Math.atan2(target,55),-1,1);
+      glanceY=-up;lift=up*(d.reduced?3:11);
+      tilt=-head*.17*up;tail=.72;ear=-.1+.21*sin(PI*u);
+      const rear=f.soft?0:sin(PI*clamp(u/.58))**2;
+      d.sit=damp(d.sit,.04,12*rear,dt);d.arch=.84*rear;
+      d.sway=damp(d.sway||0,0,14,dt);
+    }else d.arch=damp(d.arch||0,0,24,dt);
     const paw=aim?sin(PI*clamp((waiting-.38)/1.42))**2*(1-change*.9):eager*pounce*.91;
     if(d.paw<.02&&!hand?.toes)d.pawSide=-game.restFace;
     d.paw=damp(d.paw,d.reduced?0:max(paw*(1-dip),.29*(hand?.toes||0)),12,dt);
@@ -4542,7 +4940,7 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
     const exhale=sin(PI*clamp((now-(game.exhale??-5))/.34));
     const smile=greeting?(.83+.078*panting)*settle:pant?.70+.18*exhale:0;
     const lick=d.lick=pet?.nuzzle?sin(PI*clamp((now-pet.nuzzle)/.69))**2:kind==='lick'?wave:0;
-    const interest=aim&&waiting>.34&&!game.volley ? .56*smooth((waiting-.34)/.38) : 0;
+    const interest=game.offer?.85:game.toss?.41:aim&&waiting>.34&&!game.volley ? .56*smooth((waiting-.34)/.38) : 0;
     const showTongue=max(greeting?(.91+.085*panting)*settle:pant?.79+.17*exhale:0,
       interest,.69*yawn,back*.62);
     const relax=1-comfort+back;
@@ -4648,6 +5046,8 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
   // resuming a paused carry must not apply a screen resize as a single stride.
   function resize(){
     Garden.resize();Footing.reset(d);game.tracks=[];
+    game.receive=null;
+    if(game.tug){Object.assign(d,Garden.pickupPose(home,game.restFace));tugPlay.letGo(true)}
     d.oral.gap=d.oral.px=d.oral.py=undefined;d.oral.vx=d.oral.vy=0;
     const {state,route:r}=game;
     if(game.rally){
@@ -4796,6 +5196,7 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
       Object.assign(b,home,{z:0,squash:0,owner:'ready'});
       sound('drop',.85,b);game.restFace=game.dropFace;
       game.recovery=false;game.yawned=false;setState('settle');
+      tugPlay.deliver();
     }
   }
   // Secondary motion uses the simulation substeps too. Neither the camera
@@ -4811,7 +5212,7 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
     focus(dt,pose,s,bx,by);
     pressure(dt);
     const distance=hypot(px-bx,py-by)/s;
-    const caught=d.carry||b.owner==='mouth'||phase==='drop'||phase==='pickup';
+    const caught=d.carry||phase==='tug'||b.owner==='mouth'||phase==='drop'||phase==='pickup';
     const heading=(r&&(r.phase==='out'||r.phase==='back'&&r.time<.28))||
       (game.touchPoint&&rally.hit(game.touchPoint));
     const blocked=caught||heading||game.volley||d.bend>.25||distance<35;
@@ -4877,7 +5278,8 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
       const bias=front?.28+.32*d.bend-.17*drive:.19+.27*d.sit+.57*drive;
       const hand=d.hand;
       const press=hand?.hold?(front?.22*hand.ribs+.12*hand.lean*f.side:.16*hand.hip):0;
-      const force=.52*weight+.42*d.crouch+(front?.69:.46)*shock+press;
+      const brace=game.tug&&front?game.tug.pull*(.26+.14*f.side*game.tug.turn):0;
+      const force=.52*weight+.42*d.crouch+(front?.69:.46)*shock+press+brace;
       const load=planted?clamp(bias+force*(d.reduced?.4:1)):0;
       d.pads[i]=damp(d.pads[i],load,load>d.pads[i]?44:31,dt);
       f.load=planted?d.pads[i]:0;
@@ -4889,7 +5291,7 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
   // jaw oscillations independent of the much larger thoracic excursion.
   function respiration(dt){
     const run=d.walkWeight*clamp(d.speed/340);
-    const work=max(run,d.air?.81:0,clamp((game.pantUntil||0)-game.clock)*.83);
+    const work=max(run,(game.tug?.pull||0)*.62,d.air?.81:0,clamp((game.pantUntil||0)-game.clock)*.83);
     d.demand=damp(d.demand,work,work>d.demand?6.5:.83,dt);
     const calm=(d.hand?.rest||0)*(1-.58*d.rest);
     const pace=2.03+.31*game.energy-.63*d.rest+3.4*d.demand+.18*sin(game.clock*1.3)-.61*calm;
@@ -4909,7 +5311,7 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
   function focus(dt,pose,s,bx,by){
     const {head:h,hf,hz}=pose,now=game.clock;
     const taking=game.state==='pickup'||b.owner==='mouth';
-    const tracking=!taking&&(game.rally||game.volley||game.hold||game.aim||
+    const tracking=!taking&&(game.tug||game.toss||game.rally||game.volley||game.hold||game.aim||
       game.state==='chase'||game.state==='notice'||game.state==='drop'||b.loft>4);
     const eyes=d.eyes;
     let focusX=d.glanceX,focusY=d.glanceY;
@@ -4991,6 +5393,12 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
     if(now>=game.nextBlinkAt){game.blinkStart=now;game.nextBlinkAt=now+random(2.4,6)}
     d.blink=sin(PI*clamp((now-game.blinkStart)/.165));
     d.turnWeight=0;d.spine=0;
+    if(game.offer&&game.hold&&now-game.offer.since>.135)tugPlay.take(game.offer.p);
+    if(game.tug){
+      tugPlay.spring(game.tug,dt);
+      Footing.step(game,dt,contact);
+      return;
+    }
     if(game.rally){
       rally.step(dt);
       return;
@@ -5012,13 +5420,14 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
     // Leave just enough distance for the roll to finish under its own
     // momentum. The lift grows continuously as the hand travels upward.
     const amount=.71+.105*smooth((pull-55)/195);
-    const lean=pulling?(game.aim.x-home.x)*Garden.sx/Garden.scale*amount:0;
-    if(game.ready){
+    const lean=pulling?(game.aim.x-home.x)*Garden.sx/Garden.scale*amount:game.hold?game.caughtLean:0;
+    if(game.ready&&!game.toss){
       const old=b.lean||0;
       b.lean=damp(old,lean,pulling?43:19,dt);
       b.spin+=(b.lean-old)/(Shiba.radius+max(0,b.loft||0)*.85);
     }
-    if(game.hold){
+    if(game.toss)tugPlay.fly(dt);
+    else if(game.hold){
       // A roll stays in the powder, even on a tall, narrow display.
       const lift=pulling
         ? min(154,(home.y-game.aim.y)*Garden.sy/Garden.scale*.78+min(10,pull*.09))*smooth((pull-20)/131)
@@ -5028,7 +5437,15 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
       const separation=abs((home.x-d.x)*Garden.sx/Garden.scale+lean-43*sin(d.look));
       const over=pulling?1-smooth((separation-17)/46):0;
       const raise=over*smooth((lift-35)/70)*max(0,148-lift);
-      b.loft=damp(b.loft||0,lift+raise,pulling?39:22,dt);
+      if(game.offer){
+        const q=Shiba.knot(Shiba.geometry(d),d),s=Garden.characterScale(d.y);
+        const X=((d.x-home.x)*Garden.sx+q.x*s)/Garden.scale;
+        const Y=((home.y-d.y)*Garden.sy-q.y*s)/Garden.scale;
+        const approach=smooth((now-game.offer.since-.02)/.086);
+        b.lean=damp(b.lean,X+game.restFace*15,58*approach,dt);
+        const cradle=max(0,Y-36);
+        b.loft=damp(b.loft,mix(min(lift,cradle+7),cradle,approach),32,dt);
+      }else b.loft=damp(b.loft||0,lift+raise,pulling?39:22,dt);
       b.spring=0;
     }else if((b.spring||game.volley&&b.loft>0)&&game.ready){
       b.loft+=(b.spring-gravity*dt*.5)*dt;
@@ -5140,6 +5557,7 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
     }
   }
   function reset(){
+    game.tug=game.receive=game.toss=null;
     rally.clear();Footing.reset(d);game.tracks=[];
     window.SnowPlay?.reset(game);
     game.volley=null;game.caughtHeight=0;game.playAt=null;game.glance=null;game.tappedAt=null;game.juggle=0;game.bellAt=null;game.calledAt=null;
@@ -5150,6 +5568,7 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
     reduce();setState('ready');
   }
   function recover(){
+    game.receive=null;
     if(!game.ready&&b.owner==='mouth'&&!game.recovery){
       game.recovery=true;game.cycleTime=0;d.bend=0;d.reach=0;
       planReturn();say('它正把球送回来');return;
@@ -5160,7 +5579,7 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
     game.lastFrame=0;const button=document.getElementById('pause');
     button.setAttribute('aria-pressed',String(game.manualPaused));button.setAttribute('aria-label',game.manualPaused?'继续':'暂停');
     button.querySelector('span').textContent=game.manualPaused?'继续':'暂停';document.getElementById('pauseCover').hidden=!game.manualPaused;
-    if(game.paused){rally.abort();cancelAim();endPet();GardenAudio.hush()}else GardenAudio.wake();
+    if(game.paused){game.receive=null;tugPlay.letGo(true);rally.abort();cancelAim();endPet();GardenAudio.hush()}else GardenAudio.wake();
   }
   function setPaused(value){game.manualPaused=value;syncPause()}
   function readCard(value){game.readingCard=value;syncPause()}
@@ -5199,7 +5618,7 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
   });
   motion.addEventListener('change',reduce);
   Garden.resize();reset();reduce();requestAnimationFrame(frame);
-  window.FetchGame={game,rally,resize,hover,throwBall,holdBall,call,bounce,petHead,endPet,aim,cancelAim,setPaused,systemPaused,readCard,menu,setHelp,recover,reset,say,instruction,
+  window.FetchGame={game,rally,tugPlay,resize,hover,throwBall,holdBall,call,bounce,petHead,endPet,aim,cancelAim,setPaused,systemPaused,readCard,menu,setHelp,recover,reset,say,instruction,
     snapshot:()=>({state:game.state,owner:b.owner,ball:{...b},dog:{...d},
       target:game.target?{...game.target}:null,aim:game.aim?{...game.aim}:null,paused:game.paused,cycles:game.cycles,
       cycleTime:game.cycleTime,noseStyle:game.noseStyle})};
@@ -5583,12 +6002,15 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
 (() => {
   'use strict';
   const {canvas}=Garden,G=FetchGame,game=G.game;
+  const toy=G.tugPlay;
   const byId=id=>document.getElementById(id);
   let active=null,start=null,intent=null,moved=false,keyAim=null,resizePending=false;
   function cancel(){
     const pointer=active;
     const aiming=game.hold||game.aim;
     if(intent==='festival')NewYear.lift();
+    if(game.receive?.held)game.receive=null;
+    if(game.tug&&!game.tug.free)toy.letGo(true);
     if(intent==='rally')G.rally.abort();
     if(game.drawing){SnowPlay.cancel(game);game.drawing=false}
     if(intent==='head'||intent==='back')G.endPet();
@@ -5598,12 +6020,26 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
     if(aiming&&game.ready&&!game.petting)G.instruction();
   }
   function feedback(){G.say(game.paused?'小院已暂停，点继续就能玩':'它正忙着呢，球放下就能再抛')}
+  function inFlight(x,y){
+    const f=game.toss;
+    if(!f||f.quiet)return false;
+    const b=game.ball,s=Garden.scale;
+    const dx=x-game.home.x*Garden.sx-b.lean*s;
+    const dy=y-game.home.y*Garden.sy+(Shiba.radius+b.loft)*s;
+    // Also accept the short bit of arc seen just before touch-down.
+    const v=f.soft?0:Math.max(-340,Math.min(340,f.vy-875*(game.clock-f.start)));
+    const trail=v*s*Math.min(.084,game.clock-f.start);
+    const closest=Math.max(Math.min(trail,0),Math.min(Math.max(0,trail),dy));
+    return Math.hypot(dx,dy-closest)<Math.max(36,31*s);
+  }
   function hitIntent(clientX,clientY){
     const {x,y}=Garden.local(clientX,clientY);
     const b=Garden.point(game.home),head=Garden.headSpot(game.dog);
+    if(inFlight(x,y))return 'ball';
     const dist=Math.min(Math.hypot(x-b.x,y-b.y+Shiba.radius*Garden.scale),
       Math.hypot(x-b.x,y-b.y+(Shiba.radius+(game.ball.loft||0))*Garden.scale));
     const headDist=Math.hypot((x-head.x)/head.rx,(y-head.y)/head.ry);
+    if(!game.toss&&!game.volley&&Math.hypot(x-b.x+27*game.restFace*Garden.scale,y-b.y+5*Garden.scale)<13*Garden.scale)return 'ball';
     if(dist<=Math.max(28,24*Garden.scale)&&(headDist>.60||dist<=Math.max(16,16*Garden.scale)))return 'ball';
     if(G.rally.hit(Garden.flat(clientX,clientY)))return 'carp';
     if(headDist<=1.05||(headDist<1.46&&y<head.y&&Math.abs(x-head.x)<head.rx))return 'head';
@@ -5684,7 +6120,9 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
     active=e.pointerId;start={x:e.clientX,y:e.clientY,at:game.clock,point:here(e),rustle:-1,
       dx:0,dy:0,area:0,power:.5,lastX:e.clientX,lastY:e.clientY,lastTime:e.timeStamp};
     moved=false;keyAim=null;
+    if(game.receive&&!game.receive.held)game.receive=null;
     intent=game.ready?hitIntent(e.clientX,e.clientY):'free';
+    if(intent==='free'&&toy.fetch(start.point))intent='receive';
     if(intent==='lawn'||intent==='free'){
       const target=game.rally&&G.rally.nearBall(start.point)?null:NewYear.hit(start.point);
       if(target){start.target=target;intent='festival';NewYear.press(target)}
@@ -5694,7 +6132,11 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
       start.receiving=G.rally.press(start.point);
     }
     canvas.setPointerCapture(active);
-    if(intent==='ball'){canvas.style.cursor='grabbing';G.holdBall()}
+    if(intent==='ball'){
+      const p=Garden.local(e.clientX,e.clientY);
+      start.flying=inFlight(p.x,p.y);
+      canvas.style.cursor='grabbing';G.holdBall()
+    }else if(intent==='receive')canvas.style.cursor='grabbing';
     else if(intent==='head'||intent==='back'){canvas.style.cursor='pointer';stroke(e)}
     else if(intent!=='festival'&&intent!=='rally')game.touchPoint=start.point;
   });
@@ -5709,6 +6151,8 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
     e.preventDefault();
     const length=Math.hypot(e.clientX-start.x,e.clientY-start.y);
     moved ||= length>7;
+    if(game.tug){toy.handle(here(e));return}
+    if(intent==='receive'){toy.lead(here(e));return}
     if(intent==='head'||intent==='back'){stroke(e);return}
     if(intent==='festival'){
       if(moved)NewYear.sweep(here(e));
@@ -5728,7 +6172,7 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
     }
     if(length>=(start.pulled?8:11)){
       start.pulled ||= length>=14;const style=pull(e);
-      G.aim(here(e),style);
+      G.aim(here(e),style);toy.offer(here(e));
     }else if(game.preview){
       G.cancelAim();G.holdBall();Object.assign(start,{dx:0,dy:0,area:0,power:.5});
     }
@@ -5739,8 +6183,14 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
     const point=here(e),dist=Math.hypot(e.clientX-start.x,e.clientY-start.y);
     const held=game.clock-start.at;
     const ball=intent==='ball',ready=game.ready;
+    if(game.tug||intent==='receive'||ball&&dist>=14&&toy.enter(point)){
+      if(game.tug)toy.letGo(!inside(point));
+      else if(game.receive&&inside(point)){toy.lead(point);game.receive.held=false}
+      cancel();return;
+    }
     const send=inside(point)&&(ball?dist>=14:intent==='lawn'&&!moved&&dist<10);
-    const pass=intent==='carp'||(send&&ball&&G.rally.hit(Garden.flat(e.clientX,e.clientY)));
+    const pass=intent==='carp'||(ball&&start.flying&&!start.pulled&&inside(point))||
+      (send&&ball&&G.rally.hit(Garden.flat(e.clientX,e.clientY)));
     const tap=ball&&!start.pulled&&dist<14&&inside(point);
     const style=ball?{...pull(e),held}:undefined;
     let lit=false;
@@ -5778,6 +6228,24 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
       e.preventDefault();NewYear.chime(Number(e.key)-1);return;
     }
     if(e.key.toLowerCase()==='n'&&!e.repeat){e.preventDefault();byId('letter').click();return}
+    if(!game.paused&&game.tug?.keyboard&&!game.tug.free){
+      const hand=game.tug.point;
+      if(['Enter',' ','t','T'].includes(e.key)){
+        e.preventDefault();if(!e.repeat)toy.letGo();return;
+      }
+      if(e.key.startsWith('Arrow')){
+        e.preventDefault();
+        const step=e.shiftKey?10:37;
+        if(e.key==='ArrowLeft')hand.x-=step*Garden.scale/Garden.sx;
+        if(e.key==='ArrowRight')hand.x+=step*Garden.scale/Garden.sx;
+        if(e.key==='ArrowUp')hand.y-=step*Garden.scale/Garden.sy;
+        if(e.key==='ArrowDown')hand.y+=step*Garden.scale/Garden.sy;
+        hand.x=Math.max(8,Math.min(992,hand.x));hand.y=Math.max(80,Math.min(786,hand.y));return;
+      }
+    }
+    if(!game.paused&&game.ready&&e.key.toLowerCase()==='t'&&!e.repeat){
+      e.preventDefault();cancel();toy.take({x:500,y:650},true);G.say('方向键拉绳，空格松手');return;
+    }
     const serve=e.key.toLowerCase()==='j';
     if(!game.paused&&(serve||game.rally&&['Enter',' ','ArrowLeft','ArrowRight'].includes(e.key))){
       e.preventDefault();if(e.repeat||active!==null)return;
