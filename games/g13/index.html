@@ -727,6 +727,14 @@ button:active{transform:translateY(2px) scale(.975)}
       air(y, 0.075, 0.79, 0.83, 345, 229, 153, 0.29);
       rustle(y, 0.028, 0.94, 0.46, 202, 1060, 0.38);
     });
+    // A short, unvoiced puppy huff. The return breath is softer, with
+    // a smaller aperture, and is scheduled only if the jaw stays open.
+    const pant = clip(.246, y => {
+      air(y,.003,.206,.86,677,383,208,.27);
+      air(y,.011,.192,.68,432,297,174,.33);
+      air(y,.024,.158,.22,1230,937,395,.21);
+      rustle(y,0,.235,.42,226,1521,.26);
+    });
     const nose = clip(0.244, y => {
       air(y, 0, 0.167, 0.62, 616, 833, 359, 0.57);
       air(y, 0.041, 0.109, 0.47, 1127, 1397, 524, 0.46);
@@ -796,7 +804,7 @@ button:active{transform:translateY(2px) scale(.975)}
     });
     return {
       pearl, peep, kiss, breeze, fluff, chime, cloth, fold, foam, jets, basin, drip, plip, pop, squeeze, slosh, ...turns,
-      inhale, exhale, nose, noseFollow, lick, paw, sigh, ...contacts
+      inhale, exhale, pant, nose, noseFollow, lick, paw, sigh, ...contacts
     };
   }
 
@@ -981,7 +989,7 @@ button:active{transform:translateY(2px) scale(.975)}
     _finishBreath() {
       const now = this.context.currentTime;
       for (const v of this.events) {
-        if (v.name !== "exhale" && v.name !== "inhale" && v.name !== "sigh") continue;
+        if (v.name !== "exhale" && v.name !== "inhale" && v.name !== "sigh" && v.name !== "pant") continue;
         ramp(v.gain.gain, 0, now, 0.058);
         v.source.stop(now + 0.062);
       }
@@ -1121,6 +1129,15 @@ button:active{transform:translateY(2px) scale(.975)}
       this.nextLap = Math.max(this.nextLap, now + 1.2);
     }
 
+    huff(x, strength, reply) {
+      if(!this._active())return;
+      const now=this.context.currentTime;
+      if(now<this.nextShake || now<this.nextSniff || now<this.shakeTailUntil)return;
+      this._finishBreath();
+      this.nextBreath=now+.75;
+      this._play("pant",(.093+.066*strength)*(reply ? .68 : 1),
+        between(.94,1.05)*(reply?1.116:1),stereo(x));
+    }
     sigh(worldX = 400, strength = 0.5) {
       if (!this._active()) return;
       const now = this.context.currentTime;
@@ -2050,12 +2067,21 @@ window.makeShiba = function({ sprite, drawSprite, ellipse, path, fillPath, strok
     const relaxed=f.soft*(1-guard);
     c.save();c.translate(m.x+s*m.gap,m.y+s*.51+far*1.2);
     c.scale(s*(1.084-.21*Math.max(0,far)),1-.06*Math.max(0,far));
-    c.rotate(-.158+.13*lid+guard*.07);
+    c.rotate(-.158+.13*lid+guard*.07+.093*(f.joy||0)*(1-lid));
     c.save();c.translate(-2+f.gx*s*.23,-23+lid*2.3-f.alert*3+guard*2.6-f.wary*3.8+f.gy*.22);
     c.rotate(.22-guard*.31);c.globalAlpha=.14;drawSprite(c,brow);c.restore();
     const centre=(1-open)*(2.6-5.6*relaxed-guard);
     const a=centre+open*4.4,b=centre-open*.89;
-    const y=centre-12.8*open,z=centre+11.2*open;
+    // Cheek lift arches both lids together without widening the stare.
+    const joy=(f.joy||0)*(1-guard);
+    const lift=joy*(1.3+5.2*lid);
+    const y=centre-12.8*open-lift,z=centre+11.2*open-lift-joy*open*2.9;
+    if(joy>.01){
+      c.save();c.globalAlpha=joy;
+      glow(c,2,11-lift,28,10,"#ffdc9877");
+      strokePath(c,"M-13 "+(12-lift)+"Q1 "+(16-lift)+" 15 "+(7-lift),"#ffddae61",1.23);
+      c.restore();
+    }
     const top='M-18.1 '+a+'C-11 '+(y+1.03*open)+' 7.3 '+(y-3.11*open)+' 17.2 '+b;
     const bottom='C10.8 '+(z-1.34*open)+' -7 '+(z+1.71*open)+' -18.1 '+a;
     glow(c,0,-2,31,22,"#23171299");
@@ -2071,7 +2097,8 @@ window.makeShiba = function({ sprite, drawSprite, ellipse, path, fillPath, strok
       ellipse(c,0,-.63,pupil,pupil+.85,linear(c,0,-9,0,10,[[0,"#100c0c"],[.62,"#090808"],[1,"#150f0d"]]));
       c.restore();
       fillPath(c,shape,linear(c,0,-10,0,4,[[0,"#0c0706eb"],[.48,"#160f0e7b"],[1,"#0e0b0900"]]));
-      c.save();c.translate(gaze*.47,py*.43+.73);c.scale(.78*s,.84);drawSprite(c,glass);c.restore();c.restore();
+      c.save();c.globalAlpha=smooth((open-.2)/.52);
+      c.translate(gaze*.47,py*.43+.73);c.scale(.78*s,.84);drawSprite(c,glass);c.restore();c.restore();
       strokePath(c,'M17.2 '+b+bottom,"#281c15",1.59*open);
       strokePath(c,'M-15.3 '+(a+1.8*open)+'Q-5 '+(z*1.13)+' 5 '+(z*.75),"#e3bf9579",.8*open);
       ellipse(c,-16,a-.65,.94,.66,"#ecd6b48c");
@@ -2081,7 +2108,7 @@ window.makeShiba = function({ sprite, drawSprite, ellipse, path, fillPath, strok
     glow(c,-.6,y-1,20,6,"#30160f5e");
     strokePath(c,'M-13 '+(a-4*open)+'Q0 '+(y-6*open)+' 14 '+(b-3*open),"#29160e68",.91);
     for(let i=0;i<8;i++){
-      const x=i*1.77+3.6,h=centre+open*(-11+.052*x*x-.2*x);
+      const x=i*1.77+3.6,h=centre-lift*.66+open*(-11+.052*x*x-.2*x);
       c.beginPath();c.moveTo(x,h);c.quadraticCurveTo(x+3,h-1,x+4.8,h-3.3);
       c.strokeStyle="#150f0a85";c.lineWidth=.49;c.stroke();
     }
@@ -2099,15 +2126,16 @@ window.makeShiba = function({ sprite, drawSprite, ellipse, path, fillPath, strok
   // The hinge opens first. The tip trails the base on the way out and stays
   // rolled around the rhinarium while the base is already pulling back.
   function tonguePose(f,m,lip) {
-    const a=f.tongue, out=a?.out || 0, turn=a?.turn || 0, load=a?.load || 0;
+    const a=f.tongue, loll=a ? 0 : (f.loll||0);
+    const out=a?.out || loll*.89, turn=a?.turn || 0, load=a?.load || 0;
     const side=a?.side||1, glide=a?.glide||0;
     const gap=lip.bottom-lip.seam;
     const dx=m.nx-lip.x;
     const goalX=dx+(a?.targetX ?? side*(-12+31*glide));
     const goalY=m.ny-lip.y+(a?.targetY ?? (-14+10*glide*glide));
     const rest=gap-1.9+1.8*f.jaw;
-    const drop=5.7*out*(1-turn);
-    const tx=goalX*turn+(2.3*side+dx*.36)*out*(1-turn)+lip.skew*gap*(1-out);
+    const drop=5.7*out*(1-turn)+loll*(9.3+4.8*(f.bob||0));
+    const tx=loll*(f.flop||0)+goalX*turn+(2.3*side+dx*.36)*out*(1-turn)+lip.skew*gap*(1-out);
     const ty=(rest+drop)*(1-turn)+turn*goalY;
     const tz=-6+37*out-(10+4*load)*turn;
     // The tongue glides over the two whisker pads, then the nose. Protrusion
@@ -2115,7 +2143,7 @@ window.makeShiba = function({ sprite, drawSprite, ellipse, path, fillPath, strok
     const base=gap*.59;
     const bendX=side*(1.3*out+(a?.duck ? -3 : 13)*turn)+tx*.12;
     const sweep=turn*(1-.68*glide)*(a?.duck ? -.52 : 1);
-    return {out,turn,load,gap,side,glide,tx,ty,
+    return {out,turn,load,gap,side,glide,tx,ty,loll,
       control:[
         [0,-4,-19],
         [lip.skew*gap*.38,base+1.1*out,-10],
@@ -2180,12 +2208,13 @@ window.makeShiba = function({ sprite, drawSprite, ellipse, path, fillPath, strok
         // Width is the local lateral axis projected normal to the tangent.
         const span=Math.sqrt(dy*dy+dz*dz)||1;
         const ax=span,ay=-dx*dy/span,az=-dx*dz/span,by=dz/span,bz=-dy/span;
-        const tip=clamp((t-.83)/.17);
+        const taper=.17+.19*p.loll;
+        const tip=clamp((t-1+taper)/taper);
         const round=Math.sqrt(Math.max(.0001,1-tip*tip));
         const flare=smooth((t-.36)/.44);
-        const width=(13.7-4.65*p.out+1.95*flare+2.05*p.load*flare+2.1*p.turn*flare-1.95*Math.sin(t*Math.PI))*round;
+        const width=(13.7+(4.52+1.32*Math.sin(t*Math.PI))*p.loll-4.65*p.out+1.95*flare+2.05*p.load*flare+2.1*p.turn*flare-1.95*Math.sin(t*Math.PI))*round;
         const thick=(4.85-1.83*t-.79*p.load*flare+1.62*p.out*(1-p.turn)*flare)*round;
-        const roll=(.075*tilt+p.side*p.turn*(.19-.35*p.glide)*t)*width;
+        const roll=(.075*tilt+(.045+.011*p.tx)*p.loll*t+p.side*p.turn*(.19-.35*p.glide)*t)*width;
         for(let j=0;j<M;j++){
           const n=(i*M+j)*stride;
           const u=cs[j], wall=sn[j], u2=u*u;
@@ -2225,7 +2254,7 @@ window.makeShiba = function({ sprite, drawSprite, ellipse, path, fillPath, strok
         const exposed=smooth((t-.33)/.47);
         v[n+3]=shade*(.68+.26*root+.06*exposed)+t*.06;
         const glint=clamp(-.34*nx-.62*ny+.705*front)**44;
-        v[n+6]=(wet*85+rim*62+glint*107)*(.24+.76*root)*(1-.7*groove)*(.11+.89*p.turn);
+        v[n+6]=(wet*85+rim*62+glint*107)*(.24+.76*root)*(1-.7*groove)*(.11+.89*p.turn+.32*p.loll);
         v[n+7]=t*.9+root*.1;
       }
     }
@@ -2287,18 +2316,20 @@ window.makeShiba = function({ sprite, drawSprite, ellipse, path, fillPath, strok
     c.save();c.translate(m.mx,m.my);
     c.transform(lip.sx,.029*u,lip.skew,lip.sy,0,0);
     const smile=f.smile, gape=f.jaw, yawn=f.yawn;
-    const width=33+smile*6+gape*6-4*yawn;
-    const corner=26.3-2.42*smile-gape*4.4+f.guard*1.5+f.wary;
+    const width=33+smile*6+gape*6-4*yawn+(f.joy||0)*4;
+    const corner=26.3-2.42*smile-gape*4.4+f.guard*1.5+f.wary-(f.joy||0)*2.1;
     const arch=28.15+1.17*smile+.8*f.relax;
     glow(c,bow,seam+6,45,16,"#a066414f");
     c.save();c.translate(f.cheek*3.7,23.5+gape*27+yawn*8);
     glow(c,0,5,51,25,"#281812a5");
     drawSprite(c,chin);c.restore();
     if(gape>.032){
-      const throat=path('M-'+width+' '+corner+'Q0 0 '+width+' '+corner+
-        'C'+width*.63+' '+bottom+' '+(19+bow)+' '+bottom+' '+bow+' '+bottom+
-        'S-'+width*.77+' '+bottom+' -'+width+' '+corner+'Z');
-      fillPath(c,throat,linear(c,0,12,0,bottom,[[0,"#221215"],[.6,"#462328"],[1,"#6c3430"]]));
+      const left=bow-width*(1-.18*clamp(-u)), right=bow+width*(1-.18*clamp(u));
+      const jaw='M'+right+' '+corner+'C'+(right-9)+' '+(bottom-7)+' '+(bow+18)+' '+bottom+' '+bow+' '+bottom+
+        'S'+(left+10)+' '+(bottom-7)+' '+left+' '+corner;
+      const throat=path(jaw+'Q'+bow+' 0 '+right+' '+corner+'Z');
+      strokePath(c,jaw,"#261712bd",2.44*gape);
+      fillPath(c,throat,linear(c,0,12,0,bottom,[[0,"#1b1010"],[.6,"#341c1e"],[1,"#6b3532"]]));
       if(surface) {
         c.save();c.clip(throat);
         // Only a wide, near frontal yawn exposes the lower canines.
@@ -4283,7 +4314,17 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
       a.glide=smooth((p-.34)/.405);
       a.load=smooth((p-.35)/.11)*(1-smooth((p-.6)/.11));
     }
-    if(a.stop ? t-a.stop>=.215 : t-a.start>a.duration){lap=null;return}
+    if(a.stop ? t-a.stop>=.215 : t-a.start>a.duration){
+      // After a rinse, the tongue is busy with the last bead. Let the
+      // pup breathe out only after that uninterrupted lick has finished.
+      if(!a.stop && !a.duck && t-life.lastWater<1.61 && t-play.enjoy<1.61){
+        play.enjoy=play.rub=t;
+        play.fur=.79;
+        play.cheek=a.side;
+      }
+      lap=null;
+      return;
+    }
     const focus=a.open;
     f.tongue=a;
     f.lick=life.lickValue=a.turn;
@@ -4448,6 +4489,237 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
       m.twist=followAt(m.twist,-a.retreat*.21+f.tilt*.56,5,dt);
       m.cuff=followAt(m.cuff,m.grip+.2*m.foot,8,dt);
     }
+  }
+  // Being stroked and wanting to play aren't the same thing. A quiet hand
+  // settles the dog. Short back-and-forth passes bring the shoulders into it.
+  const play = {
+    grin:0, pant:0, breath:0, beat:0, wag:0, swing:0, sway:0, lean:0, drive:0,
+    enjoy:-12, rub:-12, shake:-12, cheek:1, fur:0, rest:0, tip:0,
+    huff:-12, second:false, breaths:0, nextHuff:0,
+    bat:null, splash:null, splashes:0, lastBat:-12, reach:0, tilt:0, nod:0,
+  };
+  function startBat(side,power,waterPlay=false) {
+    const p=play,t=state.time;
+    // A second tap during the wind-up is answered on the rebound. Never
+    // queue more than one response or restart the current stroke.
+    if(waterPlay && !reduced && p.bat?.waterPlay && !p.bat.cancel &&
+       p.bat.side===side && t-p.bat.start<.51){
+      p.bat.echo=.4;
+      return;
+    }
+    if(state.hidden || state.shake || rally.ball || duck.flight || p.bat ||
+        t-p.lastBat < (waterPlay ? 1.08 : 2.87) || state.active?.water?.toy ||
+        state.active?.heldBubble || state.active?.palmStart)return;
+    p.bat={side,start:t,power,waterPlay,hit:false,echo:0,fade:1};
+    p.lastBat=t;p.drive=0;
+    life.flick=t+.04;life.side=side;
+  }
+  function tickPlay(dt,cover,safe) {
+    const p=play,t=state.time,h=state.active,z=state.touch.zone;
+    if(!h && !p.bat && !p.grin && !p.wag && !p.pant && !p.drive &&
+       t-Math.max(p.shake,p.rub,p.lastBat,p.enjoy)>3.25 && Math.abs(p.nod)<.002)return;
+    const live=h && !h.tapOnly && t-life.lastHand<Math.max(.09,dt+.001);
+    const stroking=live && h.tool==="sponge" &&
+      (z==="crown"||z==="chest"||z==="ear"||z==="cheek"||z==="chin");
+    const warm=live && h.tool==="shower" && z==="chest";
+    const pool=h?.water&&!h.water.toy;
+    const held=stroking && h.hold>.37;
+    const vigor=stroking && t-state.stroke.time<.105 ? state.feel.speed : 0;
+    const quiet=state.shake || duck.flight || rally.ball || h?.heldBubble || h?.palmStart ||
+      h?.water?.toy || h?.tool==="towel" || h && (z==="nose" || z==="eye") && live;
+    if(stroking || warm || pool){
+      p.enjoy=t;
+      p.fur=warm ? .82 : pool ? .95 : held ? .44 : .76+.24*vigor;
+      p.cheek=pool?(h.water.x<400?-1:1):Math.sign(state.touch.x)||p.cheek;
+    }
+    if (h?.tool==="shower" && cover) {
+      p.enjoy=t;p.fur=.75;
+    }
+    const ease=held ? smooth((h.hold-.37)/.39) : 0;
+    p.rest=followAt(p.rest,ease,ease ? 8 : 5.6,dt);
+    const spray=warm && !h.batted;
+    if(quiet || cover) p.drive=0;
+    else p.drive=clamp(p.drive+dt*(vigor*1.94+(spray ? .87 : 0)-(vigor||spray ? .12 : 1.05)));
+    if(p.drive>.93 && life.wary<.35 && !held) {
+      const side=warm ? p.cheek : (p.splashes%2?-1:1);
+      startBat(side,.68+.31*vigor);
+      if(spray && p.bat)h.batted=true;
+    }
+    if(p.bat) {
+      const bat=p.bat;
+      if(quiet || cover || h?.petAnchor?.zone==="paw")bat.cancel=true;
+      if(bat.cancel)bat.fade=Math.max(0,bat.fade-9*dt);
+      if(!bat.fade || t-bat.start>.98+bat.echo)p.bat=null;
+    }
+    const age=p.bat?t-p.bat.start:10, strength=p.bat?p.bat.fade*p.bat.power:0;
+    const echo=p.bat?.echo || 0;
+    p.reach=smooth(age/.21)*(1-smooth((age-.65-echo)/.3))*strength;
+    const prance=pulse(t-p.shake,2.28);
+    const tickle=pulse(t-p.rub,.87)*(1-p.rest*.75);
+    const sun=p.fur*(1-smooth((t-p.enjoy-.39)/1.32));
+    const relax=1-.49*mood.settle;
+    const joy=quiet?0:Math.max(sun*relax,p.reach,prance,.86*tickle);
+    const guard=cover || quiet || life.eyeGuard>.38;
+    const drive=guard?0:joy*safe;
+    const tempo=.5+.5*Math.sin(p.beat*.56);
+    p.grin=followAt(p.grin,drive,guard?23:drive>p.grin?10.8:5.2,dt);
+    if(p.grin<.001 && !drive)p.grin=0;
+    p.wag=followAt(p.wag,joy,quiet?10:6,dt);
+    if(p.wag<.001 && !joy)p.wag=0;
+    p.beat+=dt*(10.2+3.1*p.grin+1.45*vigor+tempo*1.41);
+    const hush=guard || lap || (t-life.lick>-.13 && t-life.lick<.28);
+    const excited=p.grin>.59 && !hush && life.wary<.28;
+    if(excited && t>p.nextHuff && (vigor>.21 || pool || p.reach>.23 || prance>.43 || t-p.rub<.62)){
+      p.huff=t;p.second=false;
+      p.nextHuff=t+3.58+1.78*tempo;
+      audio.huff?.(pose.head.x,p.grin,false);
+      p.breaths++;
+    }
+    if(!p.second && t-p.huff>.29 && t-p.huff<.45){
+      p.second=true;
+      if(excited && p.grin>.71){
+        audio.huff?.(pose.head.x,p.grin,true);
+        p.breaths++;
+      }
+    }
+    const huff=pulse(t-p.huff,.27)+.69*pulse(t-p.huff-.29,.24);
+    p.breath=p.grin*(.52*Math.sin(p.beat)+.7*huff);
+    // Short panting bouts alternate with a quiet intake through the nose.
+    const inhale=smooth((Math.sin(p.beat*.185)-.48)/.52);
+    const mouth=hush ? 0 : clamp((p.grin-.17)*1.18+.13*p.breath-.195*inhale*p.grin);
+    p.pant=followAt(p.pant,mouth,hush?24:12,dt);
+    if(p.pant<.001 && !mouth)p.pant=0;
+    // A breath rocks the chest first. The tail and head follow the hips
+    // at different phases, so a change of direction passes down the spine.
+    const wave=p.wag*(.63+.37*Math.sin(p.beat*.21))*Math.sin(p.beat*.84);
+    p.swing=followAt(p.swing,wave,21,dt);
+    p.sway=followAt(p.sway,p.swing,10,dt);
+    p.lean=followAt(p.lean,p.grin*(stroking?clamp(state.touch.x/83,-1,1):tickle*p.cheek),7,dt);
+    const bias=p.bat?.side || p.cheek;
+    p.tip=followAt(p.tip,-bias*5.4+p.sway*7.6-p.lean*4,5.2,dt);
+    const dip=(pulse(age-.17,.44)+(echo ? .84*pulse(age-.17-echo,.44) : 0))*strength;
+    p.tilt=followAt(p.tilt,(p.bat?.side||1)*(dip-.56*p.reach)+.46*p.sway,13,dt);
+    p.nod=followAt(p.nod,15*dip-9*p.reach-8*prance+7*pulse(t-p.shake,.55)
+      -4.3*p.grin-4*p.breath-6*tickle,17,dt);
+  }
+  function playFace(face, k) {
+    const p=play, g=p.grin*(1-face.guard)*(1-face.wary);
+    if(g<.001 || face.yawn>.18)return;
+    const smile=clamp(g*1.14), tilt=.107*p.lean+.134*p.tilt;
+    face.joy=smile;
+    face.smile=lerp(face.smile,1,smile);
+    face.soft=Math.max(face.soft,g*.79);
+    // When the hand pauses, let the eyes close into the touch. When the
+    // paw is in the air the dog looks up, preserving blinks and flinches.
+    const look=smile*(1-p.rest)*(.62+.27*p.reach);
+    const lid=g*(.21+.037*p.breath);
+    const rest=p.rest*(1-face.guard)*(1-face.wary);
+    face.left=Math.max(rest,lid-.067*p.lean,face.left*(1-look*smooth((.88-face.left)/.29)));
+    face.right=Math.max(rest,lid+.067*p.lean,face.right*(1-look*smooth((.88-face.right)/.29)));
+    face.gy=lerp(face.gy,.5,.43*look);
+    // Beads, the toy and a licking tongue own the lips while in contact.
+    if(!lap && !duck.flight && !state.shake){
+      const room=smooth((1-face.guard)*1.4);
+      face.jaw=Math.max(face.jaw,clamp(.14*g+.73*p.pant+.084*p.breath*k)*room);
+      face.loll=clamp(p.pant*1.09)*smooth((face.jaw-.24)/.38);
+      face.bob=k*p.breath;
+      face.flop=k*(p.tip+face.yaw*3.7);
+    }
+    pose.head.a+=k*tilt;
+    pose.ears[0]+=k*(.28*g-.103*p.lean+.085*p.breath);
+    pose.ears[1]+=k*(.28*g+.103*p.lean+.063*p.breath);
+  }
+  // Pick the wrist up over the rolled rim, plant the other paw and slap the
+  // meniscus on the way down. All three cues use the same point of contact.
+  function playPaw() {
+    const p=play, b=p.bat;
+    if(!b)return;
+    const t=state.time-b.start,s=b.side, i=s<0?0:1, paw=pose.paws[i], other=pose.paws[1-i];
+    const u=smooth(t/.21)*(1-smooth((t-.66-b.echo)/.28))*b.fade;
+    const again=b.echo && t>=.61;
+    const phase=again ? t-b.echo : t;
+    const dip=smooth((phase-.23)/.173)*(1-smooth((phase-.43)/.18));
+    const returnUp=pulse(t-.45-b.echo,.41);
+    const k=reduced ? .24 : 1;
+    const d=s<0?35:56;
+    const x=400+s*(81+d*(.78+.22*b.power)*k);
+    const level=452+water.sample(x)*k;
+    const target=level-13-(1-dip)*k*(29+25*b.power-18*returnUp);
+    paw.x=lerp(paw.x,x+9*s*k*dip,u);
+    paw.y=lerp(paw.y,target,u);
+    paw.load*=1-u;
+    paw.a=lerp(paw.a,s*(.29-.19*dip)*k,u);
+    paw.bend=lerp(paw.bend,(.71-.59*dip)*k,u);
+    paw.grip*=1-u;
+    paw.reach=Math.max(paw.reach,u);
+    paw.sy+=u*(.12*dip-.07);
+    other.load=lerp(other.load,1,u);
+    other.sy-=.083*k*u;
+    other.sx+=.057*k*u;
+    other.y+=3.7*u*k;
+    pose.shoulder-=s*7.8*u*k;
+    const mark=again ? "replied" : "hit";
+    if(!b[mark] && !b.cancel && phase>=.345 && phase<.61 && paw.y+27>=level-1) {
+      b[mark]=true;
+      const x=paw.x,y=level+3;
+      const power=b.power*k*(again ? .87 : 1);
+      p.splash={start:state.time,x,y,side:s,power};
+      p.splashes++;
+      flanks[i].foot=1;
+      water.push(x,122*power,452);
+      addRipple(x,452,.52+.55*power);
+      duck.velocity+=power*(s<0?103:16);
+      if(s<0)duck.vx-=55*power;
+      audio.paddle?.(x,.45+.46*power);
+      if(!reduced)for(let j=0;j<10;j++) {
+        const fan=j/9, spread=(fan-.4)*2.12;
+        addParticle({type:"drop",x:x+s*spread*24,y:y-7-rand()*6,
+          vx:s*spread*(92+rand()*56)*power,vy:-(150+rand()*121)*power,
+          r:1.6+rand()*2.5,age:0,life:.96,flying:true});
+      }
+    }
+  }
+  function drawSlap(c) {
+    const event=play.splash;
+    if(!event)return;
+    const age=state.time-event.start;
+    if(age>.39){play.splash=null;return}
+    const t=age/.39,k=event.power, arch=(1-t)**2*smooth(t*9);
+    c.save();c.translate(event.x,event.y);c.scale(event.side,1);
+    c.globalAlpha=1-smooth((t-.39)/.61);
+    const w=30+(9+22*t)*k;
+    const h=2+arch*42*k;
+    // The submerged toes are visible through a shallow, warm reflection.
+    const paw=pose.paws[event.side<0 ? 0 : 1];
+    const contact=clamp((paw.y+31-event.y)/14);
+    if(contact>0 && age<.227){
+      c.save();
+      c.globalAlpha*=contact;
+      c.translate((paw.x-event.x)*event.side,paw.y-event.y);
+      c.rotate(paw.a*event.side);c.scale(paw.sx,paw.sy);c.clip(pawShape);
+      c.rotate(-paw.a*event.side);c.translate(0,event.y-paw.y);
+      c.fillStyle=linear(c,0,-1,0,19,[[0,"#a8d7cf8d"],[.34,"#609191b3"],[1,"#395959e6"]]);
+      c.fillRect(-47,-1,94,34);
+      strokePath(c,"M-40 -1Q-25 4-9 1T19 1Q29 4 45-2","#f4fff5b3",1.48);
+      c.restore();
+    }
+    ellipse(c,1,6,w*.93,3.2,"#e4fffd4b");
+    // Two different, curving jets break off at the sides, then fall apart.
+    for(const s of sides){
+      c.save();c.scale(s,1);c.translate(w*.74,2);
+      const r=h*(s<0 ? .61 : .93);
+      c.beginPath();c.moveTo(-14,1);
+      c.bezierCurveTo(6,0,6,-r*.73,18,-r*.92);
+      c.bezierCurveTo(9,-r*.39,17,1,23,2);
+      c.quadraticCurveTo(4,7,-14,1);
+      c.fillStyle=linear(c,0,-r,0,5,[[0,"#e4fff4c3"],[.6,"#94d6d6ad"],[1,"#69928d47"]]);c.fill();
+      c.strokeStyle="#fbfff7b5";c.lineWidth=1.25;c.stroke();
+      bead(c,19+t*9,-r*1.1,2.56,1.31);
+      bead(c,4,-r*.4,1.9,1.14);
+      bead(c,11,-r*.14,3.23,1);
+      c.restore();
+    }
+    c.restore();
   }
   function updateFeel(dt) {
     const t = state.time, f = state.feel, a = life, touch = state.touch;
@@ -4642,6 +4914,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     const opening = .26 * smooth((t - 1.42) / .51) * (1 - smooth((t - 1.91) / .88));
     tune("jaw", a.lickValue || cover || state.shake || z === "nose" && fresh ? 0 :
       Math.max(mood.yawn, stretch * .47, content * pant, opening) * safe, defend > .1 ? 18 : 8);
+    tickPlay(dt,cover,safe);
     anatomy(Math.min(dt,.09),cover);
     state.afterglow = Math.max(0, state.afterglow - dt * .52);
     state.bubbleCooldown = Math.max(0, state.bubbleCooldown - dt);
@@ -5307,6 +5580,12 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
       }else if (e >= sh.duration) {
         state.shake = null;
         state.afterglow = .39 * sh.strength;
+        if(!sh.drying) {
+          play.shake=t;
+          play.enjoy=t;
+          play.fur=.91;
+          play.cheek=sh.dir;
+        }
         a.lastShake = t;
         a.lastDir = sh.dir;
         a.side = sh.dir; a.tasteSide = sh.dir;
@@ -5318,14 +5597,14 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
         if (!sh.drying) $("#status").textContent = "甩好啦。";
       }
     }
-    const wag = k * (.023 * Math.sin(t * 1.36) + (a.wag * .28 + .38 * mood.tail + .09*mood.follow) * mood.wag + tail * .46);
-    const sway = k * (a.shift * 10 + ribs * 19 + Math.sin(t * .87) * 1.55 - counter * 8);
-    const sy = 1 + breath * .032 + k * (-watch.crane*.079 - watch.foot*.042 - mood.breathe*.044 - mood.back*.041 - mood.weight*.023 -brace * .12 + recover * .048 - f.nuzzle * .027 + a.curl * .034 - .04 * braced);
-    const yaw = clamp(k * (.21*(1-smooth((t-1.42)/1.8))*Math.cos(t*.63)+a.turn + 1.41 * swing + torque * .12 - counter * .31), -1.38, 1.38);
-    pose.body = { x: 400 + sway, y: 450 - 94 * sy, a: k * (ribs * .194 + a.shift * .043 + f.tilt * f.chest * .08 + flanks[0].twist*.31), sx: 1 + lungs.flank * .023 + k * .051 * brace + .012 * state.afterglow, sy };
+    const wag = k * (.51*play.swing + .023 * Math.sin(t * 1.36) + (a.wag * .28 + .38 * mood.tail + .09*mood.follow) * mood.wag + tail * .46);
+    const sway = k * (9.5*play.sway + a.shift * 10 + ribs * 19 + Math.sin(t * .87) * 1.55 - counter * 8);
+    const sy = 1 + breath * .032 + k * (.026*play.breath-.018*play.nod/8-watch.crane*.079 - watch.foot*.042 - mood.breathe*.044 - mood.back*.041 - mood.weight*.023 -brace * .12 + recover * .048 - f.nuzzle * .027 + a.curl * .034 - .04 * braced);
+    const yaw = clamp(k * (.13*play.lean + .21*(1-smooth((t-1.42)/1.8))*Math.cos(t*.63)+a.turn + 1.41 * swing + torque * .12 - counter * .31), -1.38, 1.38);
+    pose.body = { x: 400 + sway, y: 450 - 94 * sy, a: k * (.035*play.tilt+ribs * .194 + a.shift * .043 + f.tilt * f.chest * .08 + flanks[0].twist*.31), sx: 1 + lungs.flank * .023 + k * .051 * brace + .012 * state.afterglow, sy };
     pose.head = {
-      x: 400 + sway * .57 + k * (-watch.crane*16 + mood.turn * 8 + mood.rub*2 + a.turn * 12 + f.lean * 9 - a.retreat * 6 + neck * 21 + swing * 9 - counter * 9),
-      y: 206 - lungs.throat * 3.1 + k * (watch.crane*25 + watch.lower*8 - watch.scent*3 - (a.sniffValue||0)*1.7 + mood.chin * 12 + mood.breathe * (3 - 2.4*f.chin) + mood.back * 3.5 + mood.snoot * 1.7 + a.pitch * 11 + f.sink*7.5 - f.chin * 5 + brace * 19 - recover * 11 + a.sleepy * 7 + mood.rest*8 - f.chest * 4 - Math.abs(swing) * 6),
+      x: 400 + sway * .57 + k * (7*play.lean - 3*play.swing -watch.crane*16 + mood.turn * 8 + mood.rub*2 + a.turn * 12 + f.lean * 9 - a.retreat * 6 + neck * 21 + swing * 9 - counter * 9),
+      y: 206 - lungs.throat * 3.1 + k * (play.nod + watch.crane*25 + watch.lower*8 - watch.scent*3 - (a.sniffValue||0)*1.7 + mood.chin * 12 + mood.breathe * (3 - 2.4*f.chin) + mood.back * 3.5 + mood.snoot * 1.7 + a.pitch * 11 + f.sink*7.5 - f.chin * 5 + brace * 19 - recover * 11 + a.sleepy * 7 + mood.rest*8 - f.chest * 4 - Math.abs(swing) * 6),
       a: k * (-.058*(1-smooth((t-1.42)/2.1))+a.tilt + swing * .415 - counter * .13 + .014 * Math.sin(t * .76) + f.tilt * f.nuzzle * .16),
       sx: 1 - .059 * Math.abs(yaw) + k * (watch.scent*.049 + .028*watch.crane + f.chin * .022 + mood.snoot * .024 + mood.follow * .018), sy: 1 + k * (watch.scent*.026 - watch.crane*.047 + .016 * recover - .026*f.sink - .038 * brace - f.nuzzle * .017)
     };
@@ -5362,6 +5641,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
       soft: f.calm, guard: Math.max(close, a.guard, a.eyeGuard*.84), wary: a.wary, cheek: k * cheek,
       jaw: a.jaw * (1 - close)
     };
+    playFace(pose.expression,k);
     const joy = groom.joy * (1 - close) * (1 - a.guard) * (1 - pose.expression.lick);
     if (joy > .001) {
       const face = pose.expression;
@@ -5463,6 +5743,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
         sx: 1 + load * .098 - k * reach * .042 - grip*.096, sy: 1 - load * .116 - .093*bend + grip*.054, load, reach, bend
       };
     });
+    playPaw();
     offerPaw();
     pose.stretch = recover;
     // Use this frame's surface transforms for droplets, not those of the last frame.
@@ -5642,6 +5923,10 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
   }
   function rinsePool(point, dt) {
     if (!state.washTime || state.time - state.washTime > 3.4) state.washTime = state.time;
+    if(state.poolAccum>.13 && state.active && !state.active.triedSplash){
+      state.active.triedSplash=true;
+      startBat(point.x<400?-1:1,.9,true);
+    }
     metrics.poolRinses++;
     used();
     state.poolAccum += dt;
@@ -6159,6 +6444,15 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
         else if(life.lick>0)life.lick=Math.max(state.time+.09,life.lick);
       }
     }
+    if(released && active?.tool==="sponge" && !active.tapOnly && !active.water &&
+       !active.palmStart && state.time-life.lastHand<.12 &&
+       ["crown","chest","ear","cheek","chin"].includes(state.touch.zone)) {
+      play.rub=state.time;
+      play.enjoy=state.time;
+      play.fur=active.hold>1.3 ? .49 : active.travel<23 ? .71 : .9;
+      play.cheek=Math.sign(state.touch.x)||play.cheek;
+    }
+    if(!released && active && play.bat)play.bat.cancel=true;
     if(released)palmRelease(active);
     endDip(released);
     letBubbleGo(released);
@@ -6590,6 +6884,11 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     state.hidden = true;
     ++soundRequest;
     attention.cancel();
+    play.bat=play.splash=null;
+    play.huff=play.rub=play.shake=play.enjoy=-12;
+    play.drive=play.grin=play.pant=play.rest=play.breath=play.reach=0;
+    play.wag=play.swing=play.sway=play.lean=play.tilt=play.nod=0;
+    play.nextHuff=0;
     stopInput();
     state.keys.clear();
     state.hover = null;
@@ -6718,6 +7017,9 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
       duck.velocity-=Math.min(121,held*174);
       duck.releaseAt=state.time;
       duck.offered=duck.dx>18 || w.x>260;
+    }
+    if(!w.toy && Math.abs(w.x-400)>103){
+      startBat(w.x<400?-1:1,.83+.17*force,true);
     }
     const x=clamp(w.x,215,585);
     water.push(x,-force*95);
@@ -7589,7 +7891,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
         x:shoulder.x+.49*dx + s*dy/span*bow*(.15+.16*paw.bend),
         y:shoulder.y+.49*dy - s*dx/span*bow*.15
       };
-      const curl=Math.max(0,s*rally.lift);
+      const curl=Math.max(0,s*rally.lift,play.bat?.side===s ? play.reach*.83 : 0);
       elbow.y+=curl*25;
       elbow.x+=s*curl*9;
       paw.elbow=elbow;
@@ -8175,10 +8477,11 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
         offset = { x: poolSide * 58, y: -64 };
         angle = poolSide * 0.55;
       } else if (h?.part === "body") {
-        const sign = Math.abs(h.x) > 60 ? Math.sign(h.x) : side;
-        const rise = clamp((v.point.y - pose.head.y - 90) * .76, 10, 60);
-        offset = { x: sign * 75, y: -rise };
-        angle = sign * Math.atan2(66, rise + 6);
+        // Point the handle away from the mouth when rinsing the bib.
+        const sign = Math.abs(h.x)>26 ? Math.sign(h.x) : (Math.sign(v.offset.x)||side);
+        const rise = clamp((v.point.y - pose.head.y - 108) * .62, 8, 53);
+        offset = { x: sign * 91, y: -rise };
+        angle = sign * Math.atan2(86, rise + 6);
       } else {
         const blend = smooth((v.point.y - 275) / 85);
         const sign = h?.part==="head" ? lerp(side,clamp(h.x/74,-1,1),smooth((h.y+99)/51)):side;
@@ -8462,6 +8765,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     drawTubFront(ctx);
     drawHangingTowel(ctx);
     drawPaws(ctx);
+    drawSlap(ctx);
     drawWarmAir(ctx);
     drawAir(ctx);
     drawTool(ctx);
@@ -8661,7 +8965,8 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
   raf = requestAnimationFrame(frame);
   // Read-only diagnostics for repeatable local acceptance checks; no production telemetry.
   window.bathDiagnostics = () => ({
-    version: "12.2",
+    version: "12.3",
+    play: { ...play, bat:play.bat && {...play.bat}, splash:play.splash && {...play.splash} },
     groom: { ...groom },
     companion: { ...mood },
     behavior: {...watch},
