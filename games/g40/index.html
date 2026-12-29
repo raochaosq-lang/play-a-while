@@ -135,12 +135,55 @@
 (() => {
   'use strict';
   const { tone, notes } = RainPiano;
+  // WebKit can accept media.play() from a real touch while its Web Audio
+  // clock is still interrupted. Render the same wood partials locally. Bake
+  // in the gain since the volume of an iOS media element may be read-only.
+  function contactWave(id,g,gain) {
+    const rate = 24000;
+    const count = Math.floor(rate*1.28);
+    const mix = new Float32Array(count);
+    const edge = Math.min(1,Math.hypot(g.x || 0,g.y || 0));
+    const colour = 1-edge*.16;
+    const level = tone.voice*gain*(1-id*.015)*.94*Math.sqrt(g.weight || 1);
+    for (const [ratio,strength,attack,decay] of tone.wood) {
+      const tau = decay*(1-id*.01286)*.84*(ratio === 1 ? 1 : 1-.21*edge);
+      const omega = 2*Math.PI*ratio*notes[id].frequency/rate;
+      const damp = Math.exp(-1/(rate*tau));
+      const limit = Math.min(count,Math.ceil(rate*(attack+tau*10)));
+      const coeff = 2*damp*Math.cos(omega);
+      const peak = level*strength*(ratio === 1 ? 1 : colour*(1-id*.04));
+      // Recursive damped sine, avoiding a trig function per sample.
+      let y = 0, prev = -peak*Math.sin(omega)*Math.exp(attack/tau)/damp;
+      const rise = attack*rate;
+      for (let i=0; i<limit; i++) {
+        mix[i] += y*Math.min(1,i/rise);
+        const next = coeff*y-damp*damp*prev;
+        prev = y; y = next;
+      }
+    }
+    const bytes = new ArrayBuffer(44+2*count);
+    const wav = new DataView(bytes);
+    const u32 = (off,value) => wav.setUint32(off,value,true);
+    const u16 = (off,value) => wav.setUint16(off,value,true);
+    for (const [off,text] of [[0,'RIFF'],[8,'WAVEfmt '],[36,'data']]) {
+      for (let i=0;i<text.length;i++) wav.setUint8(off+i,text.charCodeAt(i));
+    }
+    u32(4,bytes.byteLength-8); u32(16,16); u16(20,1); u16(22,1);
+    u32(24,rate); u32(28,2*rate); u16(32,2); u16(34,16); u32(40,2*count);
+    let low = 0;
+    for (let i=0;i<count;i++) {
+      low += .68*(mix[i]-low);
+      wav.setInt16(44+2*i,32767*low*Math.min(1,(count-i)/480),true);
+    }
+    return new Blob([bytes],{type:'audio/wav'});
+  }
   class StoneAudio {
     constructor(onState) {
       this.context = null;
       this.onState = onState;
       this.state = 'off';
       this.volume = 0.65;
+      this.clips = new Set();
       this.voices = new Set();
       this.generation = 0;
       this.suspendTimer = null;
@@ -150,6 +193,7 @@
       this.peakVoices = 0;
       this.quietUntil = 0;
       this.stateHandler = () => {
+        if (this.context.state === 'running' && !this.route) this.wake?.();
         if (this.state === 'on' && this.context.state !== 'running') this.stop('interrupted');
       };
     }
@@ -272,6 +316,7 @@
       if (this.lead || this.route || this.quietUntil > performance.now() ||
           !ctx || (ctx.state !== 'suspended' && ctx.state !== 'interrupted') || ctx.sinkId?.type === 'none') return false;
       this.lead = gesture;
+      this.leadId = id;
       this.master.gain.setValueAtTime(this.outputGain,ctx.currentTime);
       if (this.play(id,0,gesture)) return true;
       this.lead = null;
@@ -281,6 +326,69 @@
       if (!this.lead || this.lead.sequence !== sequence) return;
       this.lead = null;
       for (const voice of this.voices) this.dispose(voice);
+    }
+    // A real touch may be allowed to play a media element before the audio
+    // clock can run. Keep the armed attack until playback actually starts.
+    contact(id,g) {
+      if (!g?.sequence || g !== this.lead || g.kind !== 'tap' || this.state !== 'starting' ||
+          this.context?.state === 'running' || document.hidden || !this.volume ||
+          navigator.userActivation?.hasBeenActive || window.frameElement?.rainContext ||
+          !window.Audio || this.clips.size >= 3) return;
+      for (const other of this.clips) if (other.g === g) return;
+      const clip = {id,g,gain:this.outputGain,started:false};
+      this.clips.add(clip);
+      const discard = () => this.clearClip(clip);
+      // Invoke play on the actual touch stack. A deferred play can lose
+      // the touch permission on mobile Safari.
+      try {
+        const player = clip.player = new Audio();
+        clip.url = URL.createObjectURL(contactWave(id,g,clip.gain));
+        player.onerror = player.onended = player.onpause = discard;
+        player.onplaying = () => {
+          if (clip.started || !this.clips.has(clip)) return;
+          if (document.hidden || this.state !== 'starting' || this.context.state === 'running' ||
+              this.lead !== g) return discard();
+          clip.started = true;
+          this.cancelLead(g.sequence);
+          this.playCount++;
+          clearTimeout(clip.timer);
+          clip.timer = setTimeout(discard,1850);
+        };
+        if ('disableRemotePlayback' in player) player.disableRemotePlayback = true;
+        player.src = clip.url;
+        player.play()?.catch(discard);
+        clip.timer = setTimeout(discard,300);
+      } catch { discard(); }
+    }
+    repeatContact(id,g) {
+      for (const clip of this.clips) {
+        if (!clip.started || id !== clip.id || g.sequence !== clip.g.sequence) continue;
+        const player = clip.player;
+        if (document.hidden || player.paused || player.currentTime < .15) return;
+        // Reuse only the already playing key, without opening another player.
+        try { player.volume = Math.min(1,g.level*this.outputGain/clip.gain); } catch {}
+        try {
+          player.currentTime = 0;
+          this.playCount++;
+          clearTimeout(clip.timer);
+          clip.timer = setTimeout(() => this.clearClip(clip),1850);
+        } catch {}
+      }
+    }
+    clearClip(clip) {
+      if (!this.clips.delete(clip)) return;
+      clearTimeout(clip.timer);
+      if (clip.player) {
+        clip.player.onerror = clip.player.onplaying = clip.player.onended = clip.player.onpause = null;
+        clip.player.pause();
+        clip.player.removeAttribute('src');
+      }
+      if (clip.url) URL.revokeObjectURL(clip.url);
+    }
+    clearPending(id) {
+      for (const clip of this.clips) {
+        if (!clip.started && (id === undefined || clip.id === id)) this.clearClip(clip);
+      }
     }
     async start(stillHeld) {
       if (this.state === 'starting' || this.state === 'on') return;
@@ -301,7 +409,7 @@
         }
         const timeout = new Promise((_, reject) => {
           const check = () => {
-            if (waitForLift && stillHeld?.()) {
+            if (waitForLift && (stillHeld?.() || this.clips.size)) {
               timeoutId = this.startTimer = setTimeout(check, 1800);
             } else reject(new Error('Audio did not resume'));
           };
@@ -315,7 +423,17 @@
           const ready = route
             ? route.then(() => generation === this.generation && ctx.resume())
             : ctx.resume();
-          await Promise.race([ready, timeout]);
+          // A denied first resume can either reject or stay pending. Keep
+          // the touch alive in both cases. A later resume on the same gesture
+          // can wake the graph even if that first promise never settles.
+          const running = new Promise(resolve => { this.wake = resolve; });
+          const resumed = Promise.resolve(ready).then(() => {
+            if (ctx.state !== 'running' && waitForLift) return running;
+          },err => {
+            if (!route && waitForLift && err.name === 'NotAllowedError') return running;
+            throw err;
+          });
+          await Promise.race([resumed, running, timeout]);
         }
         const remainingFade = this.quietUntil - performance.now();
         if (remainingFade > 0) await new Promise(resolve => setTimeout(resolve, remainingFade));
@@ -323,6 +441,7 @@
         if (this.context.state !== 'running' || document.hidden) throw new Error('Audio interrupted');
         const now = this.context.currentTime;
         this.master.gain.cancelScheduledValues(now);
+        this.clearPending();
         if (this.lead) {
           this.playCount++;
           this.lead = null;
@@ -341,7 +460,10 @@
           const gated = this.context && stillHeld && navigator.userActivation?.hasBeenActive === false;
           this.stop(gated ? 'off' : 'error');
         }
-      } finally { clearTimeout(timeoutId); }
+      } finally {
+        clearTimeout(timeoutId);
+        if (generation === this.generation) this.wake = null;
+      }
     }
     // Touch browsers can grant audio activation only on release. Resume the
     // same context inside that event while start() still owns the fade-in.
@@ -359,6 +481,9 @@
     get outputGain() { return tone.master * this.volume ** 2.1; }
     setVolume(value) {
       this.volume = Math.max(0, Math.min(1, Number(value)));
+      for (const clip of this.clips) {
+        try { clip.player.volume = Math.min(1,this.outputGain/clip.gain); } catch {}
+      }
       if (this.state === 'on') {
         const now = this.context.currentTime;
         this.hold(this.master.gain, now);
@@ -367,6 +492,9 @@
     }
     stop(state = 'muted') {
       ++this.generation;
+      this.wake?.();
+      this.wake = null;
+      for (const clip of this.clips) this.clearClip(clip);
       this.lead = null;
       clearTimeout(this.startTimer);
       clearTimeout(this.suspendTimer);
@@ -1102,7 +1230,8 @@
     if (audio.state === 'starting') {
       // Hold and swipe gestures must not burst into a pile of delayed
       // repetitions if the platform only unlocks sound at touchend.
-      if (g.kind !== 'rain' && !audio.arm(id,g)) pending.push({ id,offset,g,at:performance.now() });
+      if (g.kind === 'rain') audio.repeatContact(id,g);
+      else if (!audio.arm(id,g)) pending.push({ id,offset,g,at:performance.now() });
       if (pending.length > 12) pending.shift();
     } else audio.play(id,offset,g);
     if (g.kind !== 'rain') visual.hit(id,g);
@@ -1112,12 +1241,14 @@
   input = new RainPiano.StoneInput(stage, buttons, {
     hit: strike,
     cancel(sequence) {
+      for (const clip of audio.clips) if (clip.g.sequence === sequence) audio.clearClip(clip);
       audio.cancelLead(sequence);
       pending = pending.filter(e => e.g.sequence !== sequence);
       phrase.discardStroke(sequence);
       if (input.pointers.size === 1 && !pending.length && !audio.lead && audio.state === 'starting') audio.stop('off');
     },
     press(id, down) {
+      if (!down) audio.clearPending(id);
       visual.press(id, down);
       visual.hold(id, down, g => strike(id,0,g));
     },
@@ -1162,7 +1293,16 @@
     if (audio.lead) audio.cancelLead(audio.lead.sequence);
     pending = [];
   },{passive:true,capture:true});
-  bind(stage,'touchstart',()=>audio.unlock(),{passive:true});
+  bind(stage,'touchstart',e => {
+    audio.unlock();
+    if (e.isTrusted && audio.lead) audio.contact(audio.leadId,audio.lead);
+  },{passive:true});
+  // Some touch stacks grant only the media element on release, without
+  // activating the document. Limit this last attempt to a still-armed note.
+  bind(stage,'touchend',e => {
+    if (e.isTrusted && !input.pointers.size && !pending.length && audio.lead &&
+        navigator.userActivation?.hasBeenActive === false) audio.contact(audio.leadId,audio.lead);
+  },{passive:true});
   bind(stage,'pointerup',() => {
     if (audio.state === 'error' && audio.context && audio.context.state !== 'running' && audio.volume) audio.start();
     else audio.unlock();
@@ -1235,7 +1375,7 @@
   // Read-only diagnostics for on-device testing. No persistence or telemetry.
   RainPiano.inspect = () => ({
     state: audio.state, contextState: audio.context?.state ?? 'none', contexts: audio.createdContexts,
-    voices: audio.voices.size, peakVoices: audio.peakVoices, played: audio.playCount,
+    mediaVoices: audio.clips.size, voices: audio.voices.size, peakVoices: audio.peakVoices, played: audio.playCount,
     activeVoices: [...audio.voices].filter(voice => !voice.releasing).length,
     pointers: input.pointers.size, held: input.owners.map(owners => owners.size),
     animations: visual.animations.size, rain:visual.rain.size, frequencies: RainPiano.notes.map(note => note.frequency),
