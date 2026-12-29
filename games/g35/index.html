@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#f6e1d1">
-  <meta name="description" content="薄卷、波纹、脆片、切皂丁、搓泡泡。来回划出彩卷，看看花芯里藏着谁。十款彩皂，还有跨年烟花和贺卡。">
-  <title>切切彩皂 · 花芯奇遇</title>
+  <meta name="description" content="薄卷、波纹、脆片、切皂丁、搓泡泡。一层层削到瓷盘，也能玩花芯，削出小动物浮雕。十款彩皂，还有跨年烟花和贺卡。">
+  <title>切切彩皂 · 经典切到底</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='6' y='21' width='52' height='34' rx='11' fill='%2365d7c2'/%3E%3Crect x='6' y='15' width='52' height='34' rx='11' fill='%23ffda85'/%3E%3Crect x='6' y='8' width='52' height='34' rx='11' fill='%23ff91a8'/%3E%3C/svg%3E">
   <style>
 :root {
@@ -878,7 +878,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
   window.addEventListener('pageshow', sync);
 })();
 </script>
-<script src="../../keepsake.js?v=017af93ecc67" data-game="g35" data-hint="选春日花酥，在花芯来回长划后松手" defer></script>
+<script src="../../keepsake.js?v=017af93ecc67" data-game="g35" data-hint="点「玩花芯」，在皂面来回划到花芯绽开" defer></script>
 <style>/* Leave room for the arcade link on narrow phones. */
 @media (max-width:390px) and (orientation:portrait) { .wordmark svg { display:none } }
 </style>
@@ -1189,7 +1189,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         <span id="recipe-name">春日花酥</span>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
       </button>
-      <button id="classic" title="换成经典模式，一直削到见底" type="button">经典切到底</button>
+      <button id="classic" title="玩花芯，削出小动物" type="button">玩花芯</button>
       <button id="replace" aria-label="换一块" title="换一块" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10A8 8 0 0 0 6 6L4 9m0-6v6h6M4 14a8 8 0 0 0 14 4l2-3m0 6v-6h-6"/></svg><span>换一块</span></button>
     </div>
     <main class="play-area" id="play-area">
@@ -1214,7 +1214,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     </main>
     <footer>
       <div class="instructions">
-        <div class="guide" id="guide" aria-live="polite">来回长划，看看花芯里藏着谁</div>
+        <div class="guide" id="guide" aria-live="polite">轻轻来回划，削到底</div>
         <span id="cut-word" aria-hidden="true"></span>
         <div id="little-wish" aria-live="polite"></div>
         <div class="keyboard-help" id="keyboard-help">方向键移动 · 按住空格操作</div>
@@ -1350,18 +1350,40 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     const t = Math.max(0, Math.min(1, (value-a)/(b-a)));
     return t*t*(3-2*t);
   }
+  const laminates=new Map();
+  function laminate(recipe){
+    const bar=get(recipe);
+    if(laminates.has(bar))return laminates.get(bar);
+    const [base,leaf,cream,skin]=bar.colors;
+    const blend=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t);
+    const milk=blend(cream,[1,.991,.945],.44);
+    const data={laminate:true,blend:.008,thresholds:[.087,.166,.288,.382,.477,.562],
+      colors:[base,blend(milk,skin,.18),leaf,blend(skin,base,.22),blend(milk,leaf,.25),milk,skin]};
+    // A 1-D section through the poured wax. The narrow pale seams belong
+    // to the interfaces, including when a cut exposes them at a slant.
+    const band=new Uint8Array(1024*4);
+    for(let i=0;i<1024;i++){
+      const q=(i+.5)/1024-.125,rgb=colorAtDepth(q,data);
+      const edge=Math.min(...data.thresholds.map(z=>Math.abs(q-z)));
+      for(let j=0;j<3;j++)band[i*4+j]=Math.round(255*rgb[j]);
+      band[i*4+3]=Math.round(255*(1-smoothstep(.001,.012,edge)));
+    }
+    data.band=band;laminates.set(bar,data);
+    return data;
+  }
   function colorAtDepth(q, recipe, output) {
-    const data = get(recipe), color = output || [0,0,0];
+    const data = recipe?.laminate?recipe:get(recipe), color = output || [0,0,0];
+    const last=data.thresholds.length;
     let layer = 0;
-    while (layer < 3 && q >= data.thresholds[layer] + data.blend) layer++;
-    const base = data.colors[layer], upper = data.colors[Math.min(layer+1,3)];
-    const t = layer < 3 ? smoothstep(data.thresholds[layer]-data.blend,data.thresholds[layer]+data.blend,q) : 0;
+    while (layer < last && q >= data.thresholds[layer] + data.blend) layer++;
+    const base = data.colors[layer], upper = data.colors[Math.min(layer+1,last)];
+    const t = layer < last ? smoothstep(data.thresholds[layer]-data.blend,data.thresholds[layer]+data.blend,q) : 0;
     for (let channel=0;channel<3;channel++) color[channel]=base[channel]+(upper[channel]-base[channel])*t;
     return color;
   }
   function colorAt(x,y,z,recipe) { return colorAtDepth(z-warpAt(x,y,recipe),recipe); }
 
-  const palette = Object.freeze({ recipes, get, next, warpAt, colorAt, colorAtDepth, defaultId: 'cream-garden' });
+  const palette = Object.freeze({ recipes, get, next, warpAt, colorAt, colorAtDepth, laminate, defaultId: 'cream-garden' });
   if (typeof module !== 'undefined' && module.exports) module.exports = palette;
   if (root) root.SoapPalette = palette;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
@@ -2288,10 +2310,10 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     return field;
   }
 
-  function impression(recipe,material=null){
+  function impression(recipe,material=null,plain=false){
     const nx=material?.nx??137,ny=material?.ny??97,dx=3.3/(nx-1),dy=2.3/(ny-1);
     const field=material?.mould??castFace({preview:true,nx,ny,width:3.3,depth:2.3,dx,dy,
-      signedDistance:(x,y)=>Math.max(Math.abs(x)-1.65,Math.abs(y)-1.15)},recipe.design);
+      signedDistance:(x,y)=>Math.max(Math.abs(x)-1.65,Math.abs(y)-1.15)},plain?'plain':recipe.design);
     const card=document.createElement('canvas');card.width=nx;card.height=ny;
     const c=card.getContext('2d'),image=c.createImageData(nx,ny),p=image.data,rgb=recipe.colors[3];
     for(let y=1;y<ny-1;y++)for(let x=1;x<nx-1;x++){
@@ -2372,7 +2394,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       const next = this.mode;
       if(this.classic){
         this.bladeWidth=next==='crisp'?.297:.47;
-        this.passDepth=next==='crisp'?.091:next==='wave'?.074:.079;
+        this.passDepth=next==='crisp'?.112:next==='wave'?.092:.095;
         return;
       }
       const wide = this.recipe && this.recipe !== 'new-year';
@@ -2395,6 +2417,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       this._recipeData = Palette.get(recipe);
       this.recipe = this._recipeData.id;
       this.classic=!!classic&&this.recipe!=='new-year';
+      this.pours=this.classic?Palette.laminate(this.recipe):this._recipeData;
       this.mould=castFace(this,this.classic?'plain':this._recipeData.design);
       this.rise=this.mould?1.51:1;
       this.ceiling=this.mould?1.36:this.maxHeight;
@@ -2556,6 +2579,15 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       const j1 = clamp(Math.ceil((y + radiusY + this.depth / 2) / this.dy), 0, this.ny - 1);
       const amount = passDepth * this.step / halfLength;
       const soft = this.classic || this.recipe === 'new-year' || this.opened;
+      let support=0;
+      if(this.classic){
+        for(let i=-2;i<=2;i++){
+          const q=i*halfWidth*.397;
+          const ix=Math.round((x-ty*q+this.width*.5)/this.dx);
+          const iy=Math.round((y+tx*q+this.depth*.5)/this.dy);
+          if(ix>=0&&ix<this.nx&&iy>=0&&iy<this.ny)support+=this.heights[iy*this.nx+ix]*.2;
+        }
+      }
       let removed = 0;
       let heightSum = 0;
       let redSum = 0;
@@ -2584,8 +2616,10 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
           // The dense core slows a continuous cut until the rind opens.
           const resistance = this.die ? this.die[index] : 0;
           const bite = soft ? 1-.93*resistance : clamp((before - .446) * 13, .015, 1);
-          const thin=this.classic&&before<.165?1+.62*(1-before/.165):1;
-          const depth = amount * crossWeight * longitudinalWeight * bite * thin;
+          const thin=this.classic?clamp((.189-before)/.159,0,1):0;
+          const ridge=this.classic?clamp((before-support)*4.8,-.4,1):0;
+          const yieldRate=1+.69*thin+.77*ridge;
+          const depth=amount*longitudinalWeight*bite*yieldRate*crossWeight;
           if (depth < 1e-8) continue;
           const next = Math.max(0, before - depth);
           this.heights[index] = next < 1e-6 ? 0 : next;
@@ -2596,7 +2630,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
           removed += actual;
           const materialHeight = (before + this.heights[index]) * 0.5;
           heightSum += actual * materialHeight;
-          const color = Palette.colorAtDepth(materialHeight - this._warps[index], this._recipeData, this._colorScratch);
+          const color = Palette.colorAtDepth(materialHeight - this._warps[index], this.pours, this._colorScratch);
           if(!this.classic)root.SoapInlay?.tint(color, xx, yy, materialHeight, this._recipeData);
           redSum += actual * color[0];
           greenSum += actual * color[1];
@@ -3774,7 +3808,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       const pan=c.createStereoPanner?.();
       source.buffer=this._waxSample(kind,mode);
       const jitter=Math.sin(++this._grainIndex*4.17);
-      source.playbackRate.value=.91+.20*speed+.10*jitter-(wet?.056:0);
+      source.playbackRate.value=.91+.20*speed+.10*jitter-(wet?.056:0)+.128*(detail.thin||0);
       gain.gain.value=power*(wet?1.1:dry?.87:1)/Math.sqrt(1+.22*this._foley.size);
       if(pan){
         pan.pan.value=clamp((detail.x||0)*.17,-.34,.34);
@@ -3788,6 +3822,38 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         source.disconnect();gain.disconnect();pan?.disconnect();
       };
       source.start(now);
+    }
+
+    stopPorcelain(){
+      if(!this._plateVoice)return;
+      this._retire(this._plateVoice);
+      this._foley.delete(this._plateVoice);this._plateVoice=null;
+    }
+    porcelain(){
+      this.stopPorcelain();
+      if(!this.levels.fx||!this._ready())return;
+      const c=this.context,rate=Math.min(c.sampleRate,24000);
+      if(!this._plateTone){
+        const buffer=c.createBuffer(1,Math.ceil(rate*1.68),rate);
+        const pcm=buffer.getChannelData(0);
+        ring(pcm,rate,.026,326,.22,25);
+        ring(pcm,rate,.033,792,.07,33);
+        drop(pcm,rate,.085,523.25,.127,6.3);
+        ring(pcm,rate,.097,1221,.027,17);
+        drop(pcm,rate,.49,784,.081,6.4);
+        ring(pcm,rate,.51,392,.079,6.1);
+        this._plateTone=buffer;
+      }
+      const source=c.createBufferSource(),gain=c.createGain();
+      source.buffer=this._plateTone;gain.gain.value=.29;
+      source.connect(gain);gain.connect(this._fx);
+      const voice={source,gain,start:c.currentTime};
+      this._plateVoice=voice;this._foley.add(voice);
+      source.onended=()=>{
+        this._foley.delete(voice);source.disconnect();gain.disconnect();
+        if(this._plateVoice===voice)this._plateVoice=null;
+      };
+      source.start();
     }
 
     peel(mode,front,turn){
@@ -3887,11 +3953,12 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       const texture = .5 + .32 * Math.sin(phase) + .18 * Math.sin(phase * 1.67 + .7);
       if (this.levels.fx > 0) this.score?.action(profile===foam?'rub':'shave');
       const pressure = 1 - profile.ripple * texture;
-      const tone = profile.tone * (1 + profile.ripple * (.5 - texture));
+      const thin=detail.thin||0;
+      const tone=profile.tone*(1+profile.ripple*(.5-texture))*(1+.132*thin);
       const brisk = profile === crisp, froth = profile === foam;
       // A broad, soft shaving and a brittle wafer have different edges.
       const contour = froth ? 292 : brisk ? 520 : profile === wave ? 191 : 285;
-      this._tone(this._highpass.frequency,contour+texture*38,time,.073);
+      this._tone(this._highpass.frequency,contour+texture*38+82*thin,time,.073);
       this._hold(this._scrape.gain, time);
       const glide = profile === foam ? 1 : .93 + .07 * speed;
       const space = froth ? 0 : this._spacing;
@@ -3899,7 +3966,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       // while the small breaks on a crisp edge have more space between them.
       const notch = brisk ? .63 + .37 * Math.pow(1-texture, 2) : profile === wave ? .94 : .90;
       const power=froth?.015+.064*strength:(.059+.176*strength)*(.98+.29*speed)*(1-.094*this._flow);
-      const touch = power * pressure * glide * notch * (1 - .36*space);
+      const touch = power * pressure * glide * notch * (1 - .36*space)*(1-.20*thin);
       this._scrape.gain.linearRampToValueAtTime(touch, time + .015 + .023*space);
       this._scrape.gain.setTargetAtTime(0, time + hold, .028);
       this._scrape.gain.setValueAtTime(0, time + hold + .128);
@@ -4411,6 +4478,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     }
 
     _silenceEvents() {
+      this.stopPorcelain();
       if (!this.context || this.context.state === 'closed') return;
       for (const event of this._foley) this._retire(event);
       this._foley.clear();
@@ -4698,8 +4766,8 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       wax+=vec3(.09,.074,.055)*max(.0,-bump.y);
       if(wall){
         float seam=min(abs(depth-uThresholds.x),min(abs(depth-uThresholds.y),abs(depth-uThresholds.z)));
-        float contact=1.-smoothstep(.0,.021,seam);
-        float compression=broad(depth-.317+.023*body,.001,.008);
+        float contact=uCore.w<-.5?0.:1.-smoothstep(.0,.021,seam);
+        float compression=uCore.w<-.5?0.:broad(depth-.317+.023*body,.001,.008);
         wax+=vec3(.063,.044,.031)*(contact+.57*compression);
         wax+=vec3(.085,.063,.04)*smoothstep(.09,.4,vPos.z)*exposure;
         float glint=broad(N.x+.487+.038*grit,.08,.115)*smoothstep(.12,.344,vPos.z);
@@ -4844,7 +4912,12 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       vec3 rgb;
       if(uSoap>.5){
         vec2 uv=vec2(.5+vPos.x/3.3,.5-vPos.y/2.3);
-        if(uWish<0.){
+        if(uCore.w<-.5){
+          float q=vPos.z-uWarp.x*sin(uWarp.y*vPos.x+uWarp.w)*cos(uWarp.z*vPos.y+uLayerBlend.x);
+          vec4 ply=texture2D(uPrint,vec2(q+.125,.5));
+          float gauze=1.-smoothstep(.005,.129,vPos.z);
+          c=mix(ply.rgb,vec3(1.,.956,.852),.135*ply.a+.25*gauze*cut);
+        }else if(uWish<0.){
           // Leave a full texel between tiles, including the side triangles
           // at the exact outline which otherwise read the neighbouring ink.
           uv=clamp(uv*.5,vec2(.001),vec2(.499));
@@ -5228,7 +5301,8 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
           const cavity=.65*Math.max(0,basin)+.42*Math.max(0,low-.035);
           occlusion=Math.min(.7,3.08*cast+Math.min(.263,cavity))*light;
         }
-        v[o+11]=occlusion;
+        // Ivory and mint wax transmit light into the side of a channel.
+        v[o+11]=m.classic?occlusion*.76:occlusion;
         const inv=(1+.2*ridge)/Math.sqrt(gx*gx+gy*gy+1);
         v[o]=x*dx-width/2;v[o+1]=y*dy-depth/2;v[o+2]=z;v[o+3]=-gx*inv;v[o+4]=-gy*inv;v[o+5]=inv;v[o+6]=tx[i];v[o+7]=ty[i];v[o+8]=die[i];v[o+9]=Math.max(0,initial[i]-(wear[i]));
       }
@@ -5433,6 +5507,40 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       const c=this.ctx,p=this.project(x+.10*z,y-.06*z,0);c.save();c.translate(p.x,p.y);c.rotate(-.17);c.scale(1,aspect);const size=r*this.scale;
       const g=c.createRadialGradient(0,0,size*.08,0,0,size);g.addColorStop(0,`rgba(45,24,11,${alpha})`);g.addColorStop(1,'rgba(45,24,11,0)');c.fillStyle=g;c.beginPath();c.arc(0,0,size,0,TAU);c.fill();c.restore();
     }
+    imprint(c){
+      const s=this.scale/100,r=this.right,u=this.up;
+      c.save();c.transform(r[0]*s,-u[0]*s,-r[1]*s,u[1]*s,this.cx,this.cy);
+      const petal=new Path2D('M 0 -7 C -10 -12 -17 -29 -10 -39 C -6 -44 -2 -41 0 -39 C 6 -46 15 -40 13 -30 C 13 -20 7 -11 0 -7 Z');
+      const vein=new Path2D('M 0 -9 Q -3 -20 1 -33 M 0 -16 Q 5 -23 6 -27');
+      const branch=new Path2D('M -67 18 Q -43 2 -35 19 Q -49 31 -67 18 M 38 -16 Q 51 -31 69 -16 Q 51 -6 38 -16');
+      const bud=new Path2D();bud.arc(0,0,7,0,Math.PI*2);
+      c.lineJoin='round';c.lineCap='round';
+      for(let i=0;i<3;i++){
+        c.save();c.translate(i===0?1.4:i===1?-1.1:0,i===0?2.1:i===1?-1.3:0);
+        c.strokeStyle=['#fffefaed','#845f4057','#bb93734d'][i];
+        c.fillStyle=['#fffdf66e','#88694d25','#d7b5845e'][i];
+        c.lineWidth=i===2?1.24:1.78;
+        if(i===2)c.fill(branch);c.stroke(branch);
+        c.stroke(bud);if(i===2)c.fill(bud);
+        for(let k=0;k<5;k++){
+          c.save();c.rotate(k*Math.PI*.4+.16);
+          if(i===2)c.fill(petal);
+          c.stroke(petal);c.lineWidth=.91;c.stroke(vein);c.restore();
+        }
+        c.restore();
+      }
+      c.restore();
+    }
+    glint(c,t){
+      c.save();this.roundPath(4.23,3.26,.58,0);c.clip();
+      const s=this.scale,dx=this.cx+s*(6*t-3),dy=this.cy;
+      const ray=c.createLinearGradient(dx-s*.65,dy+s*.27,dx+s*.65,dy-s*.27);
+      ray.addColorStop(0,'#ffefbb00');ray.addColorStop(.33,'#fff3cf29');
+      ray.addColorStop(.54,'#fffefa9b');ray.addColorStop(.59,'#fffded4c');
+      ray.addColorStop(.66,'#fffef580');ray.addColorStop(1,'#fff5db00');
+      c.globalAlpha=.81*Math.sin(Math.PI*t);c.fillStyle=ray;
+      c.fillRect(0,0,this.width,this.height);c.restore();
+    }
     porcelain(){
       // Lathe the outer foot, glaze and shallow well at their real heights.
       // Only the loose shavings move over this cached layer.
@@ -5492,6 +5600,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       }
       c.restore();
       if(this.classicTray){
+        this.imprint(c);
         this.ctx=previous;this.tray=layer;this.trayNight=false;
         return;
       }
@@ -5662,6 +5771,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       }else this.oldTray=null;
       c.drawImage(this.tray,0,0,this.width,this.height);c.globalAlpha=1;
       if(this.classicTray)this.classicShadow(c,board);
+      if(this.classicTray&&!board&&this.glaze>0&&this.glaze<1)this.glint(c,this.glaze);
       // The back lip catches the flash. Leave the glaze and cast shadows
       // intact at the front, so the plate still has weight in the dark.
       const light=this.welcome && this.festivalLight;
@@ -5969,13 +6079,16 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       const heading=tool?.angle||0;
       gl.uniform4f(this.loc.uLip,tool?.x||0,tool?.y||0,Math.cos(heading)*lip,Math.sin(heading)*lip);
       gl.uniform4fv(this.loc.uFold,folds);gl.uniform1f(this.loc.uMoment,moment);
-      if(this.printId!==recipe.id){
+      const sheets=this.material.classic&&!board;
+      const printId=sheets?'layers-'+recipe.id:recipe.id;
+      if(this.printId!==printId){
         gl.bindTexture(gl.TEXTURE_2D,this.printTexture);
         gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
         gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
         gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
-        gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,global.SoapInlay.texture(recipe,this.material));
-        this.printId=recipe.id;
+        if(sheets)gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1024,1,0,gl.RGBA,gl.UNSIGNED_BYTE,this.material.pours.band);
+        else gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,global.SoapInlay.texture(recipe,this.material));
+        this.printId=printId;
       }
       global.SoapInlay.setReveal(welcome?reveal:null);
       if(board){
@@ -6158,7 +6271,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       const x=p.x+nx*p.width*.43,y=p.y+ny*p.width*.43;
       const rgb=sample.color||colorAt(sample.colorHeight);
       const tint=global.SoapPalette.get(sample.recipe).colors[this.burrId%4];
-      const paint=rgb.map((v,k)=>mix(v,tint[k],.60));
+      const paint=rgb.map((v,k)=>mix(v,tint[k],this.material.classic?.09:.60));
       const sideways=.64+.36*pace+.23*Math.sin(phase);
       const lead=.29*Math.cos(phase*2.73)+pace*.52;
       const size=Math.cbrt(unit);
@@ -6425,7 +6538,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
 
     // Retire the entire tray as a single, transient mesh. No further pickups,
     // impact sounds or saved pieces, even if the player cuts again immediately.
-    sweep() {
+    sweep(gentle=false) {
       this.resetBurrs();
       if (!this.pieces.length) return false;
       this.cancelNudge();
@@ -6445,7 +6558,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         const frame = new Float32Array(parts.reduce((n, p) => n + p.data.length, 0));
         let offset = 0;
         for (const part of parts) { frame.set(part.data, offset); offset += part.data.length; }
-        this.sweeping = { parts, frame, age: 0 };
+        this.sweeping = { parts, frame, age: 0, speed:gentle?.72:1 };
       }
       this.pieces = [];
       this.staticDirty = true;
@@ -6601,7 +6714,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       }
       this.pieces = this.pieces.filter(piece => piece.fade > 0);
       if (this.sweeping) {
-        this.sweeping.age += dt;
+        this.sweeping.age += dt*this.sweeping.speed;
         if (this.reduced || this.sweeping.age >= SWEEP_DELAY + SWEEP_TIME) this.sweeping = null;
         this.staticDirty = true;
         moving = true;
@@ -7113,7 +7226,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
           // the shaving keeps its sampled hue, right down to the tray.
           const palette=global.SoapPalette.get(this.material.recipe).colors;
           const layer=.5+.5*Math.cos((piece.length-distance)*13.+.6*piece.phase);
-          for(let k=0;k<3;k++){
+          if(!this.material.classic)for(let k=0;k<3;k++){
             const pour=mix(palette[3][k],palette[2][k],layer);
             sourceColor[k]=mix(sourceColor[k],pour,.44);
           }
@@ -8512,7 +8625,12 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         requireValue(isObject(saved) && saved.schema === SCHEMA);
         const current = decodeState(saved);
         requireValue(saved.undo === null || isObject(saved.undo));
-        return { ...current, undo: saved.undo === null ? null : decodeState(saved.undo) };
+        const undo=saved.undo===null?null:decodeState(saved.undo);
+        // An optional second bar fits inside the same validated v2 record.
+        // A missing or damaged spare cannot invalidate the active bar.
+        let spare=null;
+        try{if(saved.spare)spare=decodeState(saved.spare);}catch(_){}
+        return {...current,undo,spare};
       } catch (_) { return null; }
     }
 
@@ -8523,10 +8641,19 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         requireValue(record.undo === null || record.undo === undefined || isObject(record.undo));
         const undo = record.undo == null ? null : encodeState(record.undo);
         // Only validated game state persists. Sound is opt-in on each visit.
-        const raw = JSON.stringify({ schema: SCHEMA, ...current, undo });
-        if (raw.length > MAX_SIZE) return false;
-        this.storage.setItem(KEY, raw);
-        return true;
+        const spare=record.spare?encodeState(record.spare):null;
+        const payload={schema:SCHEMA,...current,undo,spare};
+        // Keep the wax and the undo even on browsers with a small quota.
+        // Trim only resting shavings in a crowded tray.
+        for(const limit of [null,4,0]){
+          if(limit!==null)for(const state of [spare,undo,current]){
+            if(state)state.shavings.pieces=limit?state.shavings.pieces.slice(-limit):[];
+          }
+          const raw=JSON.stringify(payload);
+          if(raw.length>MAX_SIZE)continue;
+          try{this.storage.setItem(KEY,raw);return true;}catch(_){}
+        }
+        return false;
       } catch (_) { return false; }
     }
 
@@ -11748,7 +11875,11 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       });
       document.querySelector('#close').addEventListener('click',()=>this.recipes.close());
       document.querySelector('#choose').addEventListener('click',()=>{
-        if(!this.catalog.childElementCount)this.buildCatalog(change);
+        if(!this.catalog.childElementCount||this.catalogClassic!==this.classic){
+          this.catalog.replaceChildren();
+          this.catalogClassic=this.classic;
+          this.buildCatalog(change);
+        }
         for(const btn of this.catalog.children)btn.setAttribute('aria-current',String(btn.dataset.recipe===this.recipe));
         this.recipes.showModal();
       });
@@ -11761,7 +11892,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       let hand=null,timer;
       const reset=()=>{
         clearTimeout(timer);button.classList.remove('refilling');
-        const text=this.recipe==='new-year'?'换花芯皂':'换一块';
+        const text=this.recipe==='new-year'?'换彩皂':'换一块';
         const next=global.SoapPalette.next(this.recipe,this.classic);
         label.textContent=text;button.title=text+' · '+next.name;
         button.setAttribute('aria-label',text+'，下一块是'+next.name);
@@ -11797,11 +11928,16 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       for(const recipe of global.SoapPalette.recipes){
         const btn=document.createElement('button');
         btn.type='button';btn.dataset.recipe=recipe.id;
-        const preview=recipe.design==='year'?global.SoapInlay.paint(recipe.design,300):global.SoapMaterial.impression(recipe);
+        const preview=recipe.design==='year'?global.SoapInlay.paint(recipe.design,300):global.SoapMaterial.impression(recipe,null,this.classic);
         preview.setAttribute('aria-hidden','true');
         const colors=recipe.colors.map(rgb=>'rgb('+rgb.map(v=>Math.round(v*255)).join(',')+')');
         preview.style.backgroundColor=colors[3];
         ['--a','--b','--c'].forEach((key,i)=>preview.style.setProperty(key,colors[2-i]));
+        if(this.classic&&recipe.design!=='year'){
+          const tints=global.SoapPalette.laminate(recipe).colors.slice(0,-1).reverse();
+          const bands=tints.map((c,i)=>'0 '+(i*2+3)+'px 0 rgb('+c.map(v=>Math.round(255*v)).join(',')+')');
+          preview.style.boxShadow=['inset 0 1px 2px #fffeedde','inset 0 -5px 6px #6d2b4738',...bands,'0 16px 10px #65405545'].join(',');
+        }
         if(recipe.id==='new-year')btn.append(document.getElementById('snow-hills').content.cloneNode(true));
         btn.append(preview,recipe.name);
         btn.addEventListener('click',()=>{this.recipes.close();change(recipe);});
@@ -11809,9 +11945,9 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       }
     }
     previewNext(recipe){
-      if(this.shown===recipe)return;
-      this.shown=recipe;
-      const next=global.SoapPalette.next(recipe);
+      const next=global.SoapPalette.next(recipe,this.classic);
+      if(this.shown===next)return;
+      this.shown=next;
       const button=document.querySelector('#replace');
       const chip=recipe.design==='year'?global.SoapMaterial.impression(next):document.createElement('canvas');
       const color=i=>'rgb('+next.colors[i].map(v=>Math.round(v*255)).join(',')+')';
@@ -12516,13 +12652,40 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
   const appRoot=document.querySelector('.app'),sweepButton=document.querySelector('#sweep');
   const controlButtons=()=>document.querySelectorAll?.('button:not(.unavailable button, #postcard button)')||[];
   const reduced=window.matchMedia('(prefers-reduced-motion: reduce)');
-  const material=new SoapMaterial({recipe:'spring-roll'}),audio=new SoapAudio();
+  const material=new SoapMaterial({recipe:'spring-roll',classic:true}),audio=new SoapAudio();
   const shavings=new SoapShavings(reduced.matches,(intensity,detail)=>audio.land(intensity,detail),material);
   audio.onMute=()=>shavings.muteFlight();
   const bloom=new SoapBloom(material,shavings,audio,reduced);
   const saveStore=window.SoapSave?new window.SoapSave():null;
-  let restored=null;
-  try{restored=saveStore?.read();if(restored){material.restore(restored.material);shavings.restore(restored.shavings);}}catch(_){restored=null;saveStore?.clear();}
+  // Always enter at the cutting board. Keep a flower in progress behind
+  // its own button, including a v2 save made before classic was the default.
+  // A New Year scene still returns to its original card and fireworks.
+  let restored=null,spare=null;
+  try{
+    const record=saveStore?.read();
+    if(record){
+      const other=record.spare;
+      if(record.material.classic||record.material.recipe==='new-year'){
+        restored=record;
+        if(other&&other.material.classic!==record.material.classic)spare=other;
+      }else{
+        spare=record;
+        if(other?.material.classic)restored=other;
+      }
+      if(restored){
+        // Leaving the clean plate is deliberate. On the next visit put out
+        // a fresh bar, keeping the last cut available via Undo.
+        if(restored.material.classic&&!restored.material.heights.some(h=>h>0)){
+          const recipe=window.SoapPalette.next(restored.material.recipe,true);
+          material.restore(new SoapMaterial({recipe,classic:true}).snapshot());
+          restored={undo:restored.undo};
+        }else{
+          material.restore(restored.material);
+          shavings.restore(restored.shavings);
+        }
+      }
+    }
+  }catch(_){restored=spare=null;}
   let renderer;
   try{renderer=new SoapRenderer(canvas,backdrop,material);}catch(error){unavailable.hidden=false;guide.hidden=true;controlButtons().forEach(button=>button.disabled=true);console.error(error);return;}
   let activePointer=null,delivered=null,last=null,lastScreen=null,lastHeight=.62,angle=-Math.PI/2,toolAngle=angle,tool=null;
@@ -12546,22 +12709,68 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     const tag=`${material.version}:${shavings.serial}:${shavings.motionRevision||0}:${!!undoState}:${welcomed}:${souvenir?.wish}:${souvenir?.variant}`;
     if(tag===lastSavedTag)return;
     const fromCubes=welcomed&&mode==='cubes';
-    const ok=saveStore.write({material:material.snapshot(),shavings:shavings.snapshot(),undo:undoState,
+    const tray=shavings.snapshot();
+    if(cleared)tray.pieces=[];
+    const ok=saveStore.write({material:material.snapshot(),shavings:tray,undo:undoState,spare,
       everCut,welcomed,souvenir,fromCubes,board:fromCubes?board.snapshot():null});
     if(ok)lastSavedTag=tag;
     if(!ok&&!saveWarned){saveWarned=true;say('这里暂时无法存档，仍可继续玩。');}
   }
   function queueSave(){if(!saveStore)return;clearTimeout(saveTimer);saveTimer=setTimeout(saveNow,1400);}
+  let cleared=false,settling=null,nextTap=null,plateReady=0;
+  function cleanPlate(left){
+    const tail=left>0&&left<=material.initialVolume*.005&&!reduced.matches?material.heights.slice():null;
+    const crumbs=material.finishClassic(left);
+    shavings.removedVolume+=crumbs;
+    left-=crumbs;
+    if(left>0)return left;
+    audio.porcelain();
+    const at=performance.now();
+    plateReady=at+540;
+    if(reduced.matches)shavings.sweep();
+    else settling={at,tail,display:tail?.slice(),swept:false,dx:Math.cos(angle),dy:Math.sin(angle)};
+    return 0;
+  }
+  function settlePlate(now){
+    const f=settling;
+    if(!f)return false;
+    const t=Math.max(0,(now-f.at)/1000);
+    // Relax the last frayed threads along the direction of the cutting edge.
+    if(f.tail&&t<.31&&!reduced.matches){
+      const {nx,ny}=material;
+      for(let i=0;i<f.tail.length;i++)if(f.tail[i]){
+        const along=.5+.68*(((i%nx)/nx-.5)*f.dx+((i/nx|0)/ny-.5)*f.dy);
+        const u=clamp(t*5.6-.72*along,0,1);
+        f.display[i]=f.tail[i]*(1-u*u*(3-2*u));
+      }
+      renderer.updateMaterial(f.display);renderedVersion=-1;
+    }else if(f.tail){
+      f.tail=f.display=null;renderedVersion=-1;
+    }
+    if(!f.swept&&(t>.9||reduced.matches)&&!heldPiece){
+      f.swept=true;shavings.sweep(true);queueSave();
+    }
+    renderer.glaze=reduced.matches?0:clamp((t-.69)/1.22,0,1);
+    if((t>1.94||reduced.matches)&&f.swept){settling=null;renderer.glaze=0;}
+    return true;
+  }
+  function anotherBar(){
+    if(!cleared||special())return;
+    replace(window.SoapPalette.next(material.recipe,true),false,true);
+  }
   function classicTip(left){
     if(!material.classic||mode==='cubes'||mode==='foam')return;
     const remaining=(left??material._volume())/material.initialVolume;
-    const tip=remaining===0?'削完啦 · 换一块':remaining<.12?'沿着有颜色的地方削':'来回划，能一直削到底';
+    cleared=remaining===0;
+    if(cleared)document.querySelector('#keyboard-help').textContent='按空格再来一块';
+    const tip=cleared?'削完啦 · 轻点盘心再来一块':remaining<.12?'顺着薄边，轻轻一刮':'轻轻来回划，削到底';
     const guide=document.querySelector('#guide');
     guide.toggleAttribute('data-quiet',remaining>.12&&remaining<.99999);
     if(guide.textContent!==tip)guide.textContent=tip;
   }
   function updateRecipe(){
-    refill=null;
+    refill=null;settling=null;cleared=false;nextTap=null;plateReady=0;renderer.glaze=0;
+    audio.stopPorcelain();
     const recipe=window.SoapPalette?.get(material.recipe);if(!recipe)return;
     const name=document.querySelector('#recipe-name');if(name)name.textContent=recipe.name;
     const colors=[...recipe.colors].reverse();
@@ -12575,9 +12784,12 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     const classic=document.querySelector('#classic');
     classic.setAttribute('aria-label',material.classic?'经典削皂中，换成花芯皂':'切换到经典切到底');
     classic.textContent=material.classic?'玩花芯':'经典切到底';
-    classic.title=material.classic?'换成花芯皂，可撤销':'换成经典皂，一直削到见底，可撤销';
+    classic.title=material.classic?'玩花芯，削出小动物':'返回经典，能一直削到底';
     if(material.classic)document.querySelector('.edition').textContent='经 典 削 皂';
     classicTip();
+    if(cleared){
+      shavings.pieces.length=0;shavings.staticDirty=true;
+    }
   }
   let mode='silk',board=null,pending=null;
   if(welcomed&&restored?.fromCubes&&restored?.board&&restored.board.mask.every(v=>v===1)){
@@ -12686,7 +12898,27 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
   updateRecipe();gift?.recall(restored?.souvenir);syncActions();
   function wake(redraw=true){if(redraw)dirty=true;if(!raf&&!hidden&&!renderingUnavailable)raf=requestAnimationFrame(frame);}
   function local(e){const r=canvas.getBoundingClientRect();return {x:e.clientX-r.left,y:e.clientY-r.top};}
-  let thumbGap=0,bladeEngaged=false;
+  let thumbGap=0,bladeEngaged=false,lipX=0,lipY=0;
+  function rimContact(from,gap){
+    const m=material;
+    if(!m.classic||shavings.removedVolume<m.initialVolume*.84)return null;
+    const {nx,heights,dx,dy}=m;
+    const {scale,cx,cy,right,up}=renderer;
+    const radius=touchInput?Math.min(25,.29*scale):Math.min(10,.12*scale);
+    let best=radius*radius,hit=null;
+    for(let i=0;i<heights.length;i++){
+      if(heights[i]<=.001)continue;
+      const x=i%nx*dx-m.width*.5,y=(i/nx|0)*dy-m.depth*.5;
+      const ox=cx+(x*right[0]+y*right[1])*scale-from.x;
+      if(Math.abs(ox)>radius)continue;
+      const z=m.modelZ(i,heights[i]);
+      const oy=cy-(x*up[0]+y*up[1]+z*up[2])*scale-from.y;
+      const sy=oy+gap*.43;
+      const d=ox*ox+sy*sy;
+      if(d<best){best=d;hit={ox,oy,z};}
+    }
+    return hit;
+  }
   function bladePlane(){
     if(!material.classic)return material.rise*(material.opened?.536:.62);
     // Set a stable planing height for each stroke, even over a hole.
@@ -12705,6 +12937,13 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       // a cleared channel. Otherwise start the plane over empty porcelain,
       // retaining the thumb offset for the *next* surviving edge.
       const gap=touchInput?Math.min(37,Math.max(25,renderer.scale*.414)):0;
+      const rim=rimContact(from,gap);
+      if(rim){
+        contactSurface.guideZ=rim.z;
+        thumbGap=clamp(-rim.oy,0,gap);lipY=rim.oy+thumbGap;lipX=rim.ox;
+        last=pointAt(from);material.beginStroke(last);
+        return;
+      }
       const hover=renderer.pick(from.x,from.y-gap);
       const direct=hover.contact?hover:renderer.pick(from.x,from.y);
       if(direct.contact){
@@ -12732,7 +12971,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     }
   }
   function pointAt(p){
-    if(thumbGap)p={x:p.x,y:p.y-thumbGap};
+    if(thumbGap||lipX||lipY)p={x:p.x+lipX,y:p.y-thumbGap+lipY};
     if(contactSurface?.guideZ!==undefined)return renderer.pick(p.x,p.y,contactSurface);
     const hit=renderer.pick(p.x,p.y,contactSurface||material);if(hit.contact){lastHeight=hit.z;return hit;}if(material.contains(hit.x,hit.y)&&material.sample(hit.x,hit.y)<=.00001){lastHeight=0;return hit;}return {...renderer.atHeight(p.x,p.y,lastHeight),contact:false};}
   function refreshContact(screen){
@@ -12785,7 +13024,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     const turning=turnTrail.reduce((sum,q)=>sum+q.turn,0);
     if((Math.abs(delta)>.95||Math.abs(turning)>1.12)&&shavings.active){
       detach();material.endStroke();material.beginStroke(last);turnTrail=[];
-      if(motion.screen){refreshContact(lastContactScreen);p=pointAt(motion.screen);}
+      if(motion.screen&&!material.classic){refreshContact(lastContactScreen);p=pointAt(motion.screen);}
     }
     angle=nextAngle;if(!hasHeading)toolAngle=angle;hasHeading=true;
     // Visible blade and material samples share a world-space contact point.
@@ -12815,8 +13054,11 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       // coalesced samples. A slow start stays quiet on a high-DPR phone.
       const follow=material.mould?Math.min(.65,d/(.033+d)):.18;
       motionSpeed+=(clamp(speed,0,6)-motionSpeed)*follow;
-      const contactFraction=clamp(result.volume/Math.max(result.distance*(mode==='silk' ? .0064:mode==='wave' ? .0109:.00888),.000001),0,1);
-      audio.cut(clamp((.18+.38*Math.sqrt(motionSpeed/2))*contactFraction,.08,.65),{speed:motionSpeed,x:contact.x,width:s.width,mode,distance:result.samples.length*material.step});
+      const thin=material.classic?1-clamp(s.colorHeight/material.maxHeight,0,1):0;
+      const gauge=material.classic?material.passDepth*material.bladeWidth*.71:
+        mode==='silk'?.0064:mode==='wave'?.0109:.00888;
+      const contactFraction=clamp(result.volume/Math.max(result.distance*gauge,.000001),0,1);
+      audio.cut(clamp((.18+.38*Math.sqrt(motionSpeed/2))*contactFraction,.08,.65),{speed:motionSpeed,x:contact.x,width:s.width,mode,thin,distance:result.samples.length*material.step});
       everCut=true;
     }else{
       // A narrow edge shaving may straddle the outline between two
@@ -12888,7 +13130,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     if(blade)gift?.release(cancel,hasRemoved,tool,complete,shavings.pieces.length);
     setArmed(false);special()?.end(cancel);finishNudge(cancel);pending=null;
     const id=activePointer;activePointer=null;delivered=null;last=null;lastScreen=null;screenCarry=0;contactSurface=null;lastContactScreen=null;hasRemoved=false;hasHeading=false;turnTrail=[];keys.clear();space=false;toolAngle=angle;
-    thumbGap=0;bladeEngaged=false;
+    thumbGap=lipX=lipY=0;bladeEngaged=false;nextTap=null;
     material.endStroke();detach(cancel);audio.stop();
     if(blade&&bloom.enabled){
       if(cancel)bloom.tip();
@@ -12896,11 +13138,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     }
     if(blade&&material.classic&&cut){
       let left=material._volume();
-      if(!cancel){
-        const crumbs=material.finishClassic(left);
-        shavings.removedVolume+=crumbs;left-=crumbs;
-        if(!left)audio.spark(3,{x:0});
-      }
+      if(!cancel)left=cleanPlate(left);
       classicTip(left);
     }
     if(complete)celebrate();
@@ -12918,6 +13156,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     if(renderingUnavailable)return;
     if(activePointer!==null){
       if(touchInput&&e.pointerType==='touch'&&e.pointerId!==activePointer){
+        nextTap=null;
         const q=local(e);
         if(welcomed){fireworks?.glints(q,5,performance.now());wake(false);}
         else if(gestureMode==='cut'&&!gift?.catchAt(q))gift?.echo(renderer.pick(q.x,q.y),true);
@@ -12931,9 +13170,18 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     touchInput=e.pointerType==='touch';activePointer=e.pointerId;canvas.focus({preventScroll:true});canvas.setPointerCapture(e.pointerId);
     lastHeight=material.ceiling;screenCarry=0;screenStep=Math.max(.35,renderer.scale*.004);lastInputTime=e.timeStamp??performance.now();delivered=lastScreen=local(e);
     if(beginSpecial(lastScreen))return;
+    if(cleared){
+      const pt=renderer.atHeight(lastScreen.x,lastScreen.y,0);
+      if(Math.abs(pt.x)<1.46&&Math.abs(pt.y)<.99){
+        // Ignore the end of a flurry of strokes. Switch only on a new
+        // down/up pair in the empty well, never on a drag or cancellation.
+        if(performance.now()>=plateReady)nextTap=lastScreen;
+        return;
+      }
+    }
     gift?.catchAt(lastScreen);
     const piece=renderer.pickShaving(shavings,lastScreen.x,lastScreen.y,touchInput?10:5);
-    if(beginNudge(piece)){nudgeScreen=lastScreen;nudgeTime=lastInputTime;return;}
+    if(piece&&!rimContact(lastScreen,0)&&beginNudge(piece)){nudgeScreen=lastScreen;nudgeTime=lastInputTime;return;}
     refreshContact(null);lastContactScreen=lastScreen;const p=pointAt(lastScreen);
     start(p,clamp(e.pressure||.5,.14,.95));tool=null;
   });
@@ -12949,6 +13197,10 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     }
     if(delivered&&q.x===delivered.x&&q.y===delivered.y)return;
     delivered=q;
+    if(cleared&&gestureMode!=='nudge'){
+      if(nextTap&&Math.hypot(q.x-nextTap.x,q.y-nextTap.y)>13)nextTap=null;
+      return;
+    }
     if(special()){special().move(q);wake(!welcomed&&mode!=='foam');}
     else if(gestureMode==='nudge')nudgePointer(q,e.timeStamp??performance.now());
     else pointerMove(q,e.timeStamp??performance.now());
@@ -12973,7 +13225,9 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     if(e.pointerId!==activePointer)return;
     const cancel=e.type!=='pointerup';
     if(!cancel)deliver(e,canvas.getBoundingClientRect());
+    const fresh=!cancel&&nextTap;
     finish(cancel);
+    if(fresh)anotherBar();
   };
   canvas.addEventListener('pointerup',pointerEnd);canvas.addEventListener('pointercancel',pointerEnd);canvas.addEventListener('lostpointercapture',pointerEnd);
   canvas.addEventListener('pointerleave',()=>{if(activePointer===null){tool=null;canvas.classList.remove('nudgeable');wake();}});
@@ -12982,6 +13236,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     if(renderingUnavailable||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Space'].includes(e.code))return;
     e.preventDefault();if(activePointer!==null)return;gift?.stopIntro();touchInput=false;keyboard=true;canvas.classList.add('keyboard-mode');
     if(e.code==='Space'){if(!space){
+      if(cleared&&!special()){if(!e.repeat)anotherBar();return;}
       space=true;const screen=projectedKey();
       if(beginSpecial(screen))return;
       const piece=renderer.pickShaving(shavings,screen.x,screen.y,10);
@@ -13019,7 +13274,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
   window.addEventListener('focus',returnToGame);
   window.addEventListener('pageshow',returnToGame);
   document.addEventListener('visibilitychange',returnToGame);
-  function replace(recipe,renew=false,classic=material.classic){
+  function replace(recipe,renew=false,classic=material.classic||material.recipe==='new-year',other=null){
     finish(true);fireworks?.clear();foam?.clear();
     const previous=snapshot('replace');
     if(board)previous.board=board.snapshot();
@@ -13032,8 +13287,12 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     if(welcomed){previous.sketch=fireworks?.sketch;previous.brush=fireworks?.brush;}
     remember(previous);
     welcomed=false;if(fireworks)fireworks.sketch=null;gift?.fresh();
-    material.restore(new SoapMaterial({recipe,classic}).snapshot());shavings.clear();
-    board?.reset(material.recipe);tool=null;everCut=false;lastHeight=.62;
+    if(other&&other.material.classic===classic&&other.material.recipe!=='new-year'){
+      material.restore(other.material);shavings.restore(other.shavings);everCut=other.everCut;
+    }else{
+      material.restore(new SoapMaterial({recipe,classic}).snapshot());shavings.clear();everCut=false;
+    }
+    board?.reset(material.recipe);tool=null;lastHeight=.62;
     keyPoint={x:0,y:0};status.classList.remove('visible');updateRecipe();syncActions();queueSave();wake();
     appRoot?.classList.remove('engaged');
     if(renew){
@@ -13043,7 +13302,9 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
   }
   document.querySelector('#classic').addEventListener('click',()=>{
     if(activePointer!==null||space||welcomed||renderingUnavailable)return;
-    replace(window.SoapPalette.get(material.recipe),false,!material.classic);
+    const other=spare;
+    spare=snapshot('replace');
+    replace(window.SoapPalette.get(material.recipe),false,!material.classic,other);
   });
   document.querySelector('#replace').addEventListener('click',e=>{
     if(e.detail>0&&(studio?.cancelled||activePointer!==null))return;
@@ -13092,6 +13353,9 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     if(!undoState||undoButton.disabled)return;
     finish(true);fireworks?.clear();foam?.clear();tool=null;
     const back=history.pop();
+    if(back.material.classic!==material.classic&&material.recipe!=='new-year'&&back.material.recipe!=='new-year'){
+      spare=snapshot('replace');
+    }
     material.restore(back.material);shavings.restore(back.shavings);everCut=back.everCut;
     welcomed=material.recipe==='new-year'&&(back.welcomed??wornDigits(true));
     if(fireworks){fireworks.sketch=welcomed?back.sketch||null:null;fireworks.brush=back.brush;}
@@ -13175,7 +13439,8 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     if(oldLight!==renderer.festivalLight)dirty=true;
     syncActions();
     if(refill)refillFrame(now);
-    if(!refill&&!bloom.before&&!bloom.carving&&material.version!==renderedVersion){
+    if(settlePlate(now))motion=true;
+    if(!refill&&!settling?.tail&&!bloom.before&&!bloom.carving&&material.version!==renderedVersion){
       renderer.updateMaterial();renderedVersion=material.version;dirty=true;
     }
     if(tool&&!tool.pressed&&activePointer===null&&!space){
