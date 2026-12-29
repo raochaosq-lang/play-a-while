@@ -475,9 +475,9 @@ body{background:linear-gradient(#29363b,#dbae7a 23%,#666f6a 58%,#243435)}
 <dialog id="guide" aria-labelledby="island-guide">
   <h2 id="island-guide">岛上漫游</h2>
   <div class="guide-grid">
-    <p class="row"><svg><use href="#i-grow"/></svg><span><b>花草与树</b>点一下开花，慢划长草，快划开满一片。长按种树，按住树冠可以搬家。</span></p>
-    <p class="row"><svg><use href="#i-water"/></svg><span><b>溪流与瀑布</b>画到崖边，水会落下。用「生长」轻点水面放莲灯。</span></p>
-    <p class="row"><svg><use href="#i-wind"/></svg><span><b>微风与青鸟</b>溪边种树引来青鸟，三朵花能孵出雏鸟。用风画条路，带它们飞。</span></p>
+    <p class="row"><svg><use href="#i-grow"/></svg><span><b>花草与树</b>轻点开花，慢划长草，快划铺花田。按住空地种树，按住树冠搬家，也能轻揉小动物。</span></p>
+    <p class="row"><svg><use href="#i-water"/></svg><span><b>溪流与瀑布</b>画到崖边就是瀑布。用「生长」划过水面种睡莲，再点睡莲拨水珠。</span></p>
+    <p class="row"><svg><use href="#i-wind"/></svg><span><b>微风与青鸟</b>溪边种树引来青鸟，三朵花能孵出雏鸟。从鸟身划出去，带它们飞。</span></p>
   </div>
   <div class="secondary">
     <button id="mixer-open" aria-haspopup="dialog" aria-controls="mixer">调节音量</button>
@@ -2468,7 +2468,13 @@ function makeWaterField(img){
     c.strokeStyle='#fffbe9ac';c.lineWidth=1.8;c.lineCap='round';c.stroke();
     c.restore();
   }
-  return {push,draw};
+  function surface(x,y){
+    if(reduced.matches||motionT-last>=1.35)return 0;
+    const i=round((x+510)*.25)+width*round((y+267)*.25);
+    if(!wet[i])return 0;
+    return Math.tanh(current[i]*1.64)*clamp((1.35-(motionT-last))*2);
+  }
+  return {push,draw,surface};
 }
 
 function waterImpulse(x,y,power=1,dx=0,dy=0){
@@ -2625,6 +2631,43 @@ function pelt(c,slot,x,y,w,h){
 
 // The faster saccade leads the head turn. Coordinates are local to the
 // animal's facing direction. Nothing about this short-lived pose is saved.
+function companionAt(q){
+  let hit,nearest=1;
+  for(const a of animals){
+    if(a.jump||a.visitor&&(t-a.arrival<.35||t-a.arrival>18.4))continue;
+    const z=animalSize(a),x=(q.x-a.x)*a.facing/z,y=(a.y-q.y)*stretch/z;
+    const deer=a.type==='deer',rabbit=a.type==='rabbit';
+    const body=(x/(rabbit?21:31))**2+((y-(deer?39:rabbit?13:24))/(deer?19:rabbit?15:21))**2;
+    const head=((x-(deer?23:rabbit?8:17))/(deer?21:16))**2+
+      ((y-(deer?63:rabbit?24:37))/(deer?23:rabbit?19:17))**2;
+    const d=min(body,head);
+    if(d<nearest){hit=a;nearest=d}
+  }
+  return hit;
+}
+// Smooth the pressure and the direction separately. The ears follow the
+// hand with a short lag, and ease upright after the hand is out of view.
+function comfort(a,dt){
+  const hand=active?.companion===a?active:null;
+  const press=hand?.pressure||0;
+  const warm=!hand&&t-a.rested<.28;
+  if(!hand&&!warm&&!(a.ease>.001)){a.ease=a.ear=a.nuzzle=0;return}
+  const target=hand ? .68+.32*press : warm ? .61 : 0;
+  const dx=hand?(hand.pos.x-a.x)*a.facing/animalSize(a):0;
+  const k=1-Math.exp(-dt*(hand?15:4.4));
+  a.ease=lerp(a.ease||0,target,k);
+  a.nuzzle=lerp(a.nuzzle||0,clamp(dx/27,-1,1),k);
+  a.ear=lerp(a.ear||0,a.ease+.31*a.nuzzle,1-Math.exp(-dt*8));
+  if(hand){
+    a.next=max(a.next,t+1.75);
+    if(a.visitor)a.arrival=max(a.arrival,t-14);
+    if(a.start!=null){
+      a.start+=dt;
+      a.motion=(a.motion||0)*Math.exp(-dt*10);
+      if(a.motion<.04){a.start=null;a.motion=0;a.atStop=null}
+    }
+  }
+}
 function lookAround(a,dt){
   const hand=active?.pos||(focusPoint&&t-focusPoint.born<1.41?focusPoint:null);
   let x=0,y=0;
@@ -2652,7 +2695,8 @@ function drawWildlife(ctx, species, t, phase, motion, facing, season, hello=-1,s
   const { sin, cos, max, min, PI } = Math;
   const walk = min(1, max(0, motion));
   const wave=t*(2.83+.16*sin(phase))+phase;
-  const breath=.87*sin(wave)+.21*sin(2*wave+.81);
+  const ease=pose?.ease||0,ear=pose?.ear||0,nuzzle=pose?.nuzzle||0;
+  const breath=(.87*sin(wave)+.21*sin(2*wave+.81))*(1+.62*ease);
   const gazeX=pose?.gazeX||0,gazeY=pose?.gazeY||0,turn=pose?.turn||0;
   const since=t-(pose?.wetAt??-9);
   const shiver=since>=0&&since<.92?sin(29*since)*Math.exp(-3.9*since):0;
@@ -2663,7 +2707,7 @@ function drawWildlife(ctx, species, t, phase, motion, facing, season, hello=-1,s
   const twitch = perk+wiggle+shiver*.96+Math.pow(max(0, cos(t * 2.1 + phase)), 10) * sin(15 * t + phase);
   const blink = 1 - 0.96 * Math.pow(max(0, cos(t * 1.64 + phase * 4 + .38 * sin(t * .9))), 68);
   const nibble = max(0, min(1, (sin(t * (.64 + .03 * phase) + phase * 2.28 - .84) - .53) * 2.7));
-  const graze = max(settle,nibble * nibble * (3 - 2 * nibble)) * (1 - walk) * (1 - nod * .93)*(1-light);
+  const graze = max(settle,nibble * nibble * (3 - 2 * nibble)) * (1 - walk) * (1 - nod * .93)*(1-light)*(1-ease);
   const ink = '#432d36';
   const ivory = '#fff8dc';
 
@@ -2712,7 +2756,7 @@ function drawWildlife(ctx, species, t, phase, motion, facing, season, hello=-1,s
   function eye(x, y, size) {
     ctx.save();
     ctx.translate(x, y);
-    if(nod>.57){
+    if(nod>.57||ease>.57){
       ctx.scale(size,size);
       paint('M-1 .28 Q-.08 -1.1 1 .18',null,ink,.54);
       ctx.restore();
@@ -2720,7 +2764,7 @@ function drawWildlife(ctx, species, t, phase, motion, facing, season, hello=-1,s
     }
     ctx.scale(size,size);
     oval(-.06,-.08,1.32,1.31,'#92432247',-.31);
-    ctx.scale(1,blink);
+    ctx.scale(1,blink*(1-.91*ease));
     oval(.04,.09,1.1,1.18,'#ffedcc');
     oval(0,0,1,1.11,tone(-1,1.2,'#100f24','#42232a','#bf6633'));
     const gx=gazeX*.26+.064*sin(t*1.7+phase),gy=.28*gazeY-.081;
@@ -2800,7 +2844,7 @@ function drawWildlife(ctx, species, t, phase, motion, facing, season, hello=-1,s
       oval(9,-.16,6.7,1.8,'#2a142868');
     }
     ctx.translate(0,-10.5*(lift-vault)-13*hop);
-    ctx.scale(1+squash*.65,1-squash);
+    ctx.scale(1+squash*.65+.067*ease,1-squash-.115*ease);
     ctx.scale(1.045 + 0.05 * lift, 1.045 - 0.042 * graze - 0.06 * lift);
 
     // Far paws, powder-puff tail, back and chest.
@@ -2836,12 +2880,12 @@ function drawWildlife(ctx, species, t, phase, motion, facing, season, hello=-1,s
     paint('M7 11.9l.4 -2 M10 11.5l.28 -1.8',null,'#a66b60c1',.68);
     ctx.restore();
 
-    ctx.translate(12 + 2.6 * graze, -23.4 + graze * (10.75 + .7 * sin(14 * t)) + .8 * breath);
-    ctx.rotate(turn*(1-graze)+.24*shiver+0.64 * graze - 0.17 * stretch + 0.046 * sin(2 * t + phase)-.28*light-.13*nod);
+    ctx.translate(12+3*nuzzle+2.6*graze,-23.4-3.8*ease+graze * (10.75 + .7 * sin(14 * t)) + .8 * breath);
+    ctx.rotate(turn*(1-graze)*(1-ease)-.24*ease+.11*nuzzle+.24*shiver+0.64 * graze - 0.17 * stretch + 0.046 * sin(2 * t + phase)-.28*light-.13*nod);
     for (let i = 0; i < 2; i++) {
       ctx.save();
       ctx.translate(i ? -5 : 1, -6);
-      ctx.rotate((i ? -.83 : -.19) - .36 * lift - .7 * graze + (i ? .32 : -.2) * twitch + .05 * sin(2.78 * t + phase + i) + nod*(i?.26:-.11));
+      ctx.rotate((i ? -.83 : -.19) - ear*(i?.42:.78) - .36 * lift - .7 * graze + (i ? .32 : -.2) * twitch + .05 * sin(2.78 * t + phase + i) + nod*(i?.26:-.11));
       ctx.scale(1+(i?.22:-.14)*sin(t*2.78+phase)*abs(turn)*4,1+.06*sin(wave+i));
       paint('M-3 3 C-7 -5 -8 -24 -1 -25.6 C7 -28 6 -10 3 2Z', tone(-26,0,'#503830',i?'#fff3ce':'#a68367','#80624a'), trim);
       paint('M-1 -2 Q-7 -21 -1 -22.5 Q4 -22 1 -3Z', tone(-23,-3,'#ffc89a','#b7685b','#ddae92'));
@@ -2928,21 +2972,21 @@ function drawWildlife(ctx, species, t, phase, motion, facing, season, hello=-1,s
 
     pelt(ctx,3,-2,-41,70,39);
     ctx.translate(13, -44);
-    const bend = .39*nod + .11*wiggle + graze * (2.21 + 0.032 * sin(8 * t)) + 0.026 * breath + 0.065 * walk * sin(2 * gait)-.16*light;
+    const bend = .39*nod+.25*ease+.16*nuzzle+.11*wiggle + graze * (2.21 + 0.032 * sin(8 * t)) + 0.026 * breath + 0.065 * walk * sin(2 * gait)-.16*light;
     ctx.rotate(bend);
     paint('M-10 -10 C-2 -12 -2 -21 0 -29 L18 -27 Q14 -21 13 -9 Q13 9 2 13 Q-10 11 -10 -10Z', tone(-30, 12, '#63361d', '#8c532d', '#b58254'));
     paint('M17 -26 Q10 -14 9 -6 Q9 8 2 13 Q11 10 12 3 L13 6 L14 -2 L15 1 Q14 -18 19 -26', '#ffebbd');
     pelt(ctx,3,5,-11,18,46);
     oval(7,-19,8.5,6,'#31191052');
     ctx.translate(9,-25.3+2.6*graze);
-    ctx.rotate(.81*turn*(1-graze)+.13*shiver+.16*nod-0.47 * bend + 0.08 * sin(1.3 * t + phase)-.27*light);
+    ctx.rotate(.81*turn*(1-graze)*(1-ease)-.42*ease+.13*shiver+.16*nod-0.47 * bend + 0.08 * sin(1.3 * t + phase)-.27*light);
     ctx.scale(1.01,.88);
 
     // The farther ear is darker at its root, the near ear flicks independently.
     for (let i = 0; i < 2; i++) {
       ctx.save();
       ctx.translate(i ? -7 : 4, -8);
-      ctx.rotate((i ? -0.92 : 0.44) + twitch * (i ? 0.29 : -0.15) - 0.13 * walk + .08*sin(t*2.1+phase+i*2.6) + nod*(i?.23:-.2));
+      ctx.rotate((i ? -0.92 : 0.44)+ear*(i?-.38:.47)+twitch * (i ? 0.29 : -0.15) - 0.13 * walk + .08*sin(t*2.1+phase+i*2.6) + nod*(i?.23:-.2));
       paint('M-3 4 C-9 -4 -6 -15 0 -20 Q10 -10 4 3Z', tone(-20, 3, '#79402c', '#ca763f', '#e49954'), rim);
       paint('M-1 1 Q-6 -6 0 -16 Q6 -7 1 1', i ? '#ffdbb4' : '#f9b987');
       paint('M0 -3 Q-3 -8 0 -13 Q3 -8 0 -3', '#db876b');
@@ -2975,7 +3019,7 @@ function drawWildlife(ctx, species, t, phase, motion, facing, season, hello=-1,s
     const bounce=hello<0?0:.09*sin(min(1,hello/.121)*PI)+.08*sin(max(0,min(1,(hello-.45)/.14))*PI);
     shadow(37-4*hop,8,1-.35*hop);
     ctx.translate(0,bob-10*hop);
-    ctx.scale(1+.54*bounce,1+.016*breath-bounce);
+    ctx.scale(1+.54*bounce+.062*ease,1+.016*breath-bounce-.078*ease);
     // Paired cloven hooves flex independently. The darker pair sits behind
     // the fleece, tucked towards the belly during the greeting.
     function hoof(x,back,far){
@@ -3008,17 +3052,17 @@ function drawWildlife(ctx, species, t, phase, motion, facing, season, hello=-1,s
 
     const bend=.86*graze+.18*nod-.23*light+turn*(1-graze)+.18*shiver;
     pelt(ctx,6,-3,-29,69,51);
-    ctx.translate(13+4*graze,-33+6*graze);
+    ctx.translate(13+4*graze+4*nuzzle,-33+6*graze-4.3*ease);
     ctx.scale(.85,.91);
     ctx.rotate(bend);
     ctx.translate(5,-13+graze*5+nod*1.8+breath*.5);
-    ctx.rotate(.06*sin(t*2.33)+wiggle*.17-.14*light);
+    ctx.rotate(.06*sin(t*2.33)+wiggle*.17-.14*light-.31*ease);
     // A warm biscuit face in a white bonnet, with soft drooping ears.
     for(let i=0;i<2;i++){
       ctx.save();
       ctx.translate(i?-11:13,i?-3:-4);
       ctx.scale(i?-1:1,1);
-      ctx.rotate((i?.15:-.03)+.25*twitch+.37*nod);
+      ctx.rotate((i?.15:-.03)+.25*twitch+.37*nod+.42*ear);
       paint('M-1 -3Q9 -4 15 6 Q12 11 5 10Q-3 8 -1 -3Z',tone(-4,10,'#ffefc3','#f7bd86','#a45e49'),wool);
       paint('M2 1Q8 0 13 6 Q4 10 2 1','#ed8271');
       paint('M2 2Q6 2 8 5',null,'#ffc7a2',1.1);
@@ -3996,7 +4040,7 @@ function createIslandAudio() {
 
   // Centre, velocity range, level, attack, sustain and release.
   const textures={
-    grass:[528,568,.072,.027,.14,.101], leaf:[853,551,.057,.064,.14,.143],
+    fur:[313,557,.102,.019,.088,.104], grass:[528,568,.072,.027,.14,.101], leaf:[853,551,.057,.064,.14,.143],
     bloom:[819,418,.052,.026,.114,.098], water:[642,490,.074,.021,.141,.135],
     wind:[348,482,.113,.069,.228,.273], touch:[468,290,.083,.006,.039,.038]
   };
@@ -4171,7 +4215,7 @@ function createIslandAudio() {
     score.advance(now,season,activity,(...args)=>note(...args,false));
   }
 
-  const intervals={touch:.051,flower:.046,tree:.39,grass:.026,bloom:.026,water:.028,
+  const intervals={fur:.039,sigh:.68,touch:.051,flower:.046,tree:.39,grass:.026,bloom:.026,water:.028,
     wind:.035,season:.36,undo:.09,reset:.43,wish:3.8,tool:.09,drop:.085,visitor:5,
     eve:.55,paper:.275,star:.136,bird:.64,dart:.5,wing:.245,call:.91,pick:.239,hatch:.91,trail:.218,falls:.43};
   function play(kind,amount=.6,currentSeason=season,x=0) {
@@ -4197,6 +4241,12 @@ function createIslandAudio() {
     const v=(.56+.44*power)*(1-.37*activity);
     const hit=(voice,n,volume,tail,delay=0,bend=1,side=pan)=>
       note(voice,n,volume*v,Math.max(now,fadeEnd)+delay,tail,side,true,bend);
+    if(kind==='sigh'){
+      rustle(now,477,217,.151*v,pan,.076,.43,.76);
+      hit('wood',57,.049,.34,.021,.95);
+      if(power>.58&&gap>1.36)hit('felt',62,.054,1.14,.124);
+      return;
+    }
     // A soft downbeat and a much thinner brush as the outer feathers fold.
     if(kind==='wing'){
       if (gap>.71) featherBeat=0;
@@ -5264,7 +5314,8 @@ function companionStep(a,shaded){
 function wildlifeFrame(dt){
   for(let i=animals.length-1;i>=0;i--){
     const a=animals[i];
-    lookAround(a,dt);
+    lookAround(a,dt);comfort(a,dt);
+    if(active?.companion===a)continue;
     if(a.visitor&&t-a.arrival>=19){animals.splice(i,1);continue}
     if(a.start!=null){
       const k=clamp((t-a.start)/a.duration),f=k*k*(3-2*k);
@@ -5350,17 +5401,43 @@ function drawMeadowWind(c){
     }
   }
 }
+const padContact=new WeakMap();
+function compressPad(o){
+  const q=active?.pos;
+  const target=!q||reduced.matches?0:
+    clamp(1-((q.x-o.x)**2+((q.y-o.y)*stretch)**2)/3600)*active.pressure;
+  let pad=padContact.get(o);
+  if(!pad){
+    if(!target)return 0;
+    pad={time:t-.016,depth:0};
+    padContact.set(o,pad);
+  }
+  // Submerge quickly and surface a little more slowly with the swell.
+  const rate=target>pad.depth?30:12;
+  pad.depth=lerp(pad.depth,target,1-Math.exp(-max(0,t-pad.time)*rate));
+  pad.time=t;
+  if(reduced.matches||!target&&pad.depth<.002){padContact.delete(o);return 0}
+  return pad.depth;
+}
 function floatingBloom(c,o){
   const age=reduced.matches?2:t-o.born;
   if(age<0)return;
-  const a=o.z*growCurve(age/.22),wave=sin(motionT*1.64+o.y*.05);
+  const a=o.z*growCurve(age/.22)*(o.burst?.91:1),wave=sin(motionT*1.64+o.y*.05);
+  const water=river.field;
+  const lift=water?.surface(o.x,o.y)||0;
+  const roll=water?water.surface(o.x-6,o.y)-water.surface(o.x+6,o.y):0;
+  const fold=compressPad(o);
   c.save();c.translate(o.x,o.y);c.scale(a,a/stretch);
-  disk(c,0,3,22,8,'#24436170');
-  c.rotate(wave*.093);
+  disk(c,0,4,21,7,'#122f3871');
+  c.translate(wave*1.1,6*fold-5*lift);
+  c.rotate(wave*.086+roll*.19);
+  c.scale(1-.12*fold,1-.51*fold);
+  curve(c,-23,2,0,19,24,1,1.8,'#b7e4d7ae');
   c.beginPath();c.moveTo(0,0);c.ellipse(0,0,21,10,0,.89,6.53);c.closePath();
   c.fillStyle='#368777';c.fill();
   disk(c,-6,-3,13,5,'#92c96d',-.23);
-  disk(c,-12,0,2.4,1.7,'#e2fffc');
+  disk(c,-12+roll*4,-1,3.1,2.3,'#bdede6');
+  disk(c,-13+roll*4,-2,1.4,.94,'#ffffff');
   const open=growCurve((age-.05)/.31),bounce=sproutBounce((age-.18)/.56);
   const size=echo.blossom(o)*open;
   c.translate(0,1+wave*1.3);
@@ -5694,7 +5771,8 @@ const friends=(()=>{
     for(const b of flock){b.rank=-1;b.flower=null}
     for(const a of animals){
       a.scent=a.atStop=null;
-      a.sniff=a.perk=a.greet=undefined;
+      a.sniff=a.perk=a.greet=a.rested=undefined;
+      a.ease=a.nuzzle=a.ear=0;
     }
   }
   // The window and the lanterns share one soft response. No countdown or
@@ -6403,6 +6481,47 @@ const echo=(()=>{
   }
   // One travelling drop at a time. Use the actual wet samples of one reach,
   // so an interrupted stroke or two separate ponds cannot form a bridge.
+  function wetLink(a,b){
+    const n=Math.ceil(hypot(b.x-a.x,b.y-a.y)/4);
+    for(let i=1;i<n;i++)if(!river.hit(lerp(a.x,b.x,i/n),lerp(a.y,b.y,i/n)))return false;
+    return true;
+  }
+  function replay(q){
+    let root,best=42;
+    for(const f of world.flowers){
+      if(!f.lily)continue;
+      const d=hypot(f.x-q.x,(f.y-q.y)*stretch);
+      if(d<best&&wetLink(f,q)){root=f;best=d}
+    }
+    if(!root)return false;
+    // A second pat makes a fresh wave rather than another permanent
+    // flower at the same spot. Let a drop already in flight finish.
+    ring(root.x,root.y,true,.77);
+    audio.play('drop',.27,season,root.x);
+    if(reduced.matches)return true;
+    mark(root,t,.83);
+    if(skip)return true;
+    const path=[root];
+    while(path.length<7){
+      const at=path.at(-1),prev=path.at(-2);
+      let best=Infinity,next;
+      for(const f of world.flowers){
+        if(!f.lily||path.includes(f))continue;
+        const dx=f.x-at.x,dy=(f.y-at.y)*stretch,d=hypot(dx,dy);
+        if(d>105||d<12)continue;
+        const turn=prev?((at.x-prev.x)*dx+(at.y-prev.y)*stretch*dy)/
+          max(1,d*hypot(at.x-prev.x,(at.y-prev.y)*stretch)):dy/max(d,1);
+        if(prev&&turn<-.37)continue;
+        const cost=d-23*turn;
+        if(cost<best&&wetLink(at,f)){best=cost;next=f}
+      }
+      if(!next)break;
+      path.push(next);
+    }
+    if(path.length>1)skip={path,start:t,last:0,step:.216};
+    else boats.float(q.x,q.y,'lily');
+    return true;
+  }
   function skipWater(c){
     if(!skip)return;
     const {path,step,start}=skip;
@@ -6643,7 +6762,7 @@ const echo=(()=>{
       }
     }
   }
-  return {move,traceSky,finishSky,forgetSky:()=>{sketch=null},sky,brush,release,clear,cancel,bed,paint,shower,blossom};
+  return {move,traceSky,finishSky,forgetSky:()=>{sketch=null},sky,brush,release,clear,cancel,bed,paint,shower,blossom,replay,wetLink};
 })();
 
 // letters.js
@@ -7258,7 +7377,7 @@ function startWhirl(a,x,y,dir=0){
 function advanceWhirl(dt){
   const a=active;
   if(reduced.matches){petalWhirl=null;return}
-  if(a?.mode==='wind'&&!a.vortex&&(!a.borrowed||a.reached)&&!loan?.cancel&&inside(a.pos.x,a.pos.y)){
+  if(a?.mode==='wind'&&!a.leader&&!a.vortex&&(!a.borrowed||a.reached)&&!loan?.cancel&&inside(a.pos.x,a.pos.y)){
     // A slow drift uses the same resting radius as a fresh press. Travelling
     // from the toolbar should not disqualify the rest of this gesture.
     const pin=a.pin??={...a.pos,since:a.travel<11?a.born:t};
@@ -7856,7 +7975,9 @@ const aviary=(()=>{
       if(a.mode==='tree'||a.mode==='water'||a.mode==='lift')build(a);
       else if(a.mode==='stroke'||a.mode==='pending')give(a);
     }else if(a.mode==='wind'&&a.birdPath?.length>1){
-      guide(a.birdPath,a.leader);
+      // Ground circles lift the petals. A stroke that starts on a bird
+      // or leaves the meadow is an invitation to follow.
+      if(a.leader||!a.vortex)guide(a.birdPath,a.leader);
     }else{
       const target=a.mode==='canopy'&&!a.pulled?a.sapling:
         a.mode==='wind'&&!a.borrowed&&a.travel<8&&!a.vortex?hit(a.pos):null;
@@ -8006,11 +8127,22 @@ const aviary=(()=>{
     curve(c,2,9,-5,-19,7,-51,1.36,'#fff4c7');
     c.restore();
   }
-  function perched(tree,q){
-    const b=resident(tree);
-    if(!b||b.flight||b.route||b.trip)return;
-    const spot=restSpot(tree,b),dx=spot.x-q.x,dy=spot.y-q.y*stretch;
-    if(hypot(dx,dy)*unit<clamp(32*unit,13,28))return b;
+  function pickBird(q,touch){
+    if(reduced.matches)return;
+    let pick,best=1;
+    for(const b of family.values()){
+      if(planting.hidden(b.tree)||!b.pose||t-b.pose.born>.13)continue;
+      const r=b.pose;
+      const dx=q.x-r.x,dy=q.y*stretch-r.y;
+      const sx=r.air?r.backX-r.x:0,sy=r.air?r.backY-r.y:0;
+      const fraction=clamp((dx*sx+dy*sy)/max(1,sx*sx+sy*sy));
+      const gap=hypot(dx-sx*fraction,dy-sy*fraction)*unit;
+      const reach=clamp(38*r.size*unit,touch?21:12,touch?35:26);
+      const small=r.chick?hypot(q.x-r.chick.x,q.y*stretch-r.chick.y)*unit/(touch?15:10):2;
+      const cost=min(gap/reach,small);
+      if(cost<best){best=cost;pick=b}
+    }
+    return pick;
   }
   function nearFeather(q){
     return !!cue&&hypot((cue.x-q.x)*unit+5,(cue.y-q.y)*unit*stretch-9)<23;
@@ -8021,7 +8153,7 @@ const aviary=(()=>{
     const press=active?.feather?clamp((t-active.born)/.13):0;
     const age=t-freed;
     const lift=reduced.matches?0:growCurve(age/.48)*(1-growCurve((age-1.12)/1.32));
-    if(active&&!press||age<1.3&&reduced.matches)return;
+    if(active&&!active.companion&&!press||age<1.3&&reduced.matches)return;
     const {x,y}=cue,beat=sin(motionT*2.95),k=clamp(26/unit,42,86)/54;
     c.save();c.translate(x,y);c.scale(k,k/stretch);
     const fade=1-.83*lift;
@@ -8388,7 +8520,7 @@ const aviary=(()=>{
   // A wind stroke can leave the grass and climb into the sky. Keep the
   // original firework gesture for strokes wholly in the sky.
   function trace(a,q){
-    if(!family.size||reduced.matches||a.brush!=='wind')return;
+    if(!family.size||reduced.matches||a.brush!=='wind'||a.vortex)return;
     if(!a.birdPath&&!inside(a.origin.x,a.origin.y)&&!inside(q.x,q.y))return;
     const path=a.birdPath??=[a.origin],last=path.at(-1);
     if(hypot(q.x-last.x,(q.y-last.y)*stretch)*unit<4)return;
@@ -8419,14 +8551,16 @@ const aviary=(()=>{
       }
     }
     append(points.at(-1).x,points.at(-1).y);
-    if(length*unit<24)return;
+    if(length*unit<(chosen?14:24))return;
     const birds=[...family.values()];
     const distance=b=>hypot(b.tree.x-path[0].x,(b.tree.y-path[0].y)*stretch);
     const b=chosen||birds.sort((a,z)=>distance(a)-distance(z))[0];
     if(!b)return;
     // One pending stroke per family. A newer one replaces a queued drawing,
     // but cannot cut short the first landing, pollination, or a hatch.
-    b.draft={path,length,duration:clamp(length/490,.92,3.66)};
+    const start=restSpot(b.tree,b);
+    const launch=clamp(.26+hypot(path[0].x-start.x,path[0].y*stretch-start.y)*.00086,.28,.85);
+    b.draft={path,length,launch,duration:clamp(length/480,.84,3.78)};
     if(b.flight||b.trip||b.waiting||b.route||t-b.hatch<1.32){
       const later=b.trip?.petals||b.waiting?'衔花回来':b.trip?'喝完水':b.flight?'落巢后':'等一下';
       announce('花路画好了，'+later+'就跟你飞');
@@ -8436,7 +8570,7 @@ const aviary=(()=>{
   }
   function takeOff(b){
     b.route=b.draft;b.draft=null;b.garland=null;
-    b.route.start=t;b.next=t+10;
+    b.route.start=t;b.next=t+10;b.heading=restSpot(b.tree,b).d;
     audio.play('call',.42,season,b.tree.x);
   }
   function along(route,u){
@@ -8453,27 +8587,29 @@ const aviary=(()=>{
     const first=path[0];
     c.beginPath();c.moveTo(first.x,first.y*stretch-18);
     for(let i=1;i<path.length;i++)c.lineTo(path[i].x,path[i].y*stretch-18);
-    c.strokeStyle='#fff1aa91';c.lineWidth=preview?12:14;c.stroke();
-    c.strokeStyle=preview?color:'#32775c';c.lineWidth=preview?6.5:6;c.stroke();
-    c.strokeStyle='#fff3ae';c.lineWidth=preview?3:1.85;c.stroke();
+    c.strokeStyle=preview?'#19382e90':'#28594c50';c.lineWidth=preview?7:4;c.stroke();
+    c.strokeStyle=preview?'#fff5c8':'#fcecb49c';c.lineWidth=preview?3.1:1.7;c.stroke();
   }
-  // Leave buds in front of the bird. As its beak passes, each bud opens in
-  // the colours of the actual nest and releases two petals on the breeze.
+  // Keep the buds just ahead of the beak and let older flowers drift away.
   function garland(c,b,route){
     if(!route||reduced.matches)return;
     const age=route.start==null?-1:t-route.start;
-    const u=(age-.68)/route.duration;
-    const fade=1-smooth(clamp((age-route.duration-1.12)/1.57));
+    const u=(age-route.launch)/route.duration;
+    const fade=1-smooth(clamp((age-route.launch-route.duration-.65)/.84));
     if(fade<=0){if(b.garland===route)b.garland=null;return}
     const h=plumage[b.tree.nest.color];
-    const count=clamp(round(route.length/48),4,low?26:47);
+    const count=clamp(round(route.length*unit/22),3,low?17:30);
     const colors=b.tree.nest.petals;
-    c.save();c.globalAlpha=fade*(age<0?.54:.72);
-    thread(c,route.path,h[1]);
+    c.save();
+    if(age<route.launch+.24){
+      c.globalAlpha=age<0?.43:.8*(1-growCurve(age/(route.launch+.24)));
+      thread(c,route.path,h[1]);
+    }
     const drift=sin(motionT*4);
     for(let i=0;i<=count;i++){
-      const q=i/count,pos=along(route,q);
-      const dt=(u-q)*route.duration;
+      const q=i/count,dt=(u-q)*route.duration;
+      if(age<0||dt<-.82||dt>1.5)continue;
+      const pos=along(route,q);
       // Leave a little space between flowers, independent of frame rate.
       if(dt>=0&&dt<.16&&i%(1+floor(count/6))===0&&i>(route.rang??-1)){
         route.rang=i;
@@ -8483,8 +8619,9 @@ const aviary=(()=>{
       const angle=motionT*3+i*1.32;
       const v=colors.length?colors[i%colors.length]:[0,1,2,5][i%4];
       const a=clamp(dt/1.32);
-      c.globalAlpha=fade;
-      c.save();c.translate(pos.x,pos.y+bloom*3*sin(angle));
+      const opacity=smooth(clamp((dt+.82)/.42))*(1-smooth(clamp((dt-.51)/.97)));
+      c.globalAlpha=fade*opacity*.89;
+      c.save();c.translate(pos.x+leaf*a*a*15,pos.y+4*sin(angle)*bloom-27*a*a);
       if(dt>0&&dt<1.32){
         const k=sin(pi*a);
         for(let d of [-1,1]){
@@ -8492,14 +8629,14 @@ const aviary=(()=>{
         }
       }
       const open=bloom*(1-.21*a);
-      const scale=clamp(.45/unit,.85,1.28);
+      const scale=clamp(.35/unit,.64,1.08);
       c.scale(scale,scale);
       c.rotate(leaf*.36+.22*sin(angle));
       if(open>.02){
         const size=(i%3?41:52)*open*(1+.16*sproutBounce(dt/.73));
         disk(c,-11*open,7,14*open,5*open,'#247264',.5);
         disk(c,12*open,6,11*open,5*open,'#a2d960',-.53);
-        if(!low&&a<.7)blurDot(c,0,0,32,32,'#ffdf78e2');
+        if(!low&&a<.44)blurDot(c,0,0,28,28,'#ffdf7880');
         stamp(c,cache.flowers[v],-size*.5,-size*.5,size,size);
       }
       if(open<.6){
@@ -8510,10 +8647,9 @@ const aviary=(()=>{
         disk(c,1,-4,5.5*k,7.3*k,'#ffe98b');
         flare(c,0,-5,(9+sin(angle)*3)*k,'#fffbd8');
       }
-      if(i%3===0)flare(c,leaf*17,-21,6+3*cos(angle),'#fffdda');
       c.restore();
     }
-    if(age<.68){
+    if(age<route.launch){
       const q=along(route,0);
       c.save();c.translate(q.x,q.y-8+drift*4);c.rotate(.44);c.scale(.83,.83);
       feather(c,h);c.restore();
@@ -8521,34 +8657,28 @@ const aviary=(()=>{
     c.restore();
   }
   function followWind(c,b,roof){
-    const {start,duration}=b.route;
-    const age=t-start;
-    if(age>duration+1.53){b.settle=t;b.garland=b.route;b.route=null;return roof}
+    const {start,duration,launch}=b.route;
+    const age=t-start,total=launch+duration+.92;
+    if(age>=total){b.settle=t;b.garland=b.route;b.route=null;return roof}
     const pos=s=>{
-      const u=(s-.68)/duration;
-      if(u>=0&&u<=1)return along(b.route,u);
+      const u=(s-launch)/duration;
       const end=along(b.route,u);
-      const f=smooth(clamp(u<0?s/.68:1-(s-duration-.68)/.85));
-      return {x:lerp(roof.x,end.x,f),y:lerp(roof.y,end.y,f)-sin(pi*f)*102};
+      if(u>=0&&u<=1)return end;
+      const f=smooth(clamp(u<0?s/launch:1-(s-duration-launch)/.92));
+      const h=clamp(hypot(roof.x-end.x,roof.y-end.y)*.18,12,86);
+      return {x:lerp(roof.x,end.x,f),y:lerp(roof.y,end.y,f)-sin(pi*f)*h};
     };
-    const now=pos(age),prev=pos(age-.05);
-    const d=abs(now.x-prev.x)<1?(b.heading||roof.d):Math.sign(now.x-prev.x);
+    const now=pos(age),prev=pos(age-.07),next=pos(age+.07);
+    const dx=next.x-prev.x,dy=next.y-prev.y;
+    const d=abs(dx)<7?b.heading:Math.sign(dx);
+    if(d!==b.heading)b.bank=t;
     b.heading=d;
-    c.save();
-    const h=plumage[b.tree.nest.color];
-    for(let i=0;i<22;i++){
-      const s=age-.022*i;
-      if(s<.68||s>.68+duration)continue;
-      const p=pos(s),q=pos(s-.023);
-      c.globalAlpha=(1-i/22)*.74;
-      line(c,p.x,p.y,q.x,q.y,13,h[2]);
-      line(c,p.x,p.y-2,q.x,q.y-2,5,'#fff39b');
-      if(i%3===1)flare(c,p.x+sin(72*s)*18,p.y+cos(52*s)*20,10,'#ffffc1');
-    }
-    c.restore();
-    return {...now,d,chase:pos(max(0,age-.16)),away:clamp(min(age,duration+1.53-age)*2.5),
-      tilt:clamp((now.y-prev.y)*.019,-.5,.5),fly:true,
-      size:roof.k+.25*sin(pi*age/(duration+1.53))};
+    // Soften sharp finger corners without cutting across the whole curve.
+    const x=now.x*.74+(prev.x+next.x)*.13,y=now.y*.74+(prev.y+next.y)*.13;
+    const bank=clamp(1-(t-(b.bank??-1))/.29);
+    return {x,y,d,chase:pos(max(0,age-.225)),away:clamp(min(age,total-age)*2.8),
+      tilt:clamp(dy*.0068-.12*bank,-.48,.48),fly:true,
+      size:roof.k+.26*sin(pi*age/total)};
   }
   function restSpot(o,b){
     const {x,y,k}=perch(o),q=bough(o,b);
@@ -8622,6 +8752,13 @@ const aviary=(()=>{
       toes=28.7/1.26-flex/v.size;
       v.tilt=0;
     }
+    const pose=b.pose??={};
+    if(!v.fly||!pose.air||t-pose.born>.1||t-pose.sample>.081){
+      pose.backX=v.fly&&pose.air?pose.sampleX:v.x;
+      pose.backY=v.fly&&pose.air?pose.sampleY:v.y;
+      pose.sample=t;pose.sampleX=v.x;pose.sampleY=v.y;
+    }
+    pose.x=v.x;pose.y=v.y;pose.size=v.size;pose.air=v.fly;pose.born=t;pose.chick=null;
     if(v.fly&&(b.flight||b.route)){
       if(v.y>0)blurDot(c,v.x-19,v.y+53,53,14,'#0d110c3a');
       if(b.shown.length===3){
@@ -8629,7 +8766,10 @@ const aviary=(()=>{
         // Give the chick a higher lane on steep climbs, clear of the adult's wings.
         const clearance=max(0,57*v.size+20-abs(chase.x-v.x)*.32);
         const chickY=min(chase.y-45,v.y-clearance)+7*beat;
-        c.save();c.translate(lerp(x,chase.x,away),lerp(y*stretch,chickY,away));c.scale(.78*v.d,.78);
+        const chickX=lerp(x,chase.x,away);
+        const cy=lerp(y*stretch,chickY,away);
+        pose.chick={x:chickX,y:cy};
+        c.save();c.translate(chickX,cy);c.scale(.78*v.d,.78);
         bird(c,id,true,sin(now*22.35+id),0,false,null,true,now*22.35+id);c.restore();
       }
     }
@@ -8660,7 +8800,7 @@ const aviary=(()=>{
   // part of the saved island, its undo history, or the sticker condition.
   function cues(c,a){
     if(!a||loan?.cancel)return;
-    if(a.birdPath?.length>1&&!reduced.matches){
+    if(a.birdPath?.length>1&&!a.vortex&&!reduced.matches){
       c.save();c.scale(1,1/stretch);c.globalAlpha=.76;
       thread(c,a.birdPath,'#217889',true);
       const q=a.birdPath.at(-1);
@@ -8729,7 +8869,7 @@ const aviary=(()=>{
     }
     c.restore();
   }
-  return {sync,finish,home,carry,makePlumage,paint,skyBow,hit,trace,nearFeather,perched,ready:()=>family.size>0};
+  return {sync,finish,home,carry,makePlumage,paint,skyBow,hit,trace,nearFeather,pickBird,ready:()=>family.size>0};
 })();
 
 // play.js
@@ -8764,7 +8904,7 @@ function breeze(x,y,dx,dy,power=1,tap=false){
   dx/=l;dy/=l;
   if(abs(dx)+abs(dy)<.1)dx=1;
   gust(x,y,dx,dy,power);
-  scatter(x,y,tap?11:active?.vortex?1:2,.83+power*.31,dx,dy/stretch,true);
+  if(!active?.leader)scatter(x,y,tap?9:active?.vortex?1:2,.83+power*.31,dx,dy/stretch,true);
   audio.play('wind',clamp(power*.69),season,x);
 }
 function holdSprout(c,a,age){
@@ -8883,7 +9023,7 @@ function effects(c,dt) {
     }
   }
   c.globalAlpha=1;
-  if(active||keyboard){
+  if((active||keyboard)&&!active?.companion){
     const at=active?.mode==='pending'&&active.hover?active.hover:active?.pos||keyboard;
     c.translate(at.x,at.y);c.scale(1/unit,1/(unit*stretch));
     const pending=active?.mode==='pending';
@@ -9041,6 +9181,16 @@ const palette=(()=>{
 function tapFlower(q){
   let {x,y}=q;
   const wet=river.hit(x,y);
+  if(wet&&echo.replay(q))return;
+  // Place the flower within sniffing distance, clear of the face.
+  const friend=active.companion;
+  if(friend&&!wet){
+    const gap=animalSize(friend)*(friend.type==='rabbit'?33:46);
+    for(const sign of [1,-1]){
+      const u=friend.x+friend.facing*sign*gap,v=friend.y+8;
+      if(inside(u,v,5)&&!river.hit(u,v)){x=u;y=v;break}
+    }
+  }
   // Tapping among existing flowers should add to the bunch, not erase its neighbours.
   const free=(u,v)=>!world.flowers.some(f=>(f.x-u)**2+(f.y-v)**2<(f.hand?31:17)**2);
   if(!free(x,y)){
@@ -9076,7 +9226,7 @@ function skim(a,x,y,ux,uy){
     waterImpulse(x,y,.62+clamp(a.speed)*.4,ux,uy);
     audio.play('water',clamp(.24+a.speed*.45),season,x);a.splash=t;
   }
-  if(prev&&hypot(x-prev.x,(y-prev.y)*stretch)<52)return;
+  if(prev&&hypot(x-prev.x,(y-prev.y)*stretch)<61)return;
   // Skimming a familiar route bounces the same petals again, without
   // crowding the water or taking another undo step.
   let pad=world.flowers.find(o=>o.lily&&hypot(x-o.x,(y-o.y)*stretch)<42&&
@@ -9085,12 +9235,15 @@ function skim(a,x,y,ux,uy){
     pad={x,y,z:.88+random()*.13,v:a.color,born:t,kind:'flowers',lily:true,burst:true};
     world.flowers.push(pad);a.changed=true;
   }
+  if(prev===pad)return;
+  if(prev&&!echo.wetLink(prev,pad))a.reachWater=[];
   if(!reduced.matches&&t-(a.lastDrop??-1)>.11){
     ring(pad.x,pad.y,true,.94);a.lastDrop=t;
   }
-  path.push(pad);
-  if(path.length>7)path.shift();
-  if(!a.skips||path.length>=a.skips.length)a.skips=path;
+  const reach=a.reachWater;
+  reach.push(pad);
+  if(reach.length>7)reach.shift();
+  if(!a.skips||reach.length>=a.skips.length)a.skips=reach;
   if(a.fast)a.rush=true;
 }
 function growAt(a,x,y,ux,uy,delay){
@@ -9139,7 +9292,8 @@ function begin(id,X,Y,pointerType,stamp,pressure=.5,borrowed){
   // A thumb can start at the base of the island. A sky gesture still summons wind.
   const brush=borrowed||tool;
   discovery.interact();
-  const tree=brush==='grow'&&!borrowed&&treeAt(raw);
+  const leader=!borrowed&&!surprise&&brush!=='water'&&id!=='key'&&aviary.pickBird(raw,touch);
+  const tree=brush==='grow'&&!borrowed&&(leader&&!leader.pose.air?leader.tree:treeAt(raw));
   let mode;
   if(surprise)mode='approach';
   else if(brush==='wind')mode='wind';
@@ -9156,21 +9310,32 @@ function begin(id,X,Y,pointerType,stamp,pressure=.5,borrowed){
     samples:[{x:X,y:Y,stamp}],color:brush==='grow'?palette.sample(origin):1,lead:[],trail:[]};
   const a=active;
   $('game').setAttribute('data-touch','');
+  if(leader){
+    a.leader=leader;a.depart=raw;a.leadUntil=stamp+392;
+    if(mode==='wind'){a.brush='wind';a.birdPath=[raw]}
+  }
   if(mode==='water'){a.points.push(origin);soak(a);ring(origin.x,origin.y,true);audio.play('water',.25,season,origin.x)}
   if(tree&&!surprise){
     a.sapling=tree;planting.arm(a);
-    if(tree.nest&&!reduced.matches)a.leader=aviary.perched(tree,raw);
     // Only a crown overlapping the meadow can hand off to a paint stroke.
     if(offset<42)a.covered=true;
     ring(raw.x,raw.y,false,.79);audio.play('touch',.36,season,tree.x);
   }
   if(mode==='home')audio.play('touch',.32,season,211);
   if(mode==='wind'&&!borrowed){
-    if(Y<cy-unit*stretch*160&&Y<H*.45)a.sky=[{x:X,y:Y}];
+    if(!leader&&Y<cy-unit*stretch*160&&Y<H*.45)a.sky=[{x:X,y:Y}];
     ring(raw.x,raw.y,false,.83);
   }
   if(mode==='pending'){
     a.feather=!borrowed&&aviary.nearFeather(origin);
+    if(!a.leader&&!a.feather&&!borrowed&&id!=='key'&&!river.hit(origin.x,origin.y)){
+      a.companion=companionAt(raw);
+      if(a.companion){
+        a.companion.scent=null;
+        audio.play('fur',a.pressure,season,origin.x);
+        return;
+      }
+    }
     // Surface compression begins before a tap or a long hold is resolved.
     if(river.hit(origin.x,origin.y))waterImpulse(origin.x,origin.y,.32+.2*a.pressure);
     else breezeField.pulse(origin.x,origin.y,.29+.2*a.pressure);
@@ -9243,16 +9408,32 @@ function drag(X,Y,stamp,released=false){
     return;
   }
   a.endStamp=stamp;
+  // Capture a departing finger before canopy handling or a soil stroke.
+  // A stationary hold still moves the tree, and a tap still grows a flower.
+  if(a.leader&&a.mode!=='wind'&&a.mode!=='lift'&&!a.changed&&dist>(a.touch?11:7)&&stamp<a.leadUntil){
+    clearTimeout(a.timer);
+    a.brush=a.mode='wind';a.companion=a.sapling=null;
+    a.birdPath=[a.depart];a.pos=a.depart;
+  }
+  if(a.companion){
+    const elapsed=max(0,stamp-a.stamp);
+    const span=a.touch?23:15;
+    if(dist<span||elapsed>161&&dist<span*1.65){
+      const d=hypot(X-a.lastX,Y-a.lastY);
+      a.pos=pointAt(X,Y);a.lastX=X;a.lastY=Y;
+      a.rub=(a.rub||0)+d;a.releaseAge=elapsed;
+      if(d>.45)audio.play('fur',clamp(.21+.28*a.pressure+.06*d),season,a.pos.x);
+      return;
+    }
+    // Deliberate strokes can leave the coat and continue painting. Avoid
+    // drawing through the animal if the finger first stopped to pet it.
+    a.companion=null;a.mode='stroke';
+    if(elapsed<161){a.pos=a.origin;a.lastX=a.baseX;a.lastY=a.baseY}
+  }
   const tolerance=resolveHold(a,stamp,dist,released,X,Y);
   // Use hardware time when a busy frame batches the end of a long hold.
   if(a.mode==='pending'&&stamp-a.stamp>=HOLD&&dist>=17){
     clearTimeout(a.timer);plantTree(a);
-  }
-  // A quick sweep from a perched bird is also a wind stroke. A patient
-  // hold still picks up the tree. Keep taps, sways and planting separate.
-  if(a.mode==='canopy'&&a.leader&&dist>(a.touch?19:14)&&stamp-a.stamp<335){
-    clearTimeout(a.timer);
-    a.brush=a.mode='wind';a.sapling=null;a.birdPath=[a.pos];
   }
   if(planting.move(a,X,Y,dist,stamp))return;
   if(a.mode==='canopy'&&a.covered){
@@ -9323,7 +9504,7 @@ function drag(X,Y,stamp,released=false){
       a.reached=true;prev=waterEdge(cur,prev);a.origin=prev;a.travel=unit*hypot(cur.x-prev.x,(cur.y-prev.y)*stretch);
     }
     aviary.trace(a,cur);
-    if(inside(cur.x,cur.y))curlWind(a,cur);
+    if(!a.leader&&inside(cur.x,cur.y))curlWind(a,cur);
     if(a.sky)echo.traceSky(a,X,Y);
     echo.move(a,prev,cur,dx,dy,stamp);
     waterImpulse(cur.x,cur.y,.31+a.speed*.16,dx,dy);
@@ -9370,7 +9551,16 @@ function finish(cancel=false){
     if(!a.abandon)eve.open();
   }else{
     if(a.mode==='pending'){
-      if((a.releaseAge??(performance.now()-a.start))>=HOLD)plantTree(a);
+      const age=a.releaseAge??(performance.now()-a.start);
+      if(a.companion&&(age>182||a.rub>6)){
+        const friend=a.companion;
+        friend.rested=t;friend.next=max(friend.next,t+2.15);
+        if(friend.visitor)drawWildlife.plum=motionT;
+        if(!reduced.matches)friend.perk=t+.22;
+        else ring(friend.x,friend.y,false,.64);
+        breezeField.pulse(friend.x,friend.y,.52);
+        audio.play('sigh',clamp(age/1380+.24),season,friend.x);
+      }else if(age>=HOLD)plantTree(a);
       else tapFlower(a.origin);
     }
     if(a.mode==='approach'&&!a.borrowed){
@@ -9393,7 +9583,7 @@ function finish(cancel=false){
         if(river.hit(x,y))waterImpulse(x,y,.26+.3*carry,a.vx,a.vy);
       }
     }
-    if(a.mode==='wind'&&!a.vortex&&!a.lastGust&&(!a.borrowed||a.reached))breeze(a.pos.x,a.pos.y,1,-.21,1.5,true);
+    if(a.mode==='wind'&&!a.vortex&&!a.lastGust&&!a.leader&&(!a.borrowed||a.reached))breeze(a.pos.x,a.pos.y,1,-.21,1.5,true);
     if(a.mode==='water'){
       if(addsWater(a.points,a.width)){
         const edges=river.falls.length,drops=river.drops;
