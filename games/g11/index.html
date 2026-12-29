@@ -1141,8 +1141,8 @@ Momo.anatomy = (() => {
   // The wrist turns towards the viewer. Paint the sole and the toes once
   // in their own planes so the toes can spread, then gently fold into a palm.
   function beans(c,contour,x,y,r){
-    const light=c.createRadialGradient(x-r*.32,y-r*.42,1,x,y,r);
-    ['#f7ac92','#d98176','#a34e55','#5e313b'].forEach((tone,i)=>light.addColorStop([0,.38,.78,1][i],tone));
+    const light=c.createRadialGradient(x-r*.28,y-r*.31,1,x,y,r*.92);
+    ['#ffb197','#e6867e','#ad5359','#67313a'].forEach((tone,i)=>light.addColorStop([0,.38,.78,1][i],tone));
     path(c,contour,light,'#693737',1.2);
     trim(c,contour,()=>{
       soft(c,x-r*.25,y-r*.54,r*.56,r*.27,'#ffdfc681',-.27);
@@ -1196,43 +1196,91 @@ Momo.anatomy = (() => {
     return {x:x+(450+side*gap+p.holdX-x)*join,
       y:y+(523+19*p.gather+p.holdY+side*p.tilt*1.38-y)*join+6*p.squeezePaw};
   }
+  // Each toe has a proximal and a distal joint. Project them from the
+  // rotating wrist so the outer toes roll into the hand after the middle
+  // pair. Compression is measured from the actual contact, in world space.
+  const joints=Array.from({length:8},()=>({curl:0,v:0,load:0}));
+  function wrist(p,side,u){
+    return side*(.21-u*.11+p.wave*.14-p.clasp*(.2+.39*p.gather))-p.padX*.004;
+  }
+  function bendToes(p,dt){
+    const s=Momo.state;
+    for(const d of [-1,1]){
+      const h=raised(p,d),hand=pawCenter(p,d);
+      const roll=wrist(p,d,clamp((h-.22)/.78,0,1));
+      const dx=s.worldX-hand.x,dy=s.worldY-hand.y;
+      const x=dx*Math.cos(roll)+dy*Math.sin(roll);
+      const y=dy*Math.cos(roll)-dx*Math.sin(roll);
+      const impact=p.fiveSide===d?p.padPress:0;
+      for(let i=0;i<4;i++){
+        const j=joints[(d<0?0:4)+i],out=i===0||i===3;
+        if(h<.14){j.v=j.load=j.curl=0;continue;}
+        const distance=((x-27*(i-1.5))/42)**2+((y+(out?14:34))/43)**2;
+        const local=s.active&&s.zone===(d<0?'pawL':'pawR')?Math.exp(-distance):0;
+        const target=clamp(.91*local+.35*impact+.28*p.gather,0,1);
+        j.load+=(target-j.load)*(1-Math.exp(-dt/(target>j.load?.036:.12)));
+        const grip=(.31+.23*(out?1:0))*p.gather+.29*p.squeezePaw+.42*j.load;
+        const goal=clamp(grip*(s.reduced?.23:1)-.26*impact,-.23,1.12);
+        const freq=out?17:23;
+        // Closed-form damped spring; stable even across slow frames.
+        const a=freq*.86,tau=Math.exp(-a*dt),sn=Math.sin(freq*dt)/freq,cs=Math.cos(freq*dt);
+        const off=j.curl-goal;
+        j.curl=goal+tau*(off*cs+(j.v+a*off)*sn);
+        j.v=tau*(j.v*cs-(a*j.v+(a*a+freq*freq)*off)*sn);
+      }
+    }
+  }
   function showPalm(c,p,side){
     const high=raised(p,side);
     if(high<.22)return;
     const {x,y}=pawCenter(p,side),u=clamp((high-.22)/.78,0,1);
-    const bend=p.squeezePaw;
-    c.save();
-    c.translate(x,y);
-    c.rotate(side*(.21-u*.11+p.wave*.14-p.clasp*(.2+.39*p.gather))-p.padX*.004);
-    c.globalAlpha=clamp(u*10,0,1);
-    soft(c,1,18,79,62,'#56290e9f',0,.27);
-    c.scale(.92+.18*u+.053*bend,.29+.83*u-.12*bend);
-    stamp(c,'sole');
-    // A cushion spreads first. The toes curl a fraction later, then
-    // flatten into the hand. Keep this in wrist space for the postcard.
     const impact=side===p.fiveSide?p.padPress:0;
-    const press=clamp(.62*p.gather+impact,-.18,1.12);
+    const press=clamp(.5*p.gather+impact,-.18,1.08);
     const shift=side===p.fiveSide?p.padShift:0;
-    const light=clamp(.22+press*.73,.1,1)*u;
-    c.save();
-    c.translate(shift*4,17+press*2);
-    c.scale(1+.116*press,1-.116*press);c.translate(0,-17);
-    stamp(c,'centerPad');
-    c.globalAlpha*=light;
-    soft(c,shift*7,19,24,14,'#ffd09fe0',.03,.26);
-    path(c,'M-25 26Q-23 33 -14 33 M10 33Q22 36 26 26',null,'#ffb19289',1.5);
-    path(c,'M-11 10Q-5 3 2 5',null,'#fff6cdca',1.72);c.restore();
-    for(const i of [-1.5,1.5,-.5,.5]){
-      const outer=Math.abs(i)>1;
-      const curl=clamp(bend+.21*press+shift*i*.15,-.17,1.2);
-      c.save();
-      c.translate(i*(26.6-1.6*curl+impact*2.1),(outer?-12:-33)+curl*(outer?3:7));
-      c.rotate(i*(.269+.052*u-.12*curl));
-      c.scale((outer?.92:1)*(1+.08*press),1-.127*curl);
+    const pitch=(1-u)*1.21-.14*press;
+    const yaw=side*(.12+.32*p.gather+.115*p.wave)-.17*shift;
+    const ca=Math.cos(pitch),sa=Math.sin(pitch),cy=Math.cos(yaw),sy=Math.sin(yaw);
+    const depth=clamp((high-.22)*9,0,1);
+    c.save();c.translate(x,y);c.rotate(wrist(p,side,u));
+    c.globalAlpha=depth;
+    soft(c,5,21,83,67,'#5b290eaa',0,.31);
+    const scale=1+.115*u+.023*p.gather;
+    c.scale(scale,scale);
+    c.save();c.transform(cy,0,-sa*sy,ca,0,0);
+    stamp(c,'sole');c.restore();
+    // The palm pad extends above the metacarpus. It spreads and pales
+    // under load, leaving the shadow at the base of the pad in place.
+    const px=sy*13+shift*5,py=17*ca+sa*10;
+    c.save();c.translate(px,py);
+    soft(c,1,5,41,27,'#692616ca',.07,.43);
+    c.scale(cy*(1.054+.126*press),Math.hypot(ca*.99,sa*.48)*(1.09-.105*press));
+    c.translate(0,-17);stamp(c,'centerPad');
+    soft(c,-10,15,16,10,'#ffd9ac57',-.41);
+    soft(c,17,27,13,7,'#f9957e6d',-.22);
+    soft(c,shift*8,20,25,15,'#ffd09f99',.03,.14);
+    c.globalAlpha*=clamp(.13+.86*press,0,1);
+    soft(c,shift*14,20,17,13,'#ffe0c0e6',-.18,.26);
+    path(c,'M-26 26Q-23 33 -14 33 M10 33Q22 36 26 26',null,'#ffb19299',1.5);
+    c.restore();
+    for(const i of (side<0?[0,3,1,2]:[3,0,2,1])){
+      const j=joints[(side<0?0:4)+i],a=i-1.5,outer=Math.abs(a)>1;
+      const bend=.1+j.curl;
+      const first=bend*.59,tip=bend*1.16;
+      const span=a*(25.6+3.6*impact-1.4*j.curl);
+      const length=(outer?12.4:15.4);
+      const v=(outer?10:-3)-length*(Math.cos(first)+Math.cos(tip));
+      const z=length*(Math.sin(first)+Math.sin(tip))*.86;
+      const tx=cy*span+sy*(z*ca-v*sa),ty=v*ca+z*sa;
+      const squash=j.load;
+      c.save();c.translate(tx,ty);c.rotate(a*(.32-.17*j.curl)+sy*.1);
+      soft(c,2,9,21,22,'#6e301a97',.23,.28);
+      c.scale((outer?.97:1.04)*(1+.15*squash)*cy,Math.max(.64,1-.15*tip-.08*squash));
       stamp(c,'beanToe');
-      c.globalAlpha*=light;
-      soft(c,-1,-2,9,9,'#ffcca6d4',-.23);
-      path(c,'M-6 -8Q-4 -13 0 -12',null,'#ffefd2c9',1.45);
+      c.translate(-sy*5,3.7*Math.sin(tip)-sa*2);
+      soft(c,-3,-5,9,9,'#ffdfae5b',-.23);
+      c.globalAlpha*=.31+.69*squash;
+      soft(c,0,-2,10,11,'#ffdfbcd1',-.23,.12);
+      path(c,'M-6 -8Q-4 -13 0 -12',null,'#fff9dcc7',1.43);
       c.restore();
     }
     c.restore();
@@ -1263,10 +1311,25 @@ Momo.anatomy = (() => {
     const angle=(right?.042:-.066)-.27*swing+.13*arc+.132*paw-.043*press-.198*fold+side*caught*p.palmX*.006-.105*curl;
     const spread=1+.061*press+.026*tuck+.064*paw+.094*unroll;
     c.save();c.translate(x,floor);c.scale(-side,1);
+    // A loaded forefoot depresses the woven cushion. The light catches
+    // the front of the compressed rim and dies as the toes lift away.
+    const seated=clamp(1-lift/17,0,1);
+    if(seated>.02){
+      c.save();c.globalAlpha=seated;c.scale(spread,1+.18*press);
+      soft(c,0,0,78,10,'#344c629e',-.016,.17);
+      path(c,'M-58 -9Q-42 7 -9 6Q38 8 55 -5Q42 10 -9 8Q-46 7 -58 -9Z','#d2e3e473');
+      soft(c,0,-4,60,9,'#161f2cb4',.015,.45);
+      c.restore();
+    }
     c.globalAlpha=Math.max(0,1-.014*lift);
-    soft(c,1,-10,73*spread,20+lift*.40,'#142638ac',0,.25);
+    soft(c,1,-12,73*spread,18+lift*.40,'#142638a2',0,.25);
     c.globalAlpha=Math.max(0,1-.045*lift);
-    soft(c,0,-2,58*spread,7+lift*.21,'#0f1b2bd7',0,.29);
+    soft(c,0,-3,58*spread,6+lift*.21,'#0f1b2bd7',0,.29);
+    if(lift<20){
+      for(const toe of [-1.5,-.5,.5,1.5]){
+        soft(c,toe*24*spread,Math.abs(toe)>1?-8:.5,18,4+lift*.32,'#172136e0',.12*toe,.3);
+      }
+    }
     c.globalAlpha=1;
     if(lift>.3){
       c.save();c.globalAlpha=Math.min(1,lift/43);
@@ -1279,7 +1342,8 @@ Momo.anatomy = (() => {
     // Keep the elbow on the outside of the planted wrist. Solve the
     // forearm in the rotated foot frame, so neither end shears loose.
     const wristX=-5-4*swing-7*arc+5*paw-7*fold;
-    const wristY=-56*depth-7*arc+high*22+p.padY*high;
+    const baseY=-56*depth-7*arc;
+    const wristY=palm?baseY+clamp((high-.21)*2,0,1)*(palm.y+8-(floor-lift)-baseY):baseY;
     const shoulderX=side*(x-(right?577:317)-p.x*.36-p.turn*5-weight*7-peer*5)-9*fold;
     const shoulderY=487-floor+lift+p.y*.22+8*tuck+7*press-7*free+9*fold+4*close;
     const dx=shoulderX*Math.cos(angle)+shoulderY*Math.sin(angle);
@@ -1311,6 +1375,40 @@ Momo.anatomy = (() => {
     c.restore();
   }
 
+  // Raised wrists roll away from the planted leg. The radius runs from
+  // an elbow braced against the chest to the heel of the turning palm.
+  function sleeve(c){
+    const outline='M-35 -7 C-34 -39 -5 -43 39 -35 Q73 -34 99 -36 C133 -32 143 -1 125 18 Q110 36 85 35 Q52 32 18 40 C-9 45 -37 24 -35 -7Z';
+    path(c,outline,ramp(c,44,-37,52,38,'#b85e2d','#e79e58','#d58137','#924624','#632d1d'));
+    trim(c,outline,()=>{
+      soft(c,36,-14,65,30,'#ffce80c2');
+      soft(c,73,7,48,35,'#ffebc0');
+      soft(c,98,-11,56,28,'#fff2d8');
+      soft(c,64,23,51,15,'#bf825e8e');
+      soft(c,90,-17,28,53,'#83471c85');
+    });
+    wool(c,(x,y)=>[.73,y/36,7.6],.91,.82);
+    c.save();c.globalCompositeOperation='destination-in';
+    c.fillStyle=ramp(c,-38,0,26,0,'#ffffff00','#ffffff83','#fff');
+    c.fillRect(-45,-50,190,99);c.restore();
+  }
+  function raisedArm(c,p,d,weight){
+    const level=raised(p,d);
+    if(level<.23)return;
+    const reach=clamp((level-.23)*2,0,1);
+    const palm=pawCenter(p,d);
+    const ex=450+d*(136+5*reach)+weight*7+p.x*.17;
+    const ey=555+13*reach+6*p.gather;
+    const dx=palm.x-ex,dy=palm.y+9-ey;
+    const len=Math.hypot(dx,dy);
+    // Foreshortening increases the visible girth when the wrist faces us.
+    const radius=1.12-.16*clamp(len/126,0,1);
+    c.save();c.globalAlpha=reach;
+    soft(c,ex+dx*.42,ey+dy*.42+21,len*.56+47,58,'#5a2817a8',Math.atan2(dy,dx),.37);
+    c.translate(ex,ey);c.rotate(Math.atan2(dy,dx));
+    c.scale(Math.max(35,len)/103,-d*radius);
+    stamp(c,'sleeve');c.restore();
+  }
   function tail(c) {
     // A dense double coat fills the centre of the curl. The pale tip
     // folds in front of the red root and disappears behind the haunch.
@@ -1341,6 +1439,7 @@ Momo.anatomy = (() => {
   }
 
   function init(){
+    layer('sleeve',-45,-50,190,99,sleeve,1.75);
     layer('sole',-67,-50,134,114,sole);
     layer('beanToe',-24,-33,48,60,beanToe);
     layer('centerPad',-37,-10,74,55,centerPad);
@@ -1394,10 +1493,11 @@ Momo.anatomy = (() => {
       soft(c,450+p.x,605+p.y*.09,106,25,'#41231994',roll,.34);
       c.restore();
     }
+    raisedArm(c,p,-1,weight);raisedArm(c,p,1,weight);
     soft(c,458+p.x+p.turn*12,505+p.y-lift*3,180,70+lift*6,'#51241172',roll*.93,.22);
     soft(c,451+p.x+p.turn*10,519+p.y,122,36,'#44211970',roll,.35);
   }
-  return {init,pose,pawCenter,showPaws};
+  return {init,pose,pawCenter,showPaws,bendToes};
 })();
 
 // Warm light enters from the upper left. The brow, bridge, lip pads, ears
@@ -1510,31 +1610,6 @@ Momo.portrait = (() => {
     c.fillStyle=mask;c.fillRect(-2,-2,4,4);c.restore();
   }
 
-  function muzzle(c) {
-    const shape='M450 377 C479 377 495 395 517 411 C538 428 533 452 512 464 Q477 477 450 468 C422 476 391 470 379 452 Q359 429 391 408 C420 384 422 378 450 377Z';
-    path(c,shape,ramp(c,418,390,468,473,'#ffefcc','#fff9e4','#f6e4c6','#d7ae82'));
-    trim(c,shape,()=>{
-      soft(c,448,408,66,35,'#c18240bb');soft(c,453,430,49,26,'#744837ad');
-      soft(c,407,430,35,43,'#fffcec');soft(c,495,431,34,42,'#fff3dcd7');
-      soft(c,450,451,11,25,'#7d5031a7');
-      soft(c,397,425,23,21,'#fff5d2b0',-.27);
-      soft(c,507,452,23,26,'#b9885a8f',.15);
-      soft(c,449,472,68,14,'#fff3ce');
-    });
-    wool(c,(x,y)=>[(x-450)/35,(y-413)/25,4.1],1.32,.69);
-    // Keep the hairy edge soft where the pads meet the cheeks, especially
-    // on the light side of a turned head. Whiskers remain full resolution.
-    feather(c,450,436,86,64,.58);
-    for(const side of [-1,1]){
-      c.save();c.translate(450,0);c.scale(side,1);
-      for(const [x,y,len] of [[44,432,53],[52,440,56],[39,447,41],[59,430,42],[59,451,31],[48,455,24]]){
-        oval(c,x,y,1.6,1.15,'#71462e7a');
-        path(c,`M${x} ${y} q${len*.66} -6 ${len} ${(y-440)*.72+4}`,null,'#7f53384a',.55);
-        path(c,`M${x} ${y+1} q${len*.66} -5 ${len+4} ${(y-440)*.76+4}`,null,'#fffef8aa',.54);
-      }
-      c.restore();
-    }
-  }
   function nose(c) {
     const cap='M411 405 C411 391 426 389 448 389 C469 389 489 391 489 406 C489 425 472 434 461 440 Q449 446 438 439 C424 432 411 423 411 405Z';
     path(c,cap,ramp(c,448,390,452,441,'#524d47','#373432','#201f20','#161414'));
@@ -1557,16 +1632,22 @@ Momo.portrait = (() => {
   function eye(c,d,open,p,orb) {
     c.save();
     const z=1-open;
-    const slope=-.081+.078*z+.082*p.pitch*d*p.turn;
+    const slope=.018-.018*z+.082*p.pitch*d*p.turn;
     c.translate(orb.x,orb.y); c.scale(d*orb.w,orb.h);c.rotate(slope);
     // Round the lower lid as the paw comes up. The light in the eye
     // stays visible even when the dog looks down at its own paw.
     const hopeful=open*(.46+.54*p.ask);
-    const inside=5.4+z*.8,outside=-2.6+z*6.7+hopeful*2.4;
+    const fold=d<0?p.springL:p.springR;
+    const inside=4.6+z*.8,outside=.63+z*4+hopeful*2.3;
     const lift=.9*p.gazeY-.75*p.caution+.4*d*p.turn;
-    const apex=4.3+z*7-p.smile*14*z-1.65*p.rest-1.1*p.chin+lift;
+    const apex=3+z*4-p.smile*14*z-p.pleased*6*z-1.65*p.rest-1.1*p.chin+lift;
     const top=`M-26 ${inside} C-19 ${apex-23.8*open-1.4*hopeful} 6 ${apex-28.2*open-1.8*hopeful} 26 ${outside}`;
-    const lower=` C11 ${apex+16.1*open+1.9*hopeful} -14 ${apex+16*open+2*hopeful} -26 ${inside}Z`;
+    const cheekLift=3.6*fold+2.3*p.smile;
+    const lower=` C13 ${apex+(16.1-cheekLift)*open+1.9*hopeful} -15 ${apex+(16-cheekLift)*open+2*hopeful} -26 ${inside}Z`;
+    const depth=16*open-2.1*fold;
+    soft(c,.5,depth+1,34,10,'#95491d81',.056);
+    soft(c,2,depth+6,27,5,'#ffe6aba8',.016);
+    soft(c,2,depth+18,33,9,'#ffd6966c',-.09);
     soft(c,-1,0,49,32,'#51291065',-.18);
     soft(c,-10,-17+z*4,32,8,'#6f301b4a',-.2);
     soft(c,-8,-24+z*5+lift,33,8,'#ffdea169',-.19);
@@ -1593,12 +1674,12 @@ Momo.portrait = (() => {
         const u=Math.cos(a),v=Math.sin(a);
         path(c,`M${x+r*u} ${y+r*v}l${3.8*u} ${4*v}`,null,i%3?'#ac65222e':'#26130f50',.86);
       }
-      const pupil=13.6+p.ask*1.7+z*.7+p.caution*.81-p.tuck*.83;
+      const pupil=16.9+p.ask*.96+z*.7+p.caution*.81-p.tuck*.83;
       // Warm light refracted through the lower iris, behind a cooler
       // curved window reflection. Use the same light direction in both eyes.
-      soft(c,x+d*7,y+13,13,7,'#ffb13994',-.24*d);
+      soft(c,x+d*7,y+13,13,7,'#dc7e2983',-.24*d);
       oval(c,x,y,pupil,pupil+.86,ramp(c,x,y-12,x,y+12,'#201c22','#100e12','#211614'));
-      path(c,`M${x-17} ${y+6}q14 22 32 3`,null,'#ffd68c66',1.1);
+      path(c,`M${x-17} ${y+6}q14 22 32 3`,null,'#edaf6358',.83);
       soft(c,x+d*8,y+12,8,3,'#ffbe674a',-.47*d);
       soft(c,1,-10,27,16,'#96cada4c');
       path(c,top,null,'#1d1312a1',6);
@@ -1611,7 +1692,7 @@ Momo.portrait = (() => {
       c.globalAlpha=Math.min(1,open*2.4);
       const pane=ramp(c,-4,-5,-3,3,'#fffdf3','#d9efffc7','#8dc3ef36');
       path(c,'M-6 1Q-6 -4 -2 -4.6L.5 -4.9L0 1.3Q-3 .5 -6 1 M1.5 -4.9L5 -4.5L4.2 -.2L1 1Z',pane);
-      oval(c,-4,-1,2.2,2.05,'#fffef2');
+      oval(c,-4,-1,2.64,2.41,'#fffef2');
       oval(c,-6,3,.98,.94,'#eefcffc4');
       // The lanterns cross the cornea more slowly than the pupil.
       c.translate(-1.5*p.gazeX,1.4-p.gazeY);
@@ -1622,11 +1703,17 @@ Momo.portrait = (() => {
       c.restore();
       c.restore();
       c.save();c.globalAlpha=open;
-      path(c,`M-18 9Q-1 ${8+open*16} 19 ${3+open*3}`,null,'#ffd8948a',.85);
-      path(c,`M-12 11Q-4 ${10+open*6.4} 5 ${8+open*5.7}`,null,'#ffe6beb8',1.08);
+      path(c,`M-18 9Q-1 ${8+open*16-cheekLift} 19 ${3+open*3}`,null,'#ffd89462',.85);
+      path(c,`M-12 11Q-4 ${10+open*6.4} 5 ${8+open*5.7}`,null,'#ffe6be83',.88);
       c.restore();
     }
-    path(c,top,null,'#241916',3.15-z*.6);
+    c.save();
+    c.translate(0,-2.4);
+    path(c,top,null,'#42201678',4.2);
+    c.translate(0,-2.3);
+    path(c,top,null,'#eba5576d',1.53);
+    c.restore();
+    path(c,top,null,'#261412',3.35-z*.7);
     // A handful of fine hairs break up the smooth upper rim.
     for(let i=0;i<6;i++){
       const t=.71+i*.043,u=1-t;
@@ -1636,72 +1723,90 @@ Momo.portrait = (() => {
     }
     c.save();c.globalAlpha=z;
     path(c,top+`C10 ${apex+2.6} -12 ${apex+3.4} -26 ${inside}Z`,'#291816');
-    path(c,`M-22 ${inside+2}Q1 ${apex+8} 17 ${outside+4}`,null,'#fcc58891',.86);
+    path(c,`M-22 ${inside+2}Q1 ${apex+8} 17 ${outside+4}`,null,'#fcc58874',.84);
     c.restore();
     c.globalAlpha=.48+.52*open;
-    path(c,`M-26 ${inside}Q-32 8 -29 5L-21 ${1-4*open} M19 ${outside-2}L29 ${outside-3}L25 ${outside+2}`,'#392218');
+    path(c,`M-26 ${inside}Q-32 8 -29 5L-23 ${1-3*open} M21 ${outside-2}L27 ${outside-2}L25 ${outside+2}`,'#392218');
     c.restore();
   }
 
   function jaw(c,p,g) {
-    const gap=p.mouth*18, x=g.lipX, y=g.lipY;
+    const gap=p.jawPart*32, x=g.lipX, y=g.lipY;
     c.save();c.translate(x,y);c.scale(g.cos,1);
     c.rotate(.042*p.turn+.052*p.turn*p.pitch);
     soft(c,-p.turn*13,15+gap*.5,85,38,'#69351c54');
     soft(c,-p.turn*6,10+gap*.6,63,16,'#65331e65');
-    c.save();c.globalAlpha=.57+.37*p.mouth;c.translate(-p.turn*13,gap*.83-p.pitch*3);
+    c.save();c.globalAlpha=.57+.37*p.jawPart;c.translate(-p.turn*13,gap*.83-p.pitch*3);
     stamp(c,'jaw');c.restore();
-    const corner=-2.2-p.smile*9-p.rest*4.2+p.caution*6;
-    const top=`M-72 ${corner} C-52 9 -23 8 1 2 Q35 13 72 ${corner-1}`;
-    const aperture=top+` C48 ${6+gap} 25 ${10+gap} 0 ${10+gap} C-36 ${11+gap} -53 ${7+gap*.72} -72 ${corner}Z`;
-    c.save();c.globalAlpha=clamp(gap/5,0,1);
-    const mask=path(c,aperture,ramp(c,0,0,0,14+gap,'#150e0c','#3d1e19','#241617'));
-    if(p.tongue>.025){
-      c.clip(mask);c.translate(p.turn*3,2);
-      const yTip=4+24*p.tongue;
-      c.rotate(p.turn*.18+p.skinX*.081);
-      path(c,`M-27 -3 C-26 ${yTip} -13 ${yTip} -3 ${yTip} Q22 ${yTip+1} 21 -4`,ramp(c,0,-4,0,yTip,'#853d38','#cc7774','#ecaaa0'));
-      path(c,`M-2 0 Q-1 7 -2 ${yTip*.7}`,null,'#9f534b97',1.35);
+    c.restore();
+  }
+  // The jaw hinges behind the cheeks. Its two lip corners live farther
+  // back than the philtrum and move with the corresponding cheek.
+  function lips(c,p,g){
+    const gap=33*p.jawPart;
+    const curve=-6-p.ask*4.8-p.smile*6-p.pleased*4-p.jawPart*3+p.caution*7;
+    const corners=[-1,1].map(d=>{
+      const force=d<0?p.springL:p.springR;
+      const pt=g.project(d*(68-6*force+4*p.smile),460+curve-force*5+3*force*p.skinY,136);
+      return {x:pt.x-g.lipX,y:pt.y-g.lipY};
+    });
+    const [l,r]=corners;
+    const center=-.6+p.pleased*1.3;
+    const spread=6.5+1.8*p.jawPart;
+    const seam=`M${l.x} ${l.y} C${l.x*.79} ${spread+4} ${l.x*.4} ${spread} 0 ${center}
+      C${r.x*.38} ${spread} ${r.x*.8} ${spread+4} ${r.x} ${r.y}`;
+    const floor=6.2+gap,shift=-p.turn*11;
+    const contour=seam+` C${r.x*.73} ${floor*.92} ${24+shift} ${floor} ${shift} ${floor}
+      C${-24+shift} ${floor} ${l.x*.73} ${floor*.92} ${l.x} ${l.y}Z`;
+    c.save();c.translate(g.lipX,g.lipY);
+    soft(c,shift,7+gap,65,13,'#763f258d');
+    c.save();c.globalAlpha=clamp(gap/6,0,1);
+    const hole=path(c,contour,ramp(c,0,-6,1,floor,'#170f10','#311618','#512928','#250f15'),'#3f2119',1.25);
+    if(p.tongueOut>.03){
+      c.save();c.clip(hole);
+      c.translate(shift*.58,3);c.rotate(.17*p.turn+.082*p.skinX);
+      const tip=6+28*p.tongueOut,w=18+9*p.tongueOut;
+      path(c,`M${-w} -4 Q${-w} ${tip+3} -1 ${tip} Q${w} ${tip+3} ${w} -4Z`,
+        ramp(c,0,0,0,tip,'#943f43','#db7373','#fcaaa1','#eb8785'));
+      path(c,`M-2 0Q-1 ${tip*.36} .8 ${tip*.73}`,null,'#9a3448a3',1.23);
+      soft(c,-8,tip*.67,9,3.6,'#ffe3c67b',.13);
+      oval(c,-9,tip*.66,2.4,.81,'#ffddd598',.13);oval(c,12,tip*.48,1.54,.84,'#fff7df8e');
+      soft(c,0,0,42,9,'#3d141ccd');c.restore();
     }
     c.restore();
+    path(c,seam,null,'#412119',2.35+.85*p.jawPart);
+    if(p.tongueOut>.59 && p.jawPart>.58){
+      const curl=clamp((p.tongueOut-.59)*2.35,0,1);
+      c.save();c.globalAlpha=clamp(curl*3,0,1);
+      c.translate(shift*.58,9);c.rotate(p.turn*.15+p.skinX*.09);
+      const end=17+curl*22+3*p.breath;
+      soft(c,0,end,24,9,'#55212085');
+      path(c,`M-24 0 Q-24 ${end+1} -1 ${end} Q24 ${end+2} 24 0 Q0 -5 -24 0`,
+        ramp(c,0,-4,0,end,'#a74648','#db7373','#f99f97','#ee837d'));
+      path(c,`M-2 0Q-1 ${end*.36} .8 ${end*.72}`,null,'#ab4056a9',1.6);
+      soft(c,-10,end*.72,9,3,'#ffd6c680',.16);
+      oval(c,-11,end*.72,2,.72,'#ffe8d3b5',.14);
+      c.restore();
+    }
+    for(const d of [-1,1]){
+      const {x,y}=d<0?l:r;
+      c.save();c.translate(x,y);c.scale(d,1);
+      soft(c,-3,4,17,7,'#7c422499',-.54);
+      path(c,'M-12 8Q0 1 0 -4Q3 3 -12 8','#532817');
+      path(c,'M-1 -4Q6 -2 8 3',null,'#fff9d5bd',1.5);c.restore();
+    }
     c.restore();
   }
 
   function expression(c,p,h,g) {
     for(const side of [-1,1]){
       const lid=side<0?p.lidLeft:p.lidRight;
+      Momo.sculpt.brows(c,g,p,side,lid);
       eye(c,side,clamp((1-lid)*(1-h.blink),0,1),p,g.orbit(side));
     }
     if(Momo.winter.glow>.015){
       c.save();c.globalAlpha=Momo.winter.glow*.28;
       soft(c,438,255,132,52,'#ffeb9fad',-.15);
-      c.restore();
-    }
-    // The rounded ridge rises above the thumb while a soft shadow
-    // travels underneath it. Resting cheeks retain their warmth longer.
-    for(const d of [-1,1]){
-      const push=d<0?p.springL:p.springR;
-      const warmth=Math.max(d<0?p.left:p.right,p.cup,p.smile*.68,p.ask*.46);
-      const x=g.x(d*(126-7*push)),y=g.y(d*126,411);
-      c.save();c.translate(x,y);c.rotate(-d*.24);
-      c.globalAlpha=clamp(.16+warmth*.73+.17*p.pleased,0,1);
-      soft(c,0,0,51,28,'#fa83669e',0,.12);
-      soft(c,d*8,9,35,19,'#ffb17f88');
-      if(push>.015){
-        c.globalAlpha=clamp(push,0,1);
-        c.translate(p.skinX*6,p.skinY*7);
-        soft(c,-d*4,20,51,15,'#b552275f',d*.13);
-        soft(c,-d*3,-12,45,16,'#fffbe5bf',-d*.12);
-        soft(c,-d*3,27,49,9,'#fffada9c',d*.08);
-      }
-      c.restore();
-    }
-    if(p.smile>.01||p.pleased>.02){
-      c.save();
-      for(const d of [-1,1]){
-        c.globalAlpha=clamp(.58*p.smile+.31*p.pleased*(d<0?p.left:p.right),0,.81);
-        soft(c,g.x(d*117),g.y(d*117,409),54,29,'#ff75605e',-.22*d,.14);
-      }
       c.restore();
     }
     const nx=g.noseX,ny=g.noseY-2*h.sniff;
@@ -1717,43 +1822,20 @@ Momo.portrait = (() => {
     soft(c,-5,43,24,61,'#fff2d49f');
     soft(c,-15,33,10,46,'#ffe0a17d',.09);
     c.restore();
-    c.save();
-    c.translate(mx,my);c.scale(g.cos,1);
-    const shear=(nx-mx)/(ny-my||-55);
-    c.transform(1,0,shear,(my-ny)/57,0,0);
-    c.translate(-450,-467);
-    stamp(c,'muzzle');
-    // Flexible guard hairs stay anchored when the lips or nostrils lift.
-    for(const d of [-1,1]){
-      const press=d<0?p.springL:p.springR;
-      const lift=(Momo.state.reduced?0:h.sniff*4-h.sigh*2)+press*(9-4*p.skinY)+p.smile*3;
-      c.save();c.translate(450,436);c.scale(d,1);
-      for(let i=0;i<4;i++){
-        const u=42+4*(i%2),v=-5+i*5.7;
-        const tip=107-6*i+(i===1?9:0)-press*9;
-        const line=`M${u} ${v}Q${u+28} ${v-6-lift*.65} ${tip} ${v-8+i*5.3-lift}`;
-        path(c,line,null,'#74401c39',.64);c.translate(0,-.9);
-        path(c,line,null,'#fffce68e',.62);c.translate(0,.9);
-      }
-      c.restore();
-    }
-    c.restore();
+    Momo.sculpt.muzzle(c,g,p,h);
+    lips(c,p,g);
     c.save();c.translate(mx,my);
     c.scale(g.cos,1);
-    const bend=.6-p.pleased*4.6-p.ask*4.2-p.smile*10-p.rest*4.2+p.caution*6-p.mouth*3.3;
-    const c1=bend-p.turn*4-p.pressL*4.3,c2=bend+p.turn*4-p.pressR*4.3;
-    path(c,`M-74 ${c1} Q-51 8 -1 -1.4 Q44 8 74 ${c2}
-      C56 ${7.4+p.mouth*2} 23 8 0 2.4 Q-51 12 -74 ${c1}Z`,'#39221aec');
-    soft(c,-69,c1+2,14,6,'#6e3a217e',.42);
-    soft(c,68,c2+2,14,7,'#68331994',-.45);
     const groove=(nx-mx)*.8;
     soft(c,groove*.54,-13,9,23,'#735039ab',Math.atan2(groove,29));
     // The philtrum is a recessed, fur-lined groove, fading into the pads.
     const crease=ramp(c,0,ny-my+18,0,2,'#352218cf','#976d4b68','#61402e88','#40291add');
     path(c,`M-2.6 1 Q${groove*.46-.5} -9 ${groove-1.7} ${ny-my+19} L${groove+1.7} ${ny-my+19} Q${groove*.43+.7} -10 2 1Z`,crease);
     c.restore();
+    soft(c,nx-7*g.sin,ny+17,47,24,'#6a3621b7',-.09);
+    soft(c,nx-8*g.sin,ny+23,28,10,'#45221968',-.09);
     c.save();c.translate(nx,ny);c.rotate(.032*p.turn);
-    c.scale((1.025+p.nuzzle*.047+h.sniff*.024)*g.cos,.956-.03*p.pitch+h.sniff*.045-p.nuzzle*.037);
+    c.scale((1.07+p.nuzzle*.075+h.sniff*.04)*g.cos,1.01-.03*p.pitch+h.sniff*.045-p.nuzzle*.072);
     c.translate(-450,-414);
     stamp(c,'nose');
     // Moist ridge and broken specular flecks move across the grain
@@ -1770,10 +1852,18 @@ Momo.portrait = (() => {
     soft(c,19,3,9,6,'#ffd79a54');
     oval(c,18,2,2.1,.87,'#ffdca79a',.26);c.restore();
     for (const side of [-1,1]){
-      c.save();c.translate(450+side*22+p.turn*4,414-3*p.pitch);c.scale(side*(1-.13*p.turn*side),1+h.sniff*.24+p.pitch*.12);
+      const flare=1+.1*h.sniff+.05*p.nuzzle;
+      const wing=g.project(side*(19.8+1.15*h.sniff+p.nuzzle),405,218-14*p.nuzzle);
+      c.save();c.translate(450+(wing.x-nx)/g.cos,414+wing.y-ny-2*p.pitch);
+      c.scale(side*(1-.2*p.turn*side)*flare,1+.24*h.sniff+.09*p.pitch-.16*p.nuzzle);
+      soft(c,-1,-1,16,15,'#090507cc');
+      soft(c,-4,-9,10,6,'#abbcc460',-.31);
+      soft(c,3,4,12,5,'#635b5680',-.11);
       path(c,'M-5 8 C-13 1 -8 -9 1 -9 C10 -9 9 -1 15 -4 Q11 0 6 -1 C0 -3 -5 0 -5 8Z','#0a0909');
       path(c,'M-6 7 C-15 -3 -4 -15 6 -9',null,'#eae6d859',1.1);
       path(c,'M-3 9Q-3 1 6 1',null,'#ffeccb46',1);
+      path(c,'M-7 -6Q-3 -11 2 -10',null,'#e0e8e999',1);
+      oval(c,-6,-7,1.48,.76,'#f2fffcba',-.73);
       c.restore();
     }
     c.restore();
@@ -1796,14 +1886,253 @@ Momo.portrait = (() => {
     feather(c,0,6,72,39,.47);
   }
   function init(){
+    Momo.sculpt.init();
     layer('earL',247,127,159,222,c=>ear(c,-1));
     layer('earR',247,127,159,222,c=>ear(c,1));
     layer('skull',230,196,440,365,skull);
-    layer('muzzle',316,360,268,133,muzzle);
     layer('jaw',-85,-38,170,96,chin);
     layer('nose',405,383,90,66,nose,3);
   }
   return {init,expression};
+})();
+
+// Soft tissue around the rigid core. Each mass has three radii and its
+// own centre of rotation. The feathering is a local material, generated once.
+Momo.sculpt=(()=>{
+  'use strict';
+  const {clamp}=Momo;
+  const {layer,stamp,oval,soft,ramp,path,rnd}=Momo.paint;
+  const sat=x=>clamp(x,0,1);
+  function pelt(c,kind){
+    const cheek=kind==='cheek',brow=kind==='brow';
+    const w=cheek?82:brow?36:52,h=cheek?69:brow?19:39;
+    const k=c.getTransform().a,W=c.canvas.width,H=c.canvas.height;
+    const surface=c.createImageData(W,H),rgb=surface.data;
+    // Hemisphere diffuse, peach-coloured bounce and a grazing rim.
+    for(let j=0;j<H;j++){
+      const y=(j-H*.5)/(h*k);
+      for(let i=0;i<W;i++){
+        const x=(i-W*.5)/(w*k),r=x*x+y*y;
+        if(r>=1)continue;
+        const z=Math.sqrt(1-r);
+        const light=Math.max(0,.76*z-.62*y-.11*x);
+        const rim=(1-z)**3;
+        const depth=.62*light+.21*z+.17*(1-y*.4);
+        const grain=(rnd()+rnd()-1)*14;
+        const edge=cheek?sat((x+1)*.87)*sat((y+1)*1.79):brow?.84:sat((x+1)*1.58);
+        const alpha=edge*sat((1-r)*(brow?1.5:cheek?4.2:3.9));
+        const off=4*(j*W+i);
+        rgb[off]=161+104*depth+63*rim+grain;
+        rgb[off+1]=95+158*depth+58*rim+grain;
+        rgb[off+2]=59+168*depth+51*rim+grain;
+        rgb[off+3]=255*alpha;
+      }
+    }
+    c.putImageData(surface,0,0);
+    // Tapered locks grow outwards around the zygoma and down at the jaw.
+    // Adjacent fibres share curvature but end at different lengths.
+    for(let i=0,n=cheek?2800:brow?530:1180;i<n;i++){
+      const u=rnd()*2-1,v=rnd()*2-1,r=u*u+v*v;
+      if(r>1)continue;
+      const angle=(cheek?.38:.46)+v*(cheek?.86:1.1)-.54*u+(rnd()-.5)*.62;
+      const len=(cheek?8.6:brow?6:4.2)*(.41+.7*rnd());
+      const dx=Math.cos(angle)*len,dy=Math.sin(angle)*len;
+      const x=u*w,y=v*h;
+      const bright=rnd()>.39;
+      c.globalAlpha=(bright?.41:.22)*(cheek?sat((u+1)*.82):.81)*sat(4*(1-r))*(.23+.77*rnd());
+      c.strokeStyle=bright?'#fffbe2':v<.19?'#d7944e':'#8c4b26';
+      c.beginPath();
+      for(let f=0;f<3;f++){
+        const ox=x+rnd()*2,oy=y+rnd()*2;
+        c.moveTo(ox,oy);
+        c.quadraticCurveTo(ox+.47*dx,oy+.62*dy+1,ox+dx*(1+rnd()*.34),oy+dy-f*.67);
+      }
+      c.lineWidth=.23+rnd()*.52;c.stroke();
+    }
+    c.globalAlpha=1;
+  }
+  function init(){
+    layer('cheek',-101,-84,202,168,c=>pelt(c,'cheek'),2);
+    layer('whiskerPad',-65,-49,130,98,c=>pelt(c,'lip'),2.25);
+    layer('brow',-49,-28,98,56,c=>pelt(c,'brow'),2);
+  }
+  // Orthographically project an ellipsoid. Resolve the silhouette from
+  // the covariance of the three rotated axes. Skin points retain their
+  // depth for parallax and for the compression of the visible hemisphere.
+  function mass(g,u,v,z,rx,ry,rz,roll=0){
+    const center=g.project(u,v,z),a=Math.cos(roll),b=Math.sin(roll);
+    const ax=g.cos*a*rx,ay=(g.level*b+g.lift*g.sin*a)*rx;
+    const bx=-g.cos*b*ry,by=(g.level*a-g.lift*g.sin*b)*ry;
+    const cx=g.sin*rz,cy=-g.lift*g.cos*rz;
+    const w=Math.sqrt(ax*ax+bx*bx+cx*cx);
+    const slope=(ax*ay+bx*by+cx*cy)/w;
+    const h=Math.sqrt(Math.max(1,ay*ay+by*by+cy*cy-slope*slope));
+    function at(x,y){
+      const t=Math.sqrt(Math.max(0,1-x*x-y*y));
+      return {x:center.x+x*ax+y*bx+t*cx,y:center.y+x*ay+y*by+t*cy};
+    }
+    function draw(c,d,key,width,height){
+      c.save();c.transform(d*w/width,d*slope/width,0,h/height,center.x,center.y);
+      stamp(c,key);c.restore();
+    }
+    return {x:center.x,y:center.y,w,h,at,draw};
+  }
+
+  // Sample the exposed cap of each cheek under the thumb. Its negative
+  // centre displacement is balanced by a ring of rising tissue. Slide the
+  // material in the tangent plane and project the coats of both cheeks
+  // separately, including when the two hands move in opposite directions.
+  const roots=[];
+  for(let i=0;i<740;i++){
+    const a=i*2.399963,r=Math.sqrt((i+.5)/740);
+    roots.push({x:r*Math.cos(a),y:r*Math.sin(a),f:.56+.57*rnd(),light:rnd()>.45});
+  }
+  function contact(c,ball,d,p,finger,pressure){
+    const x=finger.x,y=finger.y,fx=p.skinX,fy=p.skinY;
+    const width=43+6*pressure,height=36+3*pressure;
+    const groups=[new Path2D(),new Path2D(),new Path2D(),new Path2D()];
+    c.save();c.translate(x,y);
+    c.globalAlpha=pressure;
+    soft(c,-fx*8,1-fy*6,width*1.32,height*1.26,'#ffc08f7f');
+    soft(c,0,-.55*height,width,.38*height,'#fffce3f2',-.22*d);
+    soft(c,fx*3,.53*height,width,.36*height,'#fff5d6cf',.22*d);
+    soft(c,fx*3,fy*4,width*.71,height*.63,'#a958307e',.03,.06);
+    for(const root of roots){
+      const rx=root.x,ry=root.y;
+      const a=x+rx*width,b=y+ry*height;
+      const u=(a-ball.x)/ball.w,v=(b-ball.y)/ball.h;
+      const z2=1-u*u-v*v;
+      if(z2<.025)continue;
+      const z=Math.sqrt(z2);
+      const dist=rx*rx+ry*ry;
+      const fall=1-dist;
+      // The integral of (1-4r²)(1-r²)² over a disk is zero.
+      const depth=-15*(1-4*dist)*fall*fall*pressure;
+      const dx=(rx*13+9*fx)*fall*pressure,dy=(ry*10+9*fy)*fall*pressure;
+      const px=rx*width+u*depth+dx*z,py=ry*height+v*depth+dy*z;
+      const len=root.f*(4+5*pressure);
+      const tuft=groups[(root.light?2:0)+(depth>0?1:0)];
+      tuft.moveTo(px,py);
+      tuft.quadraticCurveTo(px+d*len*.51,py+.39*len*v,
+        px+len*(.73*d+.74*rx*fall+.57*fx),py+len*(.18+.57*v+.93*ry*fall+.64*fy));
+    }
+    c.lineWidth=.69;
+    for(let i=0;i<4;i++){
+      c.strokeStyle=['#94492c40','#bb714036','#fffbe847','#fff8de8a'][i];
+      c.stroke(groups[i]);
+    }
+    c.restore();
+  }
+  function cheek(c,g,p,d){
+    const push=d<0?p.springL:p.springR;
+    const lift=push*(7-4*p.skinY)+p.smile*6;
+    const roll=-d*(.16-push*.23);
+    const width=82-7*push-4*p.squeeze;
+    const height=66+5*push+3*p.squeeze;
+    const ball=mass(g,d*(116-push*12-5*p.squeeze)+push*p.skinX*6,422-lift,37,
+      width,height,81*82*66/(width*height),roll);
+    // The underside and the orbit occlude each other as the cheek rises.
+    soft(c,ball.x-d*8,ball.y+37,ball.w,ball.h*.58,'#7532149c',-d*.41);
+    ball.draw(c,d,'cheek',82,69);
+    const light=clamp(.39+.48*p.smile+.47*Math.max(d<0?p.left:p.right,p.cup)+.16*p.ask,0,.9);
+    const q=ball.at(d*.07,-.16);
+    c.save();c.globalAlpha=light;
+    soft(c,q.x,q.y,51,27,'#ff8767b5',-.25*d,.1);
+    c.restore();
+    if(push>.015)contact(c,ball,d,p,p.fingers[d<0?0:1],sat(push));
+  }
+  function cheeks(c,g,p){
+    const far=g.sin>0?1:-1;
+    cheek(c,g,p,far);cheek(c,g,p,-far);
+  }
+  function brows(c,g,p,d,lid){
+    const side=d<0?p.springL:p.springR;
+    const arch=mass(g,d*70,312+2*lid-2*p.ask-3*side,102,30,15.5,13,d*.04);
+    soft(c,arch.x,arch.y+10,36,13,'#8e421563',d*.12);
+    c.save();c.globalAlpha=.83;arch.draw(c,d,'brow',36,19);c.restore();
+  }
+  function muzzle(c,g,p,h){
+    const far=g.sin>0?1:-1;
+    for(const d of [far,-far]){
+      const drive=d<0?p.springL:p.springR;
+      const pushed=drive*(1+.24*p.squeeze);
+      const smile=p.smile*.8+p.ask*.4+p.pleased*.34;
+      const xx=d*(35-4*pushed)+p.skinX*pushed*5;
+      const ball=mass(g,xx,431-5*pushed+2.3*p.skinY*drive-3*smile-3*p.cup,
+        145+5*drive,53-4*pushed,39+2.7*pushed,45+5*drive,-.14*d);
+      c.save();
+      soft(c,ball.x,ball.y+20,60,32,'#592611a9',-.12*d);
+      ball.draw(c,d,'whiskerPad',52,39);
+      const rim=ball.at(d*.22,-.21);
+      soft(c,rim.x,rim.y,37,27,'#fffce9aa');
+      // Root is on the spherical muzzle, tip in free space. Shorter
+      // strands disappear behind the nose as the far pad turns away.
+      for(let i=0;i<8;i++){
+        const u=.15+.19*(i%3)+.09*Math.sin(i*6.3),v=-.12+.095*i;
+        const root=ball.at(d*u,v);
+        const x=root.x,y=root.y;
+        const tip=g.project(xx+d*(64+17*Math.sin(i*4)-9*drive),
+          413+7.1*i-12*pushed-4*h.sniff,179+8*Math.sin(i));
+        oval(c,x,y,1.46,1.06,'#80533486',-.2*d);
+        if(i%3===2)continue;
+        const line=`M${x} ${y}Q${x+d*22} ${y-7-5*drive} ${tip.x} ${tip.y}`;
+        path(c,line,null,'#7c4d2d54',.77);
+        c.translate(0,-.94);path(c,line,null,'#fffff6c8',.73);c.translate(0,.94);
+      }
+      c.restore();
+    }
+  }
+  // A cupped ear is deeper at the root than at the tip. The rolled
+  // helix, recess and entry sit at separate depths inside the furry shell.
+  function pinna(c,p,g,d){
+    const flex=(d<0?p.earLeft:p.earRight)/24;
+    const yaw=d*g.sin,listen=d*p.listen;
+    const open=clamp(1-.34*flex-.46*yaw+.09*listen,.54,1.27);
+    function at(u,v,z){
+      return [u*open-yaw*z+4+v*.063+flex*9*(v+115)/80,
+        v+z*(.18*flex-g.lift)+3*listen];
+    }
+    const point=(...args)=>at(...args).join(' ');
+    const out=`M${point(-24,-33,6)} Q${point(-32,-86,8)} ${point(-9,-110,13)}
+      C${point(-2,-119,13)} ${point(35,-63,16)} ${point(43,-17,9)}
+      Q${point(3,9,7)} ${point(-24,-33,6)}`;
+    const inner=`M${point(-18,-28,0)} Q${point(-26,-77,-6)} ${point(-8,-101,0)}
+      Q${point(18,-77,-18)} ${point(33,-22,3)}
+      Q${point(14,-8,-21)} ${point(-18,-28,0)}`;
+    c.save();
+    c.globalAlpha=.7;
+    path(c,out,ramp(c,0,-113,5,-14,'#e2884370','#ffc774aa','#ea964d8e','#72381773'));
+    path(c,inner,ramp(c,-12,-96,13,-24,'#aa523c','#d88465','#9d4539','#4c211f'));
+    const [x,y]=at(2,-61,-7);
+    soft(c,x,y,18*open,38,'#ffab87ef',-.16);
+    const root=at(6,-32,-11);
+    soft(c,...root,23*open,27,'#47181bc9',-.3);
+    path(c,`M${point(-15,-23,3)}Q${point(-16,-67,0)} ${point(7,-60,4)}
+      Q${point(-17,-57,12)} ${point(1,-25,16)}`,ramp(c,0,-59,0,-34,'#ffb4727a','#f39c6f93','#ab4f3561'));
+    // The tufts turn towards the canal, with a shorter layer at the rim.
+    for(const k of [-1,1]){
+      const outer=k<0;
+      for(let layer=0;layer<3;layer++){
+        c.beginPath();
+        for(let j=0;j<51;j++){
+          const i=j*3+layer,r=(i+.27)/153;
+          const t=r*1.84;
+          const v=-104+86*r;
+          const u=outer?-9-16*Math.sin(t): -8+38*r;
+          const [x,y]=at(u,v,6);
+          const curl=(1+Math.sin(i*17.423))*4.62;
+          const len=(4+r*15+curl+6*Math.sin(i*42.1))*open;
+          const tuft=outer?1:-1;
+          c.moveTo(x+k*(i%8)+2*Math.sin(i*31),y+curl);
+          c.quadraticCurveTo(x+tuft*len*.33,y+2-curl,x+tuft*len*.65,y-r*12-curl*.88+7*Math.cos(i));
+        }
+        c.strokeStyle=['#8234174a','#fffad76b','#ffe0a49d'][layer];
+        c.lineWidth=[1.23,.57,.83][layer];c.stroke();
+      }
+    }
+    c.restore();
+  }
+  return {init,cheeks,brows,muzzle,pinna};
 })();
 
 // View in the animal's local head frame. The centre of the muzzle is much
@@ -1814,25 +2143,30 @@ Momo.headModel=(()=>{
   const rad=Math.PI/180;
   const sides=[-1,1];
   function geometry(p) {
-    const yaw=p.turn*.408, rise=p.pitch*.175;
-    const sin=Math.sin(yaw),cos=Math.cos(yaw),lift=Math.sin(rise);
+    // Head coordinates use +z towards the viewer. Yaw is applied before
+    // pitch about the occipital joint. The whole rig then rolls at the neck.
+    const yaw=p.turn*.48,rise=p.pitch*.188;
+    const sin=Math.sin(yaw),cos=Math.cos(yaw),lift=Math.sin(rise),level=Math.cos(rise);
     const cheek=(p.right-p.left)*(1-p.cup);
     const pressure=u=>u<0?p.pressL:p.pressR;
-    const shear=p.skinX*5.6, stroke=p.skinY*6.7;
+    const shear=p.skinX*5.6,stroke=p.skinY*6.7;
     const spring=u=>u<0?p.springL:p.springR;
     const stretch=clamp(p.pressL+p.pressR,0,1);
+    function project(u,v,z){
+      const depth=cos*z-sin*u;
+      return {x:450+cos*u+sin*z,y:365+(v-365)*level-lift*depth,z:depth*level+(v-365)*lift};
+    }
     function x(u){
-      const depth=118*(1-(u/192)**2);
+      const depth=126*(1-(u/190)**2);
       const press=pressure(u)*(u/192)**2;
-      return 450+u*(1-.048*p.turn*p.turn)+sin*depth+
-        press*(shear-Math.sign(u)*(10.8+2.3*p.cup+7.8*p.squeeze))-
+      return 450+u*(1-.052*p.turn*p.turn)+sin*depth+
+        press*(shear-Math.sign(u)*(11.2+2*p.cup+7*p.squeeze))-
         Math.sign(u)*spring(u)*8.4*(u/192)**2;
     }
     function y(u,v){
-      const depth=104-79*(u/191)**2;
-      // Nearly fixed occiput, nose and lower cheek rise on different arcs.
+      const depth=111-87*(u/191)**2;
       const height=v<358?(v-209)/149:1-(v-358)/213;
-      return v-depth*lift*height+(v-358)*(Math.cos(rise)-1)-spring(u)*(u/178)**2*(6.2-(v-358)*.027)
+      return v-depth*lift*height+(v-358)*(level-1)-spring(u)*(u/178)**2*(6.2-(v-358)*.027)
         +lift*sin*u*.68-3*Math.max(0,cheek*u/174)
         +pressure(u)*(stroke-5.2-p.squeeze*3.2)*Math.min(1,(u/160)**2)*Math.min(1,Math.max(.05,(v-190)/158))
         +p.head*p.load*4.7*Math.exp(-u*u/5100)*Math.max(0,(356-v)/143);
@@ -1845,25 +2179,28 @@ Momo.headModel=(()=>{
       return {x:450+u,y:358+(py-middle)/dy};
     }
     function orbit(d){
-      const u=d*77, far=d*p.turn;
-      return {x:x(u),y:y(u,350)-d*.8+p.bob,w:1-.182*far-.075*p.turn**2,h:1-.074*far-.07*Math.abs(p.pitch)};
+      const center=project(d*78,351+p.bob-3.4*spring(d),107);
+      const far=d*sin;
+      return {...center,w:1.094*(cos-.49*far),h:1.14-.16*far-.067*Math.abs(p.pitch)};
     }
     function ear(d){
-      const roll=(d<0?p.earLeft:p.earRight);
-      return {x:450+d*(126*cos+2)+sin*29,y:282+lift*(47+d*sin*75)+d*p.turn*4+Math.max(0,d*p.listen)*-4+p.fold*5,
-        scaleX:1-d*p.turn*.137-.04*p.turn*p.turn,scaleY:1-.0044*roll-.065*d*p.turn,
-        angle:(-roll+2.4*d*p.turn)*rad};
+      const roll=d<0?p.earLeft:p.earRight;
+      const root=project(d*126,282-4*Math.max(0,d*p.listen)+p.fold*5,-23);
+      return {x:root.x,y:root.y,scaleX:1.05-d*p.turn*.172-.035*p.turn*p.turn,
+        scaleY:1.018-.0049*roll-.065*d*p.turn,angle:(-roll+3.1*d*p.turn)*rad};
     }
-    return {x,y,inverse,orbit,ear,sin,cos,lift,
-      noseX:450+sin*207+stretch*shear*.49, noseY:411-lift*210+2*p.bob+stretch*stroke*.35+3*p.nuzzle,
-      lipX:450+sin*166+stretch*shear, lipY:463-lift*158+1.2*p.bob+stretch*stroke*.74-p.cup*3,
-      chinX:450+sin*129,chinY:490-lift*112+p.mouth*11};
+    const nose=project(stretch*shear*.42,405+2*p.bob+stretch*stroke*.4+3*p.nuzzle,213-14*p.nuzzle);
+    const lip=project(stretch*shear,460+1.2*p.bob+stretch*stroke*.74-p.cup*3,171);
+    const chin=project(0,493+p.mouth*11,125);
+    return {x,y,inverse,orbit,ear,sin,cos,lift,level,project,
+      noseX:nose.x,noseY:nose.y,lipX:lip.x,lipY:lip.y,chinX:chin.x,chinY:chin.y};
   }
   function skull(c,p,g){
     for(const d of sides){
       const e=g.ear(d);
       c.save();c.translate(e.x,e.y);c.scale(-d,1);c.rotate(e.angle);c.scale(e.scaleX,e.scaleY);
-      c.translate(-318,-286);stamp(c,d<0?'earL':'earR');c.restore();
+      c.save();c.translate(-318,-286);stamp(c,d<0?'earL':'earR');c.restore();
+      Momo.sculpt.pinna(c,p,g,d);c.restore();
     }
     const tex=textures.skull, k=tex.canvas.width/tex.w;
     // Project the coat in narrow, tangent-aligned strips. A shared subpixel
@@ -1913,6 +2250,7 @@ Momo.display=(()=>{
     c.save();c.translate(450+p.x,470+p.y);c.rotate(p.tilt*Math.PI/180);c.scale(p.sx,p.sy);c.translate(-450,-470);
     const g=Momo.headModel.geometry(p);
     Momo.headModel.skull(c,p,g);
+    Momo.sculpt.cheeks(c,g,p);
     Momo.groom.draw(c,g);
     Momo.portrait.expression(c,p,h,g);
     c.restore();
@@ -1985,6 +2323,17 @@ Momo.groom=(()=>{
       }
     }
     if(held) {
+      // Keep the actual pressure location in the rolled head frame.
+      const track=(u,v)=>{
+        const tip=p.fingers[u<450?0:1],d=u<450?-1:1;
+        tip.x=450+d*clamp(Math.abs(u-450),77,164);
+        tip.y=clamp(v,391,455);
+      };
+      track(x,y);
+      if(s.second){
+        const a=p.tilt*Math.PI/180,rx=s.second.x-450-p.x,ry=s.second.y-470-p.y;
+        track(450+(rx*Math.cos(a)+ry*Math.sin(a))/p.sx,470+(ry*Math.cos(a)-rx*Math.sin(a))/p.sy);
+      }
       const src=Momo.headModel.geometry(p).inverse(x,y);
       x=src.x;y=src.y;
     }
@@ -3260,7 +3609,7 @@ Momo.highFive=(()=>{
   'use strict';
   const {state:s,clamp,behavior} = Momo;
   const hit=document.getElementById('hitLayer'),ring=document.getElementById('keyboardRing');
-  const p=Momo.pose={touch:0,head:0,chin:0,left:0,right:0,nuzzle:0,rubEar:0,earSide:0,
+  const p=Momo.pose={jawPart:0,tongueOut:0,fingers:[{x:334,y:424},{x:566,y:424}],touch:0,head:0,chin:0,left:0,right:0,nuzzle:0,rubEar:0,earSide:0,
     x:0,y:0,tilt:0,sx:1,sy:1,turn:0,pitch:0,lidLeft:0,lidRight:0,earLeft:0,earRight:0,
     calm:0,scratch:0,rush:0,rest:0,watch:0,followX:0,followY:0,gazeX:0,gazeY:0,
     caution:0,retreat:0,turnWatch:0,tongue:0,
@@ -3396,7 +3745,11 @@ Momo.highFive=(()=>{
     ease('pitch',(p.chin*(.7+.24*relax)-p.head*.29-p.fold*.59-.39*Math.abs(feet)+.48*Math.abs(carried)+p.scritch*(.14+.17*p.chin)+p.chest*.32+.25*p.cup+.32*p.cradleLift-.16*p.drowsy+.20*Math.abs(p.skyLook)-.24*Math.abs(p.pawLook)-.49*p.watch*p.gazeY+.19*p.caution
       +.42*p.ask-.78*p.lowerEyes+.35*p.smile-.52*p.nod+.16*p.tickle)*motion,.17);
     // A cheek pushes into the palm while the muzzle turns slightly away.
-    ease('turn',(glance*(.98-.53*Math.abs(p.peer))-cheek*.43-p.rubSide*.21+p.pawLook*.18+p.nestSide*.29-p.palmRoll*.27+feet*.37-carried*.47-invited*.21+p.head*side*.25-p.earSide*.38+p.nuzzle*side*.4+p.retreat*.48)*pulling*motion+
+    // A fingertip can roll the chin or the crown. Pressure against
+    // a cheek pushes the nose away, while an outward stroke lets it follow.
+    const guide=p.followX*(.25*p.head+.32*p.chin+.115*Math.abs(cheek))+.13*p.skinX*Math.abs(cheek);
+    ease('turn',clamp(glance*(.98-.53*Math.abs(p.peer))-cheek*.53-p.rubSide*.21+p.pawLook*.18+p.nestSide*.29-p.palmRoll*.27+
+      feet*.37-carried*.47-invited*.21+p.head*side*.31-p.earSide*.41+p.nuzzle*side*.4+p.retreat*.48+guide,-.89,.89)*pulling*motion+
       (p.fiveSide*p.lowerEyes*.41-p.snug*.44)*motion,.18);
     const closer=(p.nuzzle*.054+Math.abs(p.peer)*.042+p.rest*.021+p.cup*.029+.033*p.scritch+.018*Math.abs(invited)+h.hello*.017+h.sniff*.009-p.caution*.046)*pulling*motion+
       (.046*p.ask+.084*p.clasp+.064*p.smile+(compact?.064:.083)*nest+.026*p.hello)*motion;
@@ -3442,6 +3795,13 @@ Momo.highFive=(()=>{
     ease('tongue',Math.max(tongue,p.chin*p.tickle*.78,grin),.124);
     ease('mouth',amount((slack+p.tongue*.47+p.smile*.58)*(1-p.ask*.81)*(1-p.caution)*(1-p.nuzzle)*(1-h.peek*.27)*(1-p.drowsy*.87)),.22);
     ease('lick',h.lick,.027);
+    // Mandible and tongue each trail the breath. A quiet hand lets the
+    // lips close. The existing behaviour and sound cues remain independent.
+    const easy=(1-p.doze)*(1-p.fold)*(1-p.caution)*(1-p.nuzzle)*(1-p.drowsy)*(1-p.lick);
+    const curious=easy*(1-.83*p.still)*(1-.54*p.pressure*(1-p.ask));
+    const pant=curious*(.31+.19*p.ask+.05*p.breath);
+    ease('jawPart',Math.max(p.mouth,pant),.103);
+    ease('tongueOut',Math.max(p.tongue,curious*(.28+.24*p.ask+.056*p.breath)),.12);
   }
   // On a narrow phone the nearer ear traces the longest arc. Limit the
   // shoulder shift using the projected outer ear, before mapping touches.
@@ -3478,6 +3838,7 @@ Momo.highFive=(()=>{
     Momo.contact.tick(p,h,dt,now,motion);
     Momo.company.tick(dt,h,p,near,motion);
     Momo.highFive.tick(dt,h,p,motion);
+    Momo.anatomy.bendToes(p,dt);
     attention(h,near,motion);posture(h,motion);expression(h,motion);
     keepEarsInView();
     const tr=`translate(${450+p.x} ${470+p.y}) rotate(${p.tilt}) scale(${p.sx} ${p.sy}) translate(-450 -470)`;

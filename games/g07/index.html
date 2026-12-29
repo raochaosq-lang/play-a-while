@@ -882,7 +882,11 @@ dialog p,#mix-panel p{color:#e7dfde}
     const tiers=7;
     for(let k=0;k<tiers;k++){
       const y=base+14+(k+Math.sin(k*2.2+t.seed)*.12)*(t.h-28)/tiers,rad=t.r*(1-k/tiers)*(.92+tr()*.12),height=(t.h-16)/tiers*(1.65+tr()*.3);
-      const tier={x:t.x+Math.sin(k+t.seed)*2,z:t.z+Math.cos(k*1.4)*2,y,r:rad,h:height,phase:tr()*Math.PI*2};t.tiers.push(tier);
+      const tier={x:t.x+Math.sin(k+t.seed)*2,z:t.z+Math.cos(k*1.4)*2,y,r:rad,h:height,phase:tr()*Math.PI*2};
+      // Trim the near spruce to leave a continuous channel between
+      // the outer needles and the glass, even below the last tier.
+      if(t.z>0)tier.r=Math.min(rad,(156-Math.hypot(tier.x,tier.z))/1.045);
+      t.tiers.push(tier);
       const n=32,levels=5;
       const point=(rho,a,snow)=>{const r=branchRadius(tier,a),q=snow?rho*snowCover(tier,a):rho;return [tier.x+Math.cos(a)*r*q,branchY(tier,q,a)+(snow?2.5:0),tier.z+Math.sin(a)*r*q];};
       const tint=v=>{const a=Math.atan2(v.z-tier.z,v.x-tier.x),r=Math.hypot(v.x-tier.x,v.z-tier.z)/tier.r;return Math.cos(a+2.1)*16*r-6*Math.exp(-r*5)+3+Math.sin(a*9+tier.phase)*1.6*r;};
@@ -891,6 +895,25 @@ dialog p,#mix-panel p{color:#e7dfde}
         quad(point(lo,a,false),point(hi,a,false),point(hi,b,false),point(lo,b,false),[31,66,67],{tint,material:'pine'});
         quad(point(lo,a,true),point(hi,a,true),point(hi,b,true),point(lo,b,true),[215,231,236],{tint,treeSnow:true,material:'snow'});
         if(ring===levels-1){const va=point(1,a,true),vb=point(1,b,true);quad(va,vb,[vb[0],vb[1]-2.7,vb[2]],[va[0],va[1]-2.7,va[2]],[173,203,216],{tint});}
+      }
+    }
+  }
+  // Locate the loaded end of each spray in the same polar basis
+  // used for the cone mesh and the collision field.
+  for(const [i,t] of trees.entries()){
+    t.sprays=[];
+    for(let k=1;k<=5;k++){
+      const tier=t.tiers[k];
+      for(const side of [-1,1]){
+        const a=1.57+side*(.74+.25*Math.sin(k*4+i)),r=branchRadius(tier,a);
+        const at=q=>P.project({x:tier.x+Math.cos(a)*r*q,y:branchY(tier,q,a),z:tier.z+Math.sin(a)*r*q});
+        const start=at(.52),end=at(.94);
+        // Keep all moving ornaments on the visible, cabin-facing side
+        // of their own bough, clear of the roof and the little snowman.
+        const gem=(i===0&&(k===4&&side<0||k===2&&side>0))||
+                  (i===1&&(k===2&&side>0||k===4&&side<0))||
+                  (i===2&&k===3&&side<0);
+        t.sprays.push({start,end,gem,side,k});
       }
     }
   }
@@ -905,21 +928,98 @@ dialog p,#mix-panel p{color:#e7dfde}
     }
   }
   mound(-62,52,20,14,7);mound(51,41,17,12,5);mound(-103,-18,18,15,5);mound(105,72,15,13,4);
+  // A projecting attic window sits across the right roof plane.
+  // The dormer basis is also the basis for snow support and picking.
+  const relief={relief:true}, snowTrim={relief:true,roof:true,material:'snow'};
+  const dx=.925, dz=Math.sqrt(1-dx*dx), attic=(u,y,d)=>hp(41+u*dz+d*dx,y,4-u*dx+d*dz);
+  const panel=(x0,x1,y0,y1,d,ink,opts=relief)=>quad(attic(x0,y0,d),attic(x1,y0,d),attic(x1,y1,d),attic(x0,y1,d),ink,opts);
+  panel(-12,12,-36,-10,0,[122,64,42]);
+  for(let j=0;j<6;j++)panel(-12,12,-35+4*j,-34+4*j,.17,[75,39,30]);
+  for(const side of [-1,1]){
+    const s=side*12;
+    quad(attic(s,-34,0),attic(s,-34,-22),attic(s,-10,-22),attic(s,-10,0),[79,48,46],relief);
+    face([attic(s,-10,0),attic(0,1,0),attic(0,-10,0)],[103,54,35],relief);
+    for(let j=0;j<5;j++){
+      const l=-j*4;
+      quad(attic(s,l-15,0),attic(s,l-15,-20),attic(s,l-14,-20),attic(s,l-14,0),[136,77,51],relief);
+    }
+  }
+  panel(-9,9,-31,-11,.4,[57,31,34]);
+  panel(-7.5,7.5,-29.5,-13,1,[90,124,160],{...relief,window:true});
+  panel(-.8,.8,-30,-12.4,1.5,[101,56,32]);
+  panel(-8,8,-22,-20.4,1.5,[101,56,32]);
+  panel(-11,11,-31,-28.4,2.25,[222,239,245],snowTrim);
+  const [ax,ay,az]=attic(0,-21,2);
+  P.windows.push({...P.project({x:ax,y:ay,z:az}),radius:11});
+  const cap=(u,d)=>6-.82*Math.hypot(u,2)+.8*Math.cos(.31*d+u*.29);
+  for(const side of [-1,1]){
+    const edge=side*16;
+    quad(attic(0,1,3),attic(edge,-12,3),attic(edge,-16,3),attic(0,-3,3),[84,39,31],relief);
+    quad(attic(0,.4,3.1),attic(edge,-12.6,3.1),attic(edge,-13.7,3.1),attic(0,-.7,3.1),[217,141,76],relief);
+    const top=(u,d)=>attic(u,cap(u,d),d);
+    for(let i=0;i<8;i++){
+      const u=i*side*2,v=u+side*2;
+      for(let j=-5;j<1;j++){
+        const d=j*4;
+        quad(top(u,d),top(v,d),top(v,d+4),top(u,d+4),side<0?[246,247,235]:[197,221,239],snowTrim);
+      }
+      quad(top(u,4),top(v,4),attic(v,1-.82*Math.abs(v),4),attic(u,1-.82*Math.abs(u),4),[160,193,215],snowTrim);
+    }
+    quad(top(edge,4),top(edge,-20),attic(edge,-14,-20),attic(edge,-14,4),[130,164,188],snowTrim);
+  }
+  // Low cedar rails set into the curved snow banks. The actual posts,
+  // rail tops and caps also enter the depth and snow-collision buffers.
+  const property=[],stakes=[];P.stakes=stakes;
+  function rail(x,y,z,w,h,d,col,snow=false){
+    const top=y+h;
+    quad([x,y,z+d],[x+w,y,z+d],[x+w,top,z+d],[x,top,z+d],col,relief);
+    quad([x+w,y,z],[x+w,y,z+d],[x+w,top,z+d],[x+w,top,z],col.map(v=>v*.68),relief);
+    quad([x,top,z],[x+w,top,z],[x+w,top,z+d],[x,top,z+d],snow?[250,250,241]:col.map(v=>v*1.24),relief);
+    if(snow)property.push({x,z,w,d,top});
+  }
+  const cedar=[124,65,43],icing=[186,217,232];
+  for(const side of [-1,1]){
+    const z=side>0?76:50;
+    for(let i=0;i<4;i++){
+      const x=side*((side>0?76:82)+17*i),y=groundY(x,z)-3,h=20+i%2*2;
+      stakes.push({top:P.project({x,y:y+h+1,z:z+3}),foot:P.project({x,y:y+3,z:z+4})});
+      rail(x-2.7,y,z,5.4,h,5,cedar);
+      rail(x-3.5,y+h-.5,z-1,7,3.2,7,icing,true);
+      if(i===3)continue;
+      const x0=x+(side<0?-15:2);
+      rail(x0,y+6,z+.6,13,6,3,[162,93,57]);
+      rail(x0,y+12,z+.4,13,2.5,4,icing,true);
+    }
+  }
   // World-space landing height. The same roof slope and branch tiers are used above.
-  P.surface=(x,z)=>{
+  P.surface=(x,z,contact)=>{
     const r2=x*x+z*z;
     let y=r2<=160*160?groundY(x,z): -Math.sqrt(Math.max(0,(P.R-3)**2-r2));
     for(const mound of mounds){const r=Math.hypot((x-mound.x)/mound.rx,(z-mound.z)/mound.rz);if(r<1)y=Math.max(y,groundY(x,z)+(mound.h+.5)*moundProfile(r));}
+    let kind=0;
+    if((z>=49&&z<=56||z>=75&&z<=82)&&Math.abs(x)>=72){
+      for(const b of property)if(x>=b.x&&x<=b.x+b.w&&z>=b.z&&z<=b.z+b.d)y=Math.max(y,b.top);
+    }
     const h=P.houseLocal(x,z);
-    if(Math.abs(h.x)<=56&&h.z>=-48&&h.z<=50)y=Math.max(y,roofSnowY(h.x,h.z)+.3);
+    if(Math.abs(h.x)<=56&&h.z>=-48&&h.z<=50){
+      y=Math.max(y,roofSnowY(h.x,h.z)+.3);kind=1;
+    }
+    if(h.x>10&&h.x<53&&Math.abs(h.z)<30){
+      const u=(h.x-41)*dz-(h.z-4)*dx,d=(h.x-41)*dx+(h.z-4)*dz;
+      if(Math.abs(u)<16&&d>=-20&&d<=4&&cap(u,d)>y){y=cap(u,d);kind=1;}
+    }
     if(h.x>=-29&&h.x<=-13&&h.z>=-33&&h.z<=-18)y=Math.max(y,9);
     for(const t of trees){
       if(Math.abs(x-t.x)>t.r+4||Math.abs(z-t.z)>t.r+4)continue;
       for(const tier of t.tiers){
         const dx=x-tier.x,dz=z-tier.z,dist=Math.hypot(dx,dz),a=Math.atan2(dz,dx),r=branchRadius(tier,a);
-        if(dist<r)y=Math.max(y,branchSurface(tier,dist/r,a)+.3);
+        if(dist<r){
+          const surface=branchSurface(tier,dist/r,a)+.3;
+          if(surface>y){y=surface;kind=2;}
+        }
       }
     }
+    if(contact)contact.material=kind;
     return y;
   };
   P.faces=faces;
@@ -5583,14 +5683,36 @@ dialog p,#mix-panel p{color:#e7dfde}
     ctx.restore();
   }
 
+  // Tuck the far hock first, then extend the near paw to take the
+  // weight. The turn of the whole pose mirrors both joint chains.
+  function hindLegs(ctx,p) {
+    if(!p.gait)return;
+    ctx.save();ctx.globalAlpha*=p.gait;
+    for(const side of [-1,1]){
+      const phase=p.beat+.56*side,fold=.5-.5*cos(phase);
+      const knee=5-2.5*fold,heel=10+4*sin(phase);
+      const pawX=heel-2-2.4*fold,pawY=-1.1-3.7*fold;
+      ctx.beginPath();ctx.moveTo(7,-10);ctx.quadraticCurveTo(knee-4,-7,knee,-5);
+      ctx.lineTo(heel-1,pawY-2.4);ctx.lineTo(pawX,pawY);ctx.lineTo(pawX+2.4,pawY);
+      ctx.lineTo(heel+2,pawY-2);ctx.quadraticCurveTo(heel+1,-7,10,-9);
+      ctx.fillStyle=shade(ctx,knee,-7,heel,-1,['#c76435','#a14529','#533332']);ctx.fill();
+      oval(ctx,pawX,pawY,3,1.56,side<0?'#422932':'#693627',-.18*fold);
+    }
+    ctx.restore();
+  }
   function body(ctx, pose) {
+    hindLegs(ctx,pose);
     paint(ctx,'M-9 -5 Q-10 -14 -6 -19 Q2 -22 8 -16 Q15 -12 13 -4 Q10 1 1 0 L-5 0Z',
       shade(ctx,1,-15,5,-1,['#a5452d','#ed8c3f','#ae502c']));
     oval(ctx,6,-5.7,6.8,5.9,shade(ctx,4,-11,8,0,['#ffaf58','#e97a37','#a2492c']));
     paint(ctx,'M6 -9.8 Q10 -10 11.1 -7.5 Q10 -8.4 8.5 -8.2 L9.5 -7.7 Q8 -7.6 6 -9.8Z','#ffca828e');
     for (const x of [-6.6,-.1]) {
       const wave = x < -4 ? pose.wave || 0 : 0;
-      ctx.save();ctx.translate(x,-9);ctx.rotate((x < -4 ? 1 : -.9)*pose.reach + wave*1.58);
+      const side=x < -4 ? 1 : -.9;
+      const stride=pose.gait ? pose.gait*sin(pose.beat+side*.31) : 0;
+      ctx.save();ctx.translate(x,-9);
+      ctx.rotate(side*pose.reach + wave*1.58 - stride*.54);
+      ctx.scale(1,1-.16*Math.abs(stride));
       paint(ctx,'M-2.4 -3 Q0 -4 2.5 -2 L1.9 8 L-2.6 8Z',shade(ctx,0,1,0,7,['#e57637','#894731','#4f312d']));
       oval(ctx,-.82,8.2,2.87,1.73,'#51312e');
       oval(ctx,-2.2,7.9,.8,.36,'#b37b5d',-.38);
@@ -6681,16 +6803,21 @@ dialog p,#mix-panel p{color:#e7dfde}
       ctx.save();
       ctx.translate(p.x, p.y);
       ctx.save();
-      ctx.globalAlpha = 1 - p.lift / 24;
+      ctx.globalAlpha = 1 - .84*unit(p.lift / 29);
       ctx.scale(1, .24);
-      const shadeX = 6 - (p.curl || 0) * 6;
+      const shadeX = (p.reverse?-1:1)*(6 - (p.curl || 0) * 6);
       const shadow = ctx.createRadialGradient(shadeX, -1, 1,shadeX,-1,25);
       shadow.addColorStop(0, '#39405aa8');
       shadow.addColorStop(.43, '#51668870');
       shadow.addColorStop(1, '#64759500');
       oval(ctx,shadeX,-1,25,25,shadow);
       ctx.globalAlpha *= unit(1-p.lift/5);
+      if(p.reverse)ctx.scale(-1,1);
       oval(ctx,-2.9,1,8.1,3.4,'#42324324');
+      if(p.gait){
+        oval(ctx,8,0,7.2,4,'#3654736b');
+        oval(ctx,-6.7,1,4.1,3,'#35465a84');
+      }
       ctx.restore();
       ctx.translate(0, -p.lift);
       ctx.rotate(p.lean);
@@ -6753,12 +6880,14 @@ dialog p,#mix-panel p{color:#e7dfde}
   function tipIntegral(t,a){return t*(a*a+t*t*(t*t/5-2*a/3));}
   class Snow {
     constructor(){
-      this.time=0;this.stir=0;this.roll=0;this.flowX=0;this.flowY=0;this.current=0;this.taps=0;this.particles=[];this.maxStep=0;
+      this.time=0;this.stir=0;this.roll=0;this.vortex=0;this.flowX=0;this.flowY=0;this.current=0;this.taps=0;this.particles=[];this.maxStep=0;
       for(let i=0;i<COUNT;i++){
         let x,z,y;
         do{x=(rnd()-.5)*340;z=(rnd()-.5)*320;y=P.surface(x,z)+1.7;}while(x*x+y*y+z*z>(LIMIT-2)**2||y>170);
         const size=.72+rnd()*.92+(i%11===0?.58:0),phase=rnd()*Math.PI*2;
         const p={x,y,z,vx:0,vy:0,vz:0,size,phase,angle:phase,spin:rnd()*2-1,mass:.72+size*.35,response:.7+rnd()*.6,rest:true,draft:0,kind:i%9};
+        p.tilt=phase;p.spinRate=0;p.gliding=0;p.deflected=false;
+        p.y=P.surface(x,z,p)+size*.65;
         if(i<65){
           const top=Math.sqrt(Math.max(0,LIMIT*LIMIT-x*x-z*z))-6;
           if(top>y+14){p.y=y+12+rnd()*(top-y-12);p.vy=-4-rnd()*6;p.rest=false;}
@@ -6778,11 +6907,13 @@ dialog p,#mix-panel p{color:#e7dfde}
       // The fluid absorbs repeated force while preserving the amount of snow
       // awakened. A busy globe still responds, without escalating to a storm.
       const absorb=1/(1+this.stir*.65),drive=energy*absorb;
+      if(!reduced)this.vortex=P.clamp(this.vortex+.007*dx-.003*dy,-.84,.84);
       dx*=absorb;dy*=absorb;this.stir=Math.min(1,this.stir+energy*.5);
       this.flowX=P.clamp(this.flowX-dx*.35,-32,32);
       this.flowY=P.clamp(this.flowY+dy*.22,-20,20);
       for(const p of this.particles){
         if(p.rest&&rnd()>1-Math.exp(-energy*3.8))continue;
+        p.gliding=0;p.deflected=false;
         if(p.rest){p.rest=false;p.y+=1.4;p.vy=(9+rnd()*17+lift*(36+rnd()*54))/Math.sqrt(p.mass);}p.contactTime=0;
         // A short rising current carries a few flakes high enough to drift
         // back across the sky. Repeated shakes refill the same energy budget.
@@ -6835,7 +6966,7 @@ dialog p,#mix-panel p{color:#e7dfde}
         const weight=1-Math.exp(-power*area);
         if(p.rest){
           if(weight<.003)continue;
-          p.rest=false;p.contactTime=0;p.vy=9+6*p.response;
+          p.rest=false;p.contactTime=0;p.vy=9+6*p.response;p.gliding=0;p.deflected=false;
         }
         // Curl the passing stream to either side. On the snow bed,
         // deflect downward movement toward the viewer and lift the powder.
@@ -6866,7 +6997,7 @@ dialog p,#mix-panel p{color:#e7dfde}
       const selected=candidates.slice(0,reduced?25:46);
       for(const {p,s,distance} of selected){
         const falloff=.25+.75*(1-distance/radius)**.6,amount=reduced?.72:1;
-        if(p.rest)p.y+=1.2;p.rest=false;p.contactTime=0;
+        if(p.rest)p.y+=1.2;p.rest=false;p.contactTime=0;p.gliding=0;p.deflected=false;
         const lift=(38+24*(.5+.5*Math.sin(p.phase)))*falloff*amount;
         p.vy=P.clamp(Math.max(p.vy,lift),-30,75);
         p.vx=P.clamp(p.vx*.6+((s.x-x)*.17+Math.sin(p.phase)*7)*falloff*amount,-35,35);
@@ -6874,11 +7005,14 @@ dialog p,#mix-panel p{color:#e7dfde}
       }
       this.taps++;
     }
-    step(dt){
+    step(dt,reduced=false){
       this.deposited=0;this.moment=0;
       dt=Math.min(dt,1/30);this.maxStep=Math.max(this.maxStep,dt);this.time+=dt;this.stir*=Math.exp(-dt*.8);this.roll*=Math.exp(-dt*.62);this.flowX*=Math.exp(-dt*1.15);this.flowY*=Math.exp(-dt*1.15);
       if(Math.abs(this.roll)<.0005)this.roll=0;
       this.current*=Math.exp(-dt*1.55);
+      // The return flow outlasts the short impulse of the hand. Its
+      // velocity goes to zero at the glass and reverses across depth.
+      this.vortex=reduced?0:this.vortex*Math.exp(-dt*.78);
       if(Math.abs(this.current)<.005)this.current=0;
       const steps=2,h=dt/steps;
       for(let step=0;step<steps;step++)for(const p of this.particles){
@@ -6888,11 +7022,16 @@ dialog p,#mix-panel p{color:#e7dfde}
         const screenY=-p.y*P.C+p.z*P.S-12;
         // Keep the lift's inertia, then let descending flakes approach their
         // own slow terminal speed. No hovering, resetting or infinite loop.
-        const fallSpeed=14+12*P.clamp((p.mass-.97)/.53,0,1);
+        const facing=Math.abs(Math.cos(p.tilt));
+        const fallSpeed=(14+12*P.clamp((p.mass-.97)/.53,0,1))*(1.19-.29*facing);
         const drag=p.vy<0?10.8*p.mass/fallSpeed:.46/p.mass;
         p.vx+=(drift*2.4+this.flowX*(.72+.24*Math.cos(p.z*.012))-screenY*this.roll*.72-p.vx*.52)*h;
         p.vz+=(Math.cos(this.time*.65+p.phase)*2.1+this.stir*p.x*.035+p.x*this.roll*P.S*.55-p.vz*.56)*h;
         p.vy+=(-10.8*p.mass-p.vy*drag-p.x*this.roll*P.C*.55+this.flowY*.25-this.flowX*p.x*.0025)*h;
+        if(Math.abs(this.vortex)>.001){
+          const force=this.vortex*h*2.2*P.clamp(1-(p.x*p.x+p.y*p.y+p.z*p.z)/41616,0,1);
+          p.vx+=force*(p.z-p.y*.32);p.vz-=force*p.x;p.vy+=force*p.x*.32;
+        }
         if(this.current){
           const bank=1-Math.min(1,Math.abs(p.x+this.current*89)/165);
           const rise=Math.abs(this.current)*bank*(.55+p.response*.51);
@@ -6907,6 +7046,11 @@ dialog p,#mix-panel p{color:#e7dfde}
           p.draft*=Math.exp(-h*1.06);
           if(p.draft<.01)p.draft=0;
         }
+        // Angular drag couples the platelet normal to the local flow.
+        // A plate seen edge-on falls faster than one facing the viewer.
+        const torque=.009*p.vy+.014*p.vz+p.spin*.74+this.vortex+p.draft;
+        p.spinRate+=(torque-p.spinRate)*(1-Math.exp(-3.4*h));
+        if(!reduced)p.tilt+=p.spinRate*h;
         p.angle+=(p.spin*.3+Math.sin(this.time*.9+p.phase)*.32+this.roll*.28+p.vx*.002)*h;
         p.x+=p.vx*h;p.y+=p.vy*h;p.z+=p.vz*h;
         const r=Math.hypot(p.x,p.y,p.z),bound=LIMIT-p.size;
@@ -6916,19 +7060,54 @@ dialog p,#mix-panel p{color:#e7dfde}
           if(dot>0){p.vx-=dot*nx*1.16;p.vy-=dot*ny*1.16;p.vz-=dot*nz*1.16;}
         }
         const shellFloor=-Math.sqrt(Math.max(0,bound*bound-p.x*p.x-p.z*p.z));
-        const floor=Math.max(P.surface(p.x,p.z)+p.size*.65,shellFloor);
-        if(p.y<=floor){
-          const oldFloor=P.surface(ox,oz)+p.size*.65;
-          // A side contact cannot teleport a flake from a wall to the ridge.
-          if(floor>oy+3&&oldFloor<oy-1){p.x=ox;p.z=oz;p.vx*=-.15;p.vz*=-.15;p.y=Math.max(p.y,oldFloor);}
-          else if(p.x*p.x+p.z*p.z>160*160){
-            // Glass is a boundary, not a shelf. Keep the tangential component
-            // of gravity so edge flakes slide toward the snow instead of
-            // remaining suspended in a ring around the miniature.
-            p.y=floor;const length=Math.hypot(p.x,p.y,p.z),nx=p.x/length,ny=p.y/length,nz=p.z/length,dot=p.vx*nx+p.vy*ny+p.vz*nz;
-            if(dot>0){p.vx-=dot*nx;p.vy-=dot*ny;p.vz-=dot*nz;}
+        const clearance=p.size*.65;
+        const bed=P.surface(p.x,p.z,p)+clearance;
+        const floor=Math.max(bed,shellFloor);
+        const radius2=p.x*p.x+p.z*p.z;
+        if(p.y<=floor||p.gliding){
+          // Never lift a particle from the side of a wall onto its roof.
+          if(floor>oy+1.8&&p.material){
+            p.x=ox;p.z=oz;p.vx*=-.17;p.vz*=-.17;p.gliding=0;
+            // Limit the vertical step at the original x/z. Radial
+            // projection here would tunnel through the side of a branch.
+            const limit=Math.sqrt(Math.max(0,bound*bound-ox*ox-oz*oz));
+            p.y=P.clamp(p.y,Math.max(P.surface(ox,oz,p)+clearance,-limit),limit);
+          }else if(bed<shellFloor||radius2>160*160&&!p.material){
+            // Sweep down the spherical wall until the bank is reached.
+            p.y=floor;
+            const len=Math.hypot(p.x,p.y,p.z),nx=p.x/len,ny=p.y/len,nz=p.z/len;
+            const normal=Math.max(0,p.vx*nx+p.vy*ny+p.vz*nz);
+            const inward=normal+Math.max(0,-ny)*h*9;
+            p.vx-=inward*nx;p.vy-=normal*ny;p.vz-=inward*nz;p.gliding=0;
+          }else if(p.gliding&&p.y-floor>1.8){
+            // The last shingle ends here. Retain the downhill velocity.
+            p.gliding=0;
+          }else{
+            p.y=floor;
+            if(p.gliding&&p.material!==1)p.gliding=0;
+            if(!reduced&&!p.deflected&&p.vy<-4){
+              p.deflected=true;
+              if(p.material===2){
+                // Springy needles shed powder out from the trunk.
+                const impulse=Math.min(8,-p.vy*.38);
+                p.vy=impulse;p.vx=p.vx*.42+impulse*p.spin;
+                p.vz=p.vz*.42+impulse*.71;p.spinRate=p.spin*3.4;
+                p.flexAt=this.time;
+              }else if(p.material===1&&p.kind%3){
+                p.gliding=.34+.26*p.response;
+              }
+            }
+            if(p.gliding){
+              // Project gravity onto the measured slope of the snowy roof.
+              const dx=(P.surface(p.x-1,p.z)-P.surface(p.x+1,p.z))*.5;
+              const dz=(P.surface(p.x,p.z-1)-P.surface(p.x,p.z+1))*.5;
+              const force=16*Math.min(1,p.gliding*4)/Math.max(.9,Math.hypot(dx,dz));
+              p.vx=dx*force;p.vz=dz*force;p.vy=0;
+              p.gliding=Math.max(0,p.gliding-h);
+            }else if(p.vy<=0){
+              p.vx=0;p.vy=0;p.vz=0;p.rest=true;
+            }
           }
-          else if(p.vy<=0||floor>p.y+3){p.y=floor;p.vx=0;p.vy=0;p.vz=0;p.rest=true;}
         }
         // Project a resting flake inward if the glass/ground intersection is tight.
         if(p.rest&&Math.hypot(p.x,p.y,p.z)>bound+.001){p.x=ox;p.z=oz;p.y=Math.min(oy,Math.sqrt(Math.max(0,bound*bound-ox*ox-oz*oz)));p.rest=false;p.vy=-2;}
@@ -6942,9 +7121,26 @@ dialog p,#mix-panel p{color:#e7dfde}
         }
         // Subpixel contacts at the curved bottom can chatter under variable dt.
         // Sleep only a slow flake touching a real lower surface, never in mid-air.
-        const slowContact=p.y<-95&&Math.hypot(p.vx,p.vy,p.vz)<.8&&(Math.abs(p.y-floor)<1.8||bound-Math.hypot(p.x,p.y,p.z)<.35);
+        const slowContact=!p.gliding&&p.y<-95&&Math.hypot(p.vx,p.vy,p.vz)<.8&&Math.abs(p.y-floor)<.25;
         p.contactTime=slowContact?(p.contactTime||0)+h:0;
-        if(p.contactTime>.85){p.rest=true;p.vx=0;p.vy=0;p.vz=0;}
+        if(p.contactTime>.85){
+          // At a tight seam slide inward to the first point supported by
+          // snow, instead of sleeping on the inside of the spherical wall.
+          for(let i=0;i<24&&!p.rest;i++){
+            const y=P.surface(p.x,p.z,p)+clearance;
+            if((p.material||p.x*p.x+p.z*p.z<=25600)&&Math.hypot(p.x,y,p.z)<=bound){
+              p.y=y;p.rest=true;p.vx=0;p.vy=0;p.vz=0;
+            }else{
+              const x=p.x*.996,z=p.z*.996;
+              // A bough can project right up to the curved wall.
+              // Move along its edge, never through the underside.
+              if(x*x+z*z<157*157&&P.surface(x,z)+clearance>p.y+1.8){
+                p.vx=-p.z*.052;p.vz=p.x*.052;p.contactTime=0;break;
+              }
+              p.x=x;p.z=z;p.y=Math.max(p.y,P.surface(x,z)+clearance);
+            }
+          }
+        }
         if(p.rest){
           p.landedAt=this.time;p.draft=0;
           this.deposited+=p.mass;this.moment+=p.mass*p.x;
@@ -7233,6 +7429,25 @@ dialog p,#mix-panel p{color:#e7dfde}
       c.restore();
     }
     for(const arm of fir.limbs)branch(c,arm,rnd);
+    // Foreground needles hang below the snow cap. Their length,
+    // angle and foreshortening follow the true depth of the tier.
+    for(const {start,end,side} of t.sprays){
+      const dx=end.x-start.x,dy=end.y-start.y;
+      const scale=Math.min(1,Math.hypot(dx,dy)/17);
+      c.save();c.translate(start.x,start.y);
+      c.transform(dx/16,dy/16,side*scale*.49,scale*.83,0,0);
+      shape(c,'M-1 0Q3 7 11 8L10 6Q16 9 19 4L17 4L20 1Q11 -1 6 -5Z',
+        ramp(c,0,-3,2,11,'#102937','#124240','#35716b'));
+      for(let j=0;j<6;j++){
+        c.save();c.translate(2+j*2.65,2-rnd());c.rotate(-rnd()*.6);
+        line(c,'M0 0Q0 4 1 6 M1 1L4 5',j%2?'#559589':'#1a5458',.88);
+        c.restore();
+      }
+      shape(c,'M-2 -2Q0 -6 4 -5Q9 -7 12 -4Q19 -4 17 1Q16 4 11 2Q7 5 1 1Z',
+        ramp(c,2,-5,-1,9,'#fffefa','#e6eff1','#82acbf'));
+      line(c,'M1 -4Q4 -5 5 -4Q8 -6 11 -4','#fffffc',1.15);
+      c.restore();
+    }
     const top=t.tiers.at(-1),p=P.project({x:top.x,y:top.y+top.h,z:top.z});
     c.save();c.translate(p.x,p.y);c.scale(index===1?-1:1,1);
     shape(c,'M-1 0 Q2 -1 2 5 C5 9 2 13 6 17 Q5 21 1 17 Q-3 21 -6 18 Q-1 13 -2 7Z',
@@ -7322,8 +7537,32 @@ dialog p,#mix-panel p{color:#e7dfde}
       shape(c,'M-1.2 -.2 Q-.2 1.6 .35 .8 L1.35 -.12Z',ramp(c,-1,0,2,0,'#acc8d8','#ffffff','#9ebed9'));
       c.restore();
     }
-    for(const [x,y] of [[225,342],[318,351]])lantern(c,x,y,on);
+
   }
+  const ornaments=P.trees.flatMap(t=>t.sprays.filter(b=>b.gem));
+  P.pendants=function(c,state){
+    for(const {end,side,k} of ornaments){
+      const r=5.65-.38*k,l=5+k;
+      c.save();c.translate(end.x,end.y);c.rotate(state.mount.swing*(.63+.04*k));
+      line(c,'M0 0V'+l,'#af8462',.9);
+      c.translate(0,l);
+      oval(c,0,-r,1.65,1.2,'#ffc56d');
+      const enamel=c.createRadialGradient(-1.7,-2.15,.16,0,0,r);
+      enamel.addColorStop(0,'#ffcc8a');enamel.addColorStop(.37,'#ec5b39');
+      enamel.addColorStop(.75,'#b62a33');enamel.addColorStop(1,'#601b2c');
+      oval(c,0,0,r,r,enamel);
+      oval(c,-1.62+state.mount.swing,-2,1.31,.82,'#fffbe6',-.61);
+      oval(c,side*1.5,2.2,1.55,.63,'#fffab696',-side*.52);
+      c.restore();
+    }
+
+    for(const [x,y,reach] of [[225,325,19],[319,340,16]]){
+      c.save();c.translate(x,y);c.rotate(state.mount.swing*(reach/17));
+      line(c,'M0 0V'+reach,'#5d3326',1.5);
+      c.translate(0,reach);c.scale(1.1,1.12);lantern(c,0,0,state.light>.5);
+      c.restore();
+    }
+  };
   P.trimCabin=function(c,on){
     const rnd=P.seeded(268);
     for(const [index,t] of P.trees.entries()){
@@ -7423,7 +7662,7 @@ dialog p,#mix-panel p{color:#e7dfde}
   };
   P.inlay=function(c,metal){
     for(const s of [-1,1]){
-      c.save();c.translate(300+s*81,521);c.scale(s,1);c.rotate(-.123);
+      c.save();c.translate(300+s*107,516);c.scale(s*.83,1);c.rotate(-.23);
       line(c,'M0 0Q22 2 44 -2','#d8a46d',.76);
       for(let j=0;j<5;j++){
         const x=4+7*j,y=.74-(x/35)**2*1.9;
@@ -7587,6 +7826,14 @@ dialog p,#mix-panel p{color:#e7dfde}
     c.restore();
   }
 
+  // The path bends around the doorstep and in front of the fence.
+  // The path, prints, impact wave and displaced snow share one surface.
+  function trailBed(sx){
+    const x=sx-300,z=65+35*smooth((355-sx)/62)+36*smooth((sx-355)/36);
+    return P.project({x,y:P.groundY(x,z),z}).y;
+  }
+  const homeY=trailBed(355);
+  const pawBed=x=>411+trailBed(x)-homeY;
   class Starfall{
     constructor(fox){
       this.fox=fox;this.world=0;this.next=0;
@@ -7698,18 +7945,22 @@ dialog p,#mix-panel p{color:#e7dfde}
       const u=1-smooth((when-.72)/.41);
       const towards=Math.tanh((this.pos.x-this.runner)/65);
       const foot=(this.stride+7)/27;
-      const bound=this.speed*(.5-.5*cos(foot*PI*2))*(1-leap)*u;
       const p={...fox.pose,x:mix(355,this.runner,u)};
-      p.y=411+10*unit((355-p.x)/64)*(1-leap);
-      p.lift=22*leap+8*bound;
+      p.gait=this.speed*u*(1-smooth((when+.48)/.26)+smooth((when-.31)/.22));
+      p.beat=foot*PI*2;
+      const flight=.5-.5*cos(p.beat);
+      const bound=p.gait*smooth((flight-.13)/.87);
+      p.y=pawBed(p.x);
+      p.lift=(p.y-389)*leap+6.9*bound;
       // Sound and powder share the precise frame the paws meet the bed.
       // The fox comes down from the star a quarter beat after the catch.
-      if(rising&&t>=.24&&!this.setDown){
+      if(rising&&t>=.26&&!this.setDown){
         this.setDown=true;this.impact=true;this.print(sound,p.x-2,p.y+2,1,true);
-      }else if(leap<.045&&u>.38&&Math.floor(foot)>Math.floor((stride+7)/27)){
-        this.print(sound,p.x-2,p.y+2,Math.sign(step),false);
+      }else if(p.gait>.17&&p.lift<.9&&Math.floor(foot)>Math.floor((stride+7)/27)){
+        const contact=p.x-Math.sign(step)*(foot%1)*27;
+        this.print(sound,contact+Math.sign(step)*3,pawBed(contact)+.8,Math.sign(step),false);
       }
-      p.squash=.17*crouch-.072*leap-.058*bound;
+      p.squash=.17*crouch-.072*leap-.058*bound+.095*p.gait*(1-flight)**3;
       p.lean=towards*bound*.27;
       // Turn the feet and brush into the direction of a committed run.
       // Face forward again when the nose is about to meet the star.
@@ -7997,16 +8248,16 @@ dialog p,#mix-panel p{color:#e7dfde}
         // spreading ripples from the fox's landing, behind its feet.
         const age=this.time;
         P.glow(c,this.catch.x,402,84,p.edge,.6*(1-smooth(age)),.4);
-        for(const delay of [.21,.36]){
+        for(const delay of [.26,.41]){
           const u=unit((age-delay)/.72);if(u<=0||u>=1)continue;
           c.save();c.globalAlpha=arc(u)*(1-u);
           c.strokeStyle=delay<.3?'#fff6c5':p.edge;c.lineWidth=2-u;
-          c.beginPath();c.ellipse(this.goal,416,8+68*Math.sqrt(u),2+12*u,0,0,PI*2);c.stroke();
+          c.beginPath();c.ellipse(this.goal,pawBed(this.goal)+1,8+68*Math.sqrt(u),2+12*u,0,0,PI*2);c.stroke();
           c.restore();
         }
       }
       if(this.phase==='hold'||this.phase==='fall'||this.phase==='rise'){
-        P.glow(c,this.runner,414,53,'#ffbd38',.88,.24);
+        P.glow(c,this.runner,pawBed(this.runner),53,'#ffbd38',.88,.24);
         P.glow(c,this.pos.x,this.pos.y,70,'#ffc440',.33);
       }
       c.restore();
@@ -8118,9 +8369,12 @@ dialog p,#mix-panel p{color:#e7dfde}
       const scale=ctx.canvas.width/P.W,w=ctx.canvas.width,h=ctx.canvas.height;
       const pixels=ctx.createImageData(w,h),data=pixels.data,zbuffer=new Float32Array(w*h).fill(-Infinity);
       const ordered=[...P.sortedFaces.filter(f=>f.opacity===undefined||f.opacity===1),...P.sortedFaces.filter(f=>f.opacity!==undefined&&f.opacity<1)];
-      for(const f of ordered){
+      // Preserve the winning depth across both passes, including
+      // occlusion of the dormer by the original snow-covered ridge.
+      const details=[];
+      const raster=f=>{
         const [a,b,c]=f.sp.map(p=>({x:p.x*scale,y:p.y*scale,d:p.d}));
-        const area=(b.y-c.y)*(a.x-c.x)+(c.x-b.x)*(a.y-c.y);if(Math.abs(area)<.001)continue;
+        const area=(b.y-c.y)*(a.x-c.x)+(c.x-b.x)*(a.y-c.y);if(Math.abs(area)<.001)return;
         const col=P.faceColor(f,on),alpha=f.opacity??1;
         const minX=Math.max(0,Math.floor(Math.min(a.x,b.x,c.x))),maxX=Math.min(w-1,Math.ceil(Math.max(a.x,b.x,c.x)));
         const minY=Math.max(0,Math.floor(Math.min(a.y,b.y,c.y))),maxY=Math.min(h-1,Math.ceil(Math.max(a.y,b.y,c.y)));
@@ -8135,6 +8389,9 @@ dialog p,#mix-panel p{color:#e7dfde}
           for(let k=0;k<3;k++)data[o+k]=Math.round((col[k]+tint)*alpha+data[o+k]*(1-alpha));
           data[o+3]=255;
         }
+      };
+      for(const f of ordered){
+        if(f.relief)details.push(f);else raster(f);
       }
       ctx.putImageData(pixels,0,0);
       ctx.save();circle(ctx,P.CX,P.CY,P.R-2);ctx.clip();
@@ -8144,8 +8401,62 @@ dialog p,#mix-panel p{color:#e7dfde}
         ctx.globalCompositeOperation='source-over';
       }
       P.trimCabin(ctx,on);
+      data.fill(0);
+      for(const f of details)raster(f);
+      const inlay=document.createElement('canvas');
+      inlay.width=w;inlay.height=h;
+      inlay.getContext('2d').putImageData(pixels,0,0);
+      ctx.drawImage(inlay,0,0,P.W,P.H);
+      inlay.width=inlay.height=1;
+      this.carpentry(ctx,on);
       this.decor(ctx,on);
       ctx.restore();
+    }
+    // Weathered posts, a cap of snow and the shallow depression at
+    // each stake are tied to the projected ends of the solid rails.
+    carpentry(c,on){
+      const rng=P.seeded(144);
+      const dab=(x,y,w,h,col)=>{ellipse(c,x,y,w,h);c.fillStyle=col;c.fill();};
+      for(const {top,foot} of P.stakes){
+        const {x,y}=top;
+        const ink=c.createLinearGradient(x-3,y,x+3,y);
+        ink.addColorStop(0,'#e28d51');ink.addColorStop(.45,'#995032');ink.addColorStop(1,'#4b2926');
+        c.fillStyle=ink;c.fillRect(x-2.5,y,5,foot.y-y);
+        dab(x-.6,y+5.8,1,1,'#4c2b28');
+        dab(x-.8,y+5.3,.76,.53,'#f5cb8b');
+        dab(x,y+.25,4.3,2.2,'#91abc5');
+        dab(x,y-1,4.3,2.5,'#eff7f7');
+        dab(x+.86,y-2,2.6,1.23,'#fffcf0');
+        P.glow(c,x,foot.y,11,'#385379',.68,.3);
+        dab(x,foot.y+1,6,1.6,'#d9e9f4');
+        dab(x+2,foot.y-.17,3.74,1.7,on?'#fff3da':'#f5ffff');
+      }
+      // Scalloped icicles follow the overhang on the right plane.
+      for(let i=0;i<10;i++){
+        const x=326+i*3.06,y=341-.67*(x-325);
+        const h=4+7*rng();
+        const g=c.createLinearGradient(x-1,y,x+1,y);
+        g.addColorStop(0,'#5388ae66');g.addColorStop(.4,'#d2f6ffda');g.addColorStop(.8,'#fff9d8');g.addColorStop(1,'#8da7c590');
+        path(c,[[x-1.16,y-.7],[x+.15,y+h],[x+1.39,y-1.4]]);
+        c.fillStyle=g;c.fill();
+      }
+      const attic=P.windows[3];
+      // Reflected snow and the warm indoor glow on the window rebate.
+      c.save();c.translate(attic.x,attic.y);
+      c.transform(.72,-.2,0,1,0,0);
+      const frame=c.createLinearGradient(-7,-7,4,6);
+      frame.addColorStop(0,'#7840296b');frame.addColorStop(.72,on?'#ffedbdaa':'#adf4ff57');
+      frame.addColorStop(1,'#3e263208');
+      c.fillStyle=frame;
+      for(const s of [-1,1]){
+        c.fillRect(s<0?-7.5:1,-8,6,6.8);c.fillRect(s<0?-7.5:1,.9,6,6);
+        dab(s*5,-12,1.4,1.3,on?'#fff5ac':'#977763');
+      }
+      dab(-1,8.4,11.5,2,'#f0faff');
+      dab(2,7.8,4.4,1.97,'#ffffff');
+      c.restore();
+      P.glow(c,attic.x,attic.y+12,18,'#2c5071',.41,.25);
+      dab(attic.x+1,attic.y+10,10,1.67,'#effdff');
     }
     // Warm highlights baked in the same perspective as the original cabin.
     decor(ctx,on){
@@ -8193,11 +8504,16 @@ dialog p,#mix-panel p{color:#e7dfde}
     night(ctx,state){
       ctx.save();circle(ctx,300,269,209.6);ctx.clip();
       const s=state.world??0,blend=state.blend??1;
+      // The distant valley is seen through a longer column of liquid.
+      // Its apparent motion is opposite to the near lens.
+      const parallax=state.reduced?0:state.x*.23+state.angle*49;
+      ctx.save();ctx.translate(-parallax,-state.y*.22);
       if(blend<1)ctx.drawImage(this.interruptedSky||this.sky(state.previous),0,0,600,640);
       ctx.globalAlpha=blend;
       ctx.drawImage(this.sky(s),0,0,600,640);
       P.skyLight(ctx,s,state.clock||0,state.reduced||state.party?.mode!=='snow');
       if(state.quiet?.sceneTime>0&&!state.reduced)state.quiet.horizon(ctx,s);
+      ctx.restore();
       // Opening hills light up in depth. Later only the touched bank
       // answers. This never keeps the game loop awake on its own.
       if(state.lanes){
@@ -8228,28 +8544,65 @@ dialog p,#mix-panel p{color:#e7dfde}
       }
       ctx.restore();
     }
-    // In the last few millimetres the view folds back on itself.
-    // Bend only the distant scenery, once per sky. Sample the inside of
-    // each radial ray with a small colour separation at glancing angles.
+    // Trace a ray through the outer glass, the inner wall and the liquid.
+    // r = n * R * sin(incidence) is constant across concentric interfaces.
+    // Cache the radial offset for the distant panorama, separately for RGB.
     refract(ctx){
       const scale=ctx.canvas.width/P.W,r=Math.ceil(211*scale),size=2*r;
       const left=Math.round(300*scale)-r,top=Math.round(269*scale)-r;
       let patch;
-      try{patch=ctx.getImageData(left,top,size,size);}
-      catch{return;} // A privacy setting can block canvas readback.
-      const dst=patch.data,src=dst.slice();
+      try{patch=ctx.getImageData(left,top,size,size);}catch{return;}
+      const dst=patch.data,src=dst.slice(),lut=new Float32Array(2101*3);
+      for(let j=1370;j<=2100;j++){
+        const h=j*.1,entry=Math.asin(h/210),blend=P.clamp((h-137)/68,0,1);
+        for(let k=0;k<3;k++){
+          const glass=1.512+k*.006,liquid=1.329+k*.004;
+          const bend=entry-Math.asin(h/(210*glass))+Math.asin(h/(205*glass))-Math.asin(h/(205*liquid));
+          // The distant panorama is already composed for the central
+          // magnification. Ease into full refraction only at the shoulder.
+          lut[j*3+k]=1-blend*blend*(.22+.55*blend)*Math.sin(bend)*.33;
+        }
+      }
       for(let y=-r;y<r;y++)for(let x=-r;x<r;x++){
         const d=x*x+y*y;
-        if(d<34225*scale*scale||d>44100*scale*scale)continue;
-        const rad=Math.sqrt(d)/scale, bend=((rad-185)/25)**2.8/rad;
+        if(d<18769*scale*scale||d>44100*scale*scale)continue;
+        const j=3*Math.round(Math.sqrt(d)*10/scale);
         const here=((r+y)*size+r+x)*4;
         for(let k=0;k<3;k++){
-          const f=1-bend*(20+1.35*k);
-          const i=((r+Math.round(y*f))*size+r+Math.round(x*f))*4;
-          dst[here+k]=src[i+k];
+          const f=lut[j+k],ix=x*f,iy=y*f,px=Math.floor(ix),py=Math.floor(iy);
+          const i=((r+py)*size+r+px)*4+k,rx=ix-px,ry=iy-py,below=i+4*size;
+          dst[here+k]=(src[i]*(1-rx)+src[i+4]*rx)*(1-ry)+(src[below]*(1-rx)+src[below+4]*rx)*ry;
         }
       }
       ctx.putImageData(patch,left,top);
+    }
+    // Reflect a subdivided room window on a sphere. In an orthographic
+    // view, the half-vector between a light and the eye is its normal.
+    pane(c,azimuth,height,cols,rows,strength){
+      const radius=210;
+      const project=(u,v,r)=>{
+        const a=azimuth,dx=Math.sin(a)+u*Math.cos(a),dy=v+height,dz=Math.cos(a)-u*Math.sin(a);
+        const z=dz+Math.hypot(dx,dy,dz),m=r/Math.hypot(dx,dy,z);
+        return [300+m*dx,269+m*dy];
+      };
+      const ink=c.createLinearGradient(90,94,206,289);
+      for(const [a,col] of [[0,'#fff7dddb'],[.32,'#fffffff6'],[.7,'#b8f7ff8f'],[1,'#ccfcff00']])ink.addColorStop(a,col);
+      for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){
+        const x=(i-cols*.5)*.27,y=(j-rows*.5)*.42,w=.235,h=.372;
+        for(const layer of [1,0]){
+          const r=layer?radius-5.9:radius;
+          const pane=new Path2D();
+          for(let k=0;k<=12;k++)pane.lineTo(...project(x+w*k/12,y,r));
+          for(let k=1;k<=12;k++)pane.lineTo(...project(x+w,y+h*k/12,r));
+          for(let k=1;k<=12;k++)pane.lineTo(...project(x+w*(1-k/12),y+h,r));
+          for(let k=1;k<=12;k++)pane.lineTo(...project(x,y+h*(1-k/12),r));
+          pane.closePath();
+          c.globalAlpha=strength*(layer?.22:.82)*(1-j*.14);
+          c.fillStyle=ink;c.fill(pane);
+          c.lineWidth=.76;c.strokeStyle='#fffef5';c.stroke(pane);
+        }
+      }
+      c.globalAlpha=1;
     }
     // Frost dendrites follow the rim in mirrored banks, leaving the
     // cabin and the little snow path open. Cache them as small decals.
@@ -8300,6 +8653,28 @@ dialog p,#mix-panel p{color:#e7dfde}
         P.star(c,-19,-13,5,'#fffef2');
         return tile;
       });
+    }
+    // The trapped air pocket rolls along the *inside* of the glass.
+    // Keep a tiny secondary bead behind the main bubble during reversals.
+    airPocket(c,state){
+      const m=state.mount;
+      c.save();c.translate(300,269);
+      const draw=(angle,r,depth)=>{
+        c.save();c.rotate(angle);
+        c.translate(0,-205+depth);c.scale(r,.63*r);
+        const film=c.createRadialGradient(.26,.05,.1,0,0,1);
+        for(const [u,col] of [[0,'#e8faff50'],[.6,'#24466177'],[.83,'#2c5c778a'],[1,'#c8f8ffc9']])film.addColorStop(u,col);
+        circle(c,0,0,1);c.fillStyle=film;c.fill();
+        c.lineWidth=.085;c.strokeStyle='#b0eaffac';c.stroke();
+        c.beginPath();c.arc(0,0,.83,3.64,4.92);
+        c.strokeStyle='#fffee5';c.lineWidth=.155;c.stroke();
+        c.beginPath();c.arc(0,0,.89,.32,2.2);
+        c.strokeStyle='#ceffffce';c.lineWidth=.075;c.stroke();
+        c.restore();
+      };
+      draw(m.air,9.2,6.6);
+      draw(m.air-.081-.05*Math.abs(m.airSpeed),3.5,5.4);
+      c.restore();
     }
     edgeLight(c,state,snow){
       const star=state.star,k=star.night;
@@ -8360,6 +8735,20 @@ dialog p,#mix-panel p{color:#e7dfde}
       const edge=ctx.createLinearGradient(140,90,465,455);edge.addColorStop(0,'#e4f6f490');edge.addColorStop(.32,'#bddedb45');edge.addColorStop(.62,'#82aebd21');edge.addColorStop(1,'#a4d6df65');
       circle(ctx,300,269,209.5);ctx.strokeStyle=edge;ctx.lineWidth=.8;ctx.stroke();
       circle(ctx,300,269,206.9);ctx.strokeStyle='#1c3a4935';ctx.lineWidth=.65;ctx.stroke();
+      // Light travels through progressively more glass near tangency.
+      // The meniscus is blue on the shaded side with a gold bounce below.
+      const shell=ctx.createRadialGradient(300,269,177,300,269,210);
+      for(let i=0;i<=72;i++){
+        const h=177+33*i/72,z=Math.sqrt(210*210-h*h);
+        const path=z-Math.sqrt(Math.max(0,205*205-h*h));
+        const fresnel=.042+.958*(1-z/210)**5;
+        const alpha=P.clamp((path-7)*.008+fresnel*.62,0,.74);
+        shell.addColorStop(i/72,'rgba(28,70,92,'+alpha+')');
+      }
+      ctx.fillStyle=shell;ctx.fillRect(90,59,420,420);
+      const wall=ctx.createRadialGradient(300,269,189,300,269,210);
+      for(const [k,col] of [[0,'#5dd7fc00'],[.42,'#68dbff23'],[.6,'#2c435544'],[.68,'#112c4e94'],[.725,'#b4eafac7'],[.786,'#76e6ff52'],[.875,'#35638168'],[.962,'#e5ffffef'],[1,'#9acce2b4']])wall.addColorStop(k,col);
+      ctx.fillStyle=wall;ctx.fillRect(90,59,420,420);
       const foot=ctx.createLinearGradient(0,435,0,479);
       for(const [k,c] of [[0,'#99b8d000'],[.38,'#57759920'],[.7,'#1e36503d'],[.86,'#28344973'],[.92,'#ffdb935e'],[1,'#1a232c87']])foot.addColorStop(k,c);
       ctx.fillStyle=foot;ctx.fillRect(135,435,330,50);
@@ -8370,7 +8759,7 @@ dialog p,#mix-panel p{color:#e7dfde}
       ctx.restore();
       ctx.save();circle(ctx,300,269,209.4);ctx.strokeStyle='#d1faff97';ctx.lineWidth=1.25;ctx.stroke();
       const glint=ctx.createRadialGradient(300,269,182,300,269,211);
-      glint.addColorStop(0,'#a5edff00');glint.addColorStop(.78,'#acebfa24');glint.addColorStop(.9,'#d1ffff63');glint.addColorStop(1,'#aacce813');
+      glint.addColorStop(0,'#a5edff00');glint.addColorStop(.68,'#acebfa0a');glint.addColorStop(.89,'#d1ffff28');glint.addColorStop(1,'#aacce813');
       ctx.fillStyle=glint;ctx.fill();ctx.restore();
     }
     reflections(ctx){
@@ -8406,11 +8795,8 @@ dialog p,#mix-panel p{color:#e7dfde}
       ctx.restore();
       P.glow(ctx,142,393,50,'#ffae68',.22,.65);
       P.glow(ctx,456,399,52,'#ffba76',.19,.9);
-      // A broad arched pane and its narrow reflection on the inner face.
-      const pane=ctx.createLinearGradient(142,131,211,208);
-      pane.addColorStop(0,'#fffef14f');pane.addColorStop(.52,'#fff9e814');pane.addColorStop(1,'#fffaf200');
-      ctx.fillStyle=pane;
-      ctx.fill(new Path2D('M132 193 Q139 176 153 162 Q178 140 201 131 Q174 164 159 196Q144 210 127 228Q127 210 132 193 M209 127 Q232 117 255 116 Q230 139 216 159 Q192 171 169 187 Q186 151 209 127'));
+      this.pane(ctx,-1.97,-.71,3,3,.47);
+      this.pane(ctx,2.19,-.4,1,2,.33);
       ribbon(300,269,190,3.52,4.40,1.1,.61);
       ribbon(300,269,193,3.84,4.36,.46,.70);
       ribbon(300,269,205,.35,1.14,1.8,.63);
@@ -8426,17 +8812,35 @@ dialog p,#mix-panel p{color:#e7dfde}
     }
     base(ctx){
       ctx.save();
-      // The carved foot touches the ground along the entire front arc.
-      ellipse(ctx,300,525,157,25);ctx.fillStyle='#331c20';ctx.fill();
-      ellipse(ctx,300,525,155,24);ctx.lineWidth=1;ctx.strokeStyle='#c9784491';ctx.stroke();
-      // Glass neck rests inside a narrow dark wooden collar.
-      ellipse(ctx,300,466,131,23);ctx.ellipse(300,463,125,17,0,0,Math.PI*2);ctx.fillStyle='#26363b';ctx.fill('evenodd');
-      ellipse(ctx,300,464,127,20);ctx.strokeStyle='#b9d3d045';ctx.lineWidth=1.2;ctx.stroke();
-      // Lathe-turned walnut base with a matte side and softly rounded foot.
-      let wood=ctx.createLinearGradient(132,0,468,0);
-      for(const [k,ink] of [[0,'#72321c'],[.045,'#d1814b'],[.11,'#af522b'],[.24,'#904025'],[.53,'#65251a'],[.85,'#49201e'],[.95,'#6a3020'],[1,'#411c20']])wood.addColorStop(k,ink);
-      ctx.beginPath();ctx.moveTo(136,480);ctx.bezierCurveTo(136,472,464,472,464,480);ctx.lineTo(461,522);ctx.bezierCurveTo(461,554,139,554,139,522);ctx.closePath();ctx.fillStyle=wood;ctx.fill();
-      const shade=ctx.createLinearGradient(0,477,0,548);shade.addColorStop(0,'#c69a5d0c');shade.addColorStop(.42,'#00000000');shade.addColorStop(1,'#151c2066');ctx.fillStyle=shade;ctx.fill();
+      // Each section of the turned foot sweeps an ellipse in perspective.
+      // Lower rings are laid down first so a cove can recess behind a lip.
+      const brass=ctx.createLinearGradient(126,0,474,0);
+      for(const [u,col] of [[0,'#6f351c'],[.028,'#e4a759'],[.074,'#fff1af'],[.14,'#ac5e25'],[.21,'#8a441b'],[.27,'#ffc86d'],[.31,'#ffedb4'],[.39,'#b76e36'],[.53,'#73371e'],[.64,'#e4b06c'],[.72,'#ffffda'],[.775,'#a5531f'],[.9,'#4f241c'],[.965,'#bd9152'],[1,'#ffdfa2']])brass.addColorStop(u,col);
+      const wood=ctx.createLinearGradient(130,0,470,0);
+      for(const [u,col] of [[0,'#3e1915'],[.053,'#88452b'],[.14,'#be6d3a'],[.23,'#944724'],[.41,'#683025'],[.66,'#76311b'],[.8,'#3b1517'],[.953,'#522622'],[1,'#2a1012']])wood.addColorStop(u,col);
+      const lathe=rings=>{
+        for(const [y,r,mat,finish] of rings){
+          ellipse(ctx,300,y,r,r*.16);
+          ctx.fillStyle=mat;ctx.fill();
+          if(finish){ctx.fillStyle=finish;ctx.fill();}
+        }
+      };
+      lathe([[532,159,'#160f14'],[530,166,wood,'#170606c0'],[528,170,wood,'#25081499'],
+        [525,172,brass,'#33180eb3'],[523,173,brass],[521,173,brass,'#fff6d766'],
+        [519,171,wood,'#180811d4'],[517,170,wood],[515,168,wood,'#f9bc6138'],
+        [513,165,wood],[511,160,wood,'#180911ac'],[509.6,159,brass],
+        [508,158,wood,'#27091893'],[507,158,wood]]);
+      // Vertical skirt sits between two turned mouldings.
+      ctx.beginPath();ctx.moveTo(142,507);
+      ctx.bezierCurveTo(145,502,146,488,142,477);
+      ctx.lineTo(458,477);
+      ctx.bezierCurveTo(454,492,455,502,458,507);
+      ctx.ellipse(300,507,158,25.28,0,0,Math.PI);ctx.closePath();
+      ctx.fillStyle=wood;ctx.fill();
+      const shade=ctx.createLinearGradient(0,483,0,535);
+      shade.addColorStop(0,'#1b0c18cf');shade.addColorStop(.54,'#390e0e60');
+      shade.addColorStop(.82,'#ffc27914');shade.addColorStop(1,'#39111c27');
+      ctx.fillStyle=shade;ctx.fill();
       // Faint curved grain follows the turned shape, not a flat wood pattern.
       ctx.save();ctx.clip();const r=P.seeded(884);
       // Irregular bands of grain wrap around the curved skirt. All fibres
@@ -8457,35 +8861,36 @@ dialog p,#mix-panel p{color:#e7dfde}
       }
       P.glow(ctx,184,512,85,'#ff9740',.24,.41);
       ctx.restore();
-      ellipse(ctx,300,479,164,27);ctx.ellipse(300,463,127,18,0,0,Math.PI*2);let top=ctx.createLinearGradient(130,458,440,497);top.addColorStop(0,'#ce8153');top.addColorStop(.45,'#954b2f');top.addColorStop(1,'#5f3225');ctx.fillStyle=top;ctx.fill('evenodd');
-      for(let i=0;i<7;i++){ellipse(ctx,300,477,145+i*2.4,19+i*.8);ctx.strokeStyle=i%2?'#d0a77a0a':'#271c171d';ctx.lineWidth=.7;ctx.stroke();}
-      ellipse(ctx,300,469,133,21);ctx.ellipse(300,463,127,18,0,0,Math.PI*2);ctx.fillStyle='#492920';ctx.fill('evenodd');
-      ellipse(ctx,300,465,128,18);const socket=ctx.createLinearGradient(172,0,428,0);
-      for(const [k,col] of [[0,'#ffc38f'],[.08,'#784e3e'],[.28,'#301a19'],[.81,'#43272a'],[.95,'#8d694a'],[1,'#ffbd78']])socket.addColorStop(k,col);
-      ctx.fillStyle=socket;ctx.fill();ctx.strokeStyle='#ffc77ba1';ctx.lineWidth=1;ctx.stroke();
-      for(const [y,w,col] of [[468,4,'#381922'],[470,1.25,'#e29758'],[471.5,.58,'#ffdea6'],[473,1,'#60271d']]){
-        ctx.beginPath();ctx.ellipse(300,y,131,20,0,0,Math.PI);
-        ctx.strokeStyle=col;ctx.lineWidth=w;ctx.stroke();
+      lathe([[484,159,wood,'#150917bb'],[482,162,brass,'#1f060d5e'],[481,163,brass],
+        [479,164,wood,'#211017b0'],[477,165,wood],[475,165,brass,'#39180ece'],
+        [472,165,brass],[471,164,brass,'#fff4dd42'],[470,162,wood],
+        [468,157,wood,'#3e151440'],[466,148,wood,'#d08e562e'],[465,141,wood,'#461a18a6'],
+        [464,137,brass,'#2d101988'],[462,138,brass],[460,137,brass,'#fff4dc7a'],
+        [459,131,'#341c21'],[458,127,wood,'#140e1970'],[456,118,wood],
+        [455,112,brass,'#3a10169c'],[452,112,brass],[450,109,brass,'#ffdf8580'],[449,104,'#21171a']]);
+      // Thin knurled brass rings, with a specular ridge on each cut.
+      for(let j=0;j<100;j++){
+        const a=(j+.5)*Math.PI/100,x=300+165*Math.cos(a),y=472+26.4*Math.sin(a);
+        ctx.fillStyle='#672804a8';ctx.fillRect(x,y,.2+Math.sin(a),2.36);
+        ctx.fillStyle='#fff5bda3';ctx.fillRect(x-1,y,.63,2);
       }
-      P.glow(ctx,211,485,67,'#ffbd79',.4,.075);P.glow(ctx,345,490,57,'#c8ebff',.27,.035);
-      ctx.beginPath();ctx.ellipse(300,478,163,27,0,0,Math.PI);ctx.strokeStyle='#d3a67632';ctx.lineWidth=1.2;ctx.stroke();
-      ctx.beginPath();ctx.ellipse(300,519,160,24,0,.04,Math.PI-.04);ctx.strokeStyle='#201f20aa';ctx.lineWidth=2;ctx.stroke();
-      ctx.beginPath();ctx.ellipse(300,523,158,23,0,.06,Math.PI-.06);ctx.strokeStyle='#bc92602c';ctx.lineWidth=1;ctx.stroke();
-      // Satin brass trim, a small inlaid snowflake and two tapered grooves.
-      const metal=ctx.createLinearGradient(137,0,463,0);
-      for(const [k,c] of [[0,'#806048'],[.19,'#f7cf8f'],[.36,'#af7543'],[.64,'#ffdb97'],[.88,'#825432'],[1,'#d9aa72']])metal.addColorStop(k,c);
-      ctx.strokeStyle=metal;
-      for(const [y,rx,ry,lw] of [[482,162,27,1.6],[516,159,24,1.25],[517.7,159,24,.52]]){
-        ctx.lineWidth=lw;ctx.beginPath();ctx.ellipse(300,y,rx,ry,0,.02,Math.PI-.02);ctx.stroke();
+      P.glow(ctx,225,495,45,'#ffcf81',.51,.049);
+      P.glow(ctx,350,545,38,'#ffdc93',.47,.064);
+      // An enamel date plate follows the curvature of the wooden skirt.
+      const plate=new Path2D('M206 506 Q300 517 394 506 Q395 510 401 511 L401 524 Q395 525 394 529 Q300 542 206 529 Q205 525 199 524 L199 511 Q205 510 206 506 Z');
+      const enamel=ctx.createLinearGradient(0,505,0,538);
+      for(const [u,col] of [[0,'#2b3a41'],[.31,'#23494c'],[.42,'#173340'],[.84,'#101e28'],[1,'#487271']])enamel.addColorStop(u,col);
+      ctx.fillStyle=enamel;ctx.fill(plate);
+      for(const [lw,col] of [[4,'#230f12'],[2.55,brass],[.64,'#fff3b995']]){
+        ctx.lineWidth=lw;ctx.strokeStyle=col;ctx.stroke(plate);
       }
-      // Broken glints in the brushed brass and a narrow top bevel.
-      ctx.beginPath();ctx.ellipse(300,478,164,27,0,0,Math.PI);
-      ctx.strokeStyle='#ffbd7399';ctx.lineWidth=.92;ctx.stroke();
-      ctx.beginPath();ctx.ellipse(300,480,163,27,0,0,Math.PI);
-      ctx.strokeStyle='#3d160fe0';ctx.lineWidth=2.12;ctx.stroke();
-      P.glow(ctx,221,505,47,'#ffcf81',.47,.075);
-      P.glow(ctx,344,538,44,'#ffbd77',.33,.05);
-      P.inlay(ctx,metal);
+      for(const sign of [-1,1]){
+        const x=300+sign*90;
+        circle(ctx,x,518,3.45);ctx.fillStyle='#221112';ctx.fill();
+        circle(ctx,x,517.65,2.72);
+        ctx.fillStyle=gradient(ctx,x-.86,516.36,3.68,[[0,'#fffee2'],[.4,'#ffcd72'],[1,'#663112']]);ctx.fill();
+      }
+      P.inlay(ctx,brass);
       ctx.save();ctx.translate(300,524);ctx.strokeStyle='#ffdb97';ctx.lineWidth=1.15;ctx.lineCap='round';
       for(let i=0;i<6;i++){
         ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(0,-8.6);ctx.moveTo(-2.5,-6.9);ctx.lineTo(0,-4.4);ctx.lineTo(2.5,-6.9);ctx.stroke();ctx.rotate(Math.PI/3);
@@ -8541,12 +8946,12 @@ dialog p,#mix-panel p{color:#e7dfde}
         // Only change the appearance of existing flakes. A plate close
         // to the viewer catches window light on one side of each turn.
         if(!p.rest&&s.d>50&&p.kind!==0&&size>2.18){
-          const turn=.5+.5*Math.cos(p.angle*2+p.phase);
+          const turn=Math.abs(Math.cos(p.tilt));
           const warm=state.light>.4&&s.y>294&&s.x>185&&s.x<366;
           const tint=warm?1:state.star.night>.48?2:0;
           const radius=(3.1+.62*turn)*size;
           ctx.save();ctx.translate(s.x,s.y);ctx.rotate(p.angle);
-          ctx.scale(.58+.42*turn,1);
+          ctx.scale(.14+.86*turn,1);
           ctx.globalAlpha*=.73+.23*turn;
           ctx.drawImage(this.plates[tint],-radius,-radius,2*radius,2*radius);
           if(turn>.91&&p.kind===3&&!state.reduced){
@@ -8555,18 +8960,27 @@ dialog p,#mix-panel p{color:#e7dfde}
           }
           ctx.restore();continue;
         }
+        if(p.material===2&&!state.reduced&&snow.time-p.flexAt<.48){
+          const u=(snow.time-p.flexAt)/.48;
+          ctx.save();ctx.globalAlpha=.85*(1-u);
+          ctx.fillStyle='#ecf9ff';
+          ellipse(ctx,s.x,s.y+u*u*10,size*(2-u),size*.79);ctx.fill();
+          ctx.restore();
+        }
         if(p.rest&&landingAge<.52&&s.d>22&&!state.reduced){
           const u=landingAge/.52;
           ctx.save();ctx.globalAlpha=.57*(1-u)**2;
           ctx.fillStyle='#effdff';
-          ellipse(ctx,s.x,s.y,size*(1+u*4),size*.73);ctx.fill();
+          if(p.material===1){ctx.translate(s.x,s.y);ctx.rotate(s.x<280?-.6:.68);ellipse(ctx,0,0,size*(1+u*3),size*.57);}
+          else ellipse(ctx,s.x,s.y,size*(1+u*4),size*.73);
+          ctx.fill();
           ctx.restore();
         }
         ctx.fillStyle=this.flakeColor(s,state.light);
-        const angle=p.angle??p.phase,flutter=p.rest?1:.83+.17*Math.cos(angle*2);
+        const angle=p.angle,flutter=p.rest?1:.32+.68*Math.abs(Math.cos(p.tilt));
         if(!p.rest&&s.d>23&&p.kind===0&&size>1.64){
           ctx.save();ctx.translate(s.x,s.y);ctx.rotate(angle);
-          ctx.scale(.75+.25*Math.sin(p.phase+angle*2),1);
+          ctx.scale(.23+.77*Math.abs(Math.cos(p.tilt)),1);
           P.crystal(ctx,0,0,size*(1.96+front*.58),0,Math.floor(p.phase));
           ctx.restore();continue;
         }
@@ -8588,9 +9002,13 @@ dialog p,#mix-panel p{color:#e7dfde}
       }
       if(background)state.party?.photoSky(ctx);
       // Stationary table, with a contact shadow that subtly follows the lifted object.
-      ctx.save();ctx.translate(300+state.x*.28,528);
+      ctx.save();ctx.translate(300+state.x*.95,532);
       const lift=Math.min(1,Math.abs(state.y)/24+Math.abs(state.angle)*3);
       P.glow(ctx,18,6,218,'#180f1b',.83,.199);
+      // The contact patch moves towards the loaded edge as the toy tips.
+      const lean=P.clamp(state.angle*12,-1,1);
+      P.glow(ctx,lean*116,22,183-58*Math.abs(lean),'#09050e',1-lift*.59,.104);
+      P.glow(ctx,-64,32,135,'#ffb464',.32,.08);
       ctx.globalAlpha=1-lift*.45;
       for(let i=7;i>=0;i--){
         ellipse(ctx,1,2+i*.38,156+i*2.6,21+i*1.53);
@@ -8609,6 +9027,7 @@ dialog p,#mix-panel p{color:#e7dfde}
       this.rearGlass(ctx);
       if(state.light<.999){ctx.drawImage(this.cache[0],0,0,P.W,P.H);}
       if(state.light>.001){ctx.globalAlpha=state.light;ctx.drawImage(this.cache[1],0,0,P.W,P.H);ctx.globalAlpha=1;}
+      P.pendants(ctx,state);
       if(!state.reduced&&!background&&state.party)state.party.reflectedLight(ctx);
       if(state.party?.mode==='snow')state.bank?.sky(ctx,state.fox?.fetch);
       state.bank?.draw(ctx);
@@ -8634,6 +9053,7 @@ dialog p,#mix-panel p{color:#e7dfde}
       this.snow(ctx,snow,state);
       ctx.drawImage(this.glassCache,0,0,P.W,P.H);
       this.edgeLight(ctx,state,snow);
+      this.airPocket(ctx,state);
       // Environment reflections stay almost upright as the globe tilts.
       // Their tiny slide is bounded and never moves the landscape or camera.
       ctx.save();ctx.translate(300-state.x*.035,269-state.y*.025);ctx.rotate(-state.angle*.82);ctx.translate(-300,-269);ctx.drawImage(this.reflectionCache,0,0,P.W,P.H);ctx.restore();
@@ -8666,7 +9086,9 @@ dialog p,#mix-panel p{color:#e7dfde}
         ctx.fillStyle=gradient(ctx,p.x,p.y,27,[[0,'#e6f5f300'],[.55,'#d7eeef04'],[.82,'#d7eeef13'],[1,'#e6f5f300']]);circle(ctx,p.x,p.y,27);ctx.fill();
         ctx.strokeStyle='#e4f5f325';ctx.lineWidth=.7;ctx.beginPath();ctx.arc(p.x,p.y,23,3.65,4.8);ctx.stroke();ctx.restore();
       }
-      ctx.save();ctx.beginPath();ctx.rect(0,477,P.W,P.H-477);ctx.clip();ctx.drawImage(this.baseCache,0,0,P.W,P.H);ctx.restore();
+      ctx.save();ctx.beginPath();ctx.ellipse(300,449,104,16.6,0,0,Math.PI);
+      ctx.lineTo(100,449);ctx.lineTo(100,566);ctx.lineTo(500,566);ctx.lineTo(500,449);
+      ctx.closePath();ctx.clip();ctx.drawImage(this.baseCache,0,0,P.W,P.H);ctx.restore();
       if(state.party?.mode==='mist')state.mist.draw(ctx,background);
       state.party?.draw(ctx,background);ctx.restore();
     }
@@ -8735,6 +9157,26 @@ dialog p,#mix-panel p{color:#e7dfde}
   let view={w:0,h:0,cx:0,cy:0,scale:1},showPaused=false;
   const {visitor,mist,quiet,bank}=state;
   const star=state.star=new P.Starfall(state.fox);
+  const mount=state.mount={air:0,airSpeed:0,swing:0,speed:0,lastVX:0};
+  function moveMount(dt){
+    const m=mount;
+    if(state.reduced){
+      m.air=m.airSpeed=m.swing=m.speed=m.lastVX=0;return;
+    }
+    // The two links feel opposite impulses: buoyancy pushes air up
+    // against the glass while a hanging lamp lags behind the cabin.
+    const vx=state.vx+state.va*185,dv=P.clamp(vx-m.lastVX,-420,420);
+    m.lastVX=vx;
+    m.airSpeed+=dv*.0058;
+    m.speed+=dv*.016;
+    const dt2=dt*.5;
+    for(let j=0;j<2;j++){
+      m.airSpeed-=(22*(m.air+state.angle)+4.8*m.airSpeed)*dt2;
+      m.air=P.clamp(m.air+m.airSpeed*dt2,-.58,.58);
+      m.speed-=(82*Math.sin(m.swing+state.angle)+5*m.speed)*dt2;
+      m.swing=P.clamp(m.swing+m.speed*dt2,-.58,.58);
+    }
+  }
   const north=$('northern'),northern=north.getContext('2d');
   let lastNorthern=-Infinity,stillNorthern=null,stamped=false;
   state.fox.greet(visitor.info.serial);
@@ -9918,12 +10360,17 @@ dialog p,#mix-panel p{color:#e7dfde}
       if(weight>0)snow.kick(42*pulseDirection*weight*rock,0,.83*weight,state.reduced,.83*rock);
       if(!active||active.mode==='year'){const phase=after/.7,amplitude=state.reduced?.12:rock;target.x=Math.sin(phase*Math.PI*2)*10*amplitude*pulseDirection;target.angle=target.x*.0023;target.y=-Math.sin(phase*Math.PI)*2*amplitude;}
     }else if(!active||active.mode!=='snow'&&!party.ready)target={x:0,y:0,angle:0};
+    // Rock about the low side of the foot. A downward sweep may
+    // compress the felt but never drive the wooden base into the table.
+    target.y=Math.min(target.y,-159*Math.abs(Math.sin(target.angle)));
     // Closed-form critical damping has the same feel across frame rates.
     for(const [pos,vel] of [['x','vx'],['y','vy'],['angle','va']]){
       const omega=active?20:14.5,offset=state[pos]-target[pos],advance=(state[vel]+omega*offset)*dt,decay=Math.exp(-omega*dt);
       state[pos]=target[pos]+(offset+advance)*decay;state[vel]=(state[vel]-omega*advance)*decay;
       if(Math.abs(state[pos])<.0001&&Math.abs(state[vel])<.001&&target[pos]===0){state[pos]=0;state[vel]=0;}
     }
+    state.y=Math.min(state.y,-159*Math.abs(Math.sin(state.angle)));
+    moveMount(dt);
     if(active&&(active.mode==='snow'||party.card)&&!active.fetch&&!active.held&&active.fox&&active.maxDistance<=active.threshold){
       active.petTime=(active.petTime||0)+elapsed;
       if(state.press)state.press.age=active.petTime;
@@ -10056,10 +10503,11 @@ dialog p,#mix-panel p{color:#e7dfde}
     if(star.impact){
       star.impact=false;
       // Brush the actual powder out in both directions on landing.
-      snow.brush(star.goal-35,420,-34,6,.42,.11);
-      snow.brush(star.goal+35,420,34,6,.42,.11);
+      const y=(state.fox.chase?.y??411)+6;
+      snow.brush(star.goal-35,y,-34,6,.42,.11);
+      snow.brush(star.goal+35,y,34,6,.42,.11);
     }
-    snow.step(dt*state.pace);
+    snow.step(dt*state.pace,state.reduced);
     if(party.mode==='snow'&&!sheltered)sound.settle(snow.deposited,snow.moment);
     renderer.frame(snow,state);frameCount++;
     if(lit){
@@ -10074,7 +10522,8 @@ dialog p,#mix-panel p{color:#e7dfde}
     // A settled globe can sleep even while a finger rests on the glass.
     // The next input event wakes it without losing capture or hold state.
     const busy=party.moving||bank.moving||quiet.moving||visitor.moving||(party.mode==='mist'&&mist.moving)||(active?.fox&&!active.held&&active.maxDistance<=active.threshold&&(party.card||party.mode==='snow'))||(state.showGift&&state.gift.moving)||state.man.moving||state.smoke>0||state.meteor||state.fox.moving||state.frost.moving||state.blend<1||waitingForHold||pulseTime>0||state.tap||poseMoving||state.calm!==Number(calm)||state.pace!==paceGoal||state.light!==goal;
-    const moving=busy||star.moving||snow.particles.some(p=>!p.rest||snow.time-(p.landedAt??-10)<1);
+    const swinging=Math.abs(mount.air)+Math.abs(mount.swing)+Math.abs(mount.speed)+Math.abs(mount.airSpeed)>.001;
+    const moving=busy||swinging||star.moving||snow.particles.some(p=>!p.rest||snow.time-(p.landedAt??-10)<1);
     // Once the shower settles, the curtain can drift at half rate.
     // Any gesture or active physics gets the normal schedule immediately.
     const gliding=star.phase==='night'&&!state.reduced&&star.time>3.5&&star.time<15&&

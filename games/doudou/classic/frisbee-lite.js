@@ -33,22 +33,18 @@ window.makePhotoDisc=function(api){
   const clamp=t=>Math.max(0,Math.min(1,t)),ease=t=>clamp(t)**2*(3-2*clamp(t)),mix=(a,b,u)=>a+u*(b-a);
   // Keep the print spinning inside the rolled edge, while the highlights
   // and the little shadow of the muzzle stay in the light of the window.
-  const ctx=body.getContext('2d'),base=control.button.firstChild;
-  const shine=ctx.createLinearGradient(40,30,435,320);
-  for(const [k,color] of [[0,'#ffde947d'],[.3,'#fffde631'],[.47,'#fff2cd06'],[.72,'#87120716'],[1,'#a5220844']])shine.addColorStop(k,color);
-  const snout=ctx.createRadialGradient(256,36,7,256,36,110);
-  snout.addColorStop(0,'#421504bb');snout.addColorStop(1,'#48170100');
-  let lastTurn,lastBite;
-  function paint(turn,bite){
-    if(turn===lastTurn&&bite===lastBite)return;
-    lastTurn=turn;lastBite=bite;
-    ctx.clearRect(0,0,512,390);ctx.drawImage(base,0,0);ctx.save();
-    ctx.translate(256,188);ctx.scale(1,.555);ctx.rotate(turn);
-    ctx.beginPath();ctx.arc(0,0,248,0,2*Math.PI);ctx.clip();
-    ctx.drawImage(control.face,-249,-249,498,498);ctx.restore();
-    ctx.save();ctx.globalCompositeOperation='source-atop';ctx.fillStyle=shine;ctx.fillRect(0,0,512,390);
-    if(bite){ctx.fillStyle=snout;ctx.fillRect(0,0,512,160)}
-    ctx.restore()
+  const ctx=body.getContext('2d');
+  const snout=ctx.createRadialGradient(256,36,7,256,36,113);
+  snout.addColorStop(0,'#421504d7');snout.addColorStop(1,'#48170100');
+  let lastTurn,lastBite,lastTilt,lastGrip;
+  function paint(turn,bite,tilt=1,grip=0){
+    if(turn===lastTurn&&bite===lastBite&&lastTilt===tilt&&grip===lastGrip)return;
+    lastTurn=turn;lastBite=bite;lastTilt=tilt;lastGrip=grip;
+    control.renderDisc(ctx,turn,tilt,grip);
+    if(bite){
+      ctx.save();ctx.globalCompositeOperation='source-atop';
+      ctx.fillStyle=snout;ctx.fillRect(0,0,512,160);ctx.restore()
+    }
   }
   function releaseLens(){
     lens.style.transform='';lens.style.transformOrigin=''
@@ -62,11 +58,11 @@ window.makePhotoDisc=function(api){
     if(!rethrow){audio.disc('rest',control.pos.x/innerWidth);api.home('再扔一次嘛～')}
     api.finish();window.dispatchEvent(new CustomEvent('arcade:stamp'))
   }
-  function put(x,y,w,bank,turn=0,bite=false,tilt=1){
-    paint(turn,bite);
+  function put(x,y,w,bank,turn=0,bite=false,tilt=1,grip=0){
+    paint(turn,bite,Math.round(tilt*80)/80,Math.round(grip*24)/24);
     const h=w*390/512;
     body.style.width=w+'px';body.style.height=h+'px';
-    body.style.transform='translate3d('+(x-w*.5)+'px,'+(y-h*.5)+'px,0) rotate('+bank+'deg) scaleY('+tilt+')';
+    body.style.transform='translate3d('+(x-w*.5)+'px,'+(y-h*.5)+'px,0) rotate('+bank+'deg)';
   }
   function fly(s){
     reset();active=true;control.visible(false);
@@ -122,7 +118,7 @@ window.makePhotoDisc=function(api){
         if(!reduced)lens.style.transform='translate3d('+dx+'px,'+dy+'px,0) scale('+zoom+')';
         const tilt=lean*(reduced?3:14)+(reduced?0:Math.sin(age*6)*2.7+beat*5);
         const cx=x+dx+lean*w*.045,cy=y+dy-Math.abs(lean)*w*.013;
-        put(cx,cy,w*zoom,tilt,0,true);control.offer(cx,cy,w*zoom)
+        put(cx,cy,w*zoom,tilt,0,true,reduced?1:1+.094*heave-.047*Math.abs(lean),Math.abs(lean));control.offer(cx,cy,w*zoom)
       }else{
         const u=ease((t-2.68)/.82);
         const [a,b]=center(.497,.601),dest=control.pos;

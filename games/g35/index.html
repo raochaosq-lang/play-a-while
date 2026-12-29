@@ -1994,6 +1994,140 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     return wave ? taper * (1 - 0.0155 / WAVE_DEPTH * Math.cos(4 * Math.PI * u)) : taper;
   }
 
+  // A mould is a profile in local soap coordinates. Keep the cuttable
+  // depth in the original units so a saved stroke and an undo never drift.
+  // Only the thin surface pour carries the flower. The knife removes it
+  // alongside the rind rather than draping it back over a fresh groove.
+  const dies = new Map();
+  function castFace(m,design){
+    if(design==='year')return null;
+    const key=design+'-'+m.nx+'x'+m.ny;
+    if(dies.has(key))return dies.get(key);
+    let field=new Float32Array(m.nx*m.ny);
+    // The die is assembled from oriented, overlapping spoon-shaped lobes.
+    // Restrict the stamping work to each lobe's own footprint.
+    const stamp=(cx,cy,w,h,angle,base,arch,vein=0)=>{
+      const r=Math.max(w,h)+.012,c=Math.cos(angle),s=Math.sin(angle);
+      const x0=Math.max(0,Math.floor((cx-r+m.width/2)/m.dx));
+      const x1=Math.min(m.nx-1,Math.ceil((cx+r+m.width/2)/m.dx));
+      const y0=Math.max(0,Math.floor((m.depth/2-cy-r)/m.dy));
+      const y1=Math.min(m.ny-1,Math.ceil((m.depth/2-cy+r)/m.dy));
+      for(let j=y0;j<=y1;j++)for(let i=x0;i<=x1;i++){
+        const x=i*m.dx-m.width/2-cx,y=m.depth/2-j*m.dy-cy;
+        const u=(x*c+y*s)/w,v=(y*c-x*s)/h;
+        const q=1-u*u-v*v;
+        if(q<=0)continue;
+        const z=Math.sqrt(q)*(arch-vein*Math.max(0,1-6*Math.abs(u))*(1-v*v));
+        const k=j*m.nx+i;
+        field[k]=Math.max(field[k],base*Math.min(1,q*4)+z);
+      }
+    };
+    const flower=(x,y,r,a)=>{
+      for(const [count,angle,offset,w,h,rise,arch] of [
+        [9,.04,.414,.205,.327,.013,.097],
+        [9,.37,.336,.173,.272,.085,.084],
+        [7,.10,.236,.143,.174,.149,.066]
+      ]){
+        if(r<.5&&count===7)continue;
+        for(let j=0;j<count;j++){
+          const theta=a+angle+j*2*Math.PI/count;
+          stamp(x+Math.sin(theta)*offset*r,y-Math.cos(theta)*offset*r,
+            r*w,r*h,theta,r*rise,r*arch,r*.016);
+        }
+      }
+      stamp(x,y,r*.188,r*.188,0,r*.168,r*.135);
+      for(let i=0;i<12&&r>.5;i++){
+        const t=i*Math.PI/6+a;
+        stamp(x+r*.217*Math.sin(t),y+r*.217*Math.cos(t),r*.038,r*.038,0,r*.184,r*.044);
+      }
+    };
+    const citrus=(x,y,r,a)=>{
+      stamp(x,y,.663*r,.663*r,0,.016*r,.086*r);
+      for(let i=0;i<9;i++){
+        const t=i*Math.PI*2/9+a;
+        stamp(x+Math.sin(t)*.323*r,y-Math.cos(t)*.323*r,.122*r,.226*r,t,.068*r,.098*r,.014*r);
+      }
+      stamp(x,y,.087*r,.087*r,0,.095*r,.082*r);
+    };
+    const star=(x,y,r,a)=>{
+      for(let i=0;i<5;i++){
+        const t=a+i*2*Math.PI/5;
+        stamp(x+.136*r*Math.sin(t),y-.136*r*Math.cos(t),r*.119,r*.215,t,.018*r,.083*r);
+      }
+    };
+    if(design==='camellia'||design==='mandarin'){
+      const citrusBar=design==='mandarin';
+      if(citrusBar)citrus(0,0,1.09,.22);else flower(0,0,1.07,.13);
+      for(const sign of [-1,1]){
+        const a=sign<0?Math.PI:0;
+        for(const [x,y,k,t] of [[103,-56,.97,1.36],[126,-61,.74,.58],[135,18,1.04,2.64],[163,38,.78,1.83]]){
+          stamp(sign*(x+42*k*Math.sin(t))*.005,sign*(y-42*k*Math.cos(t))*.005,
+            .127*k,.218*k,t,.008,.067,.017);
+        }
+        if(citrusBar)citrus(1.035*sign,-.145*sign,.34,.24+a);
+        else flower(1.06*sign,-.13*sign,.33,.13+a);
+        flower(.61*sign,.575*sign,.24,a-.33);
+      }
+    }else if(design==='lagoon'){
+      for(let i=0;i<32;i++){
+        const t=i/31,a=.32+t*4.65,r=.63-.19*Math.sin(t*Math.PI);
+        const w=.03+.235*Math.sin(t*Math.PI);
+        stamp(.042-r*Math.sin(a-.47),-.032-r*Math.cos(a-.47),w,w,0,.016,w*.58);
+      }
+      star(.25,-.155,.94,.22);star(-1.03,.24,.60,-.4);star(1.015,.42,.70,.22);
+    }
+    // A cushioned crown, a recessed seam and the rounded frame are common
+    // to every pour. The outside rim meets the last ring of the side mesh.
+    for(let j=0;j<m.ny;j++)for(let i=0;i<m.nx;i++){
+      const x=i*m.dx-m.width/2,y=j*m.dy-m.depth/2;
+      const d=-m.signedDistance(x,y),k=j*m.nx+i;
+      if(d<0){field[k]=0;continue;}
+      const crown=.048*Math.max(0,1-.35*x*x-.71*y*y);
+      const band=.037*Math.exp(-((d-.095)**2)*620)-.023*Math.exp(-((d-.156)**2)*1100);
+      field[k]=(field[k]+crown+band)*Math.min(1,d*12);
+    }
+    // A soft tooling radius rounds each petal; a hard die intersection
+    // would give the cream a sawtooth silhouette at grazing angles.
+    const smooth=field.slice();
+    for(let pass=0;pass<3;pass++){
+      const step=m.nx;
+      for(let j=1;j<m.ny-1;j++)for(let i=1;i<m.nx-1;i++){
+        const k=j*step+i;
+        smooth[k]=field[k]*.32+(field[k-1]+field[k+1]+field[k-step]+field[k+step])*.17;
+      }
+      field.set(smooth);
+    }
+    for(let i=0;i<field.length;i++)field[i]*=.72;
+    const outer=field;
+    field=new Float32Array(outer.length);
+    const animal=root.SoapCarvings.kind(design);
+    if(animal===2){
+      stamp(-.095,.115,.771,.526,.055,0,.107);
+      stamp(.338,.28,.144,.22,-.81,.057,.062);
+      stamp(.816,-.307,.119,.263,-.76,0,.078);
+      stamp(1.162,-.282,.11,.211,.94,0,.064);
+      for(const sign of [-1,1])stamp(-.348+sign*.235,.08,.054,.069,-.07,.081,.038);
+    }else{
+      stamp(0,.114,.661,.547,0,0,.111);
+      for(const sign of [-1,1]){
+        stamp(sign*.401,animal?-.39:-.45,.19,animal?.26:.425,sign*.31,0,.076);
+        stamp(sign*.345,.60,.17,.137,0,.009,.081);
+        stamp(sign*.27,.125,.058,.074,0,.096,.028);
+        stamp(sign*.398,.266,.138,.087,0,.076,.024);
+        stamp(sign*1.02,-.14,.239,.227,0,.006,.091);
+        stamp(sign*.765,.55,.23,.21,0,0,.082);
+      }
+      stamp(0,.19,.068,.053,0,.097,.031);
+      stamp(0,.619,.179,.158,0,0,.093);
+      if(animal)stamp(0,-.61,.227,.223,0,.012,.098);
+      else stamp(.50,-.25,.18,.18,0,.04,.069);
+    }
+    outer.inset=field;
+    field=outer;
+    dies.set(key,field);
+    return field;
+  }
+
   /** A bounded height field. Every visible ribbon is funded by removed volume. */
   class Material {
     constructor(options = {}) {
@@ -2038,6 +2172,13 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         }
       }
       this.initial.set(this.heights);
+      this.fringe=[];
+      for(let i=0;i<this.initial.length;i++){
+        if(this.initial[i])continue;
+        const x=i%this.nx,y=Math.floor(i/this.nx);
+        const q=i+(x<this.nx/2?1:-1)+(y<this.ny/2?this.nx:-this.nx);
+        if(this.initial[q])this.fringe.push(i,q);
+      }
       this.initialVolume = this._volume();
     }
 
@@ -2073,6 +2214,9 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     _setRecipe(recipe) {
       this._recipeData = Palette.get(recipe);
       this.recipe = this._recipeData.id;
+      this.mould=castFace(this,this._recipeData.design);
+      this.rise=this.mould?1.51:1;
+      this.ceiling=this.mould?1.36:this.maxHeight;
       this._sizeBlade();
       this.opened = false;
       this.relief = 0;this.die = null;
@@ -2087,6 +2231,33 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       return Number.isFinite(x) && Number.isFinite(y) && this.signedDistance(x, y) <= 0;
     }
 
+    padded(dst,heights) {
+      dst.set(heights);
+      for(let i=0;i<this.fringe.length;i+=2){
+        const k=this.fringe[i],q=this.fringe[i+1];
+        dst[k]=Math.max(0,this.maxHeight-this.bevel+heights[q]-this.initial[q]);
+      }
+      return dst;
+    }
+
+    surfaceZ(k) {
+      if(this.initial[k])return this.modelZ(k,this.heights[k]);
+      const q=k+(k%this.nx<this.nx/2?1:-1)+(Math.floor(k/this.nx)<this.ny/2?this.nx:-this.nx);
+      if(!this.initial[q])return 0;
+      const z=Math.max(0,this.maxHeight-this.bevel+this.heights[q]-this.initial[q]);
+      return this.modelZ(k,z);
+    }
+
+    modelZ(k,z) {
+      if(!this.mould||z<=0)return z;
+      const wear=this.initial[k]-z;
+      const skin=clamp(1-wear/.035,0,1);
+      const lift=this.mould[k]*skin*skin*(3-2*skin);
+      if(!this.opened)return z*this.rise+lift;
+      const revealed=clamp((wear-.047)/.037,0,1)*clamp(z/.42,0,1);
+      return z*this.rise+lift+this.mould.inset[k]*this.die[k]*revealed;
+    }
+
     sample(x, y) {
       if (!Number.isFinite(x) || !Number.isFinite(y) || !this.contains(x, y)) return 0;
       const gx = clamp((x + this.width / 2) / this.dx, 0, this.nx - 1);
@@ -2096,6 +2267,14 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       const tx = gx - ix;
       const ty = gy - iy;
       const k = iy * this.nx + ix;
+      if(this.mould){
+        // Interpolate the same triangle as the renderer. A bilinear patch
+        // disagrees with the moving blade on steep petals and chip edges.
+        const a=k+1,b=k+this.nx,c=b+1;
+        const right=this.surfaceZ(a),up=this.surfaceZ(b);
+        return tx+ty<=1?this.surfaceZ(k)*(1-tx-ty)+right*tx+up*ty:
+          this.surfaceZ(c)*(tx+ty-1)+right*(1-ty)+up*(1-tx);
+      }
       const top = this.heights[k] * (1 - tx) + this.heights[k + 1] * tx;
       const bottom = this.heights[k + this.nx] * (1 - tx) + this.heights[k + this.nx + 1] * tx;
       return top * (1 - ty) + bottom * ty;
@@ -4123,11 +4302,11 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     }
   }
   const vertexSource=`
-    attribute vec3 aPosition;attribute vec3 aNormal;attribute vec3 aColor;attribute float aWear;
+    attribute vec3 aPosition;attribute vec3 aNormal;attribute vec3 aColor;attribute float aWear;attribute vec2 aForm;uniform float uRise;uniform vec4 uLoad;
     uniform vec3 uRight,uUp,uView;uniform vec2 uScale,uOffset;uniform float uSoap,uMoment,uWish;uniform vec3 uPress;uniform vec4 uRing[3];
-    varying vec3 vPos,vNormal,vColor;varying float vWear,vBurr;
+    varying vec3 vPos,vNormal,vColor;varying float vWear,vBurr;varying vec2 vForm;
     void main(){vPos=aPosition;vNormal=aNormal;vColor=aColor;vWear=aWear;
-      vBurr=0.;
+      vBurr=0.;vForm=aForm;
       if(uSoap==1.){
         float mag=max(.001,length(aNormal));
         vNormal=aNormal/mag;vBurr=(mag-1.)*5.;
@@ -4135,6 +4314,16 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       // An elastic dent affects the actual projected position and light,
       // never the stored heights or the enamel's original texture coordinates.
       vec3 p=aPosition;
+      if(uSoap==1.)p.z=p.z*uRise+aForm.x;
+      if(uLoad.z!=0. && uWish<0. && uSoap>=0. && uSoap<=1.){
+        vec2 d=p.xy-uLoad.xy;
+        float column=clamp(p.z,0.,1.);
+        float local=exp(-dot(d,d)*7.5);
+        p.z-=uLoad.z*column*(.038+.048*local);
+        p.xy+=uLoad.z*.022*p.xy*column*(1.35-column);
+        if(uSoap==1. && vNormal.z>.2)
+          vNormal=normalize(vNormal-vec3(.72*uLoad.z*column*local*d,0.));
+      }
       // Let the last indentation rebound instead of replacing it in one frame.
       if(uSoap==1. && uWish>.5)p.z-=aWear*(1.-smoothstep(.03,.48,uMoment));
       if(uSoap==1. && uPress.z!=0. && aNormal.z>.28){
@@ -4156,7 +4345,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       gl_Position=vec4(dot(p,uRight)*uScale.x+uOffset.x,dot(p,uUp)*uScale.y+uOffset.y,-dot(p,uView)/12.0,1.0);}`;
   const fragmentSource=`
     precision highp float;
-    varying vec3 vPos,vNormal,vColor;varying float vWear,vBurr;uniform float uSoap,uShadow;uniform vec3 uColors[4],uThresholds;uniform float uWish,uFestival;uniform vec2 uOrigin;uniform vec4 uFold,uLip;uniform float uMoment;uniform sampler2D uPrint;uniform vec4 uCore;uniform vec4 uCarve;uniform vec4 uWarp;uniform vec2 uLayerBlend;
+    varying vec3 vPos,vNormal,vColor;varying float vWear,vBurr;varying vec2 vForm;uniform float uSoap,uShadow;uniform vec3 uColors[4],uThresholds;uniform float uWish,uFestival;uniform vec2 uOrigin;uniform vec4 uFold,uLip;uniform float uMoment;uniform sampler2D uPrint;uniform vec4 uCore;uniform vec4 uCarve;uniform vec4 uWarp;uniform vec2 uLayerBlend;
     float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
     vec3 litPrint(vec3 base,vec4 art){
       float sweep=(uMoment-.89)*4.35-1.67;
@@ -4244,16 +4433,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
           float under=bare*(1.-smoothstep(.596,.608,centreDepth));
           // Read each real cut in cross section: enamel, marbled bands,
           // the illustrated heart, then the ordinary coloured wax beneath.
-          c=mix(c,skin.rgb,skin.a*(1.-under)*smoothstep(.34,.89,n.z)*rim);
-          if(under<.02&&skin.a>.04&&uCore.w<.5){
-            vec2 offset=vec2(.0015,.0021);
-            vec4 sun=texture2D(uPrint,uv-offset);
-            vec4 shade=texture2D(uPrint,uv+offset);
-            float emboss=dot(shade.rgb*shade.a-sun.rgb*sun.a,vec3(.26,.56,.18));
-            float gloss=smoothstep(.57,.93,dot(skin.rgb,vec3(.21,.58,.21)));
-            c+=clamp(emboss,-.84,.84)*vec3(.175,.157,.130)*skin.a;
-            c=mix(c,vec3(1.,.974,.85),.064*gloss*skin.a);
-          }
+          c=mix(c,skin.rgb,skin.a*(1.-under)*smoothstep(.06,.54,n.z)*rim);
           if(under>.001){
             vec4 stripe=texture2D(uPrint,uv+vec2(0.,.5));
             float centre=1.-smoothstep(.56,.579,centreDepth);
@@ -4402,6 +4582,57 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
           rgb=mix(rgb,vec3(1.,.974,.87),furrow*(.58*burr+.32*bevel*lightWall+.080*flute));
           rgb+=furrow*vec3(.13,.088,.057)*bevel*lightWall;
         }
+        if(uWish<0.){
+          vec3 toEye=normalize(vec3(-.223,-.692,.69));
+          vec3 key=normalize(vec3(-.61,.48,.83));
+          float ndl=dot(n,key);
+          float scatter=pow(1.-abs(dot(n,toEye)),2.);
+          float gleam=pow(max(dot(n,normalize(key+toEye)),0.),28.);
+          if(vForm.y<0.){
+            // The clear foot and the three pours catch a grazing strip
+            // light at the actual rolled seam. Warm light returns from below.
+            float height=vPos.z;
+            float nearLine=min(abs(depth-.19),abs(depth-.392));
+            float milk=1.-smoothstep(.004,.017,nearLine);
+            float shift=sin(vPos.x*4.+vPos.y*3.+3.*height);
+            float fleck=sin((depth+.008*shift)*132.);
+            float facing=.85+.18*ndl+.088*n.z;
+            vec3 wax=c*facing;
+            float inner=pow(max(0.,dot(n,normalize(vec3(-.82,-.6,.16)))),12.);
+            wax=mix(wax,vec3(1.,.967,.834),.32*milk+.24*inner+.18*scatter);
+            wax+=vec3(.095,.043,.023)*smoothstep(.04,.40,height);
+            wax+=.021*fleck+.014*shift;
+            float flare=pow(max(0.,dot(n,normalize(vec3(-.82,-.60,.28)))),40.);
+            wax+=vec3(.17,.18,.16)*flare;
+            wax*=.65+.35*smoothstep(.0,.071,height);
+            float margin=1.-smoothstep(.0,.029,abs(nearLine-.029));
+            wax*=1.-.13*margin*(1.-milk);
+            vec2 scale=vec2((vPos.x*.86+vPos.y)*11.,height*15.);
+            vec2 pit=fract(scale)-.5;
+            float speck=hash(floor(scale));
+            float cavity=(1.-smoothstep(.01,.246,length(pit)))*smoothstep(.58,.98,speck);
+            wax=mix(wax,vec3(1.,.993,.88),cavity*.75);
+            float cleft=smoothstep(.007,.034,vColor.x)*(1.-smoothstep(.0,.086,vColor.y));
+            vec3 fresh=mix(uColors[2],uColors[1],.5+.48*sin(vPos.x*16.+vPos.y*11.));
+            wax=mix(wax,fresh*.94+vec3(.041,.028,.018),cleft*.75);
+            wax+=cleft*.18*(1.-smoothstep(.0,.019,vColor.y));
+            rgb=mix(rgb,wax,.82);
+          }else{
+            float pearl=smoothstep(.025,.135,vForm.x);
+            float crest=pow(max(dot(n,normalize(vec3(-.42,.41,1.))),0.),12.);
+            float castLight=.796+.229*ndl;
+            float cutGrain=hash(floor(vPos.xy*123.)+floor(wear*210.));
+            float tooth=(cutGrain-.5)*(.012+.043*cut);
+            rgb*=mix(.99,castLight,.36+.64*max(pearl,cut));
+            rgb*=1.-vForm.y*vec3(.71,.91,.83);
+            rgb+=vec3(.098,.066,.036)*gleam*pearl*(1.-cut);
+            rgb+=vec3(.064,.052,.044)*crest*(.48+.52*pearl);
+            rgb+=vec3(.105,.091,.059)*scatter+tooth;
+            // Milk light under the cut edge makes the wall readable
+            // without polishing the porous, freshly exposed centre.
+            rgb+=vec3(.067,.051,.039)*cut*smoothstep(.25,.84,1.-n.z);
+          }
+        }
         // A single satin glint trails the real point of contact and lifts
         // with the blade. It leaves no accumulated highlights after a rush.
         float touch=length(uLip.zw);
@@ -4466,10 +4697,11 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
           float windowLight=pow(max(0.,dot(n,normalize(vec3(-.51,-.24,.87)))),24.);
           float gold=pow(max(0.,dot(n,normalize(vec3(.62,-.51,.58)))),14.);
           vec3 wax=c*(.865+.21*wrap+.10*exposed);
-          wax*=inside?.81+.14*rim:1.;
+          wax*=inside?.70+.22*rim:1.;
+          if(vWear< -4.)wax=mix(wax,vec3(1.,.893,.641),.32);
           vec3 edgeLight=mix(vec3(1.,.80,.53),vec3(1.,.99,.94),rim);
           wax=mix(wax,edgeLight,.19*scatter+.24*rim+.14*max(0.,-wrap)*exposed);
-          wax+=vec3(1.,.97,.89)*(.25*windowLight+.13*gold+.085*rim*rim);
+          wax+=vec3(1.,.97,.89)*(.31*windowLight+.10*gold+.072*rim*rim);
           wax*=.83+.17*smoothstep(.0,.17,vPos.z);
           rgb=mix(rgb,wax,.88);
         }
@@ -4485,30 +4717,34 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       this.printTexture=gl.createTexture();
       this.program=gl.createProgram();gl.attachShader(this.program,shader(gl.VERTEX_SHADER,vertexSource));gl.attachShader(this.program,shader(gl.FRAGMENT_SHADER,fragmentSource));gl.linkProgram(this.program);if(!gl.getProgramParameter(this.program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(this.program));
       gl.useProgram(this.program);this.loc={};
-      for(const name of ['uCarve','uCore','uRight','uUp','uView','uScale','uOffset','uPress','uRing[0]','uSoap','uShadow','uWish','uFestival','uOrigin','uFold','uLip','uMoment','uColors[0]','uThresholds','uWarp','uLayerBlend'])this.loc[name]=gl.getUniformLocation(this.program,name);
+      for(const name of ['uLoad','uRise','uCarve','uCore','uRight','uUp','uView','uScale','uOffset','uPress','uRing[0]','uSoap','uShadow','uWish','uFestival','uOrigin','uFold','uLip','uMoment','uColors[0]','uThresholds','uWarp','uLayerBlend'])this.loc[name]=gl.getUniformLocation(this.program,name);
+      this.formAttr=gl.getAttribLocation(this.program,'aForm');
       this.attrs=['aPosition','aNormal','aColor','aWear'].map(n=>gl.getAttribLocation(this.program,n));
-      const yaw=-.23,elev=.84;this.right=[Math.cos(yaw),Math.sin(yaw),0];this.up=[-Math.sin(yaw)*Math.sin(elev),Math.cos(yaw)*Math.sin(elev),Math.cos(elev)];this.view=[Math.sin(yaw)*Math.cos(elev),-Math.cos(yaw)*Math.cos(elev),Math.sin(elev)];
+      this.cast=null;this.load=this.rate=this.tipX=this.tipY=0;
       this.soapBuffer=gl.createBuffer();this.indexBuffer=gl.createBuffer();this.dynamicBuffer=gl.createBuffer();this.sideBuffer=gl.createBuffer();this.staticBuffer=gl.createBuffer();this.staticRevision=-1;
       this.setMaterial(material);this.resize(frame);
     }
     setMaterial(material){
-      this.material=material;const {nx,ny}=material;this.vertices=new Float32Array(nx*ny*10);
+      this.material=material;const {nx,ny}=material;this.vertices=new Float32Array(nx*ny*12);
+      this.model=new Float32Array(nx*ny);this.stencil=new Float32Array(nx*ny);
       const indices=new Uint16Array((nx-1)*(ny-1)*6);let q=0;
       for(let y=0;y<ny-1;y++)for(let x=0;x<nx-1;x++){const i=y*nx+x;indices.set([i,i+1,i+nx,i+1,i+nx+1,i+nx],q);q+=6;}
       const gl=this.gl;gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,this.indexBuffer);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,indices,gl.STATIC_DRAW);this.indexCount=indices.length;this.updateMaterial();
     }
     updateMaterial(surface){
       // The souvenir has a pristine face. Keep the actual cut intact for undo.
-      const m=this.material,{nx,ny,initial,width,depth}=m,heights=this.welcome?initial:surface||m.heights,dx=width/(nx-1),dy=depth/(ny-1),v=this.vertices;
+      const m=this.material,{nx,ny,initial,width,depth}=m,heights=this.welcome?initial:m.mould?m.padded(this.stencil,surface||m.heights):surface||m.heights,dx=width/(nx-1),dy=depth/(ny-1),v=this.vertices;
+      const h=this.model;
+      for(let i=0;i<h.length;i++)h[i]=m.modelZ(i,heights[i]);
       for(let y=0;y<ny;y++)for(let x=0;x<nx;x++){
-        const i=y*nx+x,z=heights[i],o=i*10;
-        let gx=(heights[y*nx+Math.min(nx-1,x+1)]-heights[y*nx+Math.max(0,x-1)])/(dx*(x===0||x===nx-1?1:2));
-        let gy=(heights[Math.min(ny-1,y+1)*nx+x]-heights[Math.max(0,y-1)*nx+x])/(dy*(y===0||y===ny-1?1:2));
+        const i=y*nx+x,z=heights[i],o=i*12;
+        let gx=(h[y*nx+Math.min(nx-1,x+1)]-h[y*nx+Math.max(0,x-1)])/(dx*(x===0||x===nx-1?1:2));
+        let gy=(h[Math.min(ny-1,y+1)*nx+x]-h[Math.max(0,y-1)*nx+x])/(dy*(y===0||y===ny-1?1:2));
         // Average only the lighting normals on the exposed face. Retain the
         // exact cut geometry for the blade, collision, shadow and undo.
         if(initial[i]-z>.002 && x>1 && y>1 && x<nx-2 && y<ny-2){
-          gx=.28*gx+.72*(heights[i+2]-heights[i-2])/(4*dx);
-          gy=.28*gy+.72*(heights[i+2*nx]-heights[i-2*nx])/(4*dy);
+          gx=.28*gx+.72*(h[i+2]-h[i-2])/(4*dx);
+          gy=.28*gy+.72*(h[i+2*nx]-h[i-2*nx])/(4*dy);
           // Multiple crossed ridges otherwise produce dark one-pixel pits.
           const soft=1-.52*Math.min(1,Math.max(0,(initial[i]-z-.027)*17));
           gx*=soft;gy*=soft;
@@ -4521,17 +4757,74 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
           const mean=(initial[a]+initial[b]+initial[c]+initial[d]-heights[a]-heights[b]-heights[c]-heights[d])*.25;
           ridge=clamp((mean-(initial[i]-z))*91,-1,1);
         }
+        v[o+10]=h[i]-z*m.rise;
+        // A short horizon test into the mould gives the raised parts soft
+        // contact shadows even as a cut removes one side of a petal.
+        let occlusion=0;
+        if(m.mould&&x>7&&x<nx-8&&y>7&&y<ny-8){
+          const p=h[i],d=nx-1;
+          const close=Math.max(h[i+3*d]-p-.011,0)+Math.max(h[i-3*d]-p-.011,0);
+          const far=Math.max(0,h[i+7*d]-p-.068,h[i+7*nx]-p-.096,h[i-7]-p-.096);
+          occlusion=Math.min(.34,close*.91+far*1.17)*(m.opened?.48:1);
+        }
+        v[o+11]=occlusion;
         const inv=(1+.2*ridge)/Math.sqrt(gx*gx+gy*gy+1);
         v[o]=x*dx-width/2;v[o+1]=y*dy-depth/2;v[o+2]=z;v[o+3]=-gx*inv;v[o+4]=-gy*inv;v[o+5]=inv;v[o+6]=m.directionsX?.[i]??1;v[o+7]=m.directionsY?.[i]??0;v[o+8]=m.die?.[i]||0;v[o+9]=Math.max(0,initial[i]-(this.welcome?m.heights[i]:z));
       }
       const gl=this.gl;gl.bindBuffer(gl.ARRAY_BUFFER,this.soapBuffer);gl.bufferData(gl.ARRAY_BUFFER,v,gl.DYNAMIC_DRAW);
       const side=[],boundary=this.boundary ||= this.makeBoundary(width,depth,dx,dy);
+      if(m.mould){this.pourWalls(boundary,heights);return;}
       for(let i=0;i<boundary.length;i++){
         const a=boundary[i],b=boundary[(i+1)%boundary.length];
         const ha=this.meshHeight(a[0],a[1],surface),hb=this.meshHeight(b[0],b[1],surface);
         quad(side,[a[0],a[1],0],[b[0],b[1],0],[b[0],b[1],hb],[a[0],a[1],ha],[1,1,0]);
       }
       gl.bindBuffer(gl.ARRAY_BUFFER,this.sideBuffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(side),gl.DYNAMIC_DRAW);this.sideCount=side.length/10;
+    }
+    // Loft the foot and each lamination on concentric rounded outlines.
+    // A cut reaching an edge clips every ring to that exact top triangle.
+    // Index the closed strip once; only its vertex positions change.
+    pourWalls(edge,surface){
+      const gl=this.gl,n=edge.length;
+      if(!this.rings){
+        // logical height, inward offset, vertical component of the normal
+        this.rings=[[0,.088,-.94],[.009,.052,-.82],[.031,.019,-.48],
+          [.062,.005,-.09],[.12,.001,0],[.168,.006,.14],[.182,.014,.28],
+          [.19,.018,0],[.20,.009,-.24],[.223,.003,-.09],[.305,0,0],
+          [.362,.005,.115],[.382,.014,.24],[.392,.018,0],[.406,.011,-.23],
+          [.426,.004,-.11],[.478,.001,0],[.52,0,0],[.64,0,0]];
+        const count=this.rings.length;
+        this.wallVertex=new Float32Array(n*count*10);
+        const idx=new Uint16Array(n*(count-1)*6);
+        for(let i=0,q=0;i<n;i++){
+          const x=edge[i][0],y=edge[i][1];
+          const nx=(x-clamp(x,-1.38,1.38))/.27,ny=(y-clamp(y,-.88,.88))/.27;
+          const a=i*count,b=(i+1)%n*count;
+          for(let j=0;j<count;j++){
+            const k=(a+j)*10,w=this.wallVertex,up=this.rings[j][2];
+            w[k+3]=nx;w[k+4]=ny;w[k+5]=up;w[k+6]=1;
+            if(j===count-1)continue;
+            idx[q++]=a+j;idx[q++]=b+j;idx[q++]=b+j+1;
+            idx[q++]=a+j;idx[q++]=b+j+1;idx[q++]=a+j+1;
+          }
+        }
+        this.wallIndex=gl.createBuffer();this.wallCount=idx.length;
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,this.wallIndex);
+        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,idx,gl.STATIC_DRAW);
+      }
+      const v=this.wallVertex,rows=this.rings;
+      for(let i=0;i<n;i++){
+        const x=edge[i][0],y=edge[i][1],limit=this.meshHeight(x,y,surface);
+        for(let j=0;j<rows.length;j++){
+          const k=(i*rows.length+j)*10;
+          const z=Math.min(rows[j][0],limit);
+          const inset=rows[j][1]*clamp((limit-z)*12,0,1);
+          v[k]=x-v[k+3]*inset;v[k+1]=y-v[k+4]*inset;v[k+2]=z;
+          v[k+6]=Math.max(0,.52-limit);v[k+7]=limit-z;
+        }
+      }
+      gl.bindBuffer(gl.ARRAY_BUFFER,this.sideBuffer);
+      gl.bufferData(gl.ARRAY_BUFFER,v,gl.DYNAMIC_DRAW);
     }
     makeBoundary(width,depth,dx,dy){
       const radius=.27,corners=[[width/2-radius,depth/2-radius,0],[-width/2+radius,depth/2-radius,Math.PI/2],[-width/2+radius,-depth/2+radius,Math.PI],[width/2-radius,-depth/2+radius,Math.PI*1.5]],edge=[];
@@ -4584,13 +4877,23 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       }
       return stage;
     }
+    positionTray(){
+      const cast=!!this.material.mould;
+      if(this.cast===cast&&this.tray)return;
+      this.cast=cast;
+      const yaw=cast?-.298:-.23,elev=cast?.787:.84;
+      const c=Math.cos(yaw),s=Math.sin(yaw),a=Math.cos(elev),b=Math.sin(elev);
+      this.right=[c,s,0];this.up=[-s*b,c*b,a];this.view=[s*a,-c*a,b];
+      this.cx=this.width*.5;this.cy=this.height*.515+(cast?.176*this.scale:0);
+      this.tray=null;this.ribbonPickCache=new WeakMap();
+    }
     resize(frame=null){
       this.ribbonPickCache=new WeakMap();
       const r=frame||this.canvas.getBoundingClientRect();this.width=r.width;this.height=r.height;this.dpr=frame?1:Math.min(2,Math.max(1.25,window.devicePixelRatio||1));
       for(const c of [this.canvas,this.backdrop]){c.width=Math.round(r.width*this.dpr);c.height=Math.round(r.height*this.dpr);}
       this.mobile=r.width<700;
       this.scale=Math.min(r.width/(this.mobile?5.02:5.58),r.height/3.87,216);
-      this.cx=r.width*.5;this.cy=r.height*.515;this.tray=null;
+      this.tray=null;this.positionTray();
       this.gl.viewport(0,0,this.canvas.width,this.canvas.height);this.drawBackdrop([]);
     }
     project(x,y,z=0){return {x:this.cx+(x*this.right[0]+y*this.right[1])*this.scale,y:this.cy-(x*this.up[0]+y*this.up[1]+z*this.up[2])*this.scale};}
@@ -4599,8 +4902,13 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       return {x:(a*this.up[1]-this.right[1]*b)/det,y:(this.right[0]*b-a*this.up[0])/det,z};
     }
     pick(sx,sy,surface=this.material){
+      if(surface.guideZ!==undefined){
+        const p=this.atHeight(sx,sy,surface.guideZ);
+        p.z=surface.sample(p.x,p.y);p.contact=p.z>.001;
+        return p;
+      }
       // March down the orthographic ray, then bisect the first visible surface.
-      let last=surface.maxHeight+.08;
+      let last=surface.ceiling+.035;
       for(let z=last;z>=-.012;z-=.009){
         const p=this.atHeight(sx,sy,Math.max(0,z)),h=surface.sample(p.x,p.y);
         if(h>.001 && z<=h){let lo=Math.max(0,z),hi=last;for(let i=0;i<9;i++){const mid=(lo+hi)/2,q=this.atHeight(sx,sy,mid);if(mid>surface.sample(q.x,q.y))hi=mid;else lo=mid;}
@@ -4646,7 +4954,22 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       }
       return best;
     }
-    bind(buffer){const gl=this.gl;gl.bindBuffer(gl.ARRAY_BUFFER,buffer);const sizes=[3,3,3,1],offsets=[0,12,24,36];this.attrs.forEach((a,i)=>{gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,sizes[i],gl.FLOAT,false,40,offsets[i]);});}
+    bind(buffer){
+      const gl=this.gl,body=buffer===this.soapBuffer;
+      gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
+      for(let i=0;i<4;i++){
+        const a=this.attrs[i];
+        gl.enableVertexAttribArray(a);
+        gl.vertexAttribPointer(a,i===3?1:3,gl.FLOAT,false,body?48:40,12*i);
+      }
+      if(body){
+        gl.enableVertexAttribArray(this.formAttr);
+        gl.vertexAttribPointer(this.formAttr,2,gl.FLOAT,false,48,40);
+      }else{
+        gl.disableVertexAttribArray(this.formAttr);
+        gl.vertexAttrib2f(this.formAttr,0,-1);
+      }
+    }
     roundPath(w,d,r,z=0){
       const ctx=this.ctx;ctx.beginPath();
       const corners=[[w/2-r,d/2-r,0],[-w/2+r,d/2-r,Math.PI/2],[-w/2+r,-d/2+r,Math.PI],[w/2-r,-d/2+r,Math.PI*1.5]];
@@ -4850,12 +5173,19 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         // Pearl in the enamel grip catches the same window as the blade.
         if(k>.08)ellipsoid(out,grip(0,span,.236),[.051*k,.048*k,.023*k],[1,.86,.49]);
       }
-      const steps=m.mode==='wave'?32:2;
-      const lip=q=>p(q,.048,.013+m.passDepth-m.bladeDepthAt(q));
+      const steps=m.mode==='wave'?32:m.mould?14:2;
+      const lip=q=>{
+        if(!m.mould)return p(q,.048,.013+m.passDepth-m.bladeDepthAt(q));
+        const edge=p(q,.008,.006);
+        const top=m.sample(edge[0],edge[1]);
+        if(top>.001)edge[2]+=(top-z)*k;
+        return edge;
+      };
       for(let i=0;i<steps;i++){
         const l=half*(2*i/steps-1),r=l+2*half/steps;
-        quad(out,lip(l),lip(r),p(r,-.037,.07),p(l,-.037,.07),[.76,.86,.89]);
-        quad(out,lip(l),lip(r),p(r,.025,.038),p(l,.025,.038),[1,.99,.98]);
+        const left=lip(l),right=lip(r);
+        quad(out,left,right,p(r,-.037,.07),p(l,-.037,.07),[.76,.86,.89]);
+        quad(out,left,right,p(r,.025,.038),p(l,.025,.038),[1,.99,.98]);
         quad(out,p(l,.025,.038),p(r,.025,.038),p(r,.008,.061),p(l,.008,.061),[.56,.72,.78]);
       }
       return out;
@@ -4920,7 +5250,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
           const rad=.162-.044*u,ang=(edge-src)/(.163-.022*u)+flight*3.2;
           const along=rad*Math.sin(ang);
           const x=sign*(edge+along*shrink+flight*(.32+.043*Math.sin(i*6.8)));
-          const z=.622+rad*(1-Math.cos(ang))*shrink+Math.sin(flight*Math.PI)*.31-flight*flight*.32;
+          const z=.622*mat.rise+rad*(1-Math.cos(ang))*shrink+Math.sin(flight*Math.PI)*.31-flight*flight*.32;
           const normal=[-sign*Math.sin(ang),0,Math.cos(ang)];
           const points=[];
           for(let j=0;j<=6;j++){
@@ -4928,7 +5258,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
             const id=Math.round((sy+1.15)/mat.dy)*mat.nx+Math.round((sign*src+1.65)/mat.dx);
             const wear=mat.initial[id]-from[id];
             const y=mid*(1+.27*flight)+v*.438*shrink;
-            points.push([[x,y,z+(.014-.046*v*v)*aspect],normal,[sign*src,sy,v],wear]);
+            points.push([[x,y,z+(.014-.046*v*v)*aspect+mat.mould[id]*shrink*Math.exp(-4*u)],normal,[sign*src,sy,v],wear]);
           }
           return points;
         };
@@ -4947,8 +5277,26 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(out),gl.DYNAMIC_DRAW);
       this.bind(this.dynamicBuffer);gl.drawArrays(gl.TRIANGLES,0,out.length/10);
     }
+    strain(tool,speed,dt,quiet){
+      if(!this.cast||quiet){this.load=this.rate=0;return false;}
+      const active=tool?.pressed;
+      if(active){this.tipX=tool.x;this.tipY=tool.y;}
+      const target=active?.69+.38*clamp(speed/5,0,1):0;
+      if(Math.abs(this.load-target)+Math.abs(this.rate)<.003){
+        this.load=target;this.rate=0;return false;
+      }
+      const h=Math.min(.018,dt/2);
+      for(let i=0;i<2;i++){
+        this.rate+=((target-this.load)*293-22*this.rate)*h;
+        this.load+=this.rate*h;
+      }
+      if(!active&&Math.abs(this.load)+Math.abs(this.rate)<.003)this.load=this.rate=0;
+      return true;
+    }
     draw(shavings,tool,marker,board=null){
       const gl=this.gl;gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.enable(gl.DEPTH_TEST);gl.disable(gl.CULL_FACE);gl.useProgram(this.program);
+      gl.uniform1f(this.loc.uRise,this.material.rise);
+      gl.uniform4f(this.loc.uLoad,this.tipX,this.tipY,board?0:this.load,0);
       gl.uniform3fv(this.loc.uRight,this.right);gl.uniform3fv(this.loc.uUp,this.up);gl.uniform3fv(this.loc.uView,this.view);gl.uniform2f(this.loc.uScale,2*this.scale/this.width,2*this.scale/this.height);gl.uniform2f(this.loc.uOffset,2*this.cx/this.width-1,1-2*this.cy/this.height);
       const recipe=global.SoapPalette?.get(this.material.recipe);
       const welcome=!!this.welcome&&recipe.design==='year';
@@ -4994,7 +5342,11 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         this.drawBackdrop(board.shadows(),true);return;
       }
       if(recipe){gl.uniform3fv(this.loc['uColors[0]'],recipe.colors.flat());gl.uniform3fv(this.loc.uThresholds,recipe.thresholds);gl.uniform4f(this.loc.uWarp,recipe.warp.amp,recipe.warp.fx,recipe.warp.fy,recipe.warp.phase);gl.uniform2f(this.loc.uLayerBlend,recipe.warp.phase2,recipe.blend);}
-      gl.uniform1f(this.loc.uShadow,0);gl.uniform1f(this.loc.uSoap,1);this.bind(this.soapBuffer);gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,this.indexBuffer);gl.drawElements(gl.TRIANGLES,this.indexCount,gl.UNSIGNED_SHORT,0);this.bind(this.sideBuffer);gl.drawArrays(gl.TRIANGLES,0,this.sideCount);
+      gl.uniform1f(this.loc.uShadow,0);gl.uniform1f(this.loc.uSoap,1);this.bind(this.soapBuffer);gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,this.indexBuffer);gl.drawElements(gl.TRIANGLES,this.indexCount,gl.UNSIGNED_SHORT,0);this.bind(this.sideBuffer);
+      if(this.material.mould){
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,this.wallIndex);
+        gl.drawElements(gl.TRIANGLES,this.wallCount,gl.UNSIGNED_SHORT,0);
+      }else gl.drawArrays(gl.TRIANGLES,0,this.sideCount);
       if(!shavings){this.drawBackdrop([]);return;}
       if(welcome&&moment<.66)this.peel(folds,moment);
       if(!year&&bloom?.before)this.split(bloom);
@@ -5019,10 +5371,17 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         const shade=.89+.11*(p===tool?(tool.release||0):0);
         for(let i=0;i<28;i++){const a=i*TAU/28,b=(i+1)*TAU/28;vertex(cast,[px,py,cz],[0,0,1],[shade,shade,shade]);for(const t of [a,b]){const x=px+Math.cos(t)*.20,y=py+Math.sin(t)*.12;vertex(cast,[x,y,this.material.sample(x,y)+.002],[0,0,1],[1,1,1]);}}
       }
+      // The shadow vertices already use the sampled model height.
+      gl.uniform1f(this.loc.uSoap,0);
       if(cast.length){gl.uniform1f(this.loc.uShadow,1);gl.enable(gl.BLEND);gl.blendFunc(gl.ZERO,gl.SRC_COLOR);gl.bindBuffer(gl.ARRAY_BUFFER,this.dynamicBuffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(cast),gl.DYNAMIC_DRAW);this.bind(this.dynamicBuffer);gl.drawArrays(gl.TRIANGLES,0,cast.length/10);gl.disable(gl.BLEND);gl.uniform1f(this.loc.uShadow,0);}
       const stable=shavings.staticGeometry();
       if(stable.revision!==this.staticRevision){gl.bindBuffer(gl.ARRAY_BUFFER,this.staticBuffer);gl.bufferData(gl.ARRAY_BUFFER,stable.data,gl.STATIC_DRAW);this.staticCount=stable.data.length/10;this.staticRevision=stable.revision;}
-      gl.uniform1f(this.loc.uSoap,0);if(this.staticCount){this.bind(this.staticBuffer);gl.drawArrays(gl.TRIANGLES,0,this.staticCount);}
+      if(this.staticCount){
+        // The rigid tray should not flex when the next stroke begins.
+        if(this.load)gl.uniform4f(this.loc.uLoad,0,0,0,0);
+        this.bind(this.staticBuffer);gl.drawArrays(gl.TRIANGLES,0,this.staticCount);
+        if(this.load)gl.uniform4f(this.loc.uLoad,this.tipX,this.tipY,this.load,0);
+      }
       const geom=shavings.geometry();geom.push(...this.toolGeometry(tool));
       if(marker){const z=marker.z+.012;for(let i=0;i<48;i++){const a=i*TAU/48,b=(i+1)*TAU/48;quad(geom,[marker.x+Math.cos(a)*.060,marker.y+Math.sin(a)*.060,z],[marker.x+Math.cos(b)*.060,marker.y+Math.sin(b)*.060,z],[marker.x+Math.cos(b)*.073,marker.y+Math.sin(b)*.073,z],[marker.x+Math.cos(a)*.073,marker.y+Math.sin(a)*.073,z],[.28,.43,.33]);}}
       if(geom.length){gl.uniform1f(this.loc.uSoap,0);gl.bindBuffer(gl.ARRAY_BUFFER,this.dynamicBuffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(geom),gl.DYNAMIC_DRAW);this.bind(this.dynamicBuffer);gl.drawArrays(gl.TRIANGLES,0,geom.length/10);}
@@ -5084,6 +5443,8 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       this.reduced = reduced;
       this.onLand = onLand;
       this.quietPieces=new WeakSet();
+      this.footprints=new WeakMap();
+      this.impacts=0;
       this.resetBurrs();
       this.active = null;
       this.pieces = [];
@@ -5225,36 +5586,45 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       return detached;
     }
 
+    footprint(piece){
+      if(this.footprints.has(piece))return this.footprints.get(piece);
+      const box={left:Infinity,right:-Infinity,near:Infinity,far:-Infinity};
+      this.ribbon(null,{...piece,age:1,duration:1,angle:restYaw(piece),roll:landingRoll(piece),
+        x:0,y:0,z:0,recoil:.085},null,piece,box);
+      const shape={out:(box.left+box.right)*.5,along:(box.near+box.far)*.5,
+        radius:(box.far-box.near)*.5};
+      this.footprints.set(piece,shape);
+      return shape;
+    }
+
     // Reserve the projected middle of each curl, including airborne ones. A
     // nearby free patch costs less than dropping the same stroke onto itself.
     // When the nearest rim is full, an adjacent side can receive the overflow.
     _landing(piece) {
       const halfWidth = this.material.width / 2, halfDepth = this.material.depth / 2;
       const jitter = Math.sin(piece.phase * 1.7) * .075;
-      const alongOffset = p => p.mode === 'crisp' ? 0 : -Math.sin(landingRoll(p)) * Math.min(.15, p.length * .23);
-      const offset = alongOffset(piece), radius = spread(piece);
-      const reach = lipOffset(piece);
-      const occupied = this.pieces.map(p => {
-        const shift = alongOffset(p), lip = lipOffset(p);
-        const dx = Math.cos(p.targetAngle), dy = Math.sin(p.targetAngle);
-        return {
-          x: p.tx + dx * lip - dy * shift, y: p.ty + dy * lip + dx * shift,
-          gap: radius + spread(p), weight: p.fade
-        };
+      const {along:offset,radius,out:reach}=this.footprint(piece);
+      const occupied=this.pieces.map(p=>{
+        const shape=this.footprint(p),a=Math.round(p.targetAngle/(Math.PI/2))*Math.PI/2;
+        return {x:p.tx+Math.cos(a)*shape.out-Math.sin(a)*shape.along,
+          y:p.ty+Math.sin(a)*shape.out+Math.cos(a)*shape.along,
+          gap:radius+shape.radius+.033,axis:Math.abs(Math.sin(a))<.5,weight:p.fade};
       });
+      const impulse=.12+.43*toss(piece);
+      const vx=Math.cos(piece.angle)*impulse,vy=Math.sin(piece.angle)*impulse;
       let best, low = Infinity;
       for (const sideX of [false, true]) {
-        const origin = (sideX ? piece.y : piece.x) + jitter;
-        const limit = sideX ? .96 : 1.38;
+        const origin = (sideX ? piece.y+vy : piece.x+vx) + jitter;
+        const limit = (sideX ? 1.18 : 1.62)-radius;
         const depthVariation = piece.mode === 'crisp' ? .031 * Math.sin(piece.phase * 2.3) : 0;
-        const normal = (sideX ? halfWidth + .31 : halfDepth + .32) - reach + depthVariation;
+        const normal = (sideX ? halfWidth + .289 : halfDepth + .30) + depthVariation;
         for (const sign of [-1, 1]) {
-          const distance = normal - (sideX ? piece.x : piece.y) * sign;
+          const distance = normal - (sideX ? piece.x+vx : piece.y+vy) * sign;
           if (distance > low) continue;
           const angle = sideX ? (sign < 0 ? Math.PI : 0) : sign * Math.PI / 2;
           const targetAngle = angle + restYaw(piece);
-          const cxOffset = Math.cos(targetAngle) * reach - Math.sin(targetAngle) * offset;
-          const cyOffset = Math.sin(targetAngle) * reach + Math.cos(targetAngle) * offset;
+          const cxOffset = Math.cos(angle) * reach - Math.sin(angle) * offset;
+          const cyOffset = Math.sin(angle) * reach + Math.cos(angle) * offset;
           // Prefer the natural landing point, then try offsets on both sides.
           for (let i = 0; i <= 82; i++) {
             const shift = Math.ceil(i / 2) * .068 * (i % 2 ? -1 : 1);
@@ -5262,12 +5632,13 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
             const along = clamp(origin + shift, -limit, limit);
             let cost = distance + Math.abs(along - origin) * .68;
             if (cost >= low) continue;
-            const tx = sideX ? normal * sign : along, ty = sideX ? along : normal * sign;
-            const cx = tx + cxOffset, cy = ty + cyOffset;
+            const cx = sideX ? normal * sign : along, cy = sideX ? along : normal * sign;
+            const tx = cx - cxOffset, ty = cy - cyOffset;
             for (const p of occupied) {
               const dx = cx - p.x, dy = cy - p.y;
               if (Math.abs(dx) >= p.gap || Math.abs(dy) >= p.gap) continue;
-              cost += p.weight * 1.95 * Math.max(0, 1 - Math.hypot(dx, dy) / p.gap);
+              const overlap=p.gap-(p.axis===sideX?(sideX?Math.abs(dy):Math.abs(dx)):Math.max(Math.abs(dx),Math.abs(dy)));
+              if(overlap>0)cost+=p.weight*(4.6+overlap*12);
             }
             if (cost < low) { low = cost; best = { tx, ty, targetAngle }; }
           }
@@ -5310,6 +5681,29 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       return true;
     }
 
+    transferImpact(piece){
+      if(this.reduced)return;
+      const side=Math.round(piece.targetAngle/(Math.PI/2));
+      const x=side%2===0,along=x?'ty':'tx';
+      const origin=this.footprint(piece);
+      let hit=null,min=.137;
+      for(const other of this.pieces){
+        if(other===piece||!other.landed||other===this.nudging||other.fade<1)continue;
+        const axis=Math.round(other.targetAngle/(Math.PI/2));
+        if((side-axis)%4!==0)continue;
+        const q=this.footprint(other),sign=x?Math.cos(side*Math.PI/2):-Math.sin(side*Math.PI/2);
+        const gap=Math.abs(piece[along]-other[along]+sign*(origin.along-q.along))-origin.radius-q.radius;
+        if(gap<min){min=gap;hit=other;}
+      }
+      if(!hit)return;
+      this.impacts++;
+      const mass=piece.volume/Math.max(.0001,piece.volume+hit.volume);
+      const transfer=(.22+.78*mass)*(.6+.4*toss(piece));
+      hit.age=hit.duration+.014;
+      hit.kick=Math.sign(hit[along]-piece[along])*transfer;
+      this.settledCache.delete(hit);this.nudgeTracks.delete(hit);this.staticDirty=true;
+    }
+
     _settle(piece) {
       this.settledCache.delete(piece);
       this.nudgeTracks.delete(piece);
@@ -5318,7 +5712,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       piece.x = piece.tx; piece.y = piece.ty; piece.z = piece.tz;
       piece.angle = piece.targetAngle;
       piece.roll = piece.targetRoll;
-      piece.recoil = .085;
+      piece.recoil = .085;delete piece.kick;
       this.staticDirty = true;
     }
 
@@ -5365,7 +5759,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
           const k = ease(t), scale = 1 - k;
           part.scale = scale;
           const x = (piece.x + sweepShift(piece)) * k, y = piece.y * k;
-          const z = (inFlight ? Math.max(piece.z, this.material.maxHeight) : piece.z) * k + .068 * Math.sin(t * Math.PI);
+          const z = (inFlight ? Math.max(piece.z, this.material.ceiling) : piece.z) * k + .068 * Math.sin(t * Math.PI);
           for (let j = 0; j < data.length; j += 10) {
             const px = data[j] * scale + x, py = data[j + 1] * scale + y;
             const pz = data[j + 2] * scale + z;
@@ -5438,6 +5832,11 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
           }
           piece.angle = piece.startAngle + angleDelta(piece.startAngle, piece.targetAngle) * ease(t);
           piece.roll = piece.targetRoll * ease(clamp((t - .12) / .88, 0, 1));
+          if(!this.reduced&&piece.striped){
+            const spin=Math.sin(piece.startAngle-routeAngle);
+            piece.roll+=Math.sin(t*Math.PI)*(.29+.78*lift)*spin;
+            piece.angle+=Math.sin(t*Math.PI)*(.23+.48*lift)*Math.cos(piece.phase);
+          }
           if (piece.mode === 'crisp' && !this.reduced) {
             piece.roll += Math.sin(Math.PI * t) * Math.sin(piece.phase + t * 7) * .38;
           }
@@ -5452,10 +5851,15 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
               const wobble = Math.sin(settle * (chip ? 31 : 24)) * Math.exp(-settle * 14);
               piece.roll += Math.sign(piece.targetRoll) * wobble * (chip ? .115 : .19);
               piece.angle += Math.cos(piece.phase) * wobble * .079;
+              if(piece.kick){
+                piece.roll+=piece.kick*wobble*.49;
+                piece.z+=Math.abs(piece.kick)*Math.max(0,wobble)*.053;
+              }
             }
           }
           if (piece.age >= piece.duration && !piece.landed) {
             piece.landed = true;
+            this.transferImpact(piece);
             if (this.onLand&&!this.quietPieces.has(piece)) this.onLand(clamp(piece.volume * 140, .12, .65), { x: piece.x, mode: modeFor(piece.mode), speed: piece.speed });
           }
           if (piece.age >= piece.duration + SETTLE_TIME) this._settle(piece);
@@ -5675,17 +6079,18 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       return band.rgb ? band.rgb.slice() : colorAt(band.height);
     }
 
-    ribbon(out, piece, sourceColors, owner = piece) {
+    ribbon(out, piece, sourceColors, owner = piece, probe=false) {
       const crisp = piece.mode === 'crisp', wave = piece.mode === 'wave';
       const rails = railsFor(piece);
       const length = clamp(piece.length, .008, MAX_LENGTH + .025);
-      const segments = Math.max(7, Math.ceil(length / (wave ? .038 : .017)));
+      const segments = probe ? 18 : Math.max(7, Math.ceil(length / (wave ? .038 : .019)));
       const width = clamp(piece.width, .035, piece.striped ? .47 : wave ? .40 : .30);
-      const thickness = clamp(piece.volume / (Math.max(piece.length, .02) * width), .0025, crisp ? .039 : piece.striped ? .031 : wave ? .026 : .02);
+      const thickness = clamp(this.material.rise * piece.volume / (Math.max(piece.length, .02) * width),
+        .003, crisp ? .055 : piece.striped ? .054 : wave ? .026 : .02);
       const fade = piece.fade === undefined ? 1 : piece.fade;
       const isActive = piece === this.active;
       const tFlight = piece.age === undefined ? 0 : clamp(piece.age / piece.duration, 0, 1);
-      const rootFollowsGroove = isActive || tFlight < .26;
+      const rootFollowsGroove = !piece.striped&&(isActive || tFlight < .26);
       const rootSide = [-Math.sin(piece.angle), Math.cos(piece.angle), 0];
       let rootWidth = width;
       if (rootFollowsGroove) {
@@ -5705,20 +6110,20 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       // A touch shaving opens into a high J/C above the finger. On release it
       // gradually gathers into the same small scroll as mouse shavings, without
       // adding arc length or changing the detached pose on its first frame.
-      const gatheredCurvature = crisp ? 4.24 : 4.2 + (piece.striped ? 1.64 : 2.65) * long;
+      const gatheredCurvature = crisp ? 4.24 : 4.2 + (piece.striped ? 1.38 : 2.65) * long;
       const gather = ease(clamp(tFlight / .72, 0, 1));
       // Release the stored bend first, then let the lip gather back into a coil.
       const spring = piece.striped && !this.reduced ? Math.sin(tFlight * Math.PI * 2.8) * Math.exp(-tFlight * 3.4) * long : 0;
       const slack=piece.striped&&!this.reduced?(isActive?this.flex:piece.flex||0)*(1-gather):0;
       const short=piece.striped?1-ease(clamp((length-.20)/.54,0,1)):0;
-      const open=piece.striped?2.19+.82*long+.22*soft:2.15+.08*long;
-      const bendRate=touch?mix(open,gatheredCurvature,gather):gatheredCurvature;
+      const open=piece.striped?2.56+1.02*long+.42*(1-soft):2.15+.08*long;
+      const bendRate=touch||piece.striped?mix(open,gatheredCurvature,gather):gatheredCurvature;
       const curvature = (1 - .39 * spring + .063*slack) * (bendRate + short*(touch?4.7:2.7)) * (1 - soft * .06);
       const recoil = piece.recoil || 0;
       const roll = piece.roll || 0;
       // Short chips relax into low, slightly cupped tiles. A touch curl loses
       // its finger-clearing yaw gently while the whole shaving rolls outward.
-      const baseAngle = crisp ? mix(.36, -.48 * curvature * length, gather) : .26;
+      const baseAngle = crisp ? mix(.36, -.48 * curvature * length, gather) : piece.striped ? mix(.57,.23,gather) : .26;
       const yawOffset = piece.age === undefined
         ? angleDelta(piece.angle, touch ? touchYaw(piece) : (piece.curlAngle ?? piece.angle))
         : (piece.curlYawOffset || 0) * (1 - ease(tFlight));
@@ -5739,12 +6144,15 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         // twist make one soap scroll; never a repeated metal spring.
         // The free end turns back a little sooner than the upright middle. It
         // shows a soft lip without reducing the reach that clears a fingertip.
-        const tipCurl = touch ? (piece.striped?1.73:1.3) * long * Math.pow(t, piece.striped?5:8) * (1 - gather) : 0;
-        const bend = .87 + .13 * t + coil * (-.043 + lip * t * t);
+        const tipCurl = (touch||piece.striped) ? (piece.striped?1.82:1.3) * long * Math.pow(t, piece.striped?4:8) * (1 - gather) : 0;
+        // A progressively smaller inner radius leaves clearance for the
+        // earlier turn. Fast throws open wider; the tip relaxes last.
+        const bend = .87 + .13*t + coil*(piece.striped ? -.079+.238*t : -.043+lip*t*t);
         const theta = baseAngle + Math.min(Math.PI * 2 * 1.47, distance * curvature * bend * (1 + recoil)) + tipCurl;
         const twist = Math.sin(t * Math.PI) * (Math.sin(piece.phase + .3) * .075 + (piece.curvature || 0) * .045);
         const flare=piece.striped ? long*(1-gather)*t*t : 0;
-        const localRoll = roll + twist + (spring * .54 + .085*slack) * t + .33*flare*Math.cos(piece.phase*.41);
+        const drag=clamp(piece.curvature||0,-.5,.5)*(1-gather);
+        const localRoll = roll+twist+(spring*.48+.09*slack+drag)*t + .26*flare*Math.cos(piece.phase*.41);
         const cosRoll = Math.cos(localRoll), sinRoll = Math.sin(localRoll);
         const tangent = [dx * Math.cos(theta) - nx * sinRoll * Math.sin(theta), dy * Math.cos(theta) - ny * sinRoll * Math.sin(theta), cosRoll * Math.sin(theta)];
         if (i) {
@@ -5762,18 +6170,27 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         const ribbonWidth = mix(rootWidth, width, ease(clamp(distance / .19, 0, 1))) * taper;
         const edgeDrift = arch * Math.sin(piece.phase + t * 3.1) * (crisp ? .023 : .012);
         for (let axis = 0; axis < 3; axis++) center[axis] += across[axis] * edgeDrift;
+        if(probe){
+          // Support of each section along and across the rim. The fillet
+          // allowance covers the small corrugations between samples.
+          const extX=Math.abs(across[0])*ribbonWidth*.5+Math.abs(normal[0])*(thickness*.5+.018);
+          const extY=Math.abs(across[1])*ribbonWidth*.5+Math.abs(normal[1])*(thickness*.5+.018);
+          probe.left=Math.min(probe.left,cx-extX);probe.right=Math.max(probe.right,cx+extX);
+          probe.near=Math.min(probe.near,cy-extY);probe.far=Math.max(probe.far,cy+extY);
+          continue;
+        }
         // Occlusion deepens gradually at the inner turn; clean cut edges catch light.
-        const shade = 1 - long * (arch * .15 + t * t * (.054 + .143 * gather));
+        const shade = 1 - long * (arch * .28 + t * t * (.076 + .155 * gather));
         const glare = (crisp ? .18 : .067) * arch + .42 * Math.pow(t, 14);
         const sourceColor = this._sourceColor(piece, distance);
         if(piece.striped){
           // Tint the milk-white body with the freshest pour. The back of
           // the shaving keeps its sampled hue, right down to the tray.
           const palette=global.SoapPalette.get(this.material.recipe).colors;
-          const layer=.5+.5*Math.cos((piece.length-distance)*7.+.6*piece.phase);
+          const layer=.5+.5*Math.cos((piece.length-distance)*8.+.6*piece.phase);
           for(let k=0;k<3;k++){
             const pour=mix(palette[3][k],palette[2][k],layer);
-            sourceColor[k]=mix(sourceColor[k],pour,.36);
+            sourceColor[k]=mix(sourceColor[k],pour,.44);
           }
           const middle=(sourceColor[0]+sourceColor[1]+sourceColor[2])/3;
           for(let k=0;k<3;k++)sourceColor[k]=clamp(middle+(sourceColor[k]-middle)*1.42+.012,0,1);
@@ -5791,17 +6208,21 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         points.push(point);
         minimum = Math.min(minimum, center[2] - Math.abs(across[2]) * ribbonWidth / 2 - Math.abs(normal[2]) * thickness / 2);
       }
+      if(probe)return;
       // A resting scroll touches the tray on its lowest edge, including its roll.
       // The adjustment is zero while attached, preserving the blade/root contract.
       const rebound = piece.landed ? Math.max(0, piece.z - piece.tz) : 0;
       const floorLift = isActive ? 0 : Math.max(0, .004 + rebound - minimum);
+      let lowest=Infinity;
       const at = (point, side, face, crown) => {
-        const edgeThickness = thickness * (1 - side * side * 1.26);
+        const edgeThickness = thickness * (1 - side * side * .84);
         const p = point.center.map((v, axis) => v + point.across[axis] * point.width * side + point.normal[axis] * (crown + edgeThickness * face));
         p[2] += floorLift;
         // The same material field protects every pose, including deep grooves and
         // late-flight rolled edges. There is no unguarded transition at release.
-        p[2] = Math.max(p[2], this.material.sample(p[0], p[1]) + .002);
+        const floor=this.material.sample(p[0],p[1]);
+        if(floor>.001)p[2]=Math.max(p[2],floor+.002);
+        lowest=Math.min(lowest,p[2]);
         return p;
       };
       // Reuse each rail's position and normal across triangles. The four peaks
@@ -5834,6 +6255,12 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         point.edgeInk = point.sourceColor.map((v, k) => mix(v, PAPER[k], crisp ? .33 : .56));
         point.edgeColor = point.edgeInk.map((v, k) => Math.min(1, mix(PAPER[k], v, fade) + .028));
       }
+      if(!isActive&&tFlight>.84){
+        const drop=(.005+rebound-lowest)*ease(clamp((tFlight-.84)/.16,0,1));
+        for(const pt of points)for(const rail of pt.rails){
+          rail.positions[0][2]+=drop;rail.positions[1][2]+=drop;
+        }
+      }
       if (total) this.contacts.set(owner, { x: contactX / total - piece.x, y: contactY / total - piece.y });
       // Fine stripes on both cut edges, with the sampled wax down the
       // centre. Keep unfaded colours for the resting-mesh cache as well.
@@ -5844,7 +6271,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
             const outside=index===0||index===rails.length-1;
             const rail=point.rails[index],ink=outside?PAPER:palette[index===1?2:1];
             rail.rims=[point.outerInk,point.sourceColor].map(tone=>{
-              const raw=tone.map((v,i)=>mix(v,ink[i],outside?.72:.94));
+              const raw=tone.map((v,i)=>mix(v,ink[i],outside?.54:.97));
               return {raw,rgb:raw.map((v,i)=>mix(PAPER[i],v,fade))};
             });
           }
@@ -5877,8 +6304,8 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
           }
         }
       }
-      // The broad front and back edges of a chip are visible even at rest.
-      if (crisp) {
+      // Close both end grain faces of every roll.
+      {
         for (const point of [points[0], points[segments]]) {
           const end = point === points[segments];
           const normal = point.tangent.map(n => end ? n : -n);
@@ -5909,7 +6336,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         // paper blend and inner/edge tint as ribbon(), without rebuilding it.
         const bands = railsFor(piece).length - 1;
         const sectionSize = 12 * (bands + 1);
-        const bodySize = cached.colors.length / 3 - (piece.mode === 'crisp' ? bands * 12 : 0);
+        const bodySize = cached.colors.length / 3 - bands * 12;
         for (let vertexIndex = 0; vertexIndex < cached.colors.length / 3; vertexIndex++) {
           const face = vertexIndex < bodySize ? vertexIndex % sectionSize : sectionSize;
           for (let axis = 0; axis < 3; axis++) {
@@ -8376,7 +8803,8 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     }
     enamel(i){
       const r=this.gift.renderer,b=r.canvas.getBoundingClientRect();
-      const p=r.project(i?1.185:-1.135,i?-.17:-.38,this.gift.mode==='cubes'?.415:.62);
+      const x=i?1.185:-1.135,y=i?-.17:-.38;
+      const p=r.project(x,y,this.gift.mode==='cubes'?.415:this.gift.year?.62:r.material.sample(x,y));
       return {x:p.x+b.left-this.base.left,y:p.y+b.top-this.base.top};
     }
     fly(from,to,i,delay=0,returning=false){
@@ -9113,8 +9541,9 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       star.style.width=size+'px';
       // Trace a shallow arc below the main inlay, without cutting the wax.
       const path=t=>{
-        return this.year?r.project(-1.16+t*2.34,-.43-.255*Math.sin(t*Math.PI)+.10*t,.627):
-          r.project(-1.16+t*2.32,-.55-.225*Math.sin(t*Math.PI),.627);
+        if(this.year)return r.project(-1.16+t*2.34,-.43-.255*Math.sin(t*Math.PI)+.10*t,.627);
+        const x=-1.16+t*2.32,y=-.55-.225*Math.sin(t*Math.PI);
+        return r.project(x,y,r.material.sample(x,y)+.018);
       };
       const time=2550,start=240;
       const frames=Array.from({length:45},(_,i)=>{
@@ -10271,7 +10700,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       for(let i=0;i<total;i++){
         const angle=2*Math.PI*i/total+.19*Math.sin(i*12.92);
         const dx=Math.cos(angle),dy=Math.sin(angle);
-        const pos=renderer.project(dx*.53,dy*.43,.59);
+        const pos=renderer.project(dx*.53,dy*.43,this.material.sample(dx*.53,dy*.43));
         const bit=document.createElement('i'),sparkle=i%3===1;
         bit.className=sparkle?'fleck':'soap-petal';
         const w=r*(.081+.101*(.5+.5*Math.sin(i*9)))*(full?1:.77);
@@ -11130,6 +11559,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     (document.querySelectorAll?.('.swatches i')||[]).forEach((node,i)=>{node.style.background=`rgb(${colors[i].map(n=>Math.round(n*255)).join(',')})`;});
     document.querySelector('.palette')?.setAttribute('aria-label',recipe.name+'，挑选彩皂');
     audio.scene?.(welcomed,material.recipe);renderer.welcome=welcomed;renderer.reveal=null;renderedVersion=-1;
+    renderer.positionTray();
     studio?.update(mode,material.recipe,renderer.welcome,everCut);
     gift?.arrange(material.recipe,welcomed,mode);
     renderer.bloom=bloom;bloom.arrange(mode);
@@ -11244,9 +11674,14 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
   let thumbGap=0,bladeEngaged=false;
   function engageBlade(from){
     bladeEngaged=true;
-    if(!touchInput||!bloom.enabled||!contactSurface)return;
-    const start=renderer.pick(from.x,from.y,contactSurface);
-    if(!start.contact&&!start.blockedBySoap)return;
+    if(!bloom.enabled||!contactSurface)return;
+    if(material.mould){
+      contactSurface.guideZ=material.rise*(material.opened?.536:.62);
+      last=pointAt(from);material.beginStroke(last);
+    }
+    if(!touchInput)return;
+    const start=renderer.pick(from.x,from.y);
+    if(!start.contact&&!start.blockedBySoap&&!material.mould)return;
     // Test clearance against the actual raised edge once. A constant gap on
     // the return pass prevents digging a vertical gouge just by reversing.
     const gap=Math.min(37,Math.max(25,renderer.scale*.414));
@@ -11260,10 +11695,12 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
   }
   function pointAt(p){
     if(thumbGap)p={x:p.x,y:p.y-thumbGap};
+    if(contactSurface?.guideZ!==undefined)return renderer.pick(p.x,p.y,contactSurface);
     const hit=renderer.pick(p.x,p.y,contactSurface||material);if(hit.contact){lastHeight=hit.z;return hit;}if(material.contains(hit.x,hit.y)&&material.sample(hit.x,hit.y)<=.00001){lastHeight=0;return hit;}return {...renderer.atHeight(p.x,p.y,lastHeight),contact:false};}
   function refreshContact(screen){
     if(activePointer===null)return;
     contactSurface=Object.create(material);contactSurface.heights=material.heights.slice();
+    if(bladeEngaged&&material.mould)contactSurface.guideZ=material.rise*(material.opened?.536:.62);
     if(screen){last=pointAt(screen);material.beginStroke(last);}
   }
   function detach(silent=false){if(shavings.detach()&&!silent)audio.snap(.45,{mode,x:tool?.x,speed:motionSpeed});}
@@ -11301,7 +11738,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     if(!last){start(p);return;}
     // Keep each continuous shallow pass on a stable contact surface. Rebase
     // only when repeated loops actually dig deeper, not at visual ribbon breaks.
-    if(motion.screen&&contactSurface&&contactSurface.sample(p.x,p.y)-material.sample(p.x,p.y)>.052){refreshContact(lastContactScreen);p=pointAt(motion.screen);}
+    if(motion.screen&&contactSurface&&contactSurface.guideZ===undefined&&contactSurface.sample(p.x,p.y)-material.sample(p.x,p.y)>.052){refreshContact(lastContactScreen);p=pointAt(motion.screen);}
     const dx=p.x-last.x,dy=p.y-last.y,d=Math.hypot(dx,dy);
     if(d<1e-7)return;
     const nextAngle=motion.heading??Math.atan2(dy,dx),delta=hasHeading?Math.atan2(Math.sin(nextAngle-angle),Math.cos(nextAngle-angle)):0;
@@ -11342,6 +11779,10 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       audio.cut(clamp((.18+.38*Math.sqrt(motionSpeed/2))*contactFraction,.08,.65),{speed:motionSpeed,x:contact.x,width:s.width,mode,distance:result.samples.length*material.step});
       everCut=true;
     }else{
+      // A narrow edge shaving may straddle the outline between two
+      // positive stamps. Keep it attached until the full lip clears.
+      const overhang=material.signedDistance(p.x,p.y);
+      if(material.mould&&shavings.active&&!p.contact&&overhang>=0&&overhang<material.bladeWidth*.48)return;
       const stillOnSoap=p.contact&&material.sample(p.x,p.y)>.00001;
       if(stillOnSoap){
         // A sub-step is still contact. Keep the same curl until it has material to grow.
@@ -11385,7 +11826,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     if(point.contact&&height>.001){
       tool={x:point.x,y:point.y,z:height,angle:hasHeading?angle:heading,pressed:true};wake();
       if(hasRemoved&&material.version===versionBefore)audio.continueCut?.({mode,contact:true,distance:Math.hypot(pb.x-pa.x,pb.y-pa.y),speed,x:point.x,width:material.bladeWidth});
-    }else if(material.version===versionBefore)audio.stop();
+    }else if(material.version===versionBefore&&!shavings.active)audio.stop();
   }
   function finish(cancel=false){
     const complete=!cancel&&canWelcome();
@@ -11433,7 +11874,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     gift?.stopIntro();
     e.preventDefault();keyboard=false;canvas.classList.remove('keyboard-mode');keys.clear();space=false;
     touchInput=e.pointerType==='touch';activePointer=e.pointerId;canvas.focus({preventScroll:true});canvas.setPointerCapture(e.pointerId);
-    lastHeight=material.maxHeight;screenCarry=0;screenStep=Math.max(.35,renderer.scale*.004);lastInputTime=e.timeStamp??performance.now();delivered=lastScreen=local(e);
+    lastHeight=material.ceiling;screenCarry=0;screenStep=Math.max(.35,renderer.scale*.004);lastInputTime=e.timeStamp??performance.now();delivered=lastScreen=local(e);
     if(beginSpecial(lastScreen))return;
     gift?.catchAt(lastScreen);
     const piece=renderer.pickShaving(shavings,lastScreen.x,lastScreen.y,touchInput?10:5);
@@ -11678,6 +12119,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       else tool.release=1-clamp((toolVisibleUntil-now)/245,0,1);
       dirty=true;
     }
+    if(renderer.strain(tool,motionSpeed,dt,reduced.matches||mode==='cubes'))motion=true;
     if(dirty||motion||Math.abs(da)>.01){
       const marker=keyboard&&!welcomed?{...keyPoint,z:heldPiece?heldPiece.z+.25:material.sample(keyPoint.x,keyPoint.y)}:null;
       if(tool?.pressed)tool.thumbGap=thumbGap;
@@ -11690,7 +12132,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
   }
   // Read-only diagnostics aid repeatable local acceptance without adding any product UI.
   Object.defineProperty(window,'soapDebug',{value:Object.freeze({
-    stats:()=>({...material.stats(),mode,offcuts:shavings.burrs.length,heart:material.opened?bloom.name:null,relief:material.relief,progress:bloom.enabled?bloom.progress:0,rolling:!!bloom.before,smiling:bloom.wink,year:welcomed?2027:2026,armed,sketch:!!fireworks?.sketch,celebrating:fireworks?.started!=null,shells:fireworks?.shells.length||0,foam:foam?.count||0,cubes:board?.remaining,cycle:board?.cycle,undo:history.length,activePointer,space,gestureMode,activeRibbon:!!shavings.active,activeLength:shavings.active?.length||0,cutAngle:angle,toolAngle:tool?.angle??null,thumbGap,pieces:shavings.pieces.length,moving:shavings.movingCount,removedVolume:shavings.removedVolume,version:material.version,recipe:material.recipe,saveAvailable:!!saveStore,sound:audio.enabled,renderMs:frameTimes.length?frameTimes.reduce((a,b)=>a+b,0)/frameTimes.length:0}),
+    stats:()=>({...material.stats(),mode,offcuts:shavings.burrs.length,impacts:shavings.impacts,compression:renderer.load,heart:material.opened?bloom.name:null,relief:material.relief,progress:bloom.enabled?bloom.progress:0,rolling:!!bloom.before,smiling:bloom.wink,year:welcomed?2027:2026,armed,sketch:!!fireworks?.sketch,celebrating:fireworks?.started!=null,shells:fireworks?.shells.length||0,foam:foam?.count||0,cubes:board?.remaining,cycle:board?.cycle,undo:history.length,activePointer,space,gestureMode,activeRibbon:!!shavings.active,activeLength:shavings.active?.length||0,cutAngle:angle,toolAngle:tool?.angle??null,thumbGap,pieces:shavings.pieces.length,moving:shavings.movingCount,removedVolume:shavings.removedVolume,version:material.version,recipe:material.recipe,saveAvailable:!!saveStore,sound:audio.enabled,renderMs:frameTimes.length?frameTimes.reduce((a,b)=>a+b,0)/frameTimes.length:0}),
     pieces:()=>shavings.pieces.map(p=>({x:p.x,y:p.y,z:p.z,angle:p.angle,roll:p.roll,length:p.length,fade:p.fade})),
     shavingAt:(x,y)=>shavings.pieces.indexOf(renderer.pickShaving(shavings,x,y,5)),
     operationPoint:()=>keyboard?{...keyPoint}:null,

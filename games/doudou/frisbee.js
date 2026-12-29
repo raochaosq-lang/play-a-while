@@ -42,14 +42,45 @@
     button.setAttribute('aria-keyshortcuts','9');
     button.innerHTML='<canvas aria-hidden="true" width="512" height="390"></canvas><span class="cast"><svg viewBox="0 0 24 24"><path d="M5 20Q17 16 17 4M10 9l7-6 4 8"/></svg><span>抛飞盘</span></span>';
     parent.insertBefore(button,dock);
+    // Project the same molded lip in the hand and the photo scene.
+    // The rim keeps its thickness when the plate turns edge-on. Only the
+    // print spins. The bevel and grip ribs catch light from the window.
     const canvas=button.firstChild,c=canvas.getContext('2d');
-    c.translate(256,188);c.scale(1,.555);
-    c.beginPath();c.ellipse(0,45,249,253,0,0,tau);
-    const edge=c.createLinearGradient(-250,0,250,0);
-    ['#941a15','#ef3b19','#ff7737','#d12918','#9c1111'].forEach((v,i)=>edge.addColorStop(i/4,v));
-    c.fillStyle=edge;c.fill();
-    c.beginPath();c.arc(0,0,249,0,tau);c.clip();
-    c.drawImage(face,-249,-249,498,498);
+    const edge=c.createLinearGradient(-252,0,252,0);
+    ['#751614','#db3020','#ff7235','#f74822','#c52d18','#8b1414'].forEach((v,i)=>edge.addColorStop(i/5,v));
+    const sheen=c.createLinearGradient(-212,-90,110,142);
+    [[0,'#fff1bb95'],[.27,'#ffe7b532'],[.48,'#fffad406'],[1,'#8c1e1824']].forEach(([u,v])=>sheen.addColorStop(u,v));
+    function renderDisc(ctx,turn=0,tilt=1,grip=0){
+      const slope=tilt*.555,ry=249*slope;
+      const depth=39*Math.sqrt(1-slope*slope),pinch=grip*5;
+      ctx.clearRect(0,0,512,390);ctx.save();
+      ctx.translate(256,184+pinch);
+      function ellipse(rx,y,r,fill){
+        ctx.beginPath();ctx.ellipse(0,y,rx,r,0,0,tau);ctx.fillStyle=fill;ctx.fill()
+      }
+      ellipse(244,depth,ry,'#8b1d17');
+      ellipse(249,depth*.81,ry,edge);
+      ctx.fillRect(-249,0,498,depth*.81);
+      // Regular ridges lie on the near arc of the rolled sidewall.
+      ctx.lineWidth=2.8;ctx.strokeStyle='#93211788';ctx.lineCap='round';
+      ctx.beginPath();
+      for(let i=0;i<=44;i++){
+        const phi=i*Math.PI/44,x=248*Math.cos(phi),y=ry*Math.sin(phi);
+        ctx.moveTo(x,y+depth*.28);ctx.lineTo(x,y+depth*.6)
+      }
+      ctx.stroke();
+      ctx.beginPath();ctx.ellipse(0,depth*.19,249,ry,0,0,Math.PI);
+      ctx.lineWidth=4;ctx.strokeStyle='#ffbc5e';ctx.stroke();
+      ctx.save();ctx.scale(1,slope);ctx.rotate(turn);
+      ctx.beginPath();ctx.arc(0,0,249,0,tau);ctx.clip();
+      ctx.drawImage(face,-249,-249,498,498);ctx.restore();
+      ctx.beginPath();ctx.ellipse(0,0,249,ry,0,0,tau);ctx.clip();
+      ctx.fillStyle=sheen;ctx.fillRect(-250,-ry,500,2*ry);
+      ctx.beginPath();ctx.ellipse(0,0,237,ry*.95,0,3.39,4.61);
+      ctx.strokeStyle='#fffbe8b5';ctx.lineWidth=5;ctx.stroke();
+      ctx.restore()
+    }
+    renderDisc(c);
     const pos={x:0,y:0,d:0},base={x:0,y:0};
     let touch=null,canPlay=true,turn=1,offer=null;
     function moveTo(x,y){
@@ -137,7 +168,7 @@
     window.addEventListener('resize',()=>{cancel();layout()});
     layout();
     return {
-      face,button,pos,layout,cancel,send,
+      face,button,pos,layout,cancel,send,renderDisc,
       visible(on){
         if(canPlay===on)return;
         if(!on){offer=null;button.classList.remove('offered');reset()}

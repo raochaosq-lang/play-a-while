@@ -7,7 +7,7 @@
   <meta name="description" content="指尖落雨，八颗琴石在月下回唱你的旋律。">
   <title>雨滴小琴 · 月下回唱</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%23e9efec'/%3E%3Cpath d='M32 10C27 21 16 30 16 40a16 16 0 0032 0c0-10-11-19-16-30z' fill='%235e8580'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="pond.css?v=2a3f5f3c8e19">
+  <link rel="stylesheet" href="pond.css?v=00634ade51c7">
 <style data-arcade-gestures>
   /* Suppress double-tap zoom, keeping each game's more specific touch rules. */
   * { touch-action: manipulation }
@@ -279,7 +279,11 @@
     // Touch browsers can grant audio activation only on release. Resume the
     // same context inside that event while start() still owns the fade-in.
     unlock() {
-      if (this.state === 'starting' && this.context?.state === 'suspended') {
+      // Starting a silent sink while setSinkId is in flight can leave a
+      // warm Chromium device 'running' with a frozen audio clock. start()
+      // already resumes it as soon as that route is ready.
+      if (this.state === 'starting' && this.context?.state === 'suspended' &&
+          this.context.sinkId?.type !== 'none') {
         this.context.resume().catch(() => {});
       }
     }
@@ -676,7 +680,10 @@
       this.next = [];
       this.targets = [];
     }
-    press(id, down) { this.buttons[id].classList.toggle('is-held', down); }
+    press(id, down) {
+      this.buttons[id].classList.toggle('is-held',down);
+      this.bed?.press(id,down);
+    }
     // Each press has its own tempo and at most one pending drop. Releasing
     // either a key or the last finger cancels it before the next downbeat.
     rain = new Map();
@@ -685,6 +692,7 @@
       if (!down) {
         clearTimeout(active?.timer);
         active?.drop?.cancel();
+        if (active) this.bed.unpin(id,this.buttons[id].querySelector('.rain-drop'));
         this.rain.delete(id);
         return;
       }
@@ -717,15 +725,14 @@
       const button = this.buttons[id];
       const track = this.rain.get(id);
       if (track) { track.x=x; track.y=y; }
-      this.impact(button,{x,y});
+      this.bed.contact(id,{x,y});
+      if (track) this.bed.anchor(id,button.querySelector('.rain-drop'),x,y);
+      if (this.bed.renderer) return;
+      button.style.setProperty('--contact-x', (50+x*31)+'%');
       button.style.setProperty('--contact-y', `${50 + y * 24}%`);
       button.style.setProperty('--touch-tilt', `${x * 1.3}deg`);
       button.style.setProperty('--ripple-x', `${x * 3}px`);
       button.style.setProperty('--tilt-y', `${y * 1.6}px`);
-    }
-    impact(element, {x=0,y=0}) {
-      element.style.setProperty('--contact-x',(50 + x * 31) + '%');
-      element.style.setProperty('--impact',(42 + y * 24) + '%');
     }
     // Resolve drops from the music clock, including after a late frame or a
     // pause. Use the very same local point for the falling bead and splash.
@@ -740,13 +747,16 @@
       this.beads.forEach((bead,id)=>{
         const drop = this.next[id];
         if (!drop) {
-          if (this.targets[id]) bead.style.opacity = '0';
+          if (this.targets[id]) {
+            bead.style.opacity = '0';
+            this.bed.unpin(id,bead);
+          }
           this.targets[id] = null;
           return;
         }
         if (this.targets[id] !== drop.note) {
           this.targets[id] = drop.note;
-          this.impact(bead,drop.note);
+          this.bed.anchor(id,bead,drop.note.x,drop.note.y);
         }
         const t = 1 - drop.remaining / 380;
         const fall = 1 - t*t;
@@ -775,39 +785,42 @@
     bloom(id) {
       const flower = this.buttons[id].querySelector('.blossom');
       const active = this.flowers.get(id);
-      if (active) active.forEach(a=>a.cancel());
-      const frames = this.reduced.matches
+      // A second note nudges an open blossom. It should not collapse and
+      // start from a bud on every new raindrop from a held key.
+      active?.animation.cancel();
+      const still = this.reduced.matches;
+      const frames = still
         ? [{opacity:1},{opacity:1,offset:.76},{opacity:0}]
-        : [{opacity:0,transform:'scale(.47,.37)'},
-           {opacity:1,transform:'scale(.94,.9)',offset:.084},
-           {opacity:1,transform:'translateY(-1.6px) scale(1)',offset:.24},
-           {opacity:.96,transform:'translateY(1px) rotate(2deg)',offset:.61},
-           {opacity:.91,transform:'translateY(-1px)',offset:.77},
-           {opacity:0,transform:'translateY(1px) scale(.8)'}];
+        : [{opacity:active?1:0,transform:'translateY(2px)'},
+           {opacity:1,transform:'translateY(-1px)',offset:.09},
+           {opacity:1,transform:'translateY(1px) rotate(2deg)',offset:.25},
+           {opacity:.98,transform:'translateY(-1px) rotate(-2deg)',offset:.68},
+           {opacity:0,transform:'translateY(2px)'}];
       const animation = flower.animate(frames,{duration:3370});
-      const layers = [animation];
-      if (!this.reduced.matches) {
-        // Unfold from the stem outwards. The calyx rests on the water while
-        // the outer petals spread, then the nearer cup reveals the stamens.
-        flower.querySelectorAll('.corolla').forEach((row,i)=>{
-          layers.push(row.animate([
-            {transform:'scale(.18,.66)'},
-            {transform:'scale(.42,1.12)',offset:.32},
-            {transform:'scale(1.04,.97)',offset:.79},
-            {transform:'scale(1)'}
-          ], {duration:686, delay:i*108, fill:'backwards', easing:'ease-out'}));
-        });
-      }
-      this.flowers.set(id,layers);
+      const bud={flower,animation,start:active?.start??performance.now(),last:0,open:still};
+      this.flowers.set(id,bud);
+      if(still) RainPiano.blossom(flower,id,1);
+      else this.unfold(performance.now());
       animation.onfinish = () => {
-        if (this.flowers.get(id) === layers) this.flowers.delete(id);
+        if (this.flowers.get(id) === bud) this.flowers.delete(id);
       };
+    }
+    unfold(now) {
+      for(const [id,bud] of this.flowers) {
+        if(bud.open || now-bud.last<32) continue;
+        const t=Math.min(1,Math.max(0,(now-bud.start)/855));
+        RainPiano.blossom(bud.flower,id,1-(1-t)**2.65);
+        bud.last=now;
+        bud.open=t>=1;
+      }
     }
     hit(id, gesture = {}) {
       if (document.body.dataset.mode !== 'free') this.mark(id,gesture.echo);
       const button = this.buttons[id];
       if (!gesture.echo || !this.rain.has(id)) this.contact(id, gesture);
-      this.impact(button.querySelector('.splash'),gesture);
+      this.bed.hit(id,gesture);
+      const splash = button.querySelector('.splash');
+      this.bed.anchor(id,splash,gesture.x || 0,gesture.y || 0);
       button.classList.toggle('answering', !!gesture.echo);
       if (!gesture.echo && this.rain.has(id)) {
         const held = this.rain.get(id);
@@ -817,28 +830,16 @@
       this.animations.get(id)?.forEach(a => a.cancel());
       const reduced = this.reduced.matches;
       const glow = button.querySelector('.stone-light');
-      const carrier = button.querySelector('.stone-carrier');
       const gentle = gesture.kind === 'glide' || gesture.kind === 'rain';
       const animations = [glow.animate([{ opacity: gesture.echo ? .92 : gentle ? .58 : .83 }, { opacity: 0 }], { duration: reduced ? 180 : gesture.kind === 'glide' ? 280 : 530, easing: 'ease-out' })];
       if (!reduced) {
         const x = gesture.x || 0;
         const energy = gesture.echo ? .66 : gentle ? .55 : 1;
-        const duration = gentle ? 386 : 476;
-        // A light, off-axis strike rocks the stone, then water pushes it back.
-        const rock = (z,angle) =>
-          `translateY(${z*energy}%) rotate(${angle*x*energy}deg) scale(${1+z*.002},${1-z*.006})`;
-        animations.push(carrier.animate([
-          {transform:rock(0,0)},
-          {transform:rock(5.3,2.2),offset:.115},
-          {transform:rock(-1.9,-.9),offset:.38},
-          {transform:rock(.72,.38),offset:.64},
-          {transform:rock(0,0)}
-        ], {duration,easing:'linear'}));
         const [ring,spire,...spray] = button.querySelectorAll('.splash i');
         animations.push(ring.animate([
-          {transform:'scale(.11)',opacity:.94},
-          {transform:'scale(.93)',opacity:.78,offset:.32},
-          {transform:`scale(${1.15+.65*energy})`,opacity:0}
+          {transform:'scale(.11)',opacity:.96},
+          {transform:'scale(.83)',opacity:.74,offset:.28},
+          {transform:`scale(${.96+.54*energy})`,opacity:0}
         ], {duration:485,easing:'ease-out'}));
         animations.push(spire.animate([
           {transform:'scale(.3,.02)',opacity:0},
@@ -865,6 +866,7 @@
       Promise.all(animations.map(a => a.finished.catch(() => {}))).then(() => {
         if (this.animations.get(id) === animations) {
           button.classList.remove('answering');
+          this.bed.unpin(id,splash);
           this.animations.delete(id);
         }
       });
@@ -879,8 +881,9 @@
         cue.button.classList.remove(name);
       }
       this.cues.clear();
-      for (const layers of this.flowers.values()) layers.forEach(a=>a.cancel());
+      for (const bud of this.flowers.values()) bud.animation.cancel();
       this.flowers.clear();
+      this.bed.reset();
       this.falling([]);
     }
   }
@@ -888,7 +891,8 @@
 })();
 
 </script>
-<script src="pond.js?v=387aca7c6a04"></script>
+<script src="stones.js?v=2914a02994f7"></script>
+<script src="pond.js?v=65c3e60f9d4c"></script>
 <script src="phrase.js?v=c0a616fd2c49"></script>
 <script>
 (() => {
@@ -899,34 +903,6 @@
   const volume = document.querySelector('#volume');
   const turns = [-5, 4, -3, 5, -4, 3, -3, 5];
   const shapes = ['46% 51% 44% 48% / 42% 43% 53% 55%', '51% 45% 48% 43% / 46% 41% 53% 49%', '45% 47% 48% 51% / 48% 44% 51% 48%'];
-  // The flower opens on the rim, away from both the number and the finger.
-  function blossom(id) {
-    const color = ['#ff9eaa','#ffb380','#ffabb5','#ffa3c3','#99d8ff','#c8a2fd','#ff9eaa','#faba7b'][id];
-    const petals = (count,angle,scale) => Array.from({length:count},(_,i) =>
-      `<path transform="rotate(${(i-(count-1)/2)*angle}) scale(${scale})"
-         d="M0 0C-11-8-8-20 0-31C8-19 11-8 0 0Z"/>`).join('');
-    return `<svg class="blossom" viewBox="0 0 84 58" aria-hidden="true">
-      <defs>
-        <linearGradient id="petal${id}" x1="0%" y1="100%" x2="15%" y2="0%">
-          <stop stop-color="#c13b76"/><stop offset=".53" stop-color="${color}"/><stop offset="1" stop-color="#fff9dc"/>
-        </linearGradient>
-        <radialGradient id="glow${id}"><stop stop-color="#ffcb6a"/><stop offset="1" stop-color="#ffd381" stop-opacity="0"/></radialGradient>
-      </defs>
-      <ellipse cx="42" cy="44" rx="37" ry="7" fill="#082938" opacity=".52"/>
-      <path d="M3 43C4 50 42 54 69 49Q82 46 80 42" fill="none" stroke="#ffe6aa" opacity=".83"/>
-      <path d="M30 50Q47 53 64 50M23 53L48 54M40 56L51 56" fill="none" stroke="${color}" stroke-width="2" opacity=".65"/>
-      <path d="M33 49C2 52 2 37 28 39L35 42Q54 33 67 41Q73 48 48 49L39 45Z" fill="#29736b" stroke="#74c7a9" stroke-width=".9"/>
-      <g transform="translate(42 41)" fill="url(#petal${id})" stroke="#fff0c7" stroke-width=".95">
-        <g class="corolla">${petals(9,22,1)}</g>
-        <g class="corolla">${petals(6,33,.78)}</g>
-        <g class="corolla"><g transform="scale(1.15 .72)">${petals(5,52,.65)}</g></g>
-      </g>
-      <ellipse cx="42" cy="36" rx="21" ry="15" stroke="none" fill="url(#glow${id})"/>
-      <path d="M42 40L34 33M42 40L38 30M42 40L42 29M42 40L46 29M42 40L50 33" stroke="#fff7be" stroke-linecap="round" fill="none" stroke-width="1.4"/>
-      <g fill="#fff6b9" stroke="none"><circle cx="42" cy="34" r="3.4"/><circle cx="37" cy="35" r="2"/><circle cx="47" cy="35" r="2"/>
-      <path d="M17 7Q17 15 23 15Q17 15 17 22Q17 15 11 15Q17 15 17 7M62 2Q62 8 67 8Q62 8 62 14Q62 8 57 8Q62 8 62 2"/></g>
-    </svg>`;
-  }
   RainPiano.notes.forEach((note, i) => {
     const button = document.createElement('button');
     button.type = 'button'; button.className = 'stone-key'; button.tabIndex = i === 0 ? 0 : -1;
@@ -937,7 +913,7 @@
     button.style.setProperty('--turn', `${turns[i]}deg`);
     button.style.setProperty('--shape', shapes[i % shapes.length]);
     button.innerHTML = `<span class="stone-carrier" aria-hidden="true"><span class="stone"><canvas class="lens"></canvas><span class="dew"></span><span class="stone-light"></span><span class="waterline"></span><span class="stone-number">${i % 7 + 1}</span></span></span>`;
-    button.insertAdjacentHTML('beforeend', blossom(i) +
+    button.insertAdjacentHTML('beforeend','<canvas class="blossom" width="168" height="116" aria-hidden="true"></canvas>' +
       '<span class="cue hand" aria-hidden="true">你</span><span class="cue rain" aria-hidden="true">雨</span>');
     stage.append(button);
     button.insertAdjacentHTML('beforeend','<span class="rain-drop" aria-hidden="true"></span><span class="return-drop" aria-hidden="true"></span><span class="splash" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>');
@@ -1014,6 +990,7 @@
     contact(id, g) { visual.contact(id,g); },
   });
   pond = new RainPiano.Pond(input,visual.reduced);
+  visual.bed = pond.bed;
   phrase = new RainPiano.Phrase(audio,input,visual,pond);
   try {
     const pref = JSON.parse(localStorage.getItem(soundKey));
@@ -1083,10 +1060,13 @@
   let frame, lastFrame = 0;
   function render(now) {
     frame = requestAnimationFrame(render);
-    if (document.hidden || now - lastFrame < (phrase.playing ? 14 : 31)) return;
+    if (document.hidden || now - lastFrame < (phrase.playing || pond.bed.active ? 14 : 31)) return;
     lastFrame = now;
     phrase.tick();
-    if (!visual.reduced.matches) pond.paint(performance.now());
+    if (!visual.reduced.matches) {
+      visual.unfold(now);
+      pond.paint(performance.now());
+    }
   }
   frame = requestAnimationFrame(render);
   // Read-only diagnostics for on-device testing. No persistence or telemetry.
