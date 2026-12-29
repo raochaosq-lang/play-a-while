@@ -27,16 +27,36 @@ const scenes = {
   away:[.458,.338,'豆豆背对你走进小窝'], bed:[.54,.39,'豆豆在灰色窝里坐着看你'],
   sleep:[.546,.711,'豆豆蜷在窝里睡着了'], come:[.545,.421,'豆豆跑出窝来迎接你']
 };
+const directLap=window.name==='doudou-lap'||location.hash==='#lap';
 const photos = {};
 for (const key of Object.keys(scenes)){
   const image = photos[key] = new Image();
-  image.src = pic(key);
+  if(!directLap||['lap','snug','home'].includes(key))image.src=pic(key);
 }
 let pose='home', mode='home', timers=[], points=Number(get('points',62))||62, audible=get('audio','0')==='1';
 let toastTimer, lastReward=-Infinity, idleTime=Date.now();
 const later = (delay,fn) => timers.push(setTimeout(fn,delay));
 const pause = () => {timers.forEach(clearTimeout);timers=[]};
 const center = (u=scenes[pose][0],v=scenes[pose][1]) => [box.x+box.w*u,box.y+box.h*v];
+let originalScenesReady=!directLap;
+function loadOriginalScenes(){
+  if(originalScenesReady)return;
+  originalScenesReady=true;
+  for(const key of Object.keys(photos))if(!photos[key].src){
+    photos[key].fetchPriority='low';photos[key].src=pic(key)
+  }
+}
+if(directLap)audible=getMainSound();
+function getMainSound(){
+  try{return localStorage.getItem('dd3.sound')==='1'}catch{return false}
+}
+const lap=makeLap(frame,photos,window.dogSound,reduced,(closed,live)=>{
+  if(mode!=='lap')return;
+  const key=closed?'snug':'lap';
+  if(!live){show(key,170);return}
+  pose=game.dataset.pose=key;
+  img.src=pic(key);img.alt=scenes[key][2]
+});
 let box={};
 function layout(){
   const W=game.clientWidth,H=game.clientHeight,ratio=W/H;
@@ -62,6 +82,13 @@ function layout(){
     h=clamp(W/1.6,H,H*1.42);w=h*1.6;
     x=(W-w)/2;y=(H-h)*.58;
   }
+  if(mode==='lap'){
+    h=Math.min(H*1.02,W*1.365);
+    if(W>H*1.6)h=H*.98;
+    w=h*1.6;x=(W-w)/2;y=(H-h)*.443;
+    if(H<490&&W>H)y-=H*.085;
+    lap.resize(w,h,x,y)
+  }
   box={w,h,x,y};
   if(pose==='catch'){
     const [cx,cy]=center(.485,.467),d=Math.max(48,h*.158);
@@ -83,7 +110,7 @@ function positionText(){
   if(W/H<.96){
     tx=W-$('talk').offsetWidth-W*.06;
     ty=Math.max($('profile').getBoundingClientRect().bottom+H*.046,box.y+box.h*.107);
-  } else if (mode==='lap'||mode==='chin'||pose==='foot') {
+  } else if (mode==='chin'||pose==='foot') {
     tx=box.x+box.w*.665; ty=box.y+box.h*.31;
   } else if(mode==='bed') {
     tx=box.x+box.w*.65;ty=box.y+box.h*.22;
@@ -95,6 +122,7 @@ function positionText(){
   $('rays').style.opacity=+(pose==='home' && mode==='home' && W/H>.58);
 }
 function say(text,heart=true){
+  if(mode==='lap'||mode==='pet')text='';
   if(text===$('line').textContent && $('talk').style.opacity==='1')return;
   $('line').textContent=text;
   $('bubble').lastElementChild.style.display=heart?'':'none';
@@ -132,13 +160,16 @@ function start(next){
   idleTime=Date.now();
   if(mode==='night'||next==='night')$('toast').classList.remove('show');
   $('effects').replaceChildren();
+  if(next!=='lap')loadOriginalScenes();
   mode=game.dataset.mode=next;
+  lap.activate(mode==='lap');
   photoDisc.change(next);
   $('breath').hidden=true;
   actions.replaceChildren();actions.hidden=true;
   for(const b of $('dock').children){
     const selected=b.dataset.act===next;
     b.setAttribute('aria-pressed',String(selected));
+    if(b.dataset.act==='lap')b.lastChild.nodeValue=selected?'回沙发':'贴贴';
     if(b.dataset.act==='bed')b.lastChild.nodeValue=selected?'唤回来':'回窝';
     if(b.dataset.act==='play')b.lastChild.nodeValue=selected?'回沙发':'陪玩';
   }
@@ -195,24 +226,15 @@ function sofa(text='摸摸我嘛～'){
   start('home'); show('home'); say(text);
 }
 function pet(x,y){
-  const lap=mode==='lap';
-  start(lap?'lap':'pet');
-  show(lap?'snug':'pet',165);
-  if(lap)lapOptions();
-  say(pick(lap?['再靠近一点～','暖乎乎的～','就这样抱着我']:['好舒服呀～','再摸摸耳朵～','喜欢你摸摸我']));
-  const [u,v]=center(.5,.34);
-  burst(x??u,y??v);
+  if(mode==='lap'){lap.pet();reward();return}
+  start('pet');show('pet',165);say('');
   reward(4);sound('pet');
-  starlight('heart',u,v);
-  settle(lap);
+  settle();
 }
-function settle(lap){
+function settle(){
   pause();
-  if(lap)later(3200,()=>{show('lap');say('我就靠一会儿～')});
-  else{
-    later(2150,()=>show('blink',175));
-    later(2600,()=>sofa('还想再摸摸～'));
-  }
+  later(2150,()=>show('blink',175));
+  later(2600,()=>sofa(''));
 }
 function chin(){
   start('chin');show('chin');say('借我靠一下～');sound('sniff');reward(4);
@@ -230,15 +252,10 @@ function doze(){
     }
   });
 }
-function lapOptions(){
-  options(['拍拍膝盖',()=>{pause();show('snug');say('挤一挤，刚刚好');sound('lap');burst(...center(.5,.5));reward();settle(true)},1],['回沙发',()=>sofa('还想贴贴～')]);
-}
 function cuddle(){
-  if(mode==='lap'){pet();return}
-  start('lap');show('lap',335);say('让我挤一挤～');sound('lap');lapOptions();
-  reward(6);sparks(...center(.655,.56),2);
-  later(3800,()=>{show('snug',300);say('就靠一小会儿～')});
-  later(8300,()=>{show('lap',300);say('再抱抱我吧～')});
+  if(mode==='lap'){sofa('');return}
+  start('lap');show('lap',directLap&&pose==='home'?0:280);say('');
+  reward(6);
 }
 function kennel(){
   if(mode==='bed'){call();return}
@@ -325,9 +342,8 @@ function zone(x,y){
   }
   if(pose==='bed'&&near(.3,.55,.076,.09))return 'tail';
   if((pose==='play'||pose==='catch'||pose==='bone')&&near(.705,.2,.096,.15))return 'tail';
-  if(mode==='lap'&&b<.27)return 'tail';
   if(near(nx,ny,.031,.044))return 'nose';
-  const wide=mode==='lap'||mode==='chin';
+  const wide=mode==='chin';
   if(near(nx-(wide ? .144 : .087),ny-.22,wide ? .085 : .057,.12)||near(nx+(wide ? .144 : .087),ny-.22,wide ? .085 : .057,.12))return 'ear';
   if(near(nx,ny-.044,wide ? .24 : .145,wide ? .31 : .246))return Math.abs(a-nx)>.052&&b>ny-.092?'cheek':'fur';
   if(near(nx,ny+.148,.157,.17))return 'belly';
@@ -340,7 +356,7 @@ function react(text,force=false){
 }
 function sparks(x,y,n=3){
   const [nx,ny]=center();
-  const s=Math.min(innerWidth*.39,box.h*(mode==='lap'||mode==='chin' ? .29 : .195));
+  const s=Math.min(innerWidth*.39,box.h*(mode==='chin' ? .29 : .195));
   if(y>ny-box.h*.31&&y<ny+box.h*.17&&Math.abs(x-nx)<s){
     x=nx+(x<nx?-s:s);
   }
@@ -350,7 +366,6 @@ function awake(){
   return ['home','pet','paw','tail','chin','call'].includes(mode);
 }
 function petPose(kind){
-  if(mode==='lap'){show('snug',110);return}
   if(!awake())return;
   if(kind==='tail'){show('wag',115);return}
   if(kind==='paw'||kind==='high'){show('shake',140);return}
@@ -362,13 +377,13 @@ function petPose(kind){
 }
 function releasePose(k){
   if(contacts.size||toss!==null||toys.busy())return;
-  if(mode==='lap')settle(true);
+  if(mode==='lap')return;
   else if(mode==='play'&&['bone','catch'].includes(pose)){
     later(1080,()=>{if(!contacts.size&&!toys.busy()){show('play');say('')}});
   }else if(awake()){
     if(mode==='chin'&&(pose==='chin'||pose==='snooze')){doze();return}
     if(pose==='shake')later(k==='high'?1380:3600,()=>sofa('再击个掌？'));
-    else if(pose==='pet'||pose==='rub')settle(false);
+    else if(pose==='pet'||pose==='rub')settle();
     else later(1660,()=>sofa(pick(['再摸摸耳朵～','我在呢～','碰碰小爪子？'])));
   }
 }
@@ -391,7 +406,7 @@ function greet(g){
     }
     return;
   }
-  if(awake()||mode==='lap')pause();
+  if(awake())pause();
   if(k==='nose'){
     audio.play('sniff');tick();particle(x,y);
     return;
@@ -402,8 +417,7 @@ function greet(g){
   if(contacts.size===1)petPose(k);
   if(!high&&contacts.size>1){
     react('两边一起揉～',true);
-    if(mode==='lap')show('snug',95);
-    else if(awake())show('blink',110);
+    if(awake())show('blink',110);
   }else react(pick(phrases[k]||phrases.fur),high||k==='paw');
   sparks(x,y,high?5:1);reward(high?6:2);
 }
@@ -411,7 +425,7 @@ function tipDown(id,x,y,p){
   const now=performance.now(),kind=zone(x,y);
   const g={id,x,y,kind,start:now,t:now,base:[x,y],lastDust:now,lastSpeak:now,dist:0,turns:0,dx:0,angle:0,arc:0,pressure:p};
   contacts.set(id,g);
-  if(contacts.size===2&&(awake()||mode==='lap')){
+  if(contacts.size===2&&awake()){
     const [a,b]=contacts.values();
     const span=Math.hypot(a.x-b.x,a.y-b.y);
     if(span>65&&![a.kind,b.kind].includes('air'))pinch={a,b,span,closed:false};
@@ -422,7 +436,7 @@ function tipDown(id,x,y,p){
   g.hold=setTimeout(()=>{
     if(g.dist>36||kind==='sleep'||kind==='air'||kind==='high'||kind==='paw'||pinch?.closed)return;
     if(contacts.size>1&&id!==contacts.keys().next().value)return;
-    if(awake()&&mode!=='chin'&&pose!=='rub')show('blink',180);
+    if(awake()&&mode!=='chin'&&pose!=='rub'&&pose!=='pet')show('blink',180);
     if(mode==='chin'){show('snooze',440);say('')}
     else react(contacts.size>1?'脸都揉圆了～':pose==='rub'?'再挠一会儿嘛～':'把头枕在你手里～',true);
     tick(7);audio.play('settle');audio.impact('heart',.31,x/innerWidth);sparks(g.x,g.y);
@@ -433,7 +447,6 @@ function tipDown(id,x,y,p){
     if(g.kind==='air')return;
     particle(g.x+Math.random()*32-16,g.y-24);
     audio.impact('heart',.22,g.x/innerWidth);
-    if(performance.now()-g.start>3750&&mode==='lap')say('');
   },1810);
 }
 function tipMove(g,x,y,p){
@@ -451,8 +464,14 @@ function tipMove(g,x,y,p){
   }
   const k=zone(x,y);
   if(g.kind==='air'&&k!=='air'&&k!=='bone'){
-    if(awake()||mode==='lap')pause();
+    if(awake())pause();
     petPose(k);
+  }
+  if(mode==='pet'&&contacts.size===1&&v<.68&&now-(g.switched||g.start)>410){
+    // Return to the hand on the sofa when a slow stroke changes from
+    // the crown to the cheek. Don't flip poses for every crossed pixel.
+    const target=k==='cheek'||k==='belly'?'rub':k==='ear'||k==='fur'?'pet':null;
+    if(target&&pose!==target){show(target,213);g.switched=now}
   }
   Object.assign(g,{x,y,t:now,kind:k});
   grip.set(g.id,x,y,k,v,p);
@@ -462,14 +481,14 @@ function tipMove(g,x,y,p){
     const d=Math.hypot(a.x-b.x,a.y-b.y);
     if(!closed&&d<span*.65){
       pinch.closed=true;
-      show(mode==='lap'?'snug':'rub',135);
+      show('rub',135);
       const u=(a.x+b.x)/2,v=(a.y+b.y)/2;
       tick(9);audio.impact('heart',.75,u/innerWidth);
       sparks(u,v,3);starlight('heart',u,v);
       react('捏出一只糯米团～',true);
     }else if(closed&&d>span*.83){
       pinch.closed=false;
-      show(mode==='lap'?'lap':'blink',152);
+      show('blink',152);
       audio.impact('spark',.4,x/innerWidth);tick(4);
     }
     return;
@@ -488,7 +507,7 @@ function tipMove(g,x,y,p){
   }else if(now-g.lastSpeak>1310){
     if(now-g.start<3300&&!g.loops)react(v>.68?'好痒呀～':pick(phrases[k]||phrases.fur));
     else if(now-g.start>4200)say('');
-    if(awake()&&mode!=='chin'&&pose!=='shake'&&pose!=='rub')show(v>.56?'lick':'blink',140);
+    if(awake()&&mode!=='chin'&&pose!=='shake'&&v>.56)show('lick',140);
     g.lastSpeak=now;reward(2);
   }
 }
@@ -496,7 +515,7 @@ function tipEnd(id,cancel){
   const g=contacts.get(id);if(!g)return;
   if(pinch&&(pinch.a===g||pinch.b===g))pinch=null;
   clearTimeout(g.hold);clearInterval(g.purr);
-  contacts.delete(id);audio.release(id);grip.up(id);
+  contacts.delete(id);audio.release(id,!cancel);grip.up(id);
   if(cancel)return;
   const held=performance.now()-g.start;
   if(g.kind==='nose'&&g.dist<20&&held<650&&!contacts.size){
@@ -652,6 +671,7 @@ const dogActs={pet:()=>{if(mode==='disc')photoDisc.pet();else pet()},lap:cuddle,
 const grabs=new Map();
 function cancelAll(){
   clearTimeout(glanceTimer);
+  lap.reset();
   bubbles.cancel();
   for(const id of contacts.keys())tipEnd(id,true);
   for(const [id,g] of grabs)if(g.type==='wish')wishes.end(id,g.x,g.y,true);
@@ -666,6 +686,11 @@ function routeDown(e){
   if(!btn&&mode==='tease')return;
   if(btn&&!btn.dataset.toy&&!btn.matches('#dock button[data-act=feed],#dock button[data-act=play]'))return;
   idleTime=Date.now();
+  if(!btn&&mode==='lap'){
+    e.preventDefault();stage.setPointerCapture(id);
+    lap.set(id,...pointIn(x,y),e.pressure||.5);
+    grabs.set(id,{type:'nest',x,y});return
+  }
   let kind=btn?.dataset.toy||toys.hit(x,y),type=kind?'toy':'touch';
   const recapture=!btn&&!!kind;
   let fromDog=false;
@@ -705,6 +730,7 @@ function follow(x,y){
 function routeMove(e){
   const id=e.pointerId,g=grabs.get(id),x=e.clientX,y=e.clientY;
   if(!g){if(e.pointerType==='mouse')stage.style.cursor=mode==='night'?'crosshair':zone(x,y)==='air'?'default':'pointer';return}
+  if(g.type==='nest'){lap.set(id,...pointIn(x,y),e.pressure||.5);return}
   if(g.type==='pending'&&Math.hypot(x-g.x,y-g.y)>8){
     g.type='toy';launchDrag(id,g.kind,g.x,g.y);grabs.set(id,g);
   }
@@ -720,6 +746,7 @@ function routeEnd(e){
   const id=e.pointerId,g=grabs.get(id);if(!g)return;
   grabs.delete(id);idleTime=Date.now();
   const cancel=e.type!=='pointerup';
+  if(g.type==='nest'){lap.end(id,cancel);return}
   if(g.type==='pending'&&!cancel)dogActs[g.btn.dataset.act]();
   if(g.type==='wish')wishes.end(id,e.clientX,e.clientY,cancel);
   if(g.type==='touch')tipEnd(id,cancel);
@@ -742,7 +769,7 @@ for(const button of $('dock').children)button.onclick=e=>{
 };
 function interrupt(){
   cancelAll();
-  if(awake()||mode==='lap')releasePose('');
+  if(awake())releasePose('');
 }
 window.addEventListener('blur',interrupt);
 window.addEventListener('pagehide',interrupt);
@@ -763,7 +790,9 @@ function volume(){
   $('sound').title=audible?'关闭声音':'打开声音';
   $('sound').setAttribute('aria-label',$('sound').title);
 }
-$('sound').onclick=()=>{audible=!audible;save('audio',audible?'1':'0');volume();sound('click');window.toast(audible?($('music').checked?'轻音乐和音效已开启':'音效已开启'):'已静音')};
+$('sound').onclick=()=>{audible=!audible;if(directLap){try{localStorage.setItem('dd3.sound',audible?'1':'0')}catch{}}
+  else save('audio',audible?'1':'0');
+  volume();sound('click');if(mode!=='lap')window.toast(audible?($('music').checked?'轻音乐和音效已开启':'音效已开启'):'已静音')};
 $('camera').onclick=()=>window.album.snap(mode==='disc'&&pose==='catch'?'disc':pose);
 $('album').onclick=()=>{sound('click');window.album.open()};
 $('profile').onclick=()=>{sound('click');$('guide').showModal()};
@@ -801,5 +830,5 @@ setInterval(()=>{
 },1950);
 window.addEventListener('resize',()=>{photoDisc.stop();interrupt();grip.resize();layout();if(mode==='play')bubbles.play()});
 new ResizeObserver(positionText).observe($('talk'));
-update();layout();say('');volume();setTimeout(blink,4500);
+update();layout();say('');volume();if(directLap)cuddle();setTimeout(blink,4500);
 })();
