@@ -369,12 +369,12 @@ button:active{transform:translateY(2px) scale(.975)}
           可以从下方直接拖工具到柴柴身上，搓泡泡或冲水。花洒也可以轻冲浴盆两侧的水面。把小鸭拖到鼻尖松手，或轻点小鸭、摸摸鼻尖和耳朵。键盘用 Tab
           进入画面，方向键移动操作点，按住空格使用工具。数字 1 选海绵，数字 2
           选花洒，数字 3 选毛巾。按住空格擦一会儿，松开吹干。擦到最后向上、横向或向下，可以换发型。
-          R 甩水，Escape
+          轻点前爪或按 P 键来回传泡泡。把泡泡轻放在小鸭或爪上，让它们帮忙接住。长按爪爪再松开，可以让柴柴用鼻尖顶出爪印泡泡。R 甩水，Escape
           停止操作。按住厚泡再松开，可以挤出透明泡泡。轻放水面会弹起。轻点泡泡，或移到泡泡上按空格点破。
         </p>
       </section>
       <div class="controls-wrap">
-        <p id="hint" class="hint">摸摸头，搓出泡泡</p>
+        <p id="hint" class="hint">揉揉头，点爪玩泡泡</p>
         <div class="controls" role="group" aria-label="洗澡工具">
           <button
             id="sponge"
@@ -768,6 +768,14 @@ button:active{transform:translateY(2px) scale(.975)}
         rustle(y,t,.16,.65,276,between(896,1665),.48);
       air(y,.25,.57,.74,285,168,109,.33);
     });
+    // A wet attack and a softer resonant tail. Tuning is shared across
+    // serves and catches so that two paws answer one another.
+    const pearl = clip(.42, y => {
+      bead(y,0,329.63,.41,.66,.013);
+      bead(y,.006,660,.215,.29,-.012);
+      bead(y,.002,439,.058,.26,.46);
+      rustle(y,.006,.065,.35,250,1200,.09);
+    });
     const chime = clip(.86, y => {
       bead(y, 0, 659, .6, .8, .005);
       bead(y, .092, 988, .67, .55, .003);
@@ -787,7 +795,7 @@ button:active{transform:translateY(2px) scale(.975)}
       air(y,.066,.146,.68,475,285,157,.24);
     });
     return {
-      peep, kiss, breeze, fluff, chime, cloth, fold, foam, jets, basin, drip, plip, pop, squeeze, slosh, ...turns,
+      pearl, peep, kiss, breeze, fluff, chime, cloth, fold, foam, jets, basin, drip, plip, pop, squeeze, slosh, ...turns,
       inhale, exhale, nose, noseFollow, lick, paw, sigh, ...contacts
     };
   }
@@ -828,7 +836,7 @@ button:active{transform:translateY(2px) scale(.975)}
       this.nextSigh = this.nextBreath = 0;
       this.lastX = 400;
       this.lastY = this.dirX = this.dirY = this.travel = 0;
-      this.nextPlip = this.nextChime = 0;
+      this.nextPlip = this.nextChime = this.nextVolley = 0;
       this.nextLap = (this.context?.currentTime || 0) + between(3.1, 6.7);
       this.breath = null;
       this.lifting = this.licking = false;
@@ -1062,6 +1070,19 @@ button:active{transform:translateY(2px) scale(.975)}
       if (!this._active() || this.context.currentTime<this.nextChime) return;
       this.nextChime=this.context.currentTime+7.5;
       this._play("chime", .082, style === "wave" ? 1.123 : style === "lion" ? .841 : 1, 0);
+    }
+    volley(x, step, power) {
+      if (!this._active() || this.context.currentTime<this.nextVolley) return;
+      this.nextVolley=this.context.currentTime+.095;
+      const semitones=[0,3,5,8,7,12,15];
+      this._play("pearl", .138+.044*power, 2**(semitones[step]/12), stereo(x));
+    }
+    puff(x, side) {
+      if(!this._active())return;
+      this._play("exhale",.126,1.34,stereo(x));
+      this._play("pearl",.127,1.498,side*.15,.075);
+      this._play("pearl",.092,2,side*.26,.19);
+      this._play("pearl",.069,2.377,side*.33,.33);
     }
     plip(x, size) {
       if (!this._active() || this.context.currentTime < this.nextPlip) return;
@@ -4454,7 +4475,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     const decay=Math.exp(-12*dt), sin=Math.sin(12*dt), cos=Math.cos(12*dt);
     f.sink=depth+decay*(delta*cos+(delta+f.sinkV/12)*sin);
     f.sinkV=decay*(f.sinkV*cos-(24*delta+f.sinkV)*sin);
-    const engaged = state.shake || state.active || hover > .35 || t - life.pop < .85;
+    const engaged = state.shake || state.active || hover > .35 || t - life.pop < .85 || !!rally.ball;
     if (engaged) {
       a.mode = "watch"; a.quiet = 0; a.next = 3;
     } else {
@@ -4506,7 +4527,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     tune("sleepy", a.mode === "rest" ? smooth(ageIdle / 1.5) * (1 - smooth((ageIdle - mood.nap + 2.3) / 2.15)) : 0, engaged ? 7 : 3);
     const handAttention = state.active || state.keyboard ? 1 : hover;
     // A freshly separated film catches the eyes until the hand moves again.
-    const tracking = state.hoverTime <= (state.curiosity?.liftedAt ?? -10);
+    const tracking = !!rally.ball || state.hoverTime <= (state.curiosity?.liftedAt ?? -10);
     const curious = !state.active && !state.shake && (hover < .22 || tracking) && state.curiousUntil > t;
     const target = state.shake ? null : state.active?.heldBubble ? state.active.heldBubble.b : state.keyboard ? state.keyPoint : state.active ? state.pointer :
       curious ? state.curiosity : hover > 0 ? state.hover : null;
@@ -4592,7 +4613,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     tune("reach", !state.shake ? Math.max(pulse(t - a.step, .84), fresh && z === "paw" && state.active ? .49 : 0) : 0, 11);
     companion.support(a,!!state.shake,dt);
     tune("curl", stretch, 5);
-    tune("wag", Math.max(groom.joy, f.tail, stretch, hover * .19, a.alert * .21, state.afterglow * .28, watch.wag*.67) * safe, 5);
+    tune("wag", Math.max(rally.ball ? .82 : 0, groom.joy, f.tail, stretch, hover * .19, a.alert * .21, state.afterglow * .28, watch.wag*.67) * safe, 5);
     state.breathPhase += dt * (1.74 - .39 * f.calm - .4 * a.sleepy + .32 * f.speed + .11 * Math.sin(t * .65));
     if (t > state.blinkAt) {
       state.blinkStart = t;
@@ -4624,6 +4645,299 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     anatomy(Math.min(dt,.09),cover);
     state.afterglow = Math.max(0, state.afterglow - dt * .52);
     state.bubbleCooldown = Math.max(0, state.bubbleCooldown - dt);
+  }
+  // One real film, shared by the two paws. The arc, the wrist and the
+  // landing all use the same pose. A waiting paw is an invitation, not a timer.
+  const rally = { ball:null, mode:"", side:1, start:0, lift:0, squash:0,
+    turns:0, queued:0, catches:0, prints:0, duckPasses:0, tones:0, notes:[-12,-12,-12,-12], showed:false, bounce:-12, puff:-12 };
+
+  function rallyPhase(name) {
+    rally.mode=name;
+    rally.start=state.time;
+  }
+  function endRally() {
+    const b=rally.ball;
+    if (!b) return;
+    b.life=b.age+5.4;
+    b.vx=24*rally.side; b.vy=-35;
+    if(rally.mode==="nose" || rally.mode==="arc") {
+      b.vx=114*rally.side;
+      b.vy=-49;
+      b.life=b.age+2.1;
+    }
+    if(b.print!=null) {
+      b.vx=(400+145*rally.side-b.x)*.56;
+      b.vy=-61;
+    }
+    b.formed=true;
+    b.liftedAt=state.time;
+    rally.ball=null;
+    rally.queued=0;
+    rallyPhase("");
+  }
+  function nearbyPaw(p, pad=0) {
+    for (let i=0;i<2;i++) {
+      const paw=pose.paws[i],s=sides[i];
+      if (((p.x-paw.x)/(42+pad))**2+((p.y-paw.y+4)/(46+pad))**2<1 ||
+         (rally.ball && ((p.x-400-81*s)/39)**2+((p.y-469)/43)**2<1)) return s;
+    }
+    return 0;
+  }
+  function touchPaw(p) {
+    const a=state.active;
+    if (a.fromTray || !(a.tool==="sponge" || (a.tool==="towel" && groom.size>.15 && !groom.work))) return;
+    const side=nearbyPaw(p);
+    if(!side)return;
+    a.palmStart={side,x:p.x,y:p.y};
+    a.petAnchor={...p,zone:"paw",xLocal:p.x-400};
+  }
+  function catchOnPalm(b,side) {
+    if(rally.ball && rally.ball!==b)endRally();
+    if(b.print!=null){
+      delete b.print;delete b.reflection;delete b.plucked;delete b.poseAt;
+    }
+    b.flying=b.wish=false;
+    b.rise=0;b.bounceAt=null;
+    b.life=b.age+10;
+    b.vx=b.vy=b.press=0;
+    rally.ball=b;
+    rally.side=side;
+    rally.turns=rally.queued=0;
+    rally.radius=clamp(b.r,30,38);
+    rally.from={x:b.x,y:b.y,r:b.r};
+    state.curiosity=b;
+    state.curiousUntil=state.time+2;
+    rallyPhase("scoop");
+    audio.paddle?.(b.x,.26);
+  }
+  function pass(power=0) {
+    const r=rally,b=r.ball;
+    r.power=power;
+    r.from={x:b.x,y:b.y,r:b.r};
+    r.turns=power>.68 ? 3 : Math.min(3,r.turns+1);
+    r.side*=-1;
+    r.duration=(r.turns>=3 ? .64 : .81)+power*.21;
+    rallyPhase("arc");
+    life.side=r.side;life.flick=state.time+.13;
+    audio.volley?.(b.x,(r.turns-1)*2,power);
+  }
+  function pat(side,power,film=null) {
+    if(state.shake || state.hidden || duck.flight)return;
+    used();
+    if(rally.mode==="float")endRally();
+    if (!rally.ball) {
+      // Even with two films already in the air, use the nearer one.
+      if(state.bubbles.length >= (reduced?1:2)) {
+        const old=state.bubbles.reduce((a,b)=>a.x*side>b.x*side?a:b);
+        catchOnPalm(old,side);
+        rally.queued=1+power;
+        return;
+      }
+      const paw=pose.paws[side<0?0:1];
+      const b={id:state.nextBubbleId++,x:paw.x,y:paw.y-11,vx:0,vy:0,
+        r:film?.r || 6,phase:film?.phase ?? state.time,variant:side<0?1:2,
+        age:.46,life:12,wobble:0,formed:true};
+      floatBubble(b,1.25);
+      rally.ball=b;
+      rally.side=side;
+      rally.turns=rally.queued=0;
+      rally.radius=32+6*power;
+      rally.power=power;
+      rally.seed=b.r;
+      rallyPhase("serve");
+      audio.squeeze?.(b.x,.52);
+      return;
+    }
+    if (rally.mode==="cup" && state.time-rally.start>.21)pass(power);
+    else if (rally.mode==="nose")rally.start=Math.min(rally.start,state.time-.56);
+    else {
+      // A quick double tap while the first pass is in flight becomes
+      // a higher return. Only a single response is ever buffered.
+      rally.queued=rally.queued?2:1+power;
+      life.flick=state.time;
+      audio.plip?.(400+side*90,.42);
+    }
+  }
+  function palmRelease(a) {
+    if(!a?.palmStart || a.petAnchor?.zone!=="paw" || a.water || a.tapOnly || a.travel>58)return;
+    const {x,y,side}=a.palmStart;
+    if(Math.hypot(state.pointer.x-x,state.pointer.y-y)>52)return;
+    const hold=smooth((state.time-a.began-.12)/.62);
+    // Preserve the long, still cuddle. A little lift also serves a higher lob.
+    if(!rally.ball && state.time-a.began>1.85 && y-state.pointer.y<8)return;
+    pat(side,clamp(.78*hold+(y-state.pointer.y)/34),a.palmStart.film);
+  }
+  function followRally(dt) {
+    const r=rally, t=state.time, age=t-r.start;
+    const hand=state.active;
+    if(!r.ball && !r.lift && !r.squash && !hand?.palmStart)return;
+    const holding=hand?.heldBubble && hand.heldBubble.b===r.ball;
+    const press=r.mode==="cup" && (hand?.palmStart || holding);
+    // A stationary fingertip pauses the flight. Never skip straight to
+    // the far paw just because the player took a moment to decide.
+    if(holding && r.mode!=="cup")r.start=Math.min(t,r.start+dt);
+    let lift=0;
+    if(!r.ball && hand?.palmStart && hand.petAnchor?.zone==="paw" &&
+        hand.travel<=58 && !duck.flight && state.bubbles.length<(reduced?1:2)){
+      const a=t-hand.began;
+      lift=hand.palmStart.side*smooth((a-.08)/.39)*(1-smooth((a-1.34)/.51));
+      if(lift){
+        const pre=hand.palmStart.film ??= {phase:t,variant:lift<0?1:2};
+        const gain=smooth((a-.085)/.66)*(1-smooth((a-1.34)/.51));
+        pre.r=5+33*gain;
+        pre.alpha=smooth(gain*4);
+        pre.wobble=reduced?0:.067*Math.sin(11*a);
+      }else hand.palmStart.film=null;
+    }else if(hand?.palmStart)hand.palmStart.film=null;
+    if(r.mode==="serve" || r.mode==="scoop" || r.mode==="cup")lift=r.side;
+    if(r.mode==="arc") {
+      // Let go, plant the serving paw, then raise its partner in anticipation.
+      const u=age/r.duration;
+      lift=r.side*(smooth((u-.59)/.29)*(r.turns<3?1:0)-(1-smooth(u/.37)));
+    }
+    r.lift=lerp(r.lift,lift,1-Math.exp(-dt*17));
+    r.squash=lerp(r.squash,press ? .35+.65*smooth((t-hand.began)/.64) : 0,1-Math.exp(-dt*17));
+    if(!lift&&Math.abs(r.lift)<.001)r.lift=0;
+    if(!press&&r.squash<.001)r.squash=0;
+    if(!r.ball)return;
+    r.ball.life=r.ball.age+10;
+    if(!hand && !state.shake){
+      state.curiosity=r.ball;
+      state.curiousUntil=t+.5;
+    }
+  }
+  function offerPaw() {
+    const r=rally, amount=Math.abs(r.lift);
+    if (!amount)return;
+    const s=Math.sign(r.lift), p=pose.paws[s<0?0:1], mate=pose.paws[s<0?1:0];
+    const age=state.time-r.bounce;
+    const push=r.mode==="cup"?pulse(age,.26)-.27*pulse(age-.23,.31):0;
+    const k=reduced ? .36 : 1;
+    const y=470-k*(63-12*push-15*r.squash+2.8*Math.sin(state.time*3.7));
+    p.x=lerp(p.x,400+s*(81+26*k)+mood.pawX*.42,amount);
+    p.y=lerp(p.y,y+mood.pawY*.35,amount);
+    p.a=lerp(p.a,s*(.35-.14*push)*k,amount);
+    p.bend=lerp(p.bend,.94-.19*push,amount);
+    p.load*=1-amount;
+    p.grip*=1-amount;
+    p.reach=Math.max(p.reach,amount);
+    p.sy=lerp(p.sy,.86-.06*push,amount);
+    p.sx+=amount*.1;
+    mate.load=lerp(mate.load,1,amount*.62);
+    mate.y=lerp(mate.y,475-s*1.6,amount);
+    mate.reach*=1-amount;
+    mate.bend*=1-amount;
+    mate.sx+=amount*.04;
+    mate.sy-=amount*.065;
+    pose.shoulder-=r.lift*5*k;
+  }
+  function palmPoint(side,radius) {
+    const p=pose.paws[side<0?0:1];
+    return {x:p.x+side*5,y:p.y-16-radius*.82};
+  }
+  function restBall() {
+    const r=rally,b=r.ball;
+    rallyPhase("cup");r.bounce=state.time;r.catches++;
+    life.side=r.side;life.flick=state.time+.02;
+    audio.volley?.(b.x,Math.max(0,r.turns*2-1),0);
+    if (!r.showed && !r.queued) {
+      r.showed=true;
+      cue("点爪传球，按住抛高",2.7);
+      $("#status").textContent="接住啦。轻点爪爪传泡泡。";
+    }
+  }
+  // Solve the film at display time, independently of the 30 Hz water field.
+  function balanceFilm() {
+    const r=rally,b=r.ball;
+    if(!b || (state.active?.heldBubble?.b===b && r.mode!=="cup"))return;
+    const t=state.time,a=t-r.start;
+    const k=reduced ? .24 : 1;
+    b.wobble=.023*k*Math.sin(t*5);
+    if(r.mode==="serve") {
+      b.r=lerp(r.seed,r.radius,smooth(a/.38));
+      Object.assign(b,palmPoint(r.side,b.r));
+      b.wobble+=k*.16*Math.sin(a*15);
+      if(a>=.48-.26*smooth((r.seed-6)/32))pass(r.power);
+    } else if(r.mode==="scoop") {
+      const u=smooth(a/.42), p=palmPoint(r.side,r.radius);
+      b.r=lerp(r.from.r,r.radius,u);
+      b.x=lerp(r.from.x,p.x,u);
+      b.y=lerp(r.from.y,p.y,u);
+      if(a>=.42)restBall();
+    } else if(r.mode==="bill") {
+      const u=smooth(a/.24);
+      b.r=lerp(r.from.r,30,u);
+      b.x=lerp(r.from.x,duck.x+15+duck.pitch*7,u);
+      b.y=lerp(r.from.y,duck.y-38-b.r*.92,u);
+      b.wobble+=.13*k*Math.sin(a*13);
+      if(a>.51){
+        duck.velocity=107;
+        duck.vx-=56;
+        addRipple(duck.x,452,.63);
+        r.duckPasses++;
+        pass(.39);
+        audio.peck?.(duck.x,true);
+      }
+    } else if(r.mode==="arc") {
+      const u=clamp(a/r.duration),nose=r.turns>2;
+      const target=nose?toWorld("head",pose.landmarks.nx,pose.landmarks.ny):palmPoint(r.side,r.radius);
+      const height=nose?54:86+23*r.power;
+      // Match the lifting wrist only near landing, not while the elbow is still down.
+      const drop=nose?target.y-10-24*.78:lerp(r.from.y,target.y,smooth((u-.52)/.48));
+      const bow=4*u*(1-u);
+      b.x=lerp(r.from.x,target.x,u);
+      b.y=lerp(r.from.y,drop,u)-bow*height*k;
+      b.r=lerp(r.from.r,nose?24:r.radius,u)+bow*4*k;
+      b.wobble+=.085*k*Math.cos(u*9)*Math.exp(-u*2.5);
+      if(u>=1) {
+        if(!nose)restBall();
+        else {
+          rallyPhase("nose");
+          life.sniff=t;
+          life.lick=-10;
+          audio.sniff?.(b.x,.72);
+          audio.volley?.(b.x,5,.15);
+        }
+      }
+    } else if(r.mode==="cup") {
+      const bounce=k*.23*Math.cos(a*22)*Math.exp(-a*6);
+      b.wobble+=bounce+.19*r.squash;
+      b.r=r.radius+3*r.squash;
+      const p=palmPoint(r.side,b.r);
+      b.x=p.x;
+      b.y=p.y+b.r*b.wobble*.77;
+      if(r.queued && a>.29 && !state.active){
+        const power=r.queued-1;r.queued=0;
+        pass(power);
+      }else if(a>5.4 && !state.active)endRally();
+    } else if(r.mode==="nose") {
+      const p=toWorld("head",pose.landmarks.nx,pose.landmarks.ny);
+      b.wobble+=k*.21*Math.cos(a*18)*Math.exp(-a*4.2);
+      b.x=p.x-r.side*(3*k*Math.sin(a*7));
+      b.y=p.y-10-b.r*(.78-b.wobble);
+      if(a>.71) {
+        rallyPhase("float");r.puff=t;
+        r.from={x:b.x,y:b.y,r:b.r};
+        life.boop=t;life.flick=t+.07;life.side=r.side;
+        const other=state.bubbles.find(item=>item!==b && item.print!=null);
+        if(other)r.side=other.x<400?1:-1;
+        b.print=t;
+        r.prints++;
+        audio.puff?.(b.x,r.side);
+        $("#status").textContent="柴柴吹出了一朵爪印泡泡。";
+      }
+    } else if(r.mode==="float"){
+      const u=clamp(a/(reduced?1.45:1.02));
+      const landscape=view.width>view.height;
+      const top=landscape?Math.max(104,98-view.y/view.scale):Math.max(4,(56-view.y)/view.scale+95);
+      b.x=lerp(r.from.x,400+r.side*(landscape?217:144),1-(1-u)**3);
+      b.y=lerp(r.from.y,top,1-(1-u)**1.7);
+      b.r=lerp(r.from.r,51,smooth(u));
+      if(u>=1){
+        endRally();b.vx=0;b.vy=-4;b.life=b.age+8.4;
+        if(!r.tones && r.prints===1 && !state.active)cue("点点小泡，看它做表情",2.85);
+      }
+    }
   }
   function emitAirBubble(h, fromShake = false) {
     const limit = reduced ? 1 : 2;
@@ -4707,6 +5021,8 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     for(let i=state.bubbles.length-1;i>=0;i--){
       const b=state.bubbles[i], distance=Math.hypot(point.x-b.x,point.y-b.y);
       if(b.age<.26||b.life-b.age<.3)continue;
+      if(b.print!=null && toeAt(b,point)>=0)return b;
+      if((b===rally.ball || b.print!=null) && distance<b.r+5)return b;
       if(distance < b.r*.78 || (distance < Math.max(b.r+6,22/view.scale) && !hit(point,state.tool)))return b;
     }
     return null;
@@ -4716,8 +5032,9 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
   function catchBubble(b,p) {
     const a=state.active;
     b.wish=false; b.flying=false; b.bounceAt=null;
+    const toe=b.print!=null ? toeAt(b,p) : -1;
     a.tapOnly=true;
-    a.heldBubble={b,start:state.time,offsetX:b.x-p.x,offsetY:b.y-p.y,fromX:p.x,fromY:p.y,
+    a.heldBubble={b,toe,start:state.time,offsetX:b.x-p.x,offsetY:b.y-p.y,fromX:p.x,fromY:p.y,
       x:p.x,y:p.y,dx:0,dy:0,time:performance.now(),moved:false};
     b.life=Math.max(b.age+3,b.life);
     state.curiosity=b;state.curiousUntil=state.time+1.22;
@@ -4727,7 +5044,10 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
   function carryBubble(p) {
     const grab=state.active.heldBubble, now=performance.now();
     const dt=clamp((now-grab.time)/1000,.006,.14);
-    if(Math.hypot(p.x-grab.fromX,p.y-grab.fromY)>6/view.scale)grab.moved=true;
+    if(Math.hypot(p.x-grab.fromX,p.y-grab.fromY)>6/view.scale) {
+      grab.moved=true;
+      if(grab.b===rally.ball)endRally();
+    }
     const ease=1-Math.exp(-dt*22);
     grab.dx=lerp(grab.dx,clamp((p.x-grab.x)/dt,-720,720),ease);
     grab.dy=lerp(grab.dy,clamp((p.y-grab.y)/dt,-720,720),ease);
@@ -4781,8 +5101,32 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     if(!grab)return;
     state.active.heldBubble=null;
     const {b}=grab;
+    if(b===rally.ball && rally.mode!=="float"){
+      if(!released)return;
+      if(!grab.moved){pat(rally.side,smooth((state.time-grab.start)/.65));return}
+      endRally();
+    }
+    if(b===rally.ball)endRally();
     if(!released) {b.vx*=.02;b.vy=-14;return}
-    if(!grab.moved && state.time-grab.start<.36){popBubble(b);return}
+    if(!grab.moved && state.time-grab.start<.36){
+      if(grab.toe>=0)pluck(b,grab.toe);
+      else popBubble(b);
+      return;
+    }
+    if(grab.moved){
+      if(!duck.flight && duckAt(grab)){
+        catchOnPalm(b,-1);
+        rallyPhase("bill");
+        duck.velocity=121;
+        water.push(duck.x,69);
+        addRipple(duck.x,452,.64);
+        return;
+      }
+      const side=nearbyPaw(grab,11)||nearbyPaw(b,8);
+      if(side && !duck.flight){
+        catchOnPalm(b,side);return;
+      }
+    }
     if(snoutDistance(b)<b.r+25){sniffBubble(b);return}
     const fade=1-smooth((performance.now()-grab.time-32)/132);
     b.vx=clamp(grab.dx*.64*fade,-340,340);
@@ -4805,6 +5149,8 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
   function popBubble(b) {
     const index=state.bubbles.indexOf(b);
     if(index<0)return false;
+    if(b===rally.ball)endRally();
+    if(b.print!=null)openPrint(b);
     if(b.wish && !reduced){
       // A hand-launched bubble opens a smaller, directional blossom. Keep the
       // original paw burst for taps and shakes. Never stack more than two.
@@ -4828,8 +5174,11 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     const grab=state.active?.heldBubble;
     for(let i=state.bubbles.length-1;i>=0;i--){
       const b=state.bubbles[i], held=grab?.b===b, motion=reduced?.28:.84;
-      const minY=Math.max(-100,-view.y/view.scale+6)+b.r;
+      const minY=b.print!=null
+        ? Math.max(-88,((view.width>view.height?6:46)-view.y)/view.scale)+1.74*b.r
+        : Math.max(-100,-view.y/view.scale+6)+b.r;
       b.age+=dt;
+      if(b===rally.ball)continue;
       if(b.rise){
         const age=state.time-b.liftedAt;
         b.r=lerp(6,b.rise,smooth(age/.23));
@@ -4838,8 +5187,10 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
       }
       if(held){
         b.life=Math.max(b.age+2,b.life);
+        if(b.print!=null&&!grab.moved)continue;
         const pressing=state.active.pointerType==="touch" && snoutDistance(grab)>52;
-        const tx=clamp(grab.x+grab.offsetX,172+b.r,628-b.r);
+        const wall=b.print!=null?printEdge(b):172+b.r;
+        const tx=clamp(grab.x+grab.offsetX,wall,800-wall);
         const floor=waterAt(grab)?surfaceY(b):463;
         const ty=clamp(grab.y+grab.offsetY-(pressing?20/view.scale:0),minY,floor);
         b.vx=(tx-b.x)*17;b.vy=(ty-b.y)*17;
@@ -4869,9 +5220,13 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
           if(snoutDistance(b)<b.r+16){sniffBubble(b);continue}
           if(b.wish && (b.y<minY+9 || state.time-b.launch>.62)){popBubble(b);continue}
         }
-        if(b.x<176+b.r||b.x>624-b.r)b.vx*=-.65;
-        b.x=clamp(b.x,176+b.r,624-b.r);
-        if(b.y<minY)b.age=Math.max(b.age,b.life-.54);
+        const rim=b.print!=null?printEdge(b):176+b.r;
+        if(b.x<rim||b.x>800-rim)b.vx*=-.65;
+        b.x=clamp(b.x,rim,800-rim);
+        if(b.y<minY){
+          if(b.print!=null && !b.flying) {b.y=minY;b.vy=0}
+          else b.age=Math.max(b.age,b.life-.54);
+        }
         if(b.age>b.life){state.bubbles.splice(i,1);continue}
       }
       const spring = b.bounceAt ?? (b.formed ? b.liftedAt : null);
@@ -5039,6 +5394,41 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
       pose.head.a -= k*.13*kiss.dir*touch;
       pose.head.y -= k*(4*pulse(age,.44) - 3*pulse(age-.47,.45));
     }
+    // The outer notes travel to opposite ears and eyelids. The inner
+    // pair produce a curious nose crinkle and a loose, happy pant.
+    const notes=rally.notes;
+    if(!state.shake && !duck.flight && t-rally.lastNote<.92){
+      const face=pose.expression;
+      const left=pulse(t-notes[0],.54), right=pulse(t-notes[3],.54);
+      const sniff=pulse(t-notes[1],.57), pant=pulse(t-notes[2],.78);
+      face.left=Math.max(face.left,.98*left);
+      face.right=Math.max(face.right,.98*right);
+      face.pressNose=lerp(face.pressNose,1,sniff);
+      face.jaw=lerp(face.jaw,.81,pant);
+      face.smile=lerp(face.smile,1,Math.max(pant,left,right));
+      face.gx=lerp(face.gx,0,Math.max(left,right,sniff,pant));
+      face.gy=lerp(face.gy,0,Math.max(left,right,sniff,pant));
+      pose.head.a+=k*(right-left)*.177;
+      pose.head.sx+=k*.068*sniff;
+      pose.head.sy+=k*.046*sniff;
+      pose.head.y-=k*(6*sniff+10*pant);
+      pose.ears[0]+=k*.42*left;
+      pose.ears[1]+=k*.42*right;
+    }
+    if (rally.ball || t-rally.puff<1.2) {
+      const face=pose.expression;
+      const sniff=rally.mode==="nose"?smooth((t-rally.start)/.23):0;
+      const lift=pulse(t-rally.puff-.19,.93);
+      const joy=pulse(t-rally.bounce,.89);
+      face.alert=Math.max(face.alert,.54);
+      face.smile=lerp(face.smile,.98,.54*joy+.64*lift);
+      face.jaw=lerp(face.jaw,.55,.49*joy+.61*lift);
+      face.pressNose+=.48*sniff;
+      face.converge=lerp(face.converge,1,sniff);
+      face.gy=lerp(face.gy,3.8,sniff);
+      pose.head.a+=k*rally.lift*.092;
+      pose.head.y+=k*(sniff*6-lift*6);
+    }
     pose.landmarks=dog.landmarks(pose.expression);
     pose.earBases=sides.map((s,i)=>dog.earPose(s,yaw,pose.ears[i],
       Math.max(0,s*life.fold)*(reduced?.08:1),k*Math.max(0,pose.expression.gx*s)*.19));
@@ -5073,6 +5463,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
         sx: 1 + load * .098 - k * reach * .042 - grip*.096, sy: 1 - load * .116 - .093*bend + grip*.054, load, reach, bend
       };
     });
+    offerPaw();
     pose.stretch = recover;
     // Use this frame's surface transforms for droplets, not those of the last frame.
     while (sh && sh===state.shake && sh.beat < sh.beats.length && sh.elapsed >= sh.beats[sh.beat]) {
@@ -5768,6 +6159,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
         else if(life.lick>0)life.lick=Math.max(state.time+.09,life.lick);
       }
     }
+    if(released)palmRelease(active);
     endDip(released);
     letBubbleGo(released);
     if (released && active && !state.hidden && !liftFilm(active) && !dabBubble(active) && active.squeeze > .12) {
@@ -5810,6 +6202,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
   const shownTools=new Set();
   function selectTool(tool) {
     stopInput();
+    endRally();
     state.tool = tool;
     state.toolVisual.alpha = 0;
     state.toolVisual.kind = tool;
@@ -5834,6 +6227,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
   function startShake(drying = false) {
     if (state.shake || state.hidden) return;
     stopInput();
+    endRally();
     used();
     state.settlingShake=null;
     state.shake = shakeProfile();
@@ -5911,6 +6305,8 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     const bubble=!fromTray && bubbleAt(p);
     const toy=!fromTray && duckAt(p);
     state.active.tapOnly=!!(bubble || toy);
+    if(!fromTray && !bubble && !toy)touchPaw(p);
+    if(rally.ball && bubble!==rally.ball && !state.active.palmStart)endRally();
     if (bubble) catchBubble(bubble,p);
     else if (toy) startDip(p,true);
     else if (!fromTray && state.tool==="sponge" && waterAt(p) && !hit(p,"sponge")) startDip(p,false);
@@ -6069,6 +6465,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     )
       e.preventDefault();
     if (e.key === "Escape") {
+      endRally();
       stopInput();
       state.keys.clear();
       return;
@@ -6083,6 +6480,11 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     }
     if (e.key === "3") {
       selectTool("towel");
+      return;
+    }
+    if (e.key.toLowerCase() === "p" && !e.altKey && !e.ctrlKey && !e.metaKey) {
+      e.preventDefault();
+      if(!e.repeat && !state.active)pat(state.keyPoint.x<400?-1:1,0);
       return;
     }
     if (e.key.toLowerCase() === "r") {
@@ -6111,10 +6513,15 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
             : state.toolVisual.facing,
       };
       const bubble = bubbleAt(state.keyPoint);
-      if (bubble) popBubble(bubble);
+      if(bubble?.print!=null && toeAt(bubble,state.keyPoint)>=0)pluck(bubble,toeAt(bubble,state.keyPoint));
+      else if (bubble && bubble===rally.ball && rally.mode!=="float")pat(rally.side,0);
+      else if (bubble) popBubble(bubble);
       else if (duckAt(state.keyPoint)) startDip(state.keyPoint,true);
       else if (state.tool==="sponge" && waterAt(state.keyPoint) && !hit(state.keyPoint,"sponge"))startDip(state.keyPoint,false);
-      else depositSegment(state.keyPoint,state.keyPoint,state.tool,.06);
+      else {
+        touchPaw(state.keyPoint);
+        depositSegment(state.keyPoint,state.keyPoint,state.tool,.06);
+      }
       state.pointer = { ...state.keyPoint };
       state.keys.add(" ");
     }
@@ -6629,7 +7036,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     c.save(); c.translate(x,duck.y-14);
     c.rotate(angle);
     c.scale(1.105+load*.026,1.105-load*.046);
-    c.translate(0,-8); paintDuck(c);
+    c.translate(0,-8); paintDuck(c,rally.mode==="bill" ? state.time-rally.start : -1);
     c.restore();
     // The underside disappears through the same local section of water
     // that supports the toy. Leave a shallow band of submerged yellow.
@@ -7182,6 +7589,9 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
         x:shoulder.x+.49*dx + s*dy/span*bow*(.15+.16*paw.bend),
         y:shoulder.y+.49*dy - s*dx/span*bow*.15
       };
+      const curl=Math.max(0,s*rally.lift);
+      elbow.y+=curl*25;
+      elbow.x+=s*curl*9;
       paw.elbow=elbow;
       c.save(); applyPose(c, pose.body); c.clip(bodyPath);
       dog.glow(c, 71 * s, 54, 45, 96, "#662918ac", s * .28);
@@ -7505,6 +7915,18 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
       c.save();c.translate(0,p.cuff*3-9);c.globalAlpha=.3;drawSprite(c,cuffs[0]);
       if(p.water>.045){c.globalAlpha=p.water;drawSprite(c,cuffs[1])}
       c.restore();
+      const cup=Math.max(0,sides[i]*rally.lift);
+      if(cup>.04){
+        c.save();
+        c.globalAlpha=cup;
+        dog.glow(c,-3,-13,32,15,"#5132269e");
+        dog.glow(c,-1,-13,23,7,"#99e9f5ad");
+        for(let j=-2;j<=2;j++){
+          const size=5+2*Math.sin(1.8*j+state.time*.92);
+          c.drawImage(suds[j+2].el,j*10-size,-19+4*Math.cos(j)-size,size*2,size*2);
+        }
+        c.restore();
+      }
       pawFilm(c,p);
       c.restore();
     }
@@ -7843,6 +8265,96 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     else drawShower(c, v.point, v.flow, v);
     c.restore();
   }
+  // The room and coat reflected in the central film are the actual scene at
+  // release or a chosen expression. Capture only on the gesture, never per frame.
+  function catchLight(c,b){
+    const v=view, side=410, crop=side*v.scale*v.dpr;
+    const el=b.reflection || document.createElement('canvas');
+    if(!b.reflection)el.width=el.height=180;
+    const g=el.getContext('2d');
+    const x=(v.x+(pose.head.x-side/2)*v.scale)*v.dpr;
+    const y=(v.y+(pose.head.y-209)*v.scale)*v.dpr;
+    g.drawImage(c.canvas,x,y,crop,crop,0,0,180,180);
+    b.poseAt=0;
+    b.reflection=el;
+  }
+  const toeSpots=[[-1.16,-.59,.36],[-.475,-1.24,.43],[.475,-1.24,.43],[1.16,-.59,.36]];
+  function printEdge(b){
+    // Leave the existing tool strip clear, even on a short landscape screen.
+    const edge=view.width>view.height ? 93:172;
+    return edge+b.r*1.46;
+  }
+  function printScale(b) {
+    return smooth((state.time-b.print-.14)/.54);
+  }
+  function printSpot(b,i){
+    const t=state.time-b.print, u=smooth((t-.12-.06*i)/.47);
+    const [dx,dy,z]=toeSpots[i], k=reduced?0:1;
+    const r=z*b.r*u, a=dx*.11*k+.072*k*Math.sin(t*3);
+    const d=b.r*(.62+.38*u+.026*k*Math.sin(t*4+i));
+    return {x:b.x+dx*d,y:b.y+dy*d,r:(b.plucked & (1<<i)) ? 0 : r,a};
+  }
+  function toeAt(b,p) {
+    let best=Infinity,hit=-1;
+    for (let i=0;i<4;i++) {
+      const q=printSpot(b,i),d=Math.hypot(p.x-q.x,p.y-q.y);
+      if(q.r>4 && d<best && d<Math.max(q.r+7,16/view.scale)){
+        best=d;hit=i;
+      }
+    }
+    return hit;
+  }
+  function pluck(b,i) {
+    const q=printSpot(b,i);
+    b.plucked|=1<<i;
+    b.press=.74;b.vx=(1.5-i)*13;b.vy=-6;
+    b.life=b.age+5;
+    if(state.pops.length>=6)state.pops.shift();
+    state.pops.push({x:q.x,y:q.y,r:q.r,age:0,life:.37,phase:b.phase+i});
+    audio.volley?.(q.x,[0,2,3,5][i],.87);
+    life.flick=state.time;life.side=i<2?-1:1;
+    state.curiosity=b;state.curiousUntil=state.time+1.1;
+    rally.tones++;
+    used();
+    rally.lastNote=rally.notes[i]=state.time;
+    b.poseAt=state.time+(i===2?.35:.245);
+    if(i===1)audio.sniff?.(b.x,.48);
+    if(b.plucked===15) {
+      audio.sigh?.(b.x,.78);
+    }
+  }
+  function paintPrint(c,b,fade){
+    const u=printScale(b);
+    if(!b.reflection)return;
+    c.save();
+    c.globalAlpha=fade*u;
+    c.translate(b.x,b.y);
+    c.scale(b.r*(1+b.wobble),b.r*(1-b.wobble));
+    c.beginPath();c.arc(0,0,.961,0,TAU);c.clip();
+    c.drawImage(b.reflection,-1.03,-1.03,2.06,2.06);
+    c.restore();
+    paintBubble(c,b,fade);
+    for(let i=0;i<4;i++){
+      const p=printSpot(b,i);
+      if(p.r<1)continue;
+      c.save();
+      c.translate(p.x,p.y);c.rotate(p.a);
+      c.globalAlpha=fade;
+      const w=p.r*2.5;
+      c.scale(.95,1.09);
+      c.drawImage(airBubbleArt[(b.variant+i)%3].el,-w/2,-w/2,w,w);
+      c.restore();
+    }
+  }
+  function openPrint(b) {
+    for(let j=0;j<4;j++){
+      const q=printSpot(b,j);
+      if(q.r<2)continue;
+      if(state.pops.length>=5)state.pops.shift();
+      state.pops.push({x:q.x,y:q.y,r:q.r,age:0,life:.29+.048*j,phase:b.phase+j});
+    }
+    audio.volley?.(b.x,6,.34);
+  }
   function paintBubble(c,b,fade) {
     c.save();
     c.translate(b.x, b.y);
@@ -7869,9 +8381,19 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     c.restore();
   }
   function drawAir(c) {
+    for(const b of state.bubbles){
+      if(b.print!=null && (!b.reflection || (b.poseAt && state.time>=b.poseAt)))catchLight(c,b);
+    }
     for (const b of state.bubbles) {
       const fade = smooth(b.age / 0.65) * smooth((b.life - b.age) / 1.2);
-      paintBubble(c,b,fade);
+      if(b.print!=null)paintPrint(c,b,fade);
+      else paintBubble(c,b,fade);
+    }
+    const palm=state.active?.palmStart;
+    if(palm?.film && !rally.ball) {
+      const f=palm.film;
+      Object.assign(f,palmPoint(palm.side,f.r));
+      paintBubble(c,f,f.alpha);
     }
     const film=state.active?.film;
     if (film) {
@@ -7965,6 +8487,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
       state.active.began=state.time;
       beginContact(state.pointer,state.active.fromTray);
     }
+    followRally(elapsed);
     updateFeel(elapsed);
     updatePose();
     if (state.keyboard) {
@@ -8064,6 +8587,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
       physicsAccum -= 1 / 30;
     }
     advanceJaw(state.time,reduced,detachDrop,pose.head.a);
+    balanceFilm();
     advanceMouth();
     updateDuckFlight(dt);
     advanceWater();
@@ -8153,6 +8677,8 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     feel: { ...state.feel, zone: state.touch.zone, reaction: state.reaction },
     stroke: { ...state.stroke },
     hoverAttention: hoverAttention(),
+    rally: {mode:rally.mode, turns:rally.turns, id:rally.ball?.id, catches:rally.catches,
+      prints:rally.prints, duckPasses:rally.duckPasses, tones:rally.tones, side:rally.side, lift:rally.lift, joy:state.time-rally.puff},
     bubbles: state.bubbles.map((b) => ({
       id: b.id,
       x: b.x,
