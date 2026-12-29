@@ -235,7 +235,7 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
       </nav>
     </header>
     <section class="garden" aria-label="柴犬的小院">
-      <canvas id="garden" tabindex="0" role="application" aria-label="接球雪地。点爪印或按 J 开始传球。回球时点雪地或按空格，点空中的球可截回。连传三球会有双鲤飞跃。点红球颠球，拖球或轻点雪地投掷。在雪地上滑动画画。空闲时可轻点或按住滑动摸头。数字键 1 到 4 点灯，N 拆开新年信。键盘方向键选落点，Enter 或空格投球，P 摸摸头，Escape 取消瞄准。">请使用支持 Canvas 的浏览器打开本作品。</canvas>
+      <canvas id="garden" tabindex="0" role="application" aria-label="接球雪地。点爪印或按 J 开始传球。回球时点雪地或按空格，点空中的球可截回。连传三球会有双鲤飞跃。点红球颠球，拖球或轻点雪地投掷。在雪地上滑动画画。按住轻揉耳根、脸颊，或顺着背摸一摸。数字键 1 到 4 点灯，N 拆开新年信。键盘方向键选落点，Enter 或空格投球，P 摸摸头，Escape 取消瞄准。">请使用支持 Canvas 的浏览器打开本作品。</canvas>
       <section id="note" hidden aria-label="写给你的新年信">
         <div id="poem" aria-live="polite" aria-atomic="true"><b id="verse"></b><span id="line"></span></div>
         <div class="letter-actions">
@@ -257,7 +257,7 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
       <div class="help-panel" id="helpPanel" role="dialog" aria-label="玩法与恢复" hidden>
         <button id="closeHelp" class="close-help" type="button" aria-label="关闭玩法说明">×</button>
         <h2>陪小柴玩一会儿</h2>
-        <p>揉揉耳朵，顺着后背摸一摸。</p>
+        <p>轻揉耳根，顺着后背摸一摸。手停一会儿，看看它的呼吸。</p>
         <p>点红球轻弹，按一会儿再松开。拖近了滚，拖远了抛。</p>
         <p>点爪印开球。小柴顶回来时，轻点雪地回传，也可以按住球，左右滑动再松手。</p>
         <details><summary>小院里的小惊喜</summary>
@@ -270,7 +270,7 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
         <button id="recover" class="recover" type="button">放回红球</button>
       </div>
     </section>
-    <footer><p id="status" role="status" aria-live="polite" aria-atomic="true">摸摸小柴，或拖动红球</p></footer>
+    <footer><p id="status" role="status" aria-live="polite" aria-atomic="true">按住摸摸小柴，或拖动红球</p></footer>
   </main>
   <script>
 /* 小柴骨架。原点在四爪之间，朝向 0 为面对镜头，正角转向画面右方。
@@ -334,7 +334,69 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
     let rootCount=0;
     const spacing=face?2:3;
     for(let i=W*2+3;i<W*(H-2);i+=spacing+((fibre[i]+1)*2|0))roots[rootCount++]=i;
-    function nap(f,wind){
+    // Two layers share the moving bone frame. Height controls the normal
+    // before lighting. Tangential lay remains after the tissues spring back.
+    // The compact field is independent of screen DPI and input event rate.
+    const pitch=4*density,nx=Math.ceil(W/pitch)+2,ny=Math.ceil(H/pitch)+2;
+    const layX=new Float32Array(nx*ny),layY=new Float32Array(nx*ny);
+    const pile=new Float32Array(nx*ny);
+    let alive=false,last=-1,previous=null,px=0,py=0;
+    function knead(d){
+      const a=d?.hand;
+      if(!a||(!d.pet&&a.load<.001)){alive=false;previous=null;return}
+      const dt=min(.09,max(0,d.clock-last));
+      const fresh=a.session?.start!==previous;
+      if(!alive||last>d.clock||d.clock-last>.19){
+        layX.fill(0);layY.fill(0);pile.fill(0);
+      }
+      previous=a.session?.start;alive=true;last=d.clock;
+      const cx=((face?a.hx:a.x)-x0)*.25,cy=((face?a.hy:a.y)-y0)*.25;
+      const dx=fresh?0:cx-px,dy=fresh?0:cy-py;
+      px=cx;py=cy;
+      const distance=dx*dx+dy*dy;
+      const follow=distance>.001&&distance<81?1/distance:0;
+      const press=a.load*(face?1-a.back:a.back);
+      const r=face?3.58+.86*a.load:4.08+1.2*a.load;
+      const inv=1/(r*r),vx=a.vx,vy=a.vy;
+      const rubber=1-Math.exp(-dt*33),fade=Math.exp(-dt*4.6);
+      const ease=Math.exp(-dt*10.5);
+      for(let j=0,k=0;j<ny;j++)for(let i=0;i<nx;i++,k++){
+        const x=i-cx,y=j-cy,u=clip(-(x*dx+y*dy)*follow);
+        const D=x+u*dx,E=y+u*dy;
+        const radial=max(0,1-(D*D+E*E)*inv);
+        const gain=radial*radial*press;
+        const deep=gain*radial;
+        const q=1-ease*(1-gain*rubber);
+        // Lip of displaced undercoat. The slip on a reversal outlasts
+        // the indentation; don't store a dark trail on the skin.
+        pile[k]+=(deep*(1-.32*u)-.10*(1-radial)*gain-pile[k])*q;
+        const t=gain*rubber;
+        const pull=1.45+.74*a.rate;
+        layX[k]=layX[k]*fade*(1-t)+(vx*pull+.4*D)*t;
+        layY[k]=layY[k]*fade*(1-t)+(vy*pull+.4*E)*t;
+      }
+      const R=r+1.7;
+      const x1=max(1,Math.floor((cx-R)*pitch)),x2=min(W-1,Math.ceil((cx+R)*pitch));
+      const y1=max(2,Math.floor((cy-R)*pitch)),y2=min(H-1,Math.ceil((cy+R)*pitch));
+      const amount=(face?2.53:4.42)*(d.reduced?.64:1);
+      // Evaluate the pressure well analytically to keep its normals smooth.
+      for(let j=y1;j<y2;j++){
+        const y=j/pitch-cy;
+        for(let i=x1,k=j*W+i;i<x2;i++,k++){
+          if(depth[k]<-200)continue;
+          const x=i/pitch-cx;
+          const along=(x*vx+y*vy)*.15;
+          const f=max(0,1-((x-.34*vx)**2+(y-.34*vy)**2)*inv);
+          const drift=1-.33*along;
+          depth[k]-=amount*press*f*f*(1.34*f-.34)*drift;
+        }
+      }
+    }
+    // Guard hairs extend past the softer undercoat. Keep the same
+    // roots at rest and when the direction of the stroke reverses.
+    let locks=null;
+    function nap(f,wind,d){
+      locks=d.hand&&!costly&&d.hand.ease>.014?[new Path2D(),new Path2D(),new Path2D()]:null;
       const flow=face?f*10*density:-f*11*density;
       const half=W*.5+flow;
       const stride=costly&&!face?2:1;
@@ -360,14 +422,36 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
           vy=.62+.66*y+rnd*.19;
         }
         if(fringe){vx+=x*.79;vy+=y*.62}
-        const length=(!face&&Y>H*.7?1.01:fringe?3.6:ruff?2.68:face?1.35:2.42)*density*(1+.5*rnd);
+        let loft=1,glint=0;
+        if(alive){
+          const gx=side/pitch,gy=Y/pitch,col=gx|0,row=gy|0;
+          const i=row*nx+col,j=i+nx,s=gx-col,t=gy-row;
+          const a=(1-s)*(1-t),b=s*(1-t),c=(1-s)*t,d=s*t;
+          const pressure=pile[i]*a+pile[i+1]*b+pile[j]*c+pile[j+1]*d;
+          const tx=layX[i]*a+layX[i+1]*b+layX[j]*c+layX[j+1]*d;
+          const ty=layY[i]*a+layY[i+1]*b+layY[j]*c+layY[j+1]*d;
+          const raised=clip(-(vx*tx+vy*ty));
+          vx+=tx*(1.37+.32*rnd);vy+=ty*(1.37+.29*split);
+          loft+=.68*raised+.42*pressure;
+          glint=21*raised-19*pressure-9*(tx+ty);
+        }
+        const length=loft*(!face&&Y>H*.7?1.01:fringe?3.6:ruff?2.68:face?1.35:2.42)*density*(1+.5*rnd);
         const norm=1/Math.sqrt(vx*vx+vy*vy+.06);
         vx*=norm;vy*=norm;
+        if(locks&&rnd>(face?.836:.859)){
+          const X=x0+side/density,Y0=y0+Y/density;
+          const len=min(face?3.9:4.55,length/density*(fringe?.8:1.07));
+          const path=locks[upper&&fringe||split>.556?2:split<-.07?0:1];
+          const x=X+len*vx,y1=Y0+len*vy;
+          const bend=len*(split*.14+.12);
+          path.moveTo(X,Y0);
+          path.quadraticCurveTo((X+x)*.5+vy*bend,(Y0+y1)*.5-vx*bend,x,y1);
+        }
         const steps=Math.ceil(length);
         let px=side+.5,py=Y+.5;
         const i=k*4;
         const sheen=fringe&&upper&&depth[k-4*W-3]<-200?49:0;
-        const contrast=split*55+sheen+(rnd>.78?21:-4);
+        const contrast=glint+split*55+sheen+(rnd>.78?21:-4);
         const r=rgba[i]+contrast,g=rgba[i+1]+contrast*.94,b=rgba[i+2]+contrast*.8;
         for(let h=1;h<=steps;h++){
           px+=vx;py+=vy;
@@ -392,7 +476,8 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
     function paint(c){
       c.drawImage(canvas,x0-.5/density,y0-.5/density,W/density,H/density);
     }
-    function draw(c,light,f,wind=0){
+    function draw(c,light,f,wind=0,d){
+      knead(d);
       const dz=2/density;
       for(let k=W;k<depth.length-W;k++){
         const z=depth[k],i=k*4;
@@ -407,7 +492,7 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
         const outside=depth[k-5*W-4]<-200||depth[k-5*W]<-200||depth[k-5]<-200;
         const sun=clip(.34*n-.57*x-.55*y)*(outside?1:.72+.26*n);
         const rim=outside?clip(1-n)*clip(.68-.55*x-.71*y):0;
-        const warm=(1+(light||0)*.18)*rim*rim;
+        const warm=(1+(light||0)*.18)*rim*rim*(face?.78+.20*fibre[k]:1);
         const sky=clip((y+.04)*1.4)*n;
         const mask=clip((white[k]-.24)*2+.32*grain);
         const edge=clip(((k>=W*4?depth[k-W*4]:-256)-z-3)*.082);
@@ -418,9 +503,17 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
         rgba[i+2]=shade*(19+49*key+18*spec+mask*(129+5*key)+134*warm+soft*43);
         rgba[i+3]=255;
       }
-      nap(f,wind);
+      nap(f,wind,d);
       ctx.putImageData(img,0,0);
       paint(c);
+      if(locks){
+        c.save();c.globalAlpha*=ease(d.hand.ease/.49);
+        c.lineWidth=face?.225:.293;
+        c.strokeStyle='#6433263c';c.stroke(locks[0]);
+        c.strokeStyle='#ffd8ac46';c.stroke(locks[1]);
+        c.strokeStyle='#fff2cc46';c.stroke(locks[2]);
+        c.restore();
+      }
     }
     function covered(x,y,z){
       const i=Math.round((x-x0)*density),j=Math.round((y-y0)*density);
@@ -472,6 +565,11 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
     const thrust=weight*gallop*w;
     shoulder.y+=thrust*3.5*cos(gait-3.83);
     hip.y+=thrust*3.8*cos(gait-.84);
+    if(d.hand){
+      const a=d.hand;
+      shoulder.y+=3.1*a.ribs;shoulder.x+=3.7*a.lean+.34*a.neckX;
+      hip.y+=(1.9-1.5*sit)*a.hip;hip.x+=1.8*a.lean;
+    }
     shoulder.y-=(d.arch||0)*7;
     hip.y+=(d.arch||0)*4;
     // The lumbar spine shortens when the rear pair gathers for the push.
@@ -506,6 +604,10 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
     head.tilt=mix(head.tilt,hf*.285,bend);
     head.y=mix(head.y,-radius-grip.x*sin(head.tilt)-grip.y*cos(head.tilt),bend);
     head.y+=(d.chin||0)+(d.strokeDepth||0)*2;
+    if(d.hand){
+      head.x+=.66*d.hand.neckX;
+      head.y+=d.hand.neckY;
+    }
     head.tilt+=(d.earRub||0)*.075;
     const mouth=mat(head.x,head.y,head.tilt,grip.x,grip.y);
     return {f,z,hf,hz,sp,cp,gait,w,rest,sit,bend,bow,breath,belly,bounce,twist,shoulder,hip,head,grip,mouth,gallop,flex,blades,pelvis};
@@ -609,8 +711,8 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
     const wag=(d.wag||0)*(d.reduced?.29:1),trail=d.tailLag||0;
     const sweep=4+wag*13;
     const tuck=ease(rest);
-    const cx=hip.x-(31-22*tuck)*f+z*sweep,cz=hip.z-30*z-f*sweep+tuck*11;
-    const cy=hip.y-24-sit*6+rest*8+trail*6+wag*4;
+    const cx=hip.x-(31-22*tuck-10.2*(d.reduced?0:d.hand?.rest||0))*f+z*sweep,cz=hip.z-30*z-f*sweep+tuck*11;
+    const cy=hip.y-24-sit*6+rest*8+trail*6+wag*4+(d.hand?d.hand.tail*d.hand.hold*4:0);
     const twist=(f*.22+wag*.28+trail*.32);
     const points=32;
     for(let i=0;i<=points;i++){
@@ -655,9 +757,13 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
     // Hips, lumbar arch, rib cage and the breastbone. Heights are shortened
     // against the ground in a seated or sleeping pose.
     const height=29+g.belly*.96-rest*7-(d.backRub||0)*3;
+    const hand=d.hand;
+    const stroke=hand?hand.hold*hand.back:0;
+    const depthAt=(x,y)=>stroke?stroke*ease(1-Math.hypot(x-hand.x,y-hand.y)/39):0;
+    const hump=depthAt(m,n-27),rump=depthAt(h.x,pelvisY-21);
     const back=max(16,min(height+sit*2,-pelvisY+1));
-    lobe(h.x,pelvisY,h.z,28+sit*2,back,23,.02,.15*f);
-    lobe(m,n-4-flex,0,30+depth*16,height-5,22,.02,Math.atan2((s.y-h.y)*f,66-sit*21),16);
+    lobe(h.x,pelvisY+rump*1.41,h.z,28+sit*2,back-rump*1.78,23,.02,.15*f);
+    lobe(m,n-4-flex+hump*1.55,0,30+depth*16,height-5-hump*1.8,22,.02,Math.atan2((s.y-h.y)*f,66-sit*21),16);
     lobe(m+13*f,n-1,13*z,30,28+breath,23,.11,.14*f,14);
     lobe(s.x+.91*f*breath,breastY,s.z,27+breath*1.48,max(8,min(height+1+breath*.63,-breastY)),27+breath*1.51,0,.14*f,15);
     lobe(m+9*f,n+14+g.belly*.8,9*z,23+9*depth,15-rest*3+g.belly,17+g.belly*1.34,.93,.12*f,10);
@@ -676,7 +782,7 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
     lobe(s.x+12*f,breastY-5,s.z+15*z,20,18,20,1,.09*f,12);
     curl(d,g);
     for(const foot of g.paws)limb(g,foot);
-    torso.draw(c,d.light,f,(d.tailLag||0)-f*g.w*.62);
+    torso.draw(c,d.light,f,(d.tailLag||0)-f*g.w*.62,d);
     if(z>-.5){
       c.save();c.globalAlpha*=ease((z+.5)/.48);c.translate(s.x+13*f,breastY+4);
       shade(c,-f*2,-6,25,23,'#92421f75','#b95c2900');
@@ -817,21 +923,51 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
     const near=outside?1:-1;
     c.translate(root.x-near*hf*3.7,root.y-1-side*hf*1.65);
     const profile=abs(hf);
-        const direction=hz<0?-1:1;
+    const direction=hz<0?-1:1;
+    const a=d.hand;
+    const bend=a?(side<0?a.tipL:a.tipR):0;
+    const load=a?(side<0?a.earL:a.earR):0;
+    const relax=a?(d.reduced?.42:1)*(.14*a.ease+.23*a.rest):0;
     c.scale(side*direction*(.96-(outside?.11:.20)*profile),.76-.05*profile);
-    c.rotate(.024+flick*.66+(d.pet||0)*.42+.07*w*sin(gait-.8+side*.3)+
-      max(0,side*(d.earRub||0))*.30+gallop*w*.19+lag);
-    c.transform(1,0,-lag*.31+.22*(1-direction*hz),1-.16*abs(lag),0,0);
-    c.drawImage(pinna[0],-21,-40,42,51);
-    c.globalAlpha*=ease((hz+.36)/.92)*(outside?1:1-.72*abs(hf));
-    c.drawImage(pinna[1],-21,-40,42,51);
+    c.rotate(.024+flick*.66+relax+.07*w*sin(gait-.8+side*.3)+
+      load*.36+gallop*w*.19+lag);
+    c.transform(1,0,-lag*.31+.22*(1-direction*hz),1-.16*abs(lag)-.15*load,0,0);
+    const inner=ease((hz+.36)/.92)*(outside?1:1-.72*abs(hf));
+    // A pinned hinge at the skull and a yielding free rim. The cut of
+    // each cross-section is shared by both faces of the cartilage.
+    if(abs(bend)+load<.008){
+      c.drawImage(pinna[0],-21,-40,42,51);
+      c.globalAlpha*=inner;c.drawImage(pinna[1],-21,-40,42,51);
+    }else{
+      const bow=11.4*bend;
+      const width=1+.083*load;
+      const base=c.globalAlpha;
+      const D=pinna[0].width/42;
+      const height=1-.073*bend;
+      for(let j=0;j<51;j+=6){
+        const span=min(6,51-j);
+        const y=j-40,t=max(0,-y*.025),u=max(0,-(y+span)*.025);
+        const hinge=t*t*bow,slope=(u*u*bow-hinge)/span;
+        c.save();c.translate(hinge,y*height);
+        c.transform(width,0,slope,height,0,0);
+        for(let i=0;i<2;i++){
+          if(i)c.globalAlpha=base*inner*(1-.34*load*t);
+          const len=span+(j+span<51?.36:0);
+          c.drawImage(pinna[i],0,j*D,42*D,len*D,-21,0,42,len);
+        }
+        c.restore();
+      }
+    }
     c.restore();
   }
   function eye(p,d,x,y,side,width){
     if(width<.095)return;
     const {c,oval,grad}=p;
     const look=d.gazeX||0,vertical=d.gazeY||0;
-    const blink=clip(d.blink||0),open=1-blink;
+    const a=d.hand;
+    const blink=clip(max(d.blink||0,a?(side<0?a.eyeL:a.eyeR):0)),open=1-blink;
+    const cheek=a?(side<0?a.cheekL:a.cheekR):0;
+    if(cheek){y-=cheek*(1.24-.81*a.vy);x+=cheek*(a.vx-.64*side)}
     const squint=clip((d.cheek||0)*.38+(d.joy||0)*.11);
     c.save();c.translate(x,y);c.scale(side*width,.795);
     c.globalAlpha*=ease((width-.095)/.5);
@@ -849,21 +985,31 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
         c.moveTo(X,2.38*h+.68*sin(i*130));
         c.quadraticCurveTo(X+.4,-.9,X+1.95,-2.57*h+1.22*cos(i*31.56));
       }
-      c.lineWidth=.56;c.strokeStyle=k?'#ffecc44a':'#ffc67a3f';c.stroke();
+      c.lineWidth=.39;c.strokeStyle=k?'#ffecc443':'#ffc67a3a';c.stroke();
     }
     c.restore();
     // The two lids meet on a shallow curve. The cornea stays round behind
     // them, including during a partial blink or a happy closed-eye rub.
-    const line=1.24*blink;
+    const line=(1.64-cheek*1.19)*blink;
     const up=line-(10.95-1.3*squint)*open,low=line+(8.6-1.2*squint)*open;
     const arc=new Path2D();
     arc.moveTo(-6.24,.74);arc.quadraticCurveTo(-.53,up,6.62,-1.47);
     const lid=new Path2D(arc);
     arc.quadraticCurveTo(.83,low,-6.24,.74);
     arc.closePath();
-    c.lineJoin='round';c.strokeStyle='#2d1a16';c.lineWidth=blink>.84?1.02:1.41;c.stroke(lid);
-    c.strokeStyle='#3a211a';c.lineWidth=1.04;c.stroke(arc);
-    if(open>.08){
+    c.lineJoin='round';
+    if(blink>.12){
+      c.save();c.globalAlpha*=ease((blink-.12)/.88);
+      c.translate(0,.98);
+      c.strokeStyle='#efb37742';c.lineWidth=.61;c.stroke(lid);
+      c.translate(0,-2.24);
+      c.strokeStyle='#54271ea6';c.lineWidth=1.8;c.stroke(lid);
+      c.restore();
+    }
+    c.strokeStyle=grad(-6,0,6,0,'#48261caf','#210f10','#301618','#331a16ba');
+    c.lineWidth=1.41-.51*ease((blink-.41)/.5);c.stroke(lid);
+    c.strokeStyle='#3a211abb';c.lineWidth=1.04-.52*blink;c.stroke(arc);
+    if(open>.025){
       c.save();c.clip(arc);
       c.fillStyle=grad(0,-6,0,5,'#412624','#987a6a','#c28a6d');c.fillRect(-8,-7,16,14);
       const px=side*look*2.42-.16-.15*vertical,py=vertical*2.05-.09;
@@ -1136,10 +1282,13 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
     // just the lip edge in front of the tongue, and again over a held toy.
     const bridge=4.7*g.hf,sy=7.4+.45*grin;
     const line=new Path2D();
-    line.moveTo(left-1,lip-.4);
+    const whisk=d.hand;
+    const leftLift=whisk?.cheekL||0,rightLift=whisk?.cheekR||0;
+    line.moveTo(left-1,lip-.4-leftLift*1.6);
     line.bezierCurveTo(left*.67-spread,lip+2,left*.44-spread,sy+2,bridge,sy-.7);
-    line.bezierCurveTo(6,sy+.7,right*.73,lip+1,right+.6,lip-.38);
-    c.strokeStyle='#241715';c.lineWidth=1.51;c.stroke(line);
+    line.bezierCurveTo(6,sy+.7,right*.73,lip+1,right+.6,lip-.38-rightLift*1.6);
+    c.strokeStyle=grad(left,0,right,0,'#714033af','#291916','#281315','#563124bc');
+    c.lineWidth=1.51-.47*(1-open);c.stroke(line);
     line.quadraticCurveTo(right,-3,bridge,-4.6);line.quadraticCurveTo(left*.76,-4,left-1,lip-.4);
     if(g.hz>=0){
       // Restore actual whisker-pad depth over the root of the tongue
@@ -1161,10 +1310,12 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
       c.globalAlpha*=.49;
       for(const side of [-1,1]){
         if(side*g.hf>.75)continue;
+        const brush=side<0?leftLift:rightLift;
+        const shift=brush?brush*(whisk.vy*5-2.2):0;
         c.beginPath();
         for(let i=0;i<4;i++){
           const y=.9*i-1.45,X=side*(8+i*.65)-spread*.38;
-          c.moveTo(X,y);c.quadraticCurveTo(X+side*10,y-3.4+i,X+side*(17+3*cos(i*4)),y+(i-1)*3.5);
+          c.moveTo(X,y);c.quadraticCurveTo(X+side*10,y-3.4+i+shift*.56,X+side*(17+3*cos(i*4)-brush*2),y+(i-1)*3.5+shift);
         }
         c.strokeStyle='#99543c9b';c.lineWidth=.38;c.stroke();
         c.translate(0,-.46);c.strokeStyle='#fff7d6bd';c.lineWidth=.41;c.stroke();
@@ -1208,16 +1359,22 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
     const {hf,hz,sp}=g;
     const yaw=Math.round(Math.atan2(hf,hz)*84),pitch=Math.round(sp*59);
     const key=(yaw*37+pitch)*32+Math.round((d.light||0)*12);
-    if(key!==skullKey){
-      skullKey=key;skull.begin(0,-2);
-      bone(g,0,-4,-5,26.3,23.4,23.6);
+    const hand=d.hand;
+    const active=hand&&hand.ease>.01&&(hand.back<.98||hand.cheekL+hand.cheekR>.005);
+    if(active||key!==skullKey){
+      skullKey=active?null:key;skull.begin(0,-2);
+      const comp=hand?hand.hold*hand.brow:0;
+      bone(g,0,-4+comp*.7,-5,26.3+.42*comp,23.4-.84*comp,23.6);
       bone(g,0,-7,5,23.7,19.2,20.2,.04,8);
       bone(g,0,8,-4,26,14,20,.54,9);
       for(const side of [-1,1]){
         // Zygomatic arch, flared guard coat and pale lower jaw.
-        bone(g,side*16.6,4,2,13.9,14.6,16,.22,14);
-        bone(g,side*18.7,8.8,6,12.8,11.1,15,.82,12);
-        bone(g,side*14.2,13.1,11,12.9,10.9,15,1,7);
+        const pad=hand?(side<0?hand.cheekL:hand.cheekR):0;
+        const drag=pad?pad*(hand.vy*2.65-1.9):0;
+        const draw=pad?pad*(hand.vx*2.1-1.23*side):0;
+        bone(g,side*16.6+draw,4+drag,2,13.9-.84*pad,14.6+.32*pad,16,.22,14);
+        bone(g,side*18.7+draw,8.8+drag,6,12.8-pad,11.1+.89*pad,15,.82,12);
+        bone(g,side*14.2+draw*.65,13.1+drag*.67,11,12.9,10.9,15,1,7);
         bone(g,side*17.4,-2.9,11,9.7,11,10.6,.06,13);
         bone(g,side*12.6,-10.1,15,9.2,6,9.1,.12,11);
         bone(g,side*10.4,8.6,18,10.5,8.6,13.5,.88,8);
@@ -1231,7 +1388,7 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
       bone(g,0,11.5,25.7,13.3,6.8,10.7,1,6);
       bone(g,0,10.6,33.4,11.6,6.2,9.3,1,6);
       bone(g,0,15,19.3,13.6,6.7,12.3,.94,8);
-      skull.draw(c,d.light,hf);
+      skull.draw(c,d.light,hf,0,d);
     }else skull.paint(c);
   }
   function head(p,d,g,lipOnly=false){
@@ -1622,7 +1779,7 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
     if(d.outflow>.55&&pose.hz>-.16&&g.clock-plume.at>.54&&!d.bend&&!d.carry){
       plume.at=g.clock;plume.x=d.x+nose.x*s/Garden.sx;
       plume.y=d.y+nose.y*s/Garden.sy;plume.side=side;
-      plume.heat=.28+.16*d.demand;
+      plume.heat=.28+.16*d.demand+.075*(d.hand?.rest||0);
     }
     const age=(g.clock-plume.at)/.76;
     if(age<1&&age>=0){
@@ -1910,7 +2067,41 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
     ctx.beginPath();ctx.ellipse(x,y,rx,ry,a,0,Math.PI*2);ctx.fillStyle=color;ctx.fill();
   };
   function point(p){return {x:p.x*sx,y:p.y*sy}}
-  function world(x,y){const b=canvas.getBoundingClientRect();return{x:(x-b.left)/sx,y:(y-b.top)/sy}}
+  // A slow, optional approach for a resting palm. Keep the focal point
+  // where the stroke began, not where the hand is moving now. The same
+  // inverse projection handles re-touch, play and release during the return.
+  const lens={x:0,y:0,zoom:1,phase:0};
+  function dolly(g,dt){
+    const p=g.petting,d=g.dog;
+    if(!lens.phase&&!p?.held)return;
+    if(d.reduced){lens.zoom=1;lens.phase=0;return}
+    if(!lens.phase&&p?.held){
+      const s=dogScale(d.y),q=point(d);
+      const pivot=clamp(p.point.x,-28,28);
+      const edge=Math.min(q.x,width-q.x)/s;
+      const shift=clamp((116-edge)/22,0,1);
+      lens.x=clamp(q.x+(pivot*(1-shift)-19*shift*g.restFace)*s,0,width);
+      lens.y=clamp(q.y+clamp(p.point.y,-106,-56)*s,0,height);
+    }
+    // An ordinary tap, a quick scratch or a cancelled touch never zooms.
+    const next=p?.held?g.clock-p.start>.62?1:0:
+      p&&g.clock-p.lifted<.24?0:g.ready&&!g.hold&&!g.drawing?-1.46:-3.1;
+    lens.phase=clamp(lens.phase+next*dt*.71,0,1);
+    const t=lens.phase;
+    const room=clamp((height*.095)/(Math.max(1,height*.85-lens.y)+19*scale),.18,.51);
+    lens.zoom=1+t*t*(3-2*t)*room;
+  }
+  function unproject(x,y){
+    return {x:lens.x+(x-lens.x)/lens.zoom,y:lens.y+(y-lens.y)/lens.zoom};
+  }
+  function flat(x,y){
+    const b=canvas.getBoundingClientRect();return{x:(x-b.left)/sx,y:(y-b.top)/sy};
+  }
+  function local(x,y){
+    const b=canvas.getBoundingClientRect();
+    return unproject(x-b.left,y-b.top);
+  }
+  function world(x,y){const q=local(x,y);return{x:q.x/sx,y:q.y/sy}}
   function safe(p){return {x:clamp(p.x,150,850),y:clamp(p.y,292,650)}}
   function refreshArt(){
     if(!cache)return;
@@ -1919,6 +2110,7 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
     GardenArt.paint(c,{sx,sy});dirty=true;
   }
   function resize(){
+    lens.phase=0;lens.zoom=1;
     const r=canvas.getBoundingClientRect();
     width=Math.max(1,r.width);height=Math.max(1,r.height);sx=width/1000;sy=height/800;
     scale=Math.min(sx*2.86,sy*1.90);
@@ -2060,18 +2252,22 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
   }
   function draw(game){
     dirty=false;
-    ctx.setTransform(1,0,0,1,0,0);ctx.drawImage(cache,0,0);
-    ctx.setTransform(canvas.width/1000,0,0,canvas.height/800,0,0);
+    const z=lens.zoom,tx=(1-z)*lens.x*canvas.width/width,ty=(1-z)*lens.y*canvas.height/height;
+    ctx.setTransform(z,0,0,z,tx,ty);ctx.drawImage(cache,0,0);
+    ctx.setTransform(z*canvas.width/1000,0,0,z*canvas.height/800,tx,ty);
     const lights=window.NewYear?.tick();
     GardenArt.breeze?.(ctx,{sx,sy},game.dog.reduced?0:game.clock,Winter.light(game),lights);
-    ctx.setTransform(canvas.width/width,0,0,canvas.height/height,0,0);
+    ctx.setTransform(z*canvas.width/width,0,0,z*canvas.height/height,tx,ty);
     const d=game.dog,b=game.ball,p=point(d),s=dogScale(d.y);
     d.light=Math.max(Winter.light(game),lights?.warm||0);
     Winter.sky(ctx,game,width,height);window.SnowPlay?.draw(ctx,game,width,height);Winter.ground(ctx,game);window.NewYear?.draw(ctx,width,height);
     const held=b.owner==='mouth';
     const behind=!game.rally&&!held&&b.y<d.y-16&&b.z<22&&game.state!=='pickup';
     const rally=FetchGame.rally;
-    rally.field(ctx,width,height);
+    if(z>1&&!game.rally){
+      ctx.save();ctx.setTransform(canvas.width/width,0,0,canvas.height/height,0,0);
+      rally.field(ctx,width,height);ctx.restore();
+    }else rally.field(ctx,width,height);
     if(!held)ballShadow(b);
     if(behind)drawBall(b,d);
     if(game.preview&&!rally.aimed())preview(game.preview,b);
@@ -2114,7 +2310,7 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
       ctx.save();ctx.globalAlpha=grip;ctx.translate(p.x,p.y);ctx.scale(s,s);Shiba.drawLip(ctx,d);ctx.restore();
     }
   }
-  window.Garden={canvas,refreshArt,resize,draw,point,world,safe,mouthWorld,headSpot,pickupPose,characterScale:dogScale,
+  window.Garden={canvas,refreshArt,resize,draw,point,local,flat,lens,dolly,unproject,world,safe,mouthWorld,headSpot,pickupPose,characterScale:dogScale,
     get dirty(){return dirty},get scale(){return scale},get sx(){return sx},get sy(){return sy}};
 })();
 
@@ -2638,6 +2834,52 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
     send(buffer, pan, gain, false, kind, endPan);
   }
 
+  // One bed of short fibres. Crossfade the two ends at equal power.
+  // Drive pitch, position and gain continuously from hand velocity instead
+  // of making a new rustle for every pointermove.
+  let brush=null,velvet=null;
+  function makeVelvet(){
+    const rate=24000,seam=3000,n=32117;
+    const bed=clip((n+seam)/rate,rate);
+    bed.band(0,1.46,319,1.26,.013,.035,.956);
+    bed.band(0,1.46,766,1.82,.008,.034,.95);
+    bed.band(0,1.46,1513,1.5,.005,.039,.96);
+    const raw=bed.finish().getChannelData(0);
+    const cloth=context.createBuffer(1,n,rate),data=cloth.getChannelData(0);
+    data.set(raw.subarray(seam,seam+n));
+    // Use only the central region at the wrap point. The two random
+    // takes fade over each other, without a recurring volume dip.
+    for(let i=0;i<seam;i++){
+      const a=clamp((i-1280)/430,0,1)*Math.PI*.5;
+      data[n-seam+i]=raw[n+i]*Math.cos(a)+raw[i]*Math.sin(a);
+    }
+    return cloth;
+  }
+  function comb(x,speed,against,soft){
+    if(!bus||context.state!=='running'||document.hidden)return;
+    const now=context.currentTime;
+    if(!brush){
+      if(speed<.024||voices.size>=11)return;
+      velvet ||= makeVelvet();
+      const src=context.createBufferSource(),level=context.createGain(),pan=context.createStereoPanner?.();
+      src.buffer=velvet;src.loop=true;
+      level.gain.value=0;src.connect(level);
+      if(pan){level.connect(pan);pan.connect(bus)}else level.connect(bus);
+      const v=brush={src,pan,level,kind:'fur',tick:-1,last:now};
+      voices.add(v);
+      src.onended=()=>{voices.delete(v);src.disconnect();level.disconnect();pan?.disconnect()};
+      src.start(0,rand(0,velvet.duration));
+    }
+    if(now-brush.tick<.023)return;
+    brush.tick=now;
+    const {src,level,pan}=brush;
+    const gain=speed<.012?0:Math.sqrt(speed)*(1.02+.29*against-.21*soft);
+    level.gain.setTargetAtTime(gain,now,gain?.031:.051);
+    src.playbackRate.setTargetAtTime(.78+.31*speed+.16*soft+.14*against,now,.046);
+    pan?.pan.setTargetAtTime(clamp((x-500)/753,-.54,.54),now,.054);
+    if(gain)brush.last=now;
+    else if(now-brush.last>.34){src.stop(now+.025);brush=null}
+  }
   function later(callback, seconds) {
     const timer = setTimeout(() => {
       timers.delete(timer);
@@ -2708,7 +2950,7 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
     const now = context.currentTime;
     bus.gain.setTargetAtTime(0, now, .005);
     for (const {src} of voices) src.stop(now + .04);
-    voices.clear();
+    voices.clear();brush=null;
     bus = null;
   }
   async function setEnabled(on) {
@@ -2761,7 +3003,7 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
   window.addEventListener('pointerdown', retry, {passive:true});
   window.addEventListener('keydown', retry);
   window.GardenAudio = {
-    setEnabled, play, hush, wake, stopYear, onBird: null,
+    setEnabled, play, comb, hush, wake, stopYear, onBird: null,
     get enabled() { return enabled; },
     get activeVoices() { return Array.from(voices).filter(v => !v.ambient).length; }
   };
@@ -2897,7 +3139,7 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
   const random=(a,b)=>mix(a,b,Math.random());
   const baseDog=()=>({x:415,y:680,yaw:.82,look:.08,sit:1,rest:0,nap:0,bow:0,bend:0,reach:0,crouch:0,
     moving:false,speed:0,walkWeight:0,backstep:0,gait:0,clock:0,pivot:0,turnWeight:0,run:0,stride:66,
-    tilt:0,headLift:0,glanceX:0,glanceY:0,gazeX:0,gazeY:0,eyes:{fix:-1,x:0,y:0},
+    hand:null,leanIn:0,strokeDepth:0,earRub:0,backRub:0,tilt:0,headLift:0,glanceX:0,glanceY:0,gazeX:0,gazeY:0,eyes:{fix:-1,x:0,y:0},
     pads:[0,0,0,0],chest:0,flank:0,demand:0,outflow:0,pupil:0,cheek:0,vapor:{at:-1},
     rightTip:0,leftTip:0,rightV:0,leftV:0,hem:0,hemV:0,ear:0,earOther:0,blink:0,pet:0,tailMood:.34,wag:0,wagPhase:0,
     shift:0,paw:0,lick:0,clothV:0,cloth:0,tailLag:0,tailV:0,lastAir:0,breathPhase:0,jaw:.85,tongue:1,carry:false,reduced:motion.matches,
@@ -3052,26 +3294,38 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
     if(rally.aimed())say('松手传球，等小柴顶回来');
     else if(game.cycles<4)say(f.kind==='roll'?'贴着雪地滚过去':f.kind==='lob'?'轻轻抛个近球':'朝远处抛出去');
   }
-  function petHead(side=0,held=false,zone="head",rate=0){
+  function petHead(side=0,held=false,zone="head",rate=0,point=null){
     if(!available())return false;
     cancelAim();
     const old=game.petting,now=game.clock;
-    if(!old||now-old.sound>.34-.12*rate){
-      const x=clamp(d.x+side*30*Garden.scale/Garden.sx,0,1000);
-      sound('pet',old?.54+.34*rate:.87,{x,y:d.y});
-      if(old)old.sound=now;
+    if(!point){
+      const h=Shiba.geometry(d).head;
+      point={x:h.x+side*16,y:h.y-19,vx:0,vy:0,weight:0};
     }
-    if(!old||!old.held){
-      game.petting={start:now,sound:now,side,held,until:now+.65};
-    }else Object.assign(old,{side,held,until:now+.42});
-    Object.assign(game.petting,{zone,rate,changed:now});
+    const fresh=!old?.held;
+    if(fresh){
+      game.petting={start:now,held,until:now+.43,resting:d.rest>.26,dozing:d.nap>.54};
+      game.interest=null;
+    }
+    const pet=game.petting;
+    Object.assign(pet,{side,zone,rate,changed:now,point});
+    if(fresh){
+      const scale=Garden.characterScale(d.y);
+      const x=clamp(d.x+point.x*scale/Garden.sx,0,1000);
+      sound('pet',.58+.27*point.weight,{x,y:d.y});
+    }
     game.nextIdleAt=now+random(4,7);
     if(!old)say(zone==='back'?'小柴摇了摇尾巴':'小柴把脸贴过来了');
     return true;
   }
   function endPet(){
     const pet=game.petting;
-    if(pet?.held){pet.held=false;pet.until=Math.max(pet.start+.52,game.clock+.18)}
+    if(pet?.held){
+      pet.held=false;pet.lifted=game.clock;
+      pet.until=max(pet.start+.23,game.clock+.054);
+      game.nextIdleAt=game.clock+random(3.2,6);
+      game.nextBreathAt=max(game.nextBreathAt,game.clock+1.8);
+    }
   }
   function throwBall(point,style){
     if(!available())return false;
@@ -3991,6 +4245,117 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
     game.nextIdleAt=game.clock+6;
   };
   // Short input gestures and long holds use the same living idle posture.
+  // A finger stays in garden space. Reproject it through the moving skull
+  // every simulation step; a stationary hand can still feel a nuzzle.
+  function touchResponse(dt){
+    const pet=game.ready?game.petting:null;
+    let a=d.hand;
+    if(!pet&&!a)return;
+    const now=game.clock;
+    if(!a){
+      a=d.hand={x:pet.point.x,y:pet.point.y,vx:0,vy:0,load:0,velocity:0,
+        rate:0,ease:0,rest:0,side:0,back:0,tail:0,chin:0,brow:0,cheek:0,
+        cheekL:0,cheekR:0,eyeL:0,eyeR:0,earL:0,earR:0,tipL:0,tipR:0,
+        bendL:0,bendR:0,tilt:0,lean:0,hip:0,ribs:0,neckX:0,neckY:0};
+    }
+    const part=pet?.point,age=pet?now-pet.start:0,slow=d.reduced?.42:1;
+    const on=pet&&(pet.held||age<.099||(!('lifted' in pet)&&age<.24));
+    const recency=pet?.held?1-smooth((now-pet.changed-.025)/.117):0;
+    if(pet){
+      if(pet!==a.session){
+        a.session=pet;
+        a.x=part.x;a.y=part.y;
+      }
+      if(pet.held&&part.screen){
+        const q=Garden.unproject(part.screen.x*Garden.sx,part.screen.y*Garden.sy);
+        const scale=Garden.characterScale(d.y);
+        part.x=(q.x-d.x*Garden.sx)/scale;part.y=(q.y-d.y*Garden.sy)/scale;
+      }
+      a.x=damp(a.x,part.x,86,dt);a.y=damp(a.y,part.y,86,dt);
+    }
+    a.vx=damp(a.vx,recency*(part?.vx||0),22,dt);
+    a.vy=damp(a.vy,recency*(part?.vy||0),22,dt);
+    a.rate=damp(a.rate,recency*(pet?.rate||0),17,dt);
+    // Skin follows first, the undercoat has a slower, softer return.
+    const load=on?clamp(.65+part.weight+.16*smooth(age/.57)+a.rate*.13,.32,1):0;
+    a.velocity+=((load-a.load)*(on?960:450)-a.velocity*(on?51:30))*dt;
+    a.load=clamp(a.load+a.velocity*dt);
+    if(!pet&&a.load<.002&&a.ease<.003&&a.rest<.007){d.hand=null;return}
+    const awake=pet&&(pet.held||now<pet.until);
+    a.ease=damp(a.ease,awake?1:0,awake?12:pet?5.7:15,dt);
+    a.rest=damp(a.rest,awake?smooth((age-.12)/1.08):0,awake?4.7:pet?3.5:14,dt);
+    const g=Shiba.geometry(d),h=g.head;
+    const dx=a.x-h.x,dy=a.y-h.y,C=cos(h.tilt),S=sin(h.tilt);
+    const x=a.hx=dx*C+dy*S,y=a.hy=dy*C-dx*S;
+    // Continuous weights overlap along the ear hinge, zygomatic arch,
+    // jaw, nape and haunch. No switch when a stroke crosses a boundary.
+    const side=clamp(x/19,-1,1);
+    const nape=smooth((hypot(x,y*1.21)-24)/15)*smooth((y-3)/26);
+    const back=max(nape,smooth((y-23)/12),smooth((abs(x)-32)/19)*smooth((y+5)/20));
+    const tail=back*smooth(((g.hip.x-a.x)*game.restFace-6)/24)*smooth((-a.y-11)/24);
+    const chin=(1-back)*smooth((y-5)/14);
+    const crown=(1-back)*smooth((-y-5)/16);
+    const cheek=(1-back)*(1-crown)*smooth((abs(x)-5)/14);
+    // The cartilage hinges farther out than its footprint on the
+    // forehead. A bent ear remains in contact under the edge of a palm.
+    const hinge=x-.27*a.neckX;
+    const ear=crown*smooth((abs(hinge)-4.4)/9.1)*(.55+.45*smooth((-y-11)/11));
+    const nearL=ear*(hinge<0?1:0),nearR=ear*(hinge>0?1:0);
+    a.side=damp(a.side,side,21,dt);a.chin=damp(a.chin,chin,18,dt);
+    a.brow=damp(a.brow,crown,21,dt);a.cheek=damp(a.cheek,cheek,22,dt);
+    a.back=damp(a.back,back,16,dt);a.tail=damp(a.tail,tail,13,dt);
+    const pressure=a.load*slow;
+    const toes=pressure*back*smooth((a.y+27)/18);
+    let toe=0;
+    if(toes&&d.feet&&!pet?.resting){
+      for(const paw of d.feet){
+        if(!paw.front)continue;
+        const near=toes*smooth(1-abs(a.x-paw.x)/24);
+        if(near>toe){
+          toe=near;
+          if(d.paw<.048)d.pawSide=paw.side;
+        }
+      }
+    }
+    a.toes=damp(a.toes||0,toe,14,dt);
+    const slipX=a.vx*C+a.vy*S,slipY=a.vy*C-a.vx*S;
+    a.cheekL=damp(a.cheekL,pressure*(.46*chin+cheek*max(0,-side)),20,dt);
+    a.cheekR=damp(a.cheekR,pressure*(.46*chin+cheek*max(0,side)),20,dt);
+    a.earL=damp(a.earL,nearL*pressure,nearL?27:11,dt);
+    a.earR=damp(a.earR,nearR*pressure,nearR?27:11,dt);
+    const fold=.88+.4*slipY+.17*smooth((-y-15)/19);
+    a.bendL+=dt*(421*(a.earL*(fold-.67*slipX)-a.tipL)-25*a.bendL);
+    a.bendR+=dt*(389*(a.earR*(fold+.67*slipX)-a.tipR)-24*a.bendR);
+    a.tipL+=dt*a.bendL;a.tipR+=dt*a.bendR;
+    // Glance first, shield the nearer eye, then let both lids settle.
+    // Linger on the exhale. Soft shoulder strokes can leave eyes half-open.
+    const soft=clamp(.105+.55*smooth((age-.104)/.47)+.4*a.rest-.19*a.rate);
+    const peek=a.rest*smooth((age-2.45)/1.25)*(1-smooth((age-3.7)/1.18));
+    const close=a.ease*soft*(1-.51*a.back)-.46*peek*(1-a.rate);
+    a.peek=peek;
+    const around=1-smooth((abs(y+4)-9)/15);
+    const near=(.52*around+.21*cheek+.22*ear)*(1-back)*a.load;
+    const eyeX=x-20.5*g.hf;
+    const coverL=near*(1-smooth((abs(eyeX+12)-5)/19))+.24*nearL*a.load;
+    const coverR=near*(1-smooth((abs(eyeX-12)-5)/19))+.24*nearR*a.load;
+    a.eyeL=damp(a.eyeL,clamp(close+coverL),coverL>.3?29:awake?13:6.8,dt);
+    a.eyeR=damp(a.eyeR,clamp(close+coverR),coverR>.3?29:awake?11:6.3,dt);
+    // Shoulder yields to the palm. Pelvis rocks later while paws stay planted.
+    const shift=pressure*(.46*a.side*(1-a.back)+.64*a.vx);
+    a.lean=damp(a.lean,shift,11,dt);
+    a.ribs=damp(a.ribs,pressure*(.29*a.brow+a.back*(1-.62*a.tail)+.23*a.vy),14,dt);
+    a.hip=damp(a.hip,pressure*(.56*a.back+.43*a.tail+.32*a.vy),8.8,dt);
+    a.tilt=damp(a.tilt,pressure*(.24*slipX+.12*side*slipY),13,dt);
+    // The palm stays still as the view moves in. Keep the contacted
+    // side nestled against it; distribute the reach over shoulder and neck.
+    const screen=pet?.held&&part.screen;
+    const lock=screen?(1-1/Garden.lens.zoom)*(1-a.back)/Garden.characterScale(d.y):0;
+    const X=lock?(Garden.lens.x-screen.x*Garden.sx)*lock:0;
+    const Y=lock?(Garden.lens.y-screen.y*Garden.sy)*lock:0;
+    a.neckX=damp(a.neckX,clamp(.94*X,-16,16),12,dt);
+    a.neckY=damp(a.neckY,clamp(.51*Y,-4,4),11,dt);
+    a.hold=pressure;
+  }
   function idle(dt){
     const t=game.elapsed,now=game.clock,side=game.restFace;
     const aim=game.aim||game.hold&&home,pet=game.petting;
@@ -4011,7 +4376,11 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
     }
     const waiting=aim?now-game.heldAt:0;
     const restAt=14-3.2*(game.fatigue||0);
-    const resting=!aim&&t>restAt,asleep=resting&&t>restAt+7&&!pet;
+    // Don't walk out from under a resting palm. Keep a sleeping
+    // posture for a sleepy rub and postpone the next posture change.
+    if(pet&&!pet.resting)game.elapsed=min(t,restAt-4);
+    const resting=pet?pet.resting:!aim&&t>restAt;
+    const asleep=resting&&t>restAt+7&&!pet;
 
     if(resting&&!game.yawned&&t>restAt+4&&!pet){game.yawned=true;sound('stretch',.8)}
     const yawn=game.yawned&&!pet&&t<restAt+5.6?sin(PI*clamp((t-restAt-4)/1.6))**1.4:0;
@@ -4031,7 +4400,7 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
     d.pet=damp(d.pet,pet&&(pet.held||now<pet.until)?1:0,pet&&pet.held?12:8,dt);
     if(pet&&!pet.held&&now>=pet.until&&d.pet<.025){game.petting=null;instruction()}
     d.rest=damp(d.rest,resting?1:0,resting?1.5:8,dt);
-    d.nap=damp(d.nap,asleep?1:0,3.1,dt);
+    d.nap=damp(d.nap,asleep ? 1 : pet?.dozing ? .81 : 0,3.1,dt);
     d.sit=damp(d.sit,(1-d.rest)*(aim?.28-.14*change:(1-invite)*(1-eager*.84)*(volley ? .14 : 1)),7,dt);
     d.bow=damp(d.bow,max(invite,d.reduced?0:max(eager*(.16+.37*pounce),dip*.54)),11,dt);
     d.bend=max(dip,damp(d.bend,0,13,dt));
@@ -4110,34 +4479,40 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
       tail=.86+.14*flick;ear-=.19*dip;lift+=6*flick;
       blink=max(blink,.65*sin(PI*clamp((beat+.032)/.14)));
     }
-    const rubbing=pet?.held?clamp(1-(now-pet.changed)/.36)*(pet.rate||0):0;
-    const deep=pet?smooth((now-pet.start-.26)/.73):0;
-    // Follow the hand with the ear first. A change from head to back
-    // transfers weight through the neck instead of snapping the muzzle.
-    const hand=pet?.side||0;
-    d.leanIn=damp(d.leanIn||0,hand*d.pet,d.reduced?10:16,dt);
-    const settleIn=pet&&!d.reduced?deep*d.pet*(1-rubbing):0;
-    d.strokeDepth=damp(d.strokeDepth||0,pet&&pet.zone!=='back'?d.pet*(.49+.44*rubbing):0,18,dt);
-    d.earRub=damp(d.earRub||0,pet?.zone==='ear'?pet.side*d.pet:0,12,dt);
-    d.backRub=damp(d.backRub||0,pet?.zone==='back'?d.pet*(.52+.48*rubbing):0,12,dt);
-    if(pet){
-      tilt+=d.pet*.074*side+.22*d.leanIn;ear+=.12*d.pet+.085*settleIn;
+    const hand=d.hand,comfort=hand?.ease||0;
+    const rubbing=hand?.rate||0,deep=hand?.rest||0;
+    const back=comfort*(hand?.back||0),chin=comfort*(hand?.chin||0);
+    d.leanIn=damp(d.leanIn,hand?hand.side*(comfort-back):0,15,dt);
+    d.strokeDepth=damp(d.strokeDepth,hand?hand.hold*(hand.brow+.84*hand.vy):0,20,dt);
+    d.earRub=hand?hand.earR-hand.earL:0;
+    d.backRub=damp(d.backRub,hand?hand.ribs*.53:0,13,dt);
+    if(hand&&!aim){
+      const a=hand;
+      const cheek=a.cheek*a.side,relax=deep*(1-rubbing*.7);
+      const nest=relax*(.55+.45*d.chest);
+      const nuzzle=relax*(1-a.back)*(.6*d.flank+.4*d.chest);
+      const lookBack=back*(.43+.23*a.tail-.22*deep)-.48*a.toes;
+      // Let the cheek roll up under the hand, but turn an ear toward
+      // the fingers. These are different axes of the neck joint.
+      tilt+=(.12-.09*a.brow)*d.leanIn+comfort*(.19*cheek+.038*side)+a.tilt;
+      ear+=.035*comfort+.115*relax;
       if(!d.reduced){
-        lift+=settleIn*(1.8+1.3*d.chest)-1.8*rubbing;
-        d.shift+=.23*d.leanIn*dt*36;
+        head+=.16*d.leanIn-.36*cheek*comfort-side*lookBack+.09*a.vx;
+        tilt+=.061*nuzzle*a.side;
+        ear-=a.peek*.18;
+        lift+=1.65*nuzzle-6.1*a.toes;
+        lift+=chin*7.4+2.6*nest+comfort*(1.4+1.8*a.cheek)-2.1*a.brow*a.load-2.3*a.vy;
       }
-      if(pet.zone==='back'){
-        head-=side*d.pet*.63;tail=max(tail,.64+rubbing*.32);
-        lift+=2.7*d.pet;
-      }else{
-        lift+=deep*3.6;
-        tail=max(tail,.35+.4*rubbing);
-        if(deep>.76&&pet.held&&!pet.nuzzle){
-          pet.nuzzle=now;sound('breath',.52);
+      tail=max(tail,comfort*(.35+.27*a.back+.39*rubbing+.16*a.tail)*(1-.59*relax));
+      if(pet?.held){
+        if(deep>.59&&!pet.nuzzle&&a.back<.37&&!pet.resting&&now-(d.lastLick??-8)>3.8){
+          d.lastLick=pet.nuzzle=now;
+        }
+        if(now-pet.start>.32&&d.outflow>.66&&now-(d.lastSigh??-10)>2.36){
+          d.lastSigh=now;
+          sound('breath',.42+.17*relax);
         }
       }
-      head+=.34*d.leanIn;lift+=d.pet*2.7;tail=max(tail,d.pet*(.48+.15*rubbing));
-      if(!pet.sigh&&now-pet.start>.32){pet.sigh=true;sound('breath',.48)}
     }
     const pant=now<game.pantUntil&&!aim&&!pet;
     if(!aim&&!pet&&now>=game.nextBreathAt&&yawn<.01){
@@ -4159,8 +4534,8 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
       glanceY-=curious;lift+=10*curious;
     }
     const paw=aim?sin(PI*clamp((waiting-.38)/1.42))**2*(1-change*.9):eager*pounce*.91;
-    if(d.paw<.02)d.pawSide=-game.restFace;
-    d.paw=damp(d.paw,d.reduced?0:paw*(1-dip),12,dt);
+    if(d.paw<.02&&!hand?.toes)d.pawSide=-game.restFace;
+    d.paw=damp(d.paw,d.reduced?0:max(paw*(1-dip),.29*(hand?.toes||0)),12,dt);
     const greeting=t<5.45&&!game.cycles&&!aim&&hop>1.1;
     const settle=greeting?1-smooth((t-4.62)/.83):0;
     const panting=sin(d.breathPhase*3.42)*(d.reduced?.23:1);
@@ -4169,11 +4544,11 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
     const lick=d.lick=pet?.nuzzle?sin(PI*clamp((now-pet.nuzzle)/.69))**2:kind==='lick'?wave:0;
     const interest=aim&&waiting>.34&&!game.volley ? .56*smooth((waiting-.34)/.38) : 0;
     const showTongue=max(greeting?(.91+.085*panting)*settle:pant?.79+.17*exhale:0,
-      interest,.69*yawn,pet?.zone==='back'?d.pet*.65:0);
-    const relax=pet&&pet.zone!=='back'?1-d.pet:1;
-    d.jaw=damp(d.jaw,max(yawn,lick*.45,smile*relax,interest*.94,pet?.zone==='back'?d.pet*.64:0),15,dt);
+      interest,.69*yawn,back*.62);
+    const relax=1-comfort+back;
+    d.jaw=damp(d.jaw,max(yawn,lick*.45,smile*relax,interest*.94,back*.6),15,dt);
     d.tongue=damp(d.tongue,showTongue*relax*(1-smooth(lick/.12)),18,dt);
-    d.blink=max(d.blink,blink,d.pet,yawn);
+    d.blink=max(d.blink,blink,yawn);
     const chest=side*(.80+.39*d.rest+.18*invite+.22*dip);
     d.sway=damp(d.sway||0,aim?head*3+turnSide*change*4:d.reduced?0:d.leanIn*3.9,11,dt);
     d.yaw=rotate(d.yaw,aim?mix(chest,head,.56):chest,1-Math.exp(-(aim?5.2:4)*dt));
@@ -4500,7 +4875,9 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
       const shock=sin(PI*clamp((elapsed-(front?0:.057))/.203));
       const planted=f.lift<.12&&!d.air;
       const bias=front?.28+.32*d.bend-.17*drive:.19+.27*d.sit+.57*drive;
-      const force=.52*weight+.42*d.crouch+(front?.69:.46)*shock;
+      const hand=d.hand;
+      const press=hand?.hold?(front?.22*hand.ribs+.12*hand.lean*f.side:.16*hand.hip):0;
+      const force=.52*weight+.42*d.crouch+(front?.69:.46)*shock+press;
       const load=planted?clamp(bias+force*(d.reduced?.4:1)):0;
       d.pads[i]=damp(d.pads[i],load,load>d.pads[i]?44:31,dt);
       f.load=planted?d.pads[i]:0;
@@ -4514,11 +4891,12 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
     const run=d.walkWeight*clamp(d.speed/340);
     const work=max(run,d.air?.81:0,clamp((game.pantUntil||0)-game.clock)*.83);
     d.demand=damp(d.demand,work,work>d.demand?6.5:.83,dt);
-    const pace=2.03+.31*game.energy-.63*d.rest+3.4*d.demand+.18*sin(game.clock*1.3);
+    const calm=(d.hand?.rest||0)*(1-.58*d.rest);
+    const pace=2.03+.31*game.energy-.63*d.rest+3.4*d.demand+.18*sin(game.clock*1.3)-.61*calm;
     d.breathPhase+=pace*dt;
     const pulse=d.breathPhase,quick=clamp((game.clock-(game.exhale??-2))/.36);
     const release=sin(PI*quick);
-    const full=sin(pulse+.23*cos(pulse))*(.92+.31*d.demand)-.71*release;
+    const full=sin(pulse+.23*cos(pulse)+.17*calm*sin(pulse))*(.92+.31*d.demand+.31*calm)-.71*release;
     d.chest=damp(d.chest,full,12,dt);
     d.flank=damp(d.flank,d.chest,5.4,dt);
     d.outflow=max(0,-cos(pulse),release);
@@ -4546,6 +4924,13 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
       focusX=X/hypot(depth,X,Y*.3);
       focusY=Y/hypot(depth,Y,X*.29);
       eyes.fix=now;eyes.x=focusX;eyes.y=focusY;
+    }else if(game.petting&&d.hand){
+      const a=d.hand;
+      const weight=(1-.52*a.rest)*(1-.84*a.peek)*clamp(1.82*a.ease)*(d.reduced?.5:1);
+      const dx=a.hx-hf*20.5,dy=a.hy+3.2-20.5*pose.sp;
+      focusX=mix(focusX,dx/hypot(22,dx,.31*dy),weight);
+      focusY=mix(focusY,dy/hypot(32,dy,.58*dx),weight);
+      eyes.fix=now;eyes.x=focusX;eyes.y=focusY;
     }else if(!taking&&!game.petting&&now-eyes.fix<.36){
       const release=smooth((now-eyes.fix-.115)/.245);
       focusX=mix(eyes.x,focusX,release);focusY=mix(eyes.y,focusY,release);
@@ -4554,11 +4939,11 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
       focusX+=.185*game.restFace*check;
       focusY+=.13*check;
     }
-    const r=d.reduced?16:32;
+    const r=d.reduced?15:game.petting?19:32;
     const dx=clamp(focusX,-1,1)-d.gazeX,dy=clamp(focusY,-1,1)-d.gazeY;
     const catchup=min(1-Math.exp(-r*dt),dt*(d.reduced?8:14)/max(.01,hypot(dx,dy)));
     d.gazeX+=dx*catchup;d.gazeY+=dy*catchup;
-    d.pupil=damp(d.pupil,tracking?.87:.29,6,dt);
+    d.pupil=damp(d.pupil,tracking?.87:.29+.32*(d.hand?.ease||0),6,dt);
     d.cheek=damp(d.cheek,max(0,d.chest*.38,d.jaw*.45,d.pet,d.nap),12,dt);
   }
   function followThrough(dt){
@@ -4566,8 +4951,8 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
     const pitch=clamp((air-(d.lastAir||0))/max(.001,dt)/460,-1,1);
     d.lastAir=air;
     const wind=clamp(d.speed/435)*d.walkWeight;
-    const cloth=(d.arch||0)*.92+.42*d.turnWeight+wind*.67-.44*pitch;
-    const tail=d.reduced?0:.28*d.turnWeight+.74*pitch+.42*wind*sin(d.gait-.64)+.29*d.crouch;
+    const cloth=(d.hand?.lean||0)*.25+(d.arch||0)*.92+.42*d.turnWeight+wind*.67-.44*pitch;
+    const tail=d.reduced?0:(d.hand?d.hand.tail*d.hand.vy*.45:0)+.28*d.turnWeight+.74*pitch+.42*wind*sin(d.gait-.64)+.29*d.crouch;
     d.clothV+=dt*(249*(cloth-d.cloth)-23*d.clothV);
     d.cloth+=dt*d.clothV;
     // The free hem and the two insulated ear tips keep moving after a
@@ -4589,8 +4974,17 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
     game.clock+=dt;game.elapsed+=dt;d.clock=game.clock;
     const now=game.clock,t=game.elapsed,a=game.start;
     if(now>(game.fadeAt??6.5)&&!caption.classList.contains('fade'))caption.classList.add('fade');
+    Garden.dolly(game,dt);
+    touchResponse(dt);
+    // Keep ticking the short fade after an interruption or a reset.
+    if(GardenAudio.enabled){
+      const a=d.hand,p=game.petting;
+      const slide=p?.held&&a?a.rate*a.load:0;
+      const reverse=a?clamp(-(a.vy*.85+a.vx*a.side*.52)):0;
+      GardenAudio.comb(p?.point.screen?.x??d.x,slide,reverse,a?1-a.back:0);
+    }
     respiration(dt);
-    d.wagPhase+=dt*(5.3+d.tailMood*7);d.wag=sin(d.wagPhase)*d.tailMood;
+    d.wagPhase+=dt*(5.3+d.tailMood*7-2.6*(d.hand?.rest||0));d.wag=sin(d.wagPhase)*d.tailMood;
     game.energy=max(0,game.energy-dt*(game.ready?.053:.007));
     for(const leaf of game.blades)leaf.time+=dt;
     if(game.blades.length)game.blades=game.blades.filter(p=>p.time<.37);
@@ -5205,13 +5599,13 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
   }
   function feedback(){G.say(game.paused?'小院已暂停，点继续就能玩':'它正忙着呢，球放下就能再抛')}
   function hitIntent(clientX,clientY){
-    const rect=canvas.getBoundingClientRect(),x=clientX-rect.left,y=clientY-rect.top;
+    const {x,y}=Garden.local(clientX,clientY);
     const b=Garden.point(game.home),head=Garden.headSpot(game.dog);
     const dist=Math.min(Math.hypot(x-b.x,y-b.y+Shiba.radius*Garden.scale),
       Math.hypot(x-b.x,y-b.y+(Shiba.radius+(game.ball.loft||0))*Garden.scale));
     const headDist=Math.hypot((x-head.x)/head.rx,(y-head.y)/head.ry);
     if(dist<=Math.max(28,24*Garden.scale)&&(headDist>.60||dist<=Math.max(16,16*Garden.scale)))return 'ball';
-    if(G.rally.hit(Garden.world(clientX,clientY)))return 'carp';
+    if(G.rally.hit(Garden.flat(clientX,clientY)))return 'carp';
     if(headDist<=1.05||(headDist<1.46&&y<head.y&&Math.abs(x-head.x)<head.rx))return 'head';
     const d=game.dog,base=Garden.point(d),s=Garden.characterScale(d.y);
     const torso=Shiba.geometry(d);
@@ -5219,22 +5613,36 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
     const tailX=base.x+(torso.hip.x-(24-15*torso.rest)*game.restFace)*s;
     if(Math.hypot((x-tailX)/(33*s),(y-base.y-(torso.hip.y-26)*s)/(34*s))<1||
        Math.hypot((x-base.x)/(62*s),(y-centerY)/(39*s))<1)return 'back';
+    const u=(x-base.x)/s,v=(y-base.y)/s;
+    if(Math.hypot(u-torso.hip.x,v-torso.hip.y)<32||
+       Shiba.legs(d,torso).some(f=>Math.hypot((u-f.x)/15,(v-f.y+11)/22)<1))return 'back';
     return 'lawn';
   }
   function stroke(e){
-    const h=Garden.headSpot(game.dog),r=canvas.getBoundingClientRect();
-    const x=(e.clientX-r.left-h.x)/h.rx,y=(e.clientY-r.top-h.y)/h.ry;
-    const delta=Math.hypot(e.clientX-start.lastX,e.clientY-start.lastY);
-    const speed=Math.min(1,delta/Math.max(10,e.timeStamp-start.lastTime)/.64);
-    const rate=start.rate=(start.rate||0)*.48+speed*.52;
-    start.lastX=e.clientX;start.lastY=e.clientY;start.lastTime=e.timeStamp;
-    if(hitIntent(e.clientX,e.clientY)==='back'){
-      const offset=(e.clientX-r.left-game.dog.x*Garden.sx)/(66*Garden.characterScale(game.dog.y));
-      G.petHead(Math.max(-1,Math.min(1,offset)),true,'back',rate);
-    }else if(Math.hypot(x,y)<1.7){
-      const ear=y<-.38&&Math.abs(x)>.26;
-      G.petHead(Math.max(-1,Math.min(1,x)),true,ear?'ear':'head',rate);
-    }else G.endPet();
+    const d=game.dog,q=Garden.local(e.clientX,e.clientY),h=Garden.headSpot(d);
+    const s=Garden.characterScale(d.y),p=Garden.point(d);
+    const x=(q.x-h.x)/s,y=(q.y-h.y)/s;
+    const onBack=hitIntent(e.clientX,e.clientY)==='back';
+    if(!onBack&&Math.hypot(x,y)>56){
+      start.inside=false;start.vx=start.vy=0;G.endPet();return;
+    }
+    const dt=Math.max(5,Math.min(93,e.timeStamp-start.lastTime));
+    const dx=start.inside?(e.clientX-start.lastX)/(s*Garden.lens.zoom):0;
+    const dy=start.inside?(e.clientY-start.lastY)/(s*Garden.lens.zoom):0;
+    const length=Math.hypot(dx,dy),gain=1-Math.exp(-dt/39);
+    const div=Math.max(length,.38*dt);
+    start.vx=(start.vx||0)*(1-gain)+gain*dx/div;
+    start.vy=(start.vy||0)*(1-gain)+gain*dy/div;
+    start.lastX=e.clientX;start.lastY=e.clientY;start.lastTime=e.timeStamp;start.inside=true;
+    // Many touchscreens report constant 0.5 pressure. A broadening
+    // contact or an actual pen may add weight, but is never required.
+    const area=e.pointerType==='touch'?Math.min(.18,Math.max(0,(Math.min(e.width,e.height)-10)*.009)):0;
+    const extra=e.pointerType!=='mouse'&&e.pressure>0?(e.pressure-.5)*.29:0;
+    const rate=Math.min(1,Math.hypot(start.vx,start.vy));
+    const side=onBack?(q.x-p.x)/(s*61):x/32;
+    G.petHead(Math.max(-1,Math.min(1,side)),true,onBack?'back':y<-11&&Math.abs(x)>9?'ear':'head',rate,
+      {x:(q.x-p.x)/s,y:(q.y-p.y)/s,vx:start.vx,vy:start.vy,weight:area+extra,
+       screen:Garden.flat(e.clientX,e.clientY)});
   }
   // Pointer identity stays fixed until the original finger is lifted. The
   // path influences spin, while the final point remains the promised target.
@@ -5332,7 +5740,7 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
     const held=game.clock-start.at;
     const ball=intent==='ball',ready=game.ready;
     const send=inside(point)&&(ball?dist>=14:intent==='lawn'&&!moved&&dist<10);
-    const pass=intent==='carp'||(send&&ball&&G.rally.hit(point));
+    const pass=intent==='carp'||(send&&ball&&G.rally.hit(Garden.flat(e.clientX,e.clientY)));
     const tap=ball&&!start.pulled&&dist<14&&inside(point);
     const style=ball?{...pull(e),held}:undefined;
     let lit=false;
