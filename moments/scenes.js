@@ -43,6 +43,8 @@
     lens.title = close ? '还原画面' : '放大画面，可拖动查看';
     const [cx,cy,k] = shots[at].focus;
     frame((.5-cx)*k, (.5-cy)*k);
+    trace.hidden = close;
+    follow();
   }
   lens.onclick = () => magnify(!close);
   play.onpointerdown = e => {
@@ -163,18 +165,19 @@
       else fail();
     });
   }
-  function select(index, user) {
+  function select(index, user, showAlbum = false, variation = null) {
     stepIndex = null;
     stop();
     at = (index + shots.length) % shots.length;
     if (close) magnify(false);
     const item = shots[at];
-    try { history.replaceState(history.state, '', '#' + item.id) } catch {}
-    document.title = item.name + ' · 随手玩一会儿 4.0';
+    const invited = variation !== null && item.guides?.[variation];
+    try { history.replaceState(history.state, '', '#' + item.id + (invited ? '/' + variation : '')) } catch {}
+    document.title = item.name + ' · 随手玩一会儿 5.0';
     document.documentElement.style.setProperty('--wash', item.color);
-    $('#title').textContent = item.name;
-    $('#headline').textContent = item.headline;
-    $('#gesture').textContent = item.tip;
+    $('#title').textContent = item.name + (invited ? ' · 朋友的玩法' : '');
+    $('#headline').textContent = invited ? item.variants[variation] : item.headline;
+    $('#gesture').textContent = invited ? item.guides[variation] : item.tip;
     $('#enter').href = item.url;
     $('#compare').href = 'compare/#' + item.id;
     $('#compare').setAttribute('aria-label',item.name + '，查看 3.2 和 4.0 实玩画面对照');
@@ -186,6 +189,7 @@
     if (list.contains(document.activeElement)) tab.focus({preventScroll:true});
     seekTo = null;
     progress(0);
+    point.hidden = true;
     film.poster = item.poster;
     film.src = item.movie;
     applySpeed();
@@ -194,11 +198,14 @@
     msg.textContent = '';
     steps.hidden = true;
     const back = performance.getEntriesByType('navigation')[0]?.type === 'back_forward';
+    if (showAlbum) { document.body.dataset.album = 'open'; return; }
     if (user || (!back && !reduce.matches && !navigator.connection?.saveData)) start();
   }
   function fromURL() {
-    const i = shots.findIndex(item => item.id === location.hash.slice(1));
-    select(i < 0 ? 0 : i, false);
+    const showAlbum = location.hash === '#mine';
+    const [id,which] = location.hash.slice(1).split('/');
+    const i = shots.findIndex(item => item.id === id);
+    select(i < 0 ? 0 : i, false, showAlbum, i >= 0 && /^[012]$/.test(which) ? Number(which) : null);
   }
   function progress(fraction) {
     seek.value = Math.round(1000*fraction);
@@ -273,6 +280,40 @@
   addEventListener('pagehide', stop);
   addEventListener('hashchange', fromURL);
   $('#enter').addEventListener('click', stop);
+  // Trace the touches from the example take. Coordinates are in its 390 × 468 crop.
+  const point = $('#point'), trace = $('#trace');
+  let traceFrame;
+  function drawTouch() {
+    const t = Math.round(film.currentTime * 1000);
+    const path = shots[at].trail;
+    let i = 0;
+    if (path) while (i < path.length && path[i][0] <= t) i++;
+    const sample = path?.[i-1];
+    point.hidden = close || !sample || sample.length < 3 || trace.getAttribute('aria-pressed') !== 'true';
+    if (point.hidden) return;
+    const next = path[i];
+    const mix = next?.length === 3 ? (t-sample[0])/(next[0]-sample[0]) : 0;
+    const coord = n => sample[n] + (mix ? (next[n] - sample[n])*mix : 0);
+    point.style.left = (coord(1)/3.9) + '%';
+    point.style.top = (coord(2)/4.68) + '%';
+  }
+  function follow() {
+    cancelAnimationFrame(traceFrame);
+    drawTouch();
+    if (!film.paused && !film.ended && !close && trace.getAttribute('aria-pressed') === 'true') {
+      traceFrame = requestAnimationFrame(follow);
+    }
+  }
+  trace.onclick = () => {
+    if (close) magnify(false);
+    else trace.setAttribute('aria-pressed',String(trace.getAttribute('aria-pressed') !== 'true'));
+    follow();
+  };
+  film.addEventListener('playing',follow);
+  film.addEventListener('seeked',drawTouch);
+  film.addEventListener('pause',drawTouch);
+  if (reduce.matches) trace.setAttribute('aria-pressed','false');
+
   film.muted = true;
   fromURL();
 })();

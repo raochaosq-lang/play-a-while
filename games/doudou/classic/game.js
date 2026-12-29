@@ -687,6 +687,31 @@ if(photoDisc.photo){
   const previous=window.pic;
   window.pic=key=>key==='disc'?photoDisc.photo(photos.catch)||previous('catch'):previous(key)
 }
+const guess=window.whichHand({
+  photo:true,
+  begin(){
+    cancelAll();pause();say('');photoDisc.stop();
+    if(mode!=='lap'){start('find');show('home')}
+  },
+  end(){
+    lap.follow(null);
+    if(mode!=='lap')sofa('')
+  },
+  follow(g,phase,t){
+    if(mode==='lap'){lap.follow(g);return}
+    const key=phase==='chew'?(t>.31?'lick':'blink'):g.squint>.33?'blink':
+      g.paw>.5?'shake':g.lean>.54?'wag':g.look>.44?'right':g.look<-.44?'left':'home';
+    if(pose!==key&&photos[key].naturalWidth)show(key,145)
+  },
+  project(mouth,nose,pad){
+    const [x,y]=center();
+    const dir=guess.state.look;
+    nose.x=x+(mode==='lap'?box.w*.078*dir:0);nose.y=y+box.h*.041*guess.state.lean;
+    mouth.x=nose.x;mouth.y=nose.y+box.h*.076;
+    pad.x=game.clientWidth*.5+guess.state.side*game.clientWidth*.22;
+    pad.y=game.clientHeight*.685
+  }
+});
 const dogActs={pet:()=>{if(mode==='disc')photoDisc.pet();else pet()},lap:cuddle,bed:kennel,feed,play};
 const grabs=new Map();
 function cancelAll(){
@@ -698,6 +723,7 @@ function cancelAll(){
   grabs.clear();grip.reset();toys.reset();toss=null;
 }
 function routeDown(e){
+  if(guess.active)return;
   if(e.button!==0)return;
   const preview=$('memoryPreview');
   if(preview&&!preview.hidden)preview.hidden=true;
@@ -819,6 +845,7 @@ $('profile').onclick=()=>{sound('click');$('guide').showModal()};
 $('guide').onclick=e=>{if(e.target.closest('button'))$('guide').close()};
 document.addEventListener('keydown',e=>{
   if(e.repeat||document.querySelector('dialog[open]'))return;
+  if(guess.active)return;
   if(e.key==='Escape')sofa();
   if(e.key==='9')photoDisc.send();
   if(e.key>='1'&&e.key<='5'&&e.key.length===1)$('dock').children[Number(e.key)-1].click();

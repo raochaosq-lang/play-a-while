@@ -564,7 +564,7 @@ body:not(.immersive) .plate:before {display:none}
   window.addEventListener('pageshow', sync);
 })();
 </script>
-<script src="../../keepsake.js?v=017af93ecc67" data-game="g08" data-hint="在水面画一圈，松手唤来锦鲤" defer></script>
+<script src="../../keepsake.js?v=de2e2392a3d4" data-game="g08" data-hint="在水面画一圈，松手唤来锦鲤" defer></script>
 <style>/* Leave room for the arcade link on narrow phones. */
 @media (max-width:385px) { header h1 { letter-spacing:0; gap:3px; font-size:16px } }
 </style>
@@ -736,7 +736,7 @@ body .experience #tools #gift{display:flex;flex-direction:row;align-items:center
     </aside>
     <section class="stage" aria-label="锦鲤池">
       <div class="plate">
-        <canvas id="pool" tabindex="0" role="application" aria-label="流光水面。轻点落色，滑动引鱼，画圈唤来锦鲤和光莲，拖花心带鱼群游动，牵鱼松手放花瓣。长按松开绽放。方向键移动，空格拨水，回车唤鱼。" aria-describedby="keyboard-help"></canvas>
+        <canvas id="pool" tabindex="0" role="application" aria-label="流光水面。轻点引鱼，画一条直线、弧线或 S 形，松手让锦鲤沿线跃起。画圈开花，拖花心带鱼群游动，牵鱼松手放花瓣。长按松开绽放。方向键移动，空格拨水，回车唤鱼。" aria-describedby="keyboard-help"></canvas>
         <canvas id="soft-water" aria-hidden="true" hidden></canvas>
         <canvas id="glow" aria-hidden="true"></canvas>
         <canvas id="bezel" aria-hidden="true"></canvas>
@@ -746,7 +746,7 @@ body .experience #tools #gift{display:flex;flex-direction:row;align-items:center
     </section>
     <footer>
       <div class="guide">
-        <p id="hint"><span id="swim-hint">轻划引鱼</span><i></i>画圈开花</p>
+        <p id="hint"><span id="swim-hint">划长线，看鱼跃</span><i></i>画圈开花</p>
         <p id="keyboard-help">方向键移动 · 空格拨水 · 回车唤鱼</p>
         <span id="letter-status" class="sr-only" role="status"></span>
         <p id="cue" role="status" hidden></p>
@@ -1920,7 +1920,12 @@ body .experience #tools #gift{display:flex;flex-direction:row;align-items:center
 
   // Duration, spacing, level, body of the wash, then air pockets.
   // Each pocket has an onset, cavity frequency, weight and decay in seconds.
+  // The fish clearing the surface and landing have different air cavities.
   const waterNotes={
+    thread:[.73,.42,.052,.19,[[.008,294,.54,.061],[.085,440,.51,.054],[.23,587,.35,.076]]],
+    spring:[.94,.52,.079,.73,[[.007,198,.82,.06],[.051,262,.61,.048],[.112,366,.49,.041],[.19,428,.34,.052],[.384,636,.18,.07]]],
+    plunge:[1.02,.66,.087,.94,[[.005,166,.87,.098],[.034,247,.49,.091],[.102,304,.42,.067],[.187,214,.41,.05],[.36,521,.27,.062],[.45,673,.19,.025]]],
+    echoFin:[.77,.77,.052,.17,[[.012,440,.46,.069],[.17,293,.55,.081],[.324,220,.27,.07]]],
     touch:[.179,.119,.044,.19,[[.002,349,.67,.029],[.042,565,.26,.020]]],
     lift: [.344,.42,.045,.39,[[.015,314,.53,.041],[.067,471,.25,.028],[.137,628,.17,.019]]],
     skim: [.31,.21,.052,.36,[[.004,540,.43,.028],[.053,831,.24,.019],[.138,416,.32,.029]]],
@@ -2391,6 +2396,18 @@ body .experience #tools #gift{display:flex;flex-direction:row;align-items:center
       for(let j=0;j<36*wash;j++){
         const u=Math.random();
         pocket(duration*u*.66,425+Math.random()*892,(1-u)*.35*wash,.008+Math.random()*.009);
+      }
+      if(kind==='spring'||kind==='plunge'){
+        const up=kind==='spring';
+        let wash=0;
+        for(let i=0;i<data.length;i++){
+          const t=i/rate,u=i/data.length;
+          const ring=up?220*t+37*t*t:196*t-14*t*t;
+          const lift=Math.sin(Math.PI*u)**2*Math.exp(-1.37*t);
+          wash+=.175*(Math.random()*2-1-wash);
+          data[i]+=lift*(.39*Math.sin(tau*ring)+.21*Math.sin(tau*1.5*ring));
+          data[i]+=(up?.52:1.42)*wash*Math.min(t*28,1)*Math.exp(-4.88*t);
+        }
       }
       // A low fifth blooms through the surface as the flower opens, then
       // resolves the other way when the fish brings its blossom home.
@@ -3763,6 +3780,9 @@ body .experience #tools #gift{display:flex;flex-direction:row;align-items:center
     const nose=snout(f,size);
     let x=nose.x,y=nose.y;
     let yaw=f.angle,bank=0;
+    const flight=f.air;
+    const lift=flight?flight.lift:0;
+    let altitude=flight?flight.h*(1-((flight.delta+.099)/.501)**2):0;
 
     // Integrate the tangents rather than translating the tail sideways.
     // A reversal curls the tail round the outside of the previous turn.
@@ -3777,6 +3797,10 @@ body .experience #tools #gift{display:flex;flex-direction:row;align-items:center
       const angle=f.angle-flex*(lag*1.59+drive*(.34+.47*u)*pulse);
       b.tension=flex*(.39*lag+.53*pulse*drive);
       b.roll=.28*lag+.108*drive*sin(beat-.85-4.2*u);
+      const pitch=flight?clamp(1.52*(k*.009-flight.delta-.099),-.86,.96)*lift:0;
+      b.cp=cos(pitch);b.sp=sin(pitch);
+      const lean=flight?flight.bank*.38*lift*cos(flight.delta*4.87-u):0;
+      b.cb=cos(lean);b.sb=sin(lean);
       if(k){
         yaw=angle;
         // Keep the length of every bone even on a hard reversal at
@@ -3799,11 +3823,13 @@ body .experience #tools #gift{display:flex;flex-direction:row;align-items:center
             yaw=last+clamp(short(tangent-last),-step,step);
           }
         }
-        x-=.25*size*cos(yaw);y-=.25*size*sin(yaw);
+        x-=.25*size*cos(yaw)*b.cp;y-=.25*size*sin(yaw)*b.cp;
+        altitude-=.25*size*b.sp;
       }
       b.x=x;b.y=y;b.c=cos(yaw);b.s=sin(yaw);
       b.z=-.127*f.depth+size*(.24*sin(.72*beat-u*3.1)*u-.16*u
         +f.surf*.31*Math.max(0,1-k/10));
+      if(flight)b.z=mix(b.z,altitude,lift);
     }
     f.bank=bank;
   }
@@ -3815,14 +3841,24 @@ body .experience #tools #gift{display:flex;flex-direction:row;align-items:center
     layout(location=2) in vec3 material;
     layout(location=3) in vec4 coat;
     uniform sampler2D surface;
-    uniform float dx;
+    uniform float dx,time;
     uniform highp int shadow;
     out vec3 n,uv,dye;
+    out vec2 flight;
     out vec2 water,at;
     void main(){
       n=normal;uv=material;dye=coat.xyz;
       vec2 p=point.xy;
-      if(shadow!=0){
+      float rise=fract(coat.w)*2.6666667;
+      float height=max(0.,point.z)*rise;
+      flight=vec2(point.z,rise);
+      if(shadow==2){
+        p-=vec2(.22,-.54)*height;
+        p+=.0025*vec2(sin(61.*p.y+7.*time),cos(78.*p.x-8.*time));
+      }else if(shadow==0){
+        p+=vec2(.22,-.54)*height;
+      }
+      if(shadow==1){
         if(material.z>.5){
           water=at=vec2(0.);gl_Position=vec4(2.,2.,0.,1.);return;
         }
@@ -3835,12 +3871,13 @@ body .experience #tools #gift{display:flex;flex-direction:row;align-items:center
                  texture(surface,st-h.yx).x-texture(surface,st+h.yx).x)/dx;
       water=clamp(water,vec2(-.37),vec2(.37));
       float opticalDepth=.011+.041*coat.z;
-      p-=water*(shadow==0?opticalDepth:.052);
+      float clearOfFilm=smoothstep(-.019,.023,point.z)*rise;
+      p-=water*(shadow==0?opticalDepth*(1.-clearOfFilm):shadow==2?.039:.052);
       at=p;
       // Separate depth ranges let a diving koi pass underneath
       // another without a fin cutting through its back.
-      float z=.81-coat.w*.19-(point.z+.127*coat.z);
-      gl_Position=vec4(p.x*2.-1.,1.-p.y*2.,shadow==0?z:.94,1.);
+      float z=.81-floor(coat.w)*.19-(point.z+.127*coat.z)*mix(1.,.46,rise);
+      gl_Position=vec4(p.x*2.-1.,1.-p.y*2.,shadow==0?z:shadow==2?.901-.067*point.z:.94,1.);
     }`;
   const carpFragment=`#version 300 es
     precision highp float;
@@ -3848,6 +3885,7 @@ body .experience #tools #gift{display:flex;flex-direction:row;align-items:center
     uniform float time;
     ${PoolFluid.optics}
     in vec3 n,uv,dye;
+    in vec2 flight;
     in vec2 water,at;
     out vec4 frag;
 
@@ -3922,7 +3960,7 @@ body .experience #tools #gift{display:flex;flex-direction:row;align-items:center
       float id=floor(dye.x+.5),alpha=dye.y,depth=dye.z;
       float u=uv.x,v=uv.y;
       int part=int(uv.z+.5);
-      if(shadow!=0){
+      if(shadow==1){
         if(part!=0)discard;
         float penumbra=(1.-smoothstep(.023,.349,abs(v)))*smoothstep(.015,1.74,u)*
           (1.-smoothstep(3.36,6.58,u));
@@ -4027,6 +4065,16 @@ body .experience #tools #gift{display:flex;flex-direction:row;align-items:center
       if(part==0)col+=glow*vec3(.32,.138,.056)*(1.-smoothstep(.16,1.074,u));
       if(part==2)col+=glow*vec3(.194,.131,.052)*max(0.,-v);
       vec2 flow=.5*water,ripple=capillary(at,time);
+      float exposed=flight.y*smoothstep(-.018,.018,flight.x);
+      if(shadow==2){
+        if(exposed<.025)discard;
+        vec3 silver=col*vec3(.432,.727,.79)+vec3(.027,.154,.19);
+        float chop=clamp(length(water)*1.47,0.,.75);
+        float streak=.53+.47*sin(at.y*312.+ripple.y*11.+time*7.);
+        frag=vec4(silver,alpha*exposed*(.48-.24*chop+.118*streak)*(1.-smoothstep(.446,.482,r)));
+        return;
+      }
+      vec3 dry=col;
       float beam=flux(at+vec2(.023,-.031)*depth,flow,ripple,time);
       float path=depth+(part==1?.13:0.);
       vec3 bodyLight=vec3(1.,.921,.77)*beam*(.148+.239*depth);
@@ -4039,6 +4087,19 @@ body .experience #tools #gift{display:flex;flex-direction:row;align-items:center
       col=mix(col,vec3(.562,.695,.74),crest*.295);
       vec3 treetop=texture(ground,vec2(.4,.244)+at*.27-.351*flow+.116*ripple).rgb;
       col+=treetop*(.196+.38*depth+.423*crest);
+      if(flight.y>0.){
+        // A thin film draining across the arched back catches the sky.
+        vec3 L=normalize(vec3(.55,-.32,1.));
+        float shine=pow(max(0.,dot(N,L)),34.);
+        float rim=pow(1.-clamp(N.z,0.,1.),2.);
+        float bead=texture(cells,vec2(u*.163,v*.229)).b;
+        vec3 sun=vec3(1.,.969,.897);
+        vec3 wet=dry*vec3(1.13,1.12,1.107)+sun*(shine*.38+.24*rim);
+        wet+=vec3(.34,.61,.68)*(.21*rim+.37*shine)*smoothstep(.64,.8,bead);
+        col=mix(col,wet,exposed);
+        float meniscus=1.-smoothstep(.001,.011,abs(flight.x));
+        col+=vec3(.32,.46,.5)*meniscus*flight.y;
+      }
       // Reserve white for the actual cornea and sun flecks.
       if(part!=2){
         vec3 hot=max(vec3(0.),col-.846);
@@ -4106,13 +4167,19 @@ body .experience #tools #gift{display:flex;flex-direction:row;align-items:center
     }
     point(b,x,y,z,nx,ny,nz,u,v,part){
       const a=this.vertices,scale=this.size;
+      if(this.air){
+        let h=y*b.sb+z*b.cb;
+        y=y*b.cb-z*b.sb;z=h*b.cp+x*b.sp;x=x*b.cp-h*b.sp;
+        h=ny*b.sb+nz*b.cb;
+        ny=ny*b.cb-nz*b.sb;nz=h*b.cp+nx*b.sp;nx=nx*b.cp-h*b.sp;
+      }
       const px=b.x+scale*(x*b.c-y*b.s),py=b.y+scale*(x*b.s+y*b.c);
       let j=13*this.count++;
       a[j++]=this.flip?1-px:px;a[j++]=py;a[j++]=b.z+scale*z;
       a[j++]=(this.flip?-1:1)*(nx*b.c-ny*b.s);
       a[j++]=nx*b.s+ny*b.c;a[j++]=nz;
       a[j++]=u;a[j++]=v;a[j++]=part;
-      a[j++]=this.coat;a[j++]=this.opacity;a[j++]=this.depth;a[j]=this.layer;
+      a[j++]=this.coat;a[j++]=this.opacity;a[j++]=this.depth;a[j]=this.layer+(this.air?.375*this.air.lift:0);
     }
     join(cols){
       if(this.indicesPerFish)return;
@@ -4270,6 +4337,8 @@ body .experience #tools #gift{display:flex;flex-direction:row;align-items:center
       this.coat=this.id+(this.still?0:.25*smooth(elapsed/.12)*smooth((.49-elapsed)/.273));
       this.layer++;
       this.opacity=f.alpha*weight;this.depth=f.depth;this.size=f.size;
+      this.air=f.air;
+      if(this.air)this.reflections|=1<<this.layer;
       this.fins(f);this.skin(f);
       if(!this.indicesPerFish){
         // Every pose uses the same topology. Build one fish, then offset
@@ -4283,7 +4352,8 @@ body .experience #tools #gift{display:flex;flex-direction:row;align-items:center
     draw(pool,school=this.school){
       const gl=this.gl,d=school.dance;
       this.count=this.length=0;this.layer=-1;this.still=school.still;
-      const lane=f=>d?.tow?.id===f.id?-1:f.depth+f.id*.018;
+      this.reflections=0;
+      const lane=f=>f.air?-f.air.lift:d?.tow?.id===f.id?-1:f.depth+f.id*.018;
       for(let j=0;j<school.fish.length;j++)this.order[j]=school.fish[j];
       this.order.sort((a,b)=>lane(b)-lane(a));
       for(const f of this.order){
@@ -4317,6 +4387,13 @@ body .experience #tools #gift{display:flex;flex-direction:row;align-items:center
       // Only the opaque body casts a shadow. All its triangles share
       // one depth so folded sections cannot double-darken the riverbed.
       gl.uniform1i(this.shadow,1);gl.drawElements(gl.TRIANGLES,this.length,gl.UNSIGNED_SHORT,0);
+      // Reflect only the exposed sections of the airborne mesh in the
+      // moving surface. Reuse their current skin, fins and muscle pose.
+      if(this.reflections){
+        gl.uniform1i(this.shadow,2);
+        for(let i=0;i<=this.layer;i++)if(this.reflections&(1<<i))
+          gl.drawElements(gl.TRIANGLES,this.indicesPerFish,gl.UNSIGNED_SHORT,2*i*this.indicesPerFish);
+      }
       gl.uniform1i(this.shadow,0);gl.drawElements(gl.TRIANGLES,this.length,gl.UNSIGNED_SHORT,0);
       gl.disable(gl.BLEND);gl.disable(gl.DEPTH_TEST);
       gl.bindVertexArray(pool.vao);
@@ -4598,7 +4675,7 @@ body .experience #tools #gift{display:flex;flex-direction:row;align-items:center
       if(alpha<.015)return;
       const id=reflected?[2,3,0,1,5,4][this.id]:this.id;
       const tint=coats[id][3];
-      if(!reduced)this.wake(g,s,bright,alpha*(.69-.49*this.depth),tint);
+      if(!reduced&&!this.air)this.wake(g,s,bright,alpha*(.69-.49*this.depth),tint);
       if(!reduced&&this.t-this.kiss<1.5){
         const v=(this.t-this.kiss)/1.5;
         g.save();g.translate(this.x*s,(this.y-.04-.061*v)*s);
@@ -4627,6 +4704,10 @@ body .experience #tools #gift{display:flex;flex-direction:row;align-items:center
       g.quadraticCurveTo(-5.92,pose.root+pose.tip,-6.6,pose.root+pose.tip+.6);
       g.quadraticCurveTo(-4.07,pose.root+.25,-1.7,.8);
       g.fill();g.restore();
+      if(this.air){
+        const h=this.air.h*this.air.lift/scale*s;
+        g.translate(.22*h,-.54*h);
+      }
       g.globalAlpha=alpha;
       g.rotate(this.angle);
 
@@ -4996,6 +5077,420 @@ body .experience #tools #gift{display:flex;flex-direction:row;align-items:center
     }
     f.x=x;f.y=y;
   }
+  // A stroke is measured in pool diameters, never hardware packets. Keep
+  // the raw path for loop recognition; relax only the current the koi ride.
+  function riverLine(hand){
+    const points=hand.samples,first=points[0],last=points.at(-1);
+    const dx=last.x-first.x,dy=first.y-last.y,gap=Math.hypot(dx,dy);
+    if(hand.length<.305||gap<.19||hand.length>3||gap<.145*hand.length)return;
+    let length=0;
+    const knots=[0];
+    for(let i=1;i<points.length;i++){
+      length+=Math.hypot(points[i].x-points[i-1].x,points[i].y-points[i-1].y);
+      knots.push(length);
+    }
+    if(length<.305)return;
+    const line=[];
+    for(let i=0,j=1;i<=72;i++){
+      const d=length*i/72;
+      while(j<points.length-1&&knots[j]<d)j++;
+      const a=points[j-1],b=points[j],u=unit((d-knots[j-1])/Math.max(.00001,knots[j]-knots[j-1]));
+      line.push({x:mix(a.x,b.x,u),y:1-mix(a.y,b.y,u)});
+    }
+    // Binomial smoothing suppresses wrist jitter without moving the ends.
+    for(let pass=0;pass<8;pass++){
+      let x=line[0].x,y=line[0].y;
+      for(let i=1;i<72;i++){
+        const p=line[i],q=line[i+1],ax=p.x,ay=p.y;
+        p.x=(x+ax*2+q.x)*.25;p.y=(y+ay*2+q.y)*.25;
+        x=ax;y=ay;
+      }
+    }
+    let hi=0,lo=0,arc=0;
+    for(let i=0;i<=72;i++){
+      const p=line[i],a=line[Math.max(0,i-2)],b=line[Math.min(72,i+2)];
+      const w=Math.hypot(b.x-a.x,b.y-a.y)||1;
+      p.c=(b.x-a.x)/w;p.s=(b.y-a.y)/w;
+      const height=((p.y-line[0].y)*dx-(p.x-line[0].x)*dy)/gap;
+      hi=Math.max(hi,height);lo=Math.max(lo,-height);
+      if(i)arc+=Math.hypot(p.x-line[i-1].x,p.y-line[i-1].y);
+    }
+    if(arc<.29||arc<length*.52)return;
+    const cut=Math.max(.036,gap*.081);
+    const variant=Math.min(hi,lo)>cut&&hi+lo>cut*2.5?2:Math.max(hi,lo)>cut*1.33?1:0;
+    return {line,variant,side:hi>lo?1:-1,arc};
+  }
+
+  class StarRiver{
+    constructor(path,school,t,mirror,power,still){
+      Object.assign(this,path);
+      this.start=t;this.mirror=mirror;this.still=still;this.power=power;
+      this.span=unit((this.arc-.3)/.62);
+      this.peak=1.98+.15*this.span-.21*power;
+      this.end=still?4.1:this.peak+4.38;
+      this.origin=school.fish.map(f=>({x:f.x,y:f.y,c:cos(f.angle),s:sin(f.angle),v:f.speed}));
+      this.splashes=[];this.impulses=[];
+      this.leg=1.32+.38*this.span-.12*power;
+      this.rider=this.variant===2?2:-1;
+      this.phase=0;this.signed=false;
+      this.jet=[{},{}];
+      this.a={};this.b={};this.c={};
+    }
+    // The far turn bows out to one side of the path. The return uses
+    // the same longitudinal coordinate but passes on the other side.
+    course(id,time,p){
+      const v=this.variant,rank=(id+1)>>1,side=(id&1)?1:-1;
+      const cross=v===2&&(id===2||id===3||id===5);
+      let delay,lane;
+      if(v===0){
+        delay=id?rank*.337:-.19;
+        lane=id?side*(rank===1?.158:.266):0;
+      }else if(v===1){
+        delay=[0,-.82,.73,1.36,-1.41,1.84][id];
+        lane=(id%2?-.027:.057)*this.side;
+      }else{
+        delay=[0,.573,.105,.67,-.72,-.53][id];lane=(cross?-1:1)*(.035+(id%2)*.027);
+      }
+      if(this.mirror)lane*=.63;
+      const a=(time-this.peak-delay)*pi/(2*this.leg);
+      const u=.5+(cross?1:-1)*.5*sin(a);
+      const k=unit(u)*72,i=Math.min(71,k|0),t=k-i;
+      const l=this.line[i],r=this.line[i+1];
+      const along=mix(l.c,r.c,t),across=mix(l.s,r.s,t);
+      const back=.5-.5*cos(a);
+      const eddy=.034*sin(2*a+.36)*sin(a);
+      const passing=v===2?(cross?-.1:.1):v===1?-this.side*.134:side*.107;
+      let offset=lane*(.51+.49*cos(a))+back*passing+eddy;
+      if(v===0&&id){
+        const lift=smooth(1-Math.abs(time-this.peak)/.836);
+        offset+=lift*(-.048*along-.026*across);
+      }
+      offset+=.011*sin(time*3.8-id)*sin(a);
+      let x=mix(l.x,r.x,t)-offset*across,y=mix(l.y,r.y,t)+offset*along;
+      const dist=Math.hypot(x-.5,y-.5);
+      if(dist>.318){
+        const k=(.318+.081*Math.tanh((dist-.318)/.081))/dist;
+        x=.5+(x-.5)*k;y=.5+(y-.5)*k;
+      }
+      p.x=x;p.y=y;
+    }
+    // Body and air share the chord across the bend: once out of water
+    // the animal keeps its horizontal momentum until it lands again.
+    place(id,time,p){
+      this.course(id,time,p);
+      if(this.still)return;
+      const crest=this.crest(id),t=time-crest;
+      if(Math.abs(t)>.81)return;
+      const [a,b]=this.jet;
+      this.course(id,crest-.525,a);this.course(id,crest+.525,b);
+      const wing=1-smooth((Math.abs(t)-.41)/.4);
+      p.x=mix(p.x,mix(a.x,b.x,.5+t/1.05),wing);
+      p.y=mix(p.y,mix(a.y,b.y,.5+t/1.05),wing);
+      if(this.variant===2){
+        // Two opposing launch lanes avoid a head-on collision. Keep a
+        // clear strip between the projected bodies throughout the jump.
+        const dx=b.x-a.x,dy=b.y-a.y;
+        const r=Math.max(.12,Math.hypot(dx,dy));
+        const edge=1-.8*smooth((Math.hypot(p.x-.5,p.y-.5)-.218)/.141);
+        const d=(id?.127:.082)*wing*edge*(this.mirror?.63:1)/r;
+        p.x-=dy*d;p.y+=dx*d;
+      }
+    }
+    crest(id){
+      return !id?this.peak:id===this.rider?this.peak+.231:Infinity;
+    }
+    pose(f,t,dt){
+      const id=f.id,time=this.still?this.peak+.052:t-this.start;
+      const a=this.a,b=this.b,p=this.c;
+      this.place(id,time-.057,a);this.place(id,time+.057,b);this.place(id,time,p);
+      const aim=Math.atan2(b.y-a.y,b.x-a.x),origin=this.origin[id];
+      const enter=this.still?1:smooth((time-.02*id)/(.91+.061*id));
+      const glide=.3*(1-Math.exp(-time*4))*origin.v;
+      const x=mix(origin.x+glide*origin.c,p.x,enter);
+      const y=mix(origin.y+glide*origin.s,p.y,enter);
+      const v=Math.hypot(x-f.x,y-f.y);
+      const towards=v>.0004?Math.atan2(y-f.y,x-f.x):aim;
+      const heading=towards+short(aim-towards)*smooth((enter-.18)/.72);
+      const diff=short(heading-f.angle);
+      const da=clamp(diff*(1-Math.exp(-dt*13)),-6.45*dt,6.45*dt);
+      f.angle=this.still?aim:f.angle+da;
+      f.turn=this.still?0:f.turn*Math.exp(-dt*7)+.89*da;
+      f.x=x;f.y=y;f.yawSpeed=0;f.scull=0;
+      f.speed=mix(f.speed,clamp(v/Math.max(.007,dt),.066,.78),1-Math.exp(-dt*9));
+      const delta=time-this.crest(id);
+      f.effort=.23+.77*smooth(1-Math.abs(delta+.57)/.42);
+      const onStage=this.mirror?id<3:this.variant===2||id<5;
+      const show=onStage&&(id<3||this.still||time>.05*(id-2)&&time<this.end-.67);
+      f.alpha=this.still?+show:mix(f.alpha,+show,1-Math.exp(-dt*(show?7:4.8)));
+      const jumping=!this.still&&onStage&&Math.abs(delta)<.8;
+      const lift=jumping?smooth((.8-Math.abs(delta))/.374):0;
+      const depth=.173+(id%3)*.132+.071*sin(time*3+id)+(id>=3?.12:0);
+      const scale=(.76+.24*this.span)*(id?.836:1)*(this.mirror?.773:1);
+      f.fit=this.still?scale:mix(f.fit,scale,1-Math.exp(-dt*6.3));
+      f.depth=this.still?depth:mix(f.depth,mix(depth,.015,lift),1-Math.exp(-dt*9));
+      f.breathe(dt,t,null,null,this.mirror,this.still);
+      f.zoom=this.still?1.05:mix(f.zoom,1.01+lift*(id?.21:.43),1-Math.exp(-dt*12));
+      f.surf=0;f.eddy=null;
+      if(jumping){
+        const height=(id?.128:.181)+this.power*.027;
+        const room=1-.38*smooth((Math.hypot(f.x-.5,f.y-.5)-.19)/.196);
+        f.air={h:height*room,lift,delta,bank:this.side*(id?-1:1)};
+        f.gape=.144+.42*smooth(1-Math.abs(delta-.335)/.28);
+        f.gills*=1-.52*lift;
+      }else f.air=null;
+      if(this.still){f.t=t;f.trail.length=0;f.speed=f.effort=f.flex=0;f.bend.fill(0);}
+      else f.advance(t,dt,true);
+    }
+    update(school,t,dt){
+      const age=t-this.start;
+      for(const f of school.fish)this.pose(f,t,dt);
+      const crest=this.still?.38:this.peak;
+      if(!this.signed&&age>=crest){
+        this.signed=true;
+        if(!document.hidden)window.dispatchEvent(new CustomEvent('arcade:moment',{detail:{variant:this.variant}}));
+      }
+      if(this.still)return;
+      const lead=school.fish[0];
+      if(age>=this.peak-.565&&this.phase===0){
+        this.phase=1;
+        this.breakWater(lead,t,false);
+        school.sound?.water('spring',lead.x,this.power);
+      }
+      if(age>=this.peak+.398&&this.phase===1){
+        this.phase=2;
+        this.breakWater(lead,t,true);
+        school.sound?.water('plunge',lead.x,this.power);
+      }
+      const mate=school.fish[this.rider];
+      if(mate&&(!this.mirror||this.rider<3)){
+        const d=age-this.crest(this.rider);
+        if(!this.mateUp&&d>-.54){this.mateUp=true;this.breakWater(mate,t,false);}
+        if(!this.mateIn&&d>.407){this.mateIn=true;this.breakWater(mate,t,true);}
+      }
+      if(age>this.peak+1.29&&!this.reply){
+        this.reply=true;school.sound?.water('echoFin',lead.x,.32);
+      }
+    }
+    breakWater(f,t,entry){
+      const c=cos(f.angle),s=sin(f.angle),r=frameSize(f)*(entry?1.25:-.44);
+      const x=f.x+r*c,y=f.y+r*s,scale=(f.id?.69:1)*(entry?1.13:.89);
+      this.splashes.push({x,y,c,s,t,entry,scale});
+      for(let j=0;j<6;j++){
+        const a=tau*j/6,dx=cos(a),dy=sin(a);
+        this.impulses.push({x:x+.032*dx,y:1-y-.032*dy,radius:.031,amount:.016,
+          color:[.42,.9,.975],vx:scale*(.13*dx+.044*c),vy:-scale*(.13*dy+.044*s),ripple:.011*scale});
+      }
+    }
+    splash(g,s,t,front=false){
+      if(this.still)return;
+      for(const w of this.splashes){
+        if(w.entry!==front)continue;
+        const a=t-w.t;
+        if(a<0||a>1.59)continue;
+        g.save();g.scale(s,s);g.translate(w.x,w.y);g.scale(w.scale,w.scale);
+        const fade=smooth(1-a/1.59);
+        // Expanding gravity waves, broken by short wind-driven ripples.
+        for(let j=0;j<3;j++){
+          const age=a-.126*j;
+          if(age<0)continue;
+          const R=.036+.258*age/(.72+age);
+          const op=fade*(1-.183*j)*smooth(age/.092);
+          const rim=g.createLinearGradient(-R,0,R,R*.53);
+          rim.addColorStop(0,'#e6ffe9');rim.addColorStop(.27,'#a0f4ee2f');
+          rim.addColorStop(.64,'#cefaff65');rim.addColorStop(.86,'#fff8c1');rim.addColorStop(1,'#f5fbfe54');
+          g.beginPath();
+          for(let i=0;i<=64;i++){
+            const p=tau*i/64,q=R*(1+.019*sin(p*7-j*2+a*6)+.011*cos(p*17+a*4));
+            g.lineTo(q*cos(p),q*sin(p)*.849);
+          }
+          g.lineJoin='round';g.globalAlpha=.38*op;g.strokeStyle='#001523';g.lineWidth=.011;g.stroke();
+          g.globalAlpha=.95*op;g.strokeStyle=rim;g.lineWidth=.0057/(1+age*5);g.stroke();
+        }
+        // Each displaced sheet curls away from the launch point before
+        // breaking up. The near lip and far lip have differing brightness.
+        const crown=unit(a/.585),reach=.045+.084*crown;
+        if(crown<1){
+          for(const side of [-1,1]){
+            const N=side*reach;
+            const height=.059*sin(crown*pi),width=.065+.024*crown;
+            const d=side*.48*height;
+            const x=-w.s*N,y=w.c*N;
+            const film=g.createLinearGradient(x,y-height,x,y+.015);
+            film.addColorStop(0,'#b7eefc69');film.addColorStop(.37,'#84dff136');
+            film.addColorStop(.88,'#6ab4c119');film.addColorStop(1,'#f6ffff58');
+            g.globalAlpha=smooth(crown/.118)*smooth((1-crown)/.52);
+            g.fillStyle=film;g.beginPath();
+            for(let i=0;i<=20;i++){
+              const q=i/20,k=(2*q-1)*width;
+              const r=sin(pi*q)*(.81+.153*cos(25*q+side)+.107*sin(44*q+side));
+              g.lineTo(x+w.c*k-w.s*d*r,y+w.s*k+w.c*d*r-height*r);
+            }
+            g.lineWidth=.0021;g.strokeStyle='#e3fcfd97';g.stroke();
+            g.quadraticCurveTo(x-w.s*d*.42,y+w.c*d*.42,x-w.c*width,y-w.s*width);
+            g.fill();
+          }
+        }
+        // A thin sheet, then beads of water following individual ballistic
+        // trajectories. Each one falls back to its own reflected contact.
+        for(let j=0;j<36;j++){
+          const side=j%2?1:-1,m=.5+.5*cos(j*83.142),z=.5+.5*sin(j*33.721);
+          const u=(a-z*.11)/(.36+.48*m);
+          if(u<=0||u>=1.16)continue;
+          const along=(z-.58)*(w.entry?.27:.185)*u+.063*u;
+          const across=(.034+(.054+.112*m)*u)*side;
+          const dx=along*w.c-across*w.s,dy=along*w.s+across*w.c;
+          const h=.56*u*Math.max(0,1-u)*(.45+.65*m);
+          const x=dx+.14*h,y=dy-.76*h;
+          const r=.0017+.0054*z*z;
+          g.globalAlpha=.23*(1-unit(u));oval(g,dx,dy+.19*h,r*1.4,r*.9,'#c2ede5');
+          g.globalAlpha=smooth(u/.18)*smooth((1.08-u)/.23);
+          if(u<.4&&j%3){
+            g.strokeStyle='#d1ffff97';g.lineCap='round';g.lineWidth=r*.93;
+            g.beginPath();g.moveTo(dx*.74,dy*.74);g.quadraticCurveTo(dx*.82,y,x,y);g.stroke();
+          }
+          if(u<1){
+            oval(g,x,y,r,r*1.26,'#195355a6');
+            oval(g,x+.28*r,y-.48*r,.72*r,.62*r,'#e1fffe');
+          }else{
+            g.lineWidth=.0016;g.strokeStyle='#cfffe1';
+            g.beginPath();g.ellipse(dx,dy,.013,.009,0,0,tau);g.stroke();
+          }
+        }
+        g.restore();
+      }
+    }
+    // A skin of water peels away from the tips of the caudal fin.
+    // The lower end is the submerged position from the same skeleton.
+    veil(g,s,school){
+      if(this.still)return;
+      for(const f of school.fish){
+        if(!f.air||!f.size||f.air.lift<.28)continue;
+        const tail=f.bone[33],h=tail.z*f.air.lift;
+        if(!(h>.024))continue;
+        g.save();g.scale(s,s);g.translate(tail.x,tail.y);
+        const a=.22*h,b=-.54*h;
+        const fall=g.createLinearGradient(a,b,0,0);
+        fall.addColorStop(0,'#c6faffb2');fall.addColorStop(.33,'#abf7ff3a');
+        fall.addColorStop(.71,'#8fd9ff18');fall.addColorStop(1,'#f4ffeb9b');
+        g.globalAlpha=.78*smooth(h/.11);g.strokeStyle=fall;g.lineCap='round';
+        for(let i=-3;i<=3;i++){
+          const u=i*f.size*.294,k=sin(i*17+school.t*8);
+          const x=a-u*tail.s,y=b+u*tail.c;
+          const fx=-.036*tail.c-u*tail.s*1.64,fy=-.031*tail.s+u*tail.c*1.64;
+          g.beginPath();g.moveTo(x,y);
+          g.quadraticCurveTo(x-.029*tail.c+k*.012,y*.9,fx,fy);
+          g.lineWidth=i%2?.0018:.009;g.stroke();
+          if(i%2)oval(g,fx,fy,.0034,.0021,'#d1ffff');
+        }
+        g.restore();
+      }
+    }
+    ribbon(g,s,t){
+      const age=t-this.start,fade=smooth((this.end-age)/1.35);
+      if(fade<.002)return;
+      const time=this.still?1.85:age;
+      const wave=this.still?.57:.5-.5*sin((time-this.peak)*pi/(2*this.leg));
+      const line=this.line;
+      g.save();g.scale(s,s);g.lineCap='round';g.lineJoin='round';
+      g.globalCompositeOperation='lighter';
+      const gradient=g.createLinearGradient(line[0].x,line[0].y,line[72].x,line[72].y);
+      const warm=this.variant===1;
+      gradient.addColorStop(0,warm?'#ffd765':'#67cdeb');
+      gradient.addColorStop(.4,warm?'#ed9971':'#50d6bd');
+      gradient.addColorStop(.59,this.variant===2?'#e6c077':warm?'#ffbd54':'#63e8e9');
+      gradient.addColorStop(1,warm?'#ffe8b4':this.variant===2?'#fd9246':'#656fe4');
+      for(let j=-4;j<=4;j++){
+        g.beginPath();
+        for(let i=0;i<=72;i++){
+          const f=i/72,p=line[i],k=f*19-2.34*time;
+          const span=.007+.02*sin(f*pi)+.018*smooth(1-Math.abs(f-wave)*6);
+          const d=span*(j*.213+.18*sin(k+j)+.274*cos(k*.53+j*.83))+.002*sin(k*3.85-j*3+time);
+          g.lineTo(p.x-p.s*d,p.y+p.c*d);
+        }
+        g.strokeStyle=gradient;
+        if(!j){
+          g.globalAlpha=.049*fade;g.lineWidth=.116;g.stroke();
+          g.globalAlpha=.093*fade;g.lineWidth=.065;g.stroke();
+          g.globalAlpha=.144*fade;g.lineWidth=.027;g.stroke();
+        }
+        g.globalAlpha=(j?.177:.67)*fade;g.lineWidth=j?.00146:.0027;g.stroke();
+      }
+      // Uneven knots are fixed to the written curve; a moving caustic
+      // travels upstream with the lead fish, then returns with its wake.
+      const count=Math.round(clamp(this.arc*10,5,18));
+      for(let j=0;j<=count;j++){
+        const f=(j+.147*sin(pi*3*j/count))/count;
+        const p=line[Math.round(f*72)],k=smooth(1-Math.abs(f-wave)*6);
+        const a=.62+.23*cos(j*2.61-time*3.1)+.32*k;
+        const r=.006+.006*k+(j%4===0?.003:0);
+        const tint=warm||this.variant===2&&f>.49?'#ffbb62':'#81ecff';
+        g.globalAlpha=fade*unit(a);
+        halo(g,p.x,p.y,r*4.6,tint,.51);
+        halo(g,p.x,p.y,r*2.35,tint,.73);
+        starlet(g,p.x,p.y,r*1.48,'#fff9e4');
+        oval(g,p.x,p.y,r*.42,r*.42,'#fffce7');
+      }
+      for(let j=0;j<49;j++){
+        const u=(j*.6180339+time*(j%3===0?.038:-.075)+1)%1;
+        const p=line[Math.floor(72*u)],d=(.015+.024*sin(3.8*j))*sin(j*2.3+u*10);
+        const r=.0012+.0012*(1+sin(j+time*3));
+        g.globalAlpha=fade*sin(u*pi)*.65;
+        oval(g,p.x-p.s*d,p.y+p.c*d,r,r,'#ffffcb');
+      }
+      g.restore();
+    }
+  }
+
+  function drawCurrent(school,g,s,t,mirror){
+    const river=school.river,ink=school.ink;
+    if(!river&&!ink)return;
+    const draw=()=>{
+      if(river){
+        river.ribbon(g,s,t);
+        river.splash(g,s,t);
+        river.veil(g,s,school);
+      }
+      if(!ink||ink.length<.028)return;
+      g.save();g.scale(s,s);g.lineCap='round';g.lineJoin='round';
+      g.globalCompositeOperation='lighter';
+      g.beginPath();let distance=0;
+      const points=ink.samples;
+      for(const p of points)g.lineTo(p.x,1-p.y);
+      g.lineWidth=.054;g.strokeStyle='#54dbd62c';g.stroke();
+      g.lineWidth=.016;g.strokeStyle='#7ac8ff55';g.stroke();
+      g.lineWidth=.003;g.strokeStyle='#edffd7bd';g.stroke();
+      for(let i=1;i<points.length;i++){
+        const a=points[i-1],p=points[i];
+        distance+=Math.hypot(p.x-a.x,p.y-a.y);
+        if(distance<.096&&i!==points.length-1)continue;
+        distance=0;halo(g,p.x,1-p.y,.028,'#68eaf6',.67);
+        starlet(g,p.x,1-p.y,.012,'#fff8d5');
+      }
+      g.restore();
+    };
+    draw();
+    if(mirror){g.save();g.translate(s,0);g.scale(-1,1);draw();g.restore();}
+    // This is the first pass on the transparent surface. Cut the moving
+    // spines out here so the current passes under opaque backs and heads.
+    if(!school.mesh)return;
+    g.save();g.scale(s,s);g.globalCompositeOperation='destination-out';g.lineCap='round';
+    for(let k=0;k<=(mirror?1:0);k++){
+      if(k){g.translate(1,0);g.scale(-1,1);}
+      for(const f of school.fish){
+        if(!f.size||f.alpha<.03||k&&f.id>2)continue;
+        g.globalAlpha=f.alpha;
+        for(let j=0;j<24;j+=6){
+          g.beginPath();g.lineWidth=f.size*(j===0?1.77:2.13*girth[j+2]);
+          for(let i=j;i<=j+6;i+=2){
+            const b=f.bone[i],h=f.air?Math.max(0,b.z):0;
+            g.lineTo(b.x+.22*h,b.y-.54*h);
+          }
+          g.stroke();
+        }
+      }
+    }
+    g.restore();
+  }
   class KoiSchool {
     constructor(sound){
       this.sound=sound;this.fish=coats.map((_,id)=>new Koi(id));
@@ -5011,11 +5506,32 @@ body .experience #tools #gift{display:flex;flex-direction:row;align-items:center
         console.warn('Using canvas koi:',error.message);
       }finally{pool.gl.bindVertexArray(pool.vao);}
     }
+    letGo(){
+      this.ink=null;
+      if(!this.river)return;
+      this.river=null;
+      for(const f of this.fish){
+        if(f.air){f.air.released=this.t;f.air.height=f.air.lift;}
+      }
+    }
+    follow(hand,t,mirror,launch,still){
+      const path=riverLine(hand);
+      if(!path)return false;
+      this.aim=null;this.lights.length=0;this.dance=null;
+      this.river=new StarRiver(path,this,t,mirror,launch.power,still);
+      this.sound?.water('thread',hand.x,launch.power);
+      return true;
+    }
+    stream(g,s,t,mirror){
+      drawCurrent(this,g,s,t,mirror);
+    }
     rest(t,clear){
+      this.letGo();
       this.lights=[];this.aim=this.dance=this.kept=null;this.hideUntil=clear?t+3:0;
       for(const f of this.fish){f.kiss=f.sipAt=f.nibble=-9;f.eddy=null;}
     }
     visit(p,t,touch=true,mirror=false,home=false){
+      if(touch||home)this.letGo();
       if(this.dance?.retiring)this.dance=null;
       const x=p.x,y=1-p.y,d=this.dance;
       const px=d?.twin?Math.min(x,1-x):x;
@@ -5203,6 +5719,18 @@ body .experience #tools #gift{display:flex;flex-direction:row;align-items:center
     }
     update(t,quiet,still,mirror,immersive){
       const dt=clamp(t-this.t,0,.08);this.t=t;
+      if(this.river&&(quiet||still!==this.river.still||t-this.river.start>this.river.end))this.letGo();
+      if(this.river){
+        this.mirror=mirror;this.still=still;
+        this.river.update(this,t,dt);
+        return;
+      }
+      for(const f of this.fish)if(f.air){
+        const a=f.air;
+        const u=unit((t-a.released)/.26);
+        if(still||u>=1)f.air=null;
+        else a.lift=a.height*(1-smooth(u));
+      }
       if(quiet||this.dance&&t>=this.dance.until)this.dance=null;
       this.mirror=mirror;this.still=still;
       const d=this.dance,age=d?(still?1.89:t-d.start):0;
@@ -5267,7 +5795,14 @@ body .experience #tools #gift{display:flex;flex-direction:row;align-items:center
     // A few weak tangential splats share the brush's current batch. Never
     // disturb a resting picture, a clear-water boat or an undo checkpoint.
     stir(samples,n,limit,mirror){
-      if(this.aim?.home||(!this.aim&&!this.dance)||this.t-this.lastJet<.115||samples.length>=limit)return;
+      const river=this.river;
+      if(river?.impulses.length){
+        while(samples.length<limit&&river.impulses.length){
+          const q=river.impulses.pop();
+          samples.push({...q,vx:q.vx*n,vy:q.vy*n});
+        }
+      }
+      if(this.aim?.home||(!this.aim&&!this.dance&&!river)||this.t-this.lastJet<.115||samples.length>=limit)return;
       this.lastJet=this.t;
       const d=this.dance;
       if(d?.drops){
@@ -5314,7 +5849,7 @@ body .experience #tools #gift{display:flex;flex-direction:row;align-items:center
       }
       for(const f of this.fish){
         if(samples.length>=limit)break;
-        if(f.alpha<.48||f.speed<.12||mirror&&f.id>=3)continue;
+        if(f.alpha<.48||f.speed<.12||mirror&&f.id>=3||f.air?.lift>.41)continue;
         const p=f.trail.at(-1);
         if(!p||this.t-p.t>.16)continue;
         const a=p.a-.38*p.kick;
@@ -5401,6 +5936,14 @@ body .experience #tools #gift{display:flex;flex-direction:row;align-items:center
           g.save();g.translate(s,0);g.scale(-1,1);
           blossom(g,s,d,f,t,still);g.restore();
         }
+      }
+    }
+    spray(g,s,t,mirror){
+      if(!this.river)return;
+      this.river.splash(g,s,t,true);
+      if(mirror){
+        g.save();g.translate(s,0);g.scale(-1,1);
+        this.river.splash(g,s,t,true);g.restore();
       }
     }
     static portrait(mirror,kept,clear,modeled){
@@ -7111,7 +7654,7 @@ class WinterMail{
       const forming=this.year&&(age<1.68||age>3.25);
       const letterAge=this.mail.note?this.time-this.mail.note.start:null;
       const unfolding=letterAge!==null&&(letterAge<.64||letterAge>6.2);
-      const swimming=this.koi.dance||this.koi.aim;
+      const swimming=this.koi.river||this.koi.dance||this.koi.aim;
       const active=(!this.motion.matches&&swimming)||unfolding||this.waves.length||this.touch.curls.length||this.touch.points.size||this.touch.echoes.length||this.petal||this.hold||forming||this.rings.length||this.rest.bubbles.length||this.rest.boat?.moving||this.rest.boat?.sent!=null||this.sparks.length||this.bursts.length||this.lanterns.length;
       if(!this.last||now-this.last>=(active?13.5:29)){
         // Use foreground time for cues. Koi and bubble physics cap their
@@ -7562,6 +8105,7 @@ class WinterMail{
         this.atmosphere();this.lastSky=t;this.lastFestive=festive;
       }
       g.clearRect(0,0,s,s);
+      this.koi.stream(g,s,t,this.paired);
       if(!document.body.classList.contains('immersive'))this.water.paint(g,s,t,this.motion.matches,!!this.year||!!this.hold,this.koi,this.paired);
       // The rim catches the fireworks for a moment. No pigment is added.
       for(const burst of this.bursts){
@@ -7612,6 +8156,7 @@ class WinterMail{
       const quiet=!!this.year||!!this.hold||immersive;
       this.koi.update(t,!!this.year,reduced,this.paired,false);
       this.koi.paint(g,s,reduced,this.paired);
+      this.koi.spray(g,s,t,this.paired);
       this.rest.render(g,s,t,quiet||reduced,this.koi.dance);
       if(this.rest.boat&&this.rest.boat.draw(g,s,t,reduced))this.rest.boat=null;
       this.falling(g,true);
@@ -8194,6 +8739,7 @@ window.setupSoundPanel=function setupSoundPanel(sound,notice){
       const school=lights.koi;
       if(school.aim)school.aim.until=Math.min(school.t+.37,school.aim.until);
     }
+    lights.koi.ink=null;
     if(committed&&stroke?.summoned&&!stamped){
       if(!document.body.classList.contains('played-circle')){
         document.body.classList.add('played-circle');
@@ -8323,6 +8869,7 @@ window.setupSoundPanel=function setupSoundPanel(sound,notice){
       queue.push({from:anchor,to:p,length:distance});
       if(queue.length>64)queue.splice(0,queue.length-64);
       if(!stroke.paired&&stroke.dragged){
+        if(!stroke.carried&&!stroke.busy&&!stroke.summoned)lights.koi.ink=stroke.path;
         const turn=stroke.path.loop(true);
         lights.touch.guide=stroke.path.guide;
         if(turn){
@@ -8358,7 +8905,7 @@ window.setupSoundPanel=function setupSoundPanel(sound,notice){
     const boat=!circleKey&&lights.rest.boat?.hit(p,lights.time);
     const mail=!circleKey&&!boat&&lights.mail.hit(p,size);
     anchor=p;strokeSpeed=0;dabPending=!boat&&!mail;dabPoint={...p};phase+=.24;
-    stroke={mail,pressure,first:p,origin:p,at,since:at,boat,recent:[{...p,at}],pendingUndo,dragged:false,path:new HandPath(p,at,size),carried:false,
+    stroke={mail,pressure,busy:!!lights.koi.dance,first:p,origin:p,at,since:at,boat,recent:[{...p,at}],pendingUndo,dragged:false,path:new HandPath(p,at,size),carried:false,
       caught:!boat&&!mail&&lights.wishStar(p),pulse:0};
     if(boat){
       lights.rest.boat.grab(p,at/1000);lights.resume();return;
@@ -8477,6 +9024,7 @@ window.setupSoundPanel=function setupSoundPanel(sound,notice){
       // This path runs only after a real enclosed stroke (or the keyboard
       // equivalent). An idle animation, a tap or an automatic year cannot earn it.
       if(!stroke.summoned)stroke.beforeLoop=lights.koi.kept;
+      lights.koi.ink=null;
       lights.koi.summon(loop,palette,lights.time,mirror);
       if(!stroke.lit){
         lights.circle(stroke.caught);stroke.lit=true;
@@ -8489,7 +9037,7 @@ window.setupSoundPanel=function setupSoundPanel(sound,notice){
       const x=launch.x,y=launch.y;
       const power=.11+.74*launch.power+.073*clamp(strokeSpeed,0,1);
       const travel=.017+.043*power;
-      if(!stroke.caught&&power>.146)sound.water('lift',p.x,power);
+      if(!lights.koi.river&&!stroke.caught&&power>.146)sound.water('lift',p.x,power);
       if(x||y){
         const tip={x:p.x+x*travel,y:p.y+y*travel};
         if(inPool(tip))jets.push({...tip,radius:.023+.008*power,amount:0,
@@ -8538,6 +9086,11 @@ window.setupSoundPanel=function setupSoundPanel(sound,notice){
         if(lights.playful&&!stroke.popped)lights.rest.tap(anchor,lights.time,size);
       }else{
         const loop=stroke.path.loop();
+        if(!loop&&!stroke.busy&&!stroke.summoned&&!lights.koi.dance&&
+           lights.koi.follow(stroke.path,lights.time,mirror,launch,motion.matches)){
+          lights.resume();
+          if(primaryTouch)tactile(6);
+        }
         wakeOfHand(anchor,launch,loop);
       }
     }
@@ -8572,6 +9125,7 @@ window.setupSoundPanel=function setupSoundPanel(sound,notice){
     endCharge();
     stroke.mail=false;lights.mail.pressed=false;
     abandonLoop();
+    lights.koi.ink=null;stroke.busy=true;
     stroke.carried=false;stroke.dragged=true;stroke.paired=true;
     partner={id:event.pointerId,tip:p,phase:phase+1.46,at:inputTime(event),trail:[],apart:false,met:-9};
     partner.trail.push({x:p.x,y:p.y,vx:0,vy:0,radius:.039,amount:.42,color:colorAt(partner.phase),ripple:.0034});
@@ -8824,7 +9378,7 @@ window.setupSoundPanel=function setupSoundPanel(sound,notice){
     else if(performance.now()>=wishUntil)cue('下一笔 · '+title,1500);
   }));
   function swimHint(){
-    $('swim-hint').textContent=motion.matches?'轻划拨水':'轻划引鱼';
+    $('swim-hint').textContent=motion.matches?'划长线，引鱼群':'划长线，看鱼跃';
   }
   function setImmersive(enabled){
     stopInput();
@@ -8846,6 +9400,7 @@ window.setupSoundPanel=function setupSoundPanel(sound,notice){
   $('year-button').addEventListener('click',()=>{
     if(lost||active!==null||space)return;
     if(lights.year){lights.skipYear();wishUntil=0;cue('');return;}
+    lights.koi.letGo();
     sound.resume().catch(()=>{});
     lights.replay();
   });
@@ -8856,7 +9411,7 @@ window.setupSoundPanel=function setupSoundPanel(sound,notice){
     }
   });
   $('mirror').addEventListener('click',()=>{
-    stopInput();lights.koi.dance=null;mirror=!mirror;lights.paired=mirror;lights.resume();$('mirror').setAttribute('aria-pressed',String(mirror));
+    stopInput();lights.koi.letGo();lights.koi.dance=null;mirror=!mirror;lights.paired=mirror;lights.resume();$('mirror').setAttribute('aria-pressed',String(mirror));
     if(!$('notice').classList.contains('visible')&&performance.now()>=wishUntil)cue(mirror?'左右映照':'单笔',1500);
   });
   let transition=null,priorShoal=null;
@@ -8984,7 +9539,7 @@ window.setupSoundPanel=function setupSoundPanel(sound,notice){
   },{passive:true});
   showTools();
   window.addEventListener('resize',resize);
-  function pause(){lights.pause();stopInput();cancelAnimationFrame(raf);raf=0;lastTime=0;accumulator=0;soundEnergy=0;sound.pause();}
+  function pause(){lights.pause();lights.koi.letGo();stopInput();cancelAnimationFrame(raf);raf=0;lastTime=0;accumulator=0;soundEnergy=0;sound.pause();}
   window.addEventListener('blur',()=>{blurred=true;pause();});
   window.addEventListener('focus',()=>{blurred=false;resumeGame();});
   document.addEventListener('visibilitychange',()=>{hidden=document.hidden;if(hidden)pause();else{blurred=false;resumeGame();}});

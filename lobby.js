@@ -26,7 +26,7 @@ function show(store=true){
  const tokens=input.value.trim().split(/\s+/).map(normal).filter(Boolean);
  const snow=tokens.some(t=>/冰|听雪|雪花|雪景/.test(t));
  $('#g44 .open').href=sandModes[snow?1:0].href;
- $('#hint-g44').textContent=snow?'长按结冰花，点它融砂':sandHint;
+ $('#hint-g44').textContent=snow?'划开冰河，引鲸换气':sandHint;
  const filtering=!!group||tokens.length>0;
  let count=0;
  items.forEach((game,i)=>{
@@ -40,6 +40,7 @@ function show(store=true){
  catalog.hidden=!count;
  $('#total').hidden=filtering;
  $('footer').hidden=!count;
+ $('#premiere').hidden=filtering;
  $('#celebration').hidden=!!input.value.trim()||fav;
  all('.cat').forEach(btn=>btn.setAttribute('aria-pressed',String(btn.dataset.key===group)));
  $('#clear').hidden=!input.value;
@@ -285,4 +286,35 @@ restore();
   addEventListener('resize', stop);
   document.addEventListener('visibilitychange', stop);
   reduced.addEventListener?.('change', stop);
+})();
+
+// Restore the latest discovery even when Safari resumes a cached lobby.
+(() => {
+ const scene = JSON.parse($('#stories').textContent);
+ const {moments,scope} = window.arcadeMoments;
+ function updateShelf() {
+   const newest = Object.keys(scene).map(id => moments(id)[0]).filter(Boolean).sort((a,b)=>b.last-a.last);
+   const recent = newest[0];
+   const feature = recent?.key || 'g11';
+   const {name,variants,url} = scene[feature];
+   $('#lead').textContent = recent ? variants[recent.variant] : '小柴学会了你的暗号';
+   $('#subline').textContent = recent ? name + ' · 查看我的瞬间' : '5.0 新玩法 · 看 16 段实玩示范';
+   $('#featured').href = recent ? 'moments/#mine' : 'moments/#g11';
+   $('#revisit').hidden = !recent;
+   $('#revisit').href = url;
+   $('#revisit').setAttribute('aria-label','再玩一次' + name);
+   $('.play-example').hidden = !!recent;
+   const ids = [...new Set([feature,...newest.map(m=>m.key),'g44','g51','g11'])].slice(0,3).reverse();
+   $('#strips').replaceChildren(...ids.map(id=>{
+     const img = new Image();
+     img.src = 'moments/' + scene[id].thumb;
+     img.loading = 'lazy';
+     img.alt = '';
+     return img;
+   }));
+ }
+ updateShelf();
+ addEventListener('pageshow',e=>{ if (e.persisted) updateShelf(); });
+ addEventListener('arcade:return',updateShelf);
+ addEventListener('storage',e=>{ if (!e.key || e.key.startsWith(scope)) updateShelf(); });
 })();

@@ -330,7 +330,7 @@ button:active{transform:translateY(2px) scale(.975)}
   window.addEventListener('pageshow', sync);
 })();
 </script>
-<script src="../../keepsake.js?v=017af93ecc67" data-game="g13" data-hint="选毛巾，从胸口擦到头顶再松手" defer></script>
+<script src="../../keepsake.js?v=de2e2392a3d4" data-game="g13" data-hint="选毛巾，从胸口擦到头顶再松手" defer></script>
 </head>
   <body>
     <noscript>请在浏览器中允许 JavaScript，再打开《柴柴泡泡澡》。</noscript>
@@ -369,12 +369,12 @@ button:active{transform:translateY(2px) scale(.975)}
           可以从下方直接拖工具到柴柴身上，搓泡泡或冲水。花洒也可以轻冲浴盆两侧的水面。把小鸭拖到鼻尖松手，或轻点小鸭、摸摸鼻尖和耳朵。键盘用 Tab
           进入画面，方向键移动操作点，按住空格使用工具。数字 1 选海绵，数字 2
           选花洒，数字 3 选毛巾。按住空格擦一会儿，松开吹干。擦到最后向上、横向或向下，可以换发型。
-          轻点前爪或按 P 键来回传泡泡。把泡泡轻放在小鸭或爪上，让它们帮忙接住。长按爪爪再松开，可以让柴柴用鼻尖顶出爪印泡泡。R 甩水，Escape
+          头顶横揉做王冠，向上拉兔耳，斜拉奶油卷。按 R 甩给小鸭，拖回头顶还给柴柴。轻点前爪或按 P 键来回传泡泡。把泡泡轻放在小鸭或爪上，让它们帮忙接住。长按爪爪再松开，可以让柴柴用鼻尖顶出爪印泡泡。R 甩水，Escape
           停止操作。按住厚泡再松开，可以挤出透明泡泡。轻放水面会弹起。轻点泡泡，或移到泡泡上按空格点破。
         </p>
       </section>
       <div class="controls-wrap">
-        <p id="hint" class="hint">揉揉头，点爪玩泡泡</p>
+        <p id="hint" class="hint">揉揉头顶，往上拉泡泡</p>
         <div class="controls" role="group" aria-label="洗澡工具">
           <button
             id="sponge"
@@ -789,6 +789,18 @@ button:active{transform:translateY(2px) scale(.975)}
       bead(y, .092, 988, .67, .55, .003);
       bead(y, .16, 1318, .66, .29, .004);
     });
+    const ribbon=clip(.314,y=>{
+      rustle(y,0,.28,.67,310,1320,.48);
+      air(y,.043,.25,.61,382,851,157,.45);
+      bead(y,.081,424,.186,.19,.85);
+      spray(y,.033,.21,15,481,1627,.135);
+    });
+    const pillow=clip(.28,y=>{
+      air(y,.005,.21,.75,560,184,147,.29);
+      bead(y,.02,351,.18,.36,-.69);
+      rustle(y,.023,.125,.83,165,1642,.13);
+      spray(y,.067,.13,14,271,943,.14,1.6);
+    });
     const peep = clip(.33, y => {
       air(y,0,.14,.65,630,960,73,.4);
       bead(y,.012,628,.135,.6,.71);
@@ -803,7 +815,7 @@ button:active{transform:translateY(2px) scale(.975)}
       air(y,.066,.146,.68,475,285,157,.24);
     });
     return {
-      pearl, peep, kiss, breeze, fluff, chime, cloth, fold, foam, jets, basin, drip, plip, pop, squeeze, slosh, ...turns,
+      pearl, ribbon, pillow, peep, kiss, breeze, fluff, chime, cloth, fold, foam, jets, basin, drip, plip, pop, squeeze, slosh, ...turns,
       inhale, exhale, pant, nose, noseFollow, lick, paw, sigh, ...contacts
     };
   }
@@ -1064,6 +1076,18 @@ button:active{transform:translateY(2px) scale(.975)}
       }
     }
 
+    crown(kind,x,variant){
+      if(!this._active())return;
+      const pan=stereo(x), pitch=variant===1?1.19:variant===2?.92:1.045;
+      if(kind==="land"){
+        this._play("pillow",.29,1,pan);
+        this._play("peep",.168,pitch,pan,.128);
+      }else if(kind==="takeoff"){
+        this._play("ribbon",.2,.84,pan);
+      }else if(kind==="lift"){
+        this._play("ribbon",.125,pitch,pan);
+      }else this._play("pillow",.128,pitch*1.23,pan);
+    }
     peck(x, reply) {
       if (!this._active()) return;
       this._play(reply ? "peep" : "kiss", reply ? .15 : .24,
@@ -5749,6 +5773,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     // Use this frame's surface transforms for droplets, not those of the last frame.
     while (sh && sh===state.shake && sh.beat < sh.beats.length && sh.elapsed >= sh.beats[sh.beat]) {
       if (sh.beat === 0) fields.head.shake(sh.strength, sh.drying);
+      if(sh.beat===1 && sh.send)castCap(sh);
       if (sh.beat === 1) fields.body.shake(sh.strength, sh.drying);
       emitShake(sh.beat++, sh);
     }
@@ -5774,8 +5799,472 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
       si = Math.sin(p.a);
     return { x: (dx * co + dy * si) / p.sx, y: (-dx * si + dy * co) / p.sy };
   }
+  // A cap belongs to one animal at a time. Only a committed sponge stroke
+  // and a subsequent deliberate shake can send it to the other animal.
+  const caps={
+    head:null, duck:null, trip:null, tosses:0, returns:0,
+    lean:0, speed:0, lastTilt:0, lastSound:-1,
+    impact:-12, notices:0
+  };
+  const capNames=["泡泡王冠","垂耳兔","奶油卷"];
+  const capRoot=-102;
+  function blankCap() {
+    return {mass:0,style:0,left:1,right:1,turn:1,span:1,stem:1,fold:0,
+      lift:0,breath:0,shape:[0,0,0],stretch:0,at:state.time};
+  }
+  function capHint(bit,text){
+    if(!(caps.notices&bit)){
+      caps.notices|=bit;
+      cue(text,3.7);
+    }
+  }
+  function capFrame() {
+    const p=toWorld("head",0,capRoot);
+    return {x:p.x,y:p.y,a:pose.head.a,k:pose.head.sx};
+  }
+  function headRoom() {
+    return clamp((pose.head.y+capRoot+view.y/view.scale-13)/177,.45,1);
+  }
+  function inFroth(p) {
+    const h=caps.head;
+    if(!h || h.mass<.12)return false;
+    const y=(capRoot-p.y)/headRoom();
+    if(y< -22 || y>172 || Math.abs(p.x)>110)return false;
+    if(y<23)return true;
+    if(h.style===0)return y<105*h.lift && Math.abs(p.x)<92;
+    if(h.style===1)return y<(p.x<0?h.left:h.right)*146 && Math.abs(p.x)<105;
+    return y<h.stem*148 && Math.abs(p.x)<87;
+  }
+  function holdShape(a,from) {
+    if(a.form || a.water || a.palmStart || a.heldBubble || a.tapOnly || a.caress || caps.trip)return;
+    const p=toLocal("head",from.x,from.y);
+    const onCap=inFroth(p);
+    if(!onCap && (p.y< -144 || p.y> -48 || Math.abs(p.x)>96 || !hit(from,"sponge")))return;
+    if(!onCap && a.earAnchor && Math.abs(p.x)>55)return;
+    const h=caps.head;
+    // Take a small reversible snapshot. No extra field or texture copies.
+    a.form={x:from.x,y:from.y,root:from.x,local:p,near:onCap,drag:0,
+      old:h && {...h,shape:h.shape.slice()},ear:onCap && p.y< -149 && h.style===1 ? Math.sign(p.x)||1 : 0};
+  }
+  function mould(a,from,to,dx,dy,dist){
+    if(!a || dist<.01 || caps.trip)return;
+    holdShape(a,from);
+    const f=a.form;
+    if(!f)return;
+    const p=toLocal("head",to.x,to.y);
+    if(p.y> -40 || Math.abs(p.x)>165) return;
+    f.drag+=dist;
+    if(f.drag<9)return;
+    const h=caps.head ||= blankCap();
+    const rise=(f.y-to.y)/headRoom(), side=to.x-f.x;
+    const height=(capRoot-p.y)/headRoom();
+    const angle=Math.abs(to.x-f.root)/Math.max(25,rise);
+    const was=h.style;
+    const old=f.old;
+    if(height<29 && Math.abs(p.x)<103){
+      // Swiping sideways packs the collar. Pushing an old crest down into
+      // it is also a way to start over without leaving the sponge.
+      if(height<0 && Math.abs(dx)>Math.abs(dy))f.root=to.x;
+      h.mass=clamp(h.mass+(Math.abs(dx)+.42*Math.abs(dy))*.0087);
+      if(Math.abs(side)>39 || f.stretched && height<2 || f.local.y< -146 && rise< -32){
+        h.style=0;
+        h.span=clamp(.74+Math.abs(side)/330,.73,1.23);
+      }
+    }else if(height>=23 && (rise>27 || f.near)){
+      f.stretched=true;
+      h.mass=Math.max(h.mass,clamp(.32+(height+f.drag*.27)/110));
+      if(f.ear && old){
+        h.style=1;
+        const ear=f.ear<0?"left":"right";
+        h[ear]=clamp(old[ear]+rise/129,.42,1.14);
+        h.fold=clamp(old.fold+side/83,-1,1);
+      }else if(angle>.64 || Math.abs(p.x)>80){
+        h.style=2;
+        h.turn=clamp((to.x-f.root)/69,-1.18,1.18);
+        h.stem=clamp(.43+height/142,.68,1.15);
+      }else{
+        h.style=1;
+        const len=clamp(.42+height/166,.61,1.1);
+        h.fold=clamp((p.x+.35*(to.x-f.root))/86,-1,1);
+        h.left=len*(p.x>0?.91:1);
+        h.right=len*(p.x>0?1:.91);
+      }
+    }
+    h.at=state.time;
+    h.stretch=clamp(rise/138);
+    caps.speed=clamp(caps.speed+dx*.023,-4,4);
+    if(h.mass>.41 && (was!==h.style || !f.sounded) && state.time-caps.lastSound>.17){
+      audio.crown?.("lift",to.x,h.style);
+      caps.lastSound=state.time;f.sounded=true;
+    }
+  }
+  function finishCap(a,release){
+    if(!a?.form)return;
+    const f=a.form,h=caps.head;
+    if(!release){
+      caps.head=f.old;
+      return;
+    }
+    if(!h || f.drag<9)return;
+    h.stretch=0;
+    if(h.mass<.43)return;
+    h.mass=Math.max(.78,h.mass);
+    h.breath+=1.4;
+    h.ready=true;
+    if(f.stretched){
+      // Fingers are now above the coat: let the pup follow the rising
+      // lather and celebrate the release just as it would a scrub.
+      play.enjoy=play.rub=state.time;
+      play.fur=.91;
+      play.cheek=clamp(.45*h.fold+(h.style===2?h.turn*.54:.27),-1,1);
+    }
+    life.flick=state.time;
+    life.side=f.local.x<0?-1:1;
+    if(f.stretched)audio.crown?.("puff",pose.head.x,h.style);
+    $("#status").textContent=capNames[h.style]+"揉好了，按甩甩水送给小鸭。";
+    if(!h.style)capHint(1,"上拉兔耳，或甩给小鸭");
+    else capHint(8,"点甩甩水，送给小鸭");
+  }
+  function meltCap(point,loss){
+    const h=caps.head;
+    if(!h || !point || loss<=0)return;
+    const p=toLocal("head",point.x,point.y);
+    if(p.y> -40 || Math.abs(p.x)>117 || (p.y< -135&&!inFroth(p)))return;
+    h.mass=clamp(h.mass-loss);
+    if(h.mass<.36)h.ready=false;
+    if(h.mass<.004)caps.head=null;
+  }
+  function duckFrame(){
+    const a=reduced?0:.045*Math.sin(state.time*1.98)+duck.pitch;
+    const sn=Math.sin(a),co=Math.cos(a),load=clamp(duck.dip*.056);
+    const x=8*(1.105+load*.026),y=-36*(1.105-load*.046);
+    return {x:duck.x+co*x-sn*y,y:duck.y-14+sn*x+co*y,a,k:.46};
+  }
+  function duckHatAt(p) {
+    if(!caps.duck || duck.flight || !p)return false;
+    const f=duckFrame(), h=(f.y-p.y);
+    if(h< -8 || h>82)return false;
+    return Math.abs(p.x-f.x-h*Math.sin(f.a)) < (h<35?44:37);
+  }
+  function castCap(sh) {
+    const h=caps.head;
+    if(!sh.send || !h?.ready || caps.trip || duck.flight || state.hidden)return;
+    caps.trip={start:state.time,span:reduced ? .78 : 1.17,origin:capFrame(),
+      h,spin:sh.dir,returning:false};
+    caps.head=null;
+    caps.speed=sh.dir*2.5;
+    audio.crown?.("takeoff",pose.head.x,h.style);
+  }
+  function restoreCap(snap=false){
+    if(state.shake)state.shake.send=false;
+    const b=caps.trip;
+    if(!b)return;
+    if(snap || !b.frame){
+      caps.head=b.h;
+      b.h.at=state.time;
+      caps.trip=null;
+    }else if(!b.returning){
+      b.returning=true;b.start=state.time;b.span=.32;b.origin=b.frame;
+    }
+  }
+  function giveBack(f){
+    if(!caps.duck || caps.head || caps.trip || f.near)return false;
+    const p=toLocal("head",f.x,f.y);
+    if(Math.abs(p.x)>129 || p.y> -38)return false;
+    const x=8*f.dir*f.scale,y=-28*f.scale;
+    caps.trip={start:state.time,span:.39,origin:{x:f.x+x,y:f.y+y,a:f.angle*f.dir,k:f.scale*.42},
+      h:caps.duck,spin:f.dir,returning:true,byDuck:true};
+    caps.duck=null;
+    return true;
+  }
+  function journey(b){
+    const t=clamp((state.time-b.start)/b.span);
+    const a=b.origin,d=b.returning?capFrame():duckFrame();
+    const k=reduced ? .14 : 1;
+    const u=b.returning || reduced ? smooth(t) : 1-(1-t)**2.35;
+    const arc=Math.sin(t*Math.PI);
+    const y=lerp(a.y,d.y,b.returning||reduced?smooth(t):t*t*t);
+    const lift=b.returning ? 32 : clamp(a.y+view.y/view.scale-182,0,78);
+    const spin=clamp((a.x+view.x/view.scale-56)/220,.33,1);
+    b.frame={x:lerp(a.x,d.x,u)-(b.returning?0:21*k*arc),
+      y:y-lift*k*arc,a:lerp(a.a,d.a,t)+arc*k*spin*(b.returning ? .12 : -.45+b.spin*.2*Math.sin(t*6.28)),
+      k:lerp(a.k,d.k,t*t*(2-t))};
+    // Leave the top edge clear on compact landscape screens.
+    const free=b.frame.y+view.y/view.scale;
+    b.frame.room=clamp((free-6)/Math.max(1,b.frame.k*174),.44,1);
+    if(t<1)return;
+    const h=b.h;
+    caps.trip=null;
+    h.breath=-2.5;
+    if(b.returning){
+      caps.head=h;
+      h.at=state.time;
+      if(b.byDuck){
+        caps.returns++;
+        play.enjoy=play.rub=state.time;
+        play.fur=.88;
+        audio.crown?.("puff",d.x,h.style);
+        capHint(4,"再拉一拉，换个造型");
+      }
+      return;
+    }
+    caps.duck=h;caps.impact=state.time;caps.tosses++;
+    duck.velocity+=k*210;
+    duck.vx-=k*69;
+    duck.speed+=k*3.96;
+    water.push(duck.x,109*k);addRipple(duck.x,453,.99);
+    state.curiosity=duck;state.curiousUntil=state.time+2.4;
+    life.flick=state.time+.14;life.side=-1;
+    play.enjoy=play.rub=state.time+.05;play.cheek=-1;play.fur=.99;
+    audio.crown?.("land",duck.x,h.style);
+    capHint(2,"把小鸭拖到头顶，还给柴柴");
+    $("#status").textContent="小鸭戴上了"+capNames[h.style]+"。";
+    window.dispatchEvent(new CustomEvent("arcade:moment",{detail:{variant:h.style}}));
+  }
+  function liveCap(h,dt){
+    const target=smooth(h.mass*1.26);
+    const n=Math.max(1,Math.ceil(dt*90)),step=dt/n;
+    for(let i=0;i<n;i++){
+      h.breath+=step*((target-h.lift)*279-h.breath*22);
+      h.lift=clamp(h.lift+h.breath*step,0,1.135);
+    }
+    const w=1-Math.exp(-dt*(reduced?29:18));
+    for(let j=0;j<3;j++)h.shape[j]+=((h.style===j?1:0)-h.shape[j])*w;
+  }
+  function tickCaps(dt){
+    const q=caps;
+    if(!q.head && !q.trip && !q.duck){q.lean=q.speed=0;q.lastTilt=pose.head.a;return}
+    if(q.head)liveCap(q.head,dt);
+    if(q.duck)liveCap(q.duck,dt);
+    if(q.trip){
+      liveCap(q.trip.h,dt);
+      journey(q.trip);
+    }
+    const angle=q.trip?.frame?.a ?? (q.head?pose.head.a:duck.pitch);
+    q.speed+=clamp(q.lastTilt-angle,-.14,.14)*9.7;
+    q.lastTilt=angle;
+    const n=Math.max(1,Math.ceil(dt*90)),step=dt/n;
+    for(let i=0;i<n;i++){
+      q.speed+=step*(-q.lean*115-q.speed*8.8);
+      q.lean=clamp(q.lean+q.speed*step,-.44,.44);
+    }
+    if(q.duck && state.time-q.impact>28 && !duck.flight && !state.active){
+      q.duck.mass=clamp(q.duck.mass-dt*.21);
+      if(q.duck.mass<=0)q.duck=null;
+    }
+    if(q.head && state.time-q.head.at>48 && !state.active && !state.shake){
+      q.head.mass=clamp(q.head.mass-dt*.17);
+      if(q.head.mass<.38)q.head.ready=false;
+      if(!q.head.mass)q.head=null;
+    }
+  }
+  // Reusable cells, lit from the bathroom window. Their small neighbours,
+  // rims and shadows stay in material coordinates as a lock stretches.
+  function makeCell(tint) {
+    const colors=[
+      ["#fffef2ac","#f8fdffc9","#b6e8f2c9","#d8b4e89f"],
+      ["#fff4ceb0","#ffdeadd1","#ee9294ca","#bf7a93a0"],
+      ["#fff5b589","#ffd278b9","#f29429b8","#da8065c2"],
+      ["#fff9ee77","#e1c9fbab","#9886ccba","#71c9d3bb"]
+    ][tint];
+    return sprite(50,50,c=>{
+      ellipse(c,0,0,23,23,gradient(c,-7,-10,37,[
+        [0,colors[0]],[.42,colors[1]],[.73,colors[2]],[.86,colors[3]],[1,"#f5fefff0"]]));
+      for(const [a,b,r,w,col] of [[0,6.28,21.8,1.5,"#fdfffbd2"],[.26,1.92,19.7,2.4,"#9ff1f98e"],
+        [1.62,2.64,19.8,2.1,"#ffc2d9c0"],[-2.82,-1.74,20,3.3,"#fffff6d6"],[-1.49,-.48,20,.81,"#fffceaca"]]){
+        c.beginPath();c.arc(0,0,r,a,b);c.strokeStyle=col;c.lineWidth=w;c.stroke();
+      }
+      c.rotate(-.63);
+      ellipse(c,-1,-13,7.2,3.33,"#ffffffdf");
+      ellipse(c,10,-11,1.62,1.55,"#fff");
+      ellipse(c,1,17,4.9,1.41,"#fffef9af");
+    });
+  }
+  const glints=[];
+  function orb(c,i,x,y,r,b=r){
+    const cell=glints[i] ||= makeCell(i);
+    c.drawImage(cell.el,x-r,y-b,2*r,2*b);
+  }
+  const piles=[];
+  function foamPile(i){
+    let seed=(7125+i*1151)>>>0;
+    function next(){
+      seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+      return seed/4294967296;
+    }
+    return sprite(72,72,c=>{
+      ellipse(c,1,2,32,32,gradient(c,-6,-10,43,[[0,"#fffdf0"],[.45,"#ecf5f1"],[.72,"#bdd7e0"],[.91,"#7595aca8"],[1,"#49566611"]]));
+      for(let n=0;n<50;n++){
+        const theta=n*2.399;
+        const rim=n<29;
+        const r=rim ? 27+next()*2 : next()*27;
+        const x=r*Math.cos(theta),y=r*Math.sin(theta);
+        const size=(rim ? 3.4 : 1.5)+next()*4.2;
+        const color=x*.58+y>9 ? "#a5c6d3ba" : "#edf5f6df";
+        ellipse(c,x,y,size,size,color);
+        c.globalAlpha=rim ? .88 : .64;
+        orb(c,0,x,y,size*1.03);
+        c.globalAlpha=1;
+      }
+      for(let n=0;n<83;n++){
+        const x=(next()-.5)*55,y=(next()-.5)*57;
+        if(x*x+y*y<824)ellipse(c,x,y,1.42*next()+.45,1.2,next()>.55?"#ffffffbb":"#9bbcc338");
+      }
+      ellipse(c,0,-4,29,25,gradient(c,-8,-10,27,[[0,"#fffff9b7"],[.67,"#fffefa36"],[1,"#fff6ed00"]]));
+    });
+  }
+  function pile(c,x,y,r,b,i){
+    const shape=piles[i%4] ||= foamPile(i%4);
+    c.drawImage(shape.el,x-r,y-b,r*2,b*2);
+  }
+
+  // Each strand is a chain of tapering cross-sections. The tip bends
+  // further than the root; the two lobes can be pulled independently.
+  function bunny(c,h,bend){
+    for(const side of sides){
+      const l=side<0?h.left:h.right;
+      const lay=clamp(h.fold*side*.47+.96-l,0,.68);
+      const height=116*l*(1-.38*lay);
+      const drift=side*(16+lay*46)+h.fold*8;
+      const nod=side*lay*29-bend*45;
+      const wobble=reduced?0:Math.sin((state.time-h.at)*12+side*.61)*Math.exp(-Math.max(0,state.time-h.at)*4)*7;
+      c.save();c.translate(29*side,0);
+      // A recessed curved pocket of warm film framed by the white edge.
+      // The highlight is continuous even when one tip has folded over.
+      for(let i=10;i>=0;i--){
+        const t=i/10;
+        const x=drift*t+(nod+wobble)*t*t+.36*bend*height*t;
+        const y=-14-height*t+45*lay*t**4;
+        const r=18+8*Math.sin(Math.PI*t*.97)+2*t;
+        pile(c,x,y,r,20+t*4,i);
+      }
+      c.beginPath();
+      for(let i=0;i<=26;i++){
+        const u=i/26;
+        const t=.12+.86*u;
+        const x=drift*t+(nod+wobble)*t*t+.36*bend*height*t;
+        const y=-14-height*t+45*lay*t**4;
+        c.lineTo(x,y);
+      }
+      c.lineCap="round";
+      c.strokeStyle="#67889c80";c.lineWidth=20;c.stroke();
+      c.strokeStyle=linear(c,0,-height-8,0,-26,[[0,"#eebba9"],[.39,"#f5c3bb"],[.72,"#f4ab9c"],[1,"#f6d6c8"]]);
+      c.lineWidth=16.8;c.stroke();
+      c.save();c.translate(-4,.4);c.strokeStyle="#fff7e68c";c.lineWidth=2.24;c.stroke();c.restore();
+      for(let i=0;i<10;i++){
+        const t=.12+i*.091;
+        const x=drift*t+(nod+wobble)*t*t+.36*bend*height*t;
+        const y=-14-height*t+45*lay*t**4;
+        orb(c,0,x-9+1.3*Math.sin(1.5*i),y,2.9+1.92*Math.sin(i*2.14));
+        if(i%3===0)orb(c,1,x+4,y+2,i?3.6:6.2);
+      }
+      c.restore();
+    }
+  }
+  function coronet(c,h,bend){
+    const span=h.span;
+    for(const s of [1,-1,0]){
+      const r=s?65:92;
+      const tilt=s*(.15+.09*span)+bend*.35;
+      for(let j=6;j>=0;j--){
+        const t=j/6;
+        pile(c,s*(43*span)+r*t*(tilt+.42*bend*t),-6-t*r,(s?36:39)-26*t,19-6*t,j+1);
+      }
+      const x=s*43*span+r*(tilt+.42*bend);
+      orb(c,2,x,-r-19,s?13.5:16);
+    }
+  }
+  function twist(c,h,bend){
+    const side=h.turn;
+    for(let i=4;i>=0;i--){
+      const t=i*.25;
+      const w=67-51*t, lift=21+94*h.stem*t;
+      const x=side*42*t*t+bend*lift*.82*t;
+      c.save();c.translate(x,-lift);c.rotate(-side*(.08+t*.28));
+      dog.glow(c,1,-11,w+19,20,"#566f97a6");
+      for(let j=0;j<9;j++){
+        const u=(j-4)*.25;
+        const thick=(1-.29*t)*(18+4*Math.sin((j+1)*.34));
+        pile(c,u*w*.82,-u*u*5+u*(10-t*5)*side,thick,thick,j);
+      }
+      if(i===4)orb(c,3,side*8,-23,17.8);
+      else orb(c,3,(i%2?1:-1)*w*.74,-8,6.3);
+      c.restore();
+    }
+  }
+  function collar(c,h,dx,dy){
+    for(let i=-4;i<=4;i++){
+      const y=dy+i*i*.69;
+      pile(c,i*17+dx,y,24,17+(4-Math.abs(i))*1.5,i+4);
+    }
+    for(let i=-5;i<=5;i++){
+      const y=dy+i*i*.47-5;
+      orb(c,i%3?0:3,i*14+dx,y+(i%2)*3,6.8+2.8*Math.cos(i*3.95));
+    }
+    if(h.shape[0]>.55)orb(c,2,dx,dy+5,14.5);
+  }
+  function putOn(c,h,size,room,land=0){
+    if(!h || h.lift<.012)return;
+    const sway=reduced?0:caps.lean;
+    const bob=(1-h.lift)*.23;
+    const crush=land*(reduced ? .12 : .36);
+    const width=(.54+.46*h.lift)*(1+crush*.61);
+    c.save();c.scale(size*width,size*room*(1-crush));
+    c.globalAlpha*=smooth(h.lift*3.5);
+    c.transform(1,0,-sway*.23,1,0,0);
+    const grow=h.lift*(1+.073*h.stretch-bob);
+    c.save();c.scale(1,.44+.56*h.lift);
+    collar(c,h,0,-1);
+    c.restore();
+    for(let i=0;i<3;i++){
+      const v=h.shape[i];
+      if(v<.025)continue;
+      c.save();
+      c.globalAlpha*=smooth(v*1.7);
+      c.scale(1,grow*v);
+      if(i===0)coronet(c,h,sway);
+      else if(i===1)bunny(c,h,sway);
+      else twist(c,h,sway);
+      c.restore();
+    }
+    dog.glow(c,5,-5,88,22,"#486e9982");
+    c.save();c.scale(1,.48+.52*h.lift);
+    collar(c,h,0,6);
+    c.restore();
+    c.restore();
+  }
+  function crownOnHead(c){
+    const h=caps.head;
+    if(!h)return;
+    c.save();c.translate(0,capRoot);
+    c.globalAlpha=smooth(h.lift*4);
+    dog.glow(c,3,9,88,34,"#57382583");
+    putOn(c,h,1,headRoom());
+    c.restore();
+  }
+  function crownOnDuck(c){
+    if(!caps.duck)return;
+    c.save();c.translate(8,-28);
+    const t=state.time-caps.impact;
+    const land=pulse(t+.043,.25)-.45*pulse(t-.19,.37);
+    const size=(.42+.058*pulse(t-.07,.94))*(duck.flight?.mode==="kiss" ? .86 : 1);
+    dog.glow(c,2,2,24,13,"#9c470c81");
+    putOn(c,caps.duck,size,.92,land);
+    c.restore();
+  }
+  function airborne(c){
+    const b=caps.trip,f=b?.frame;
+    if(!f)return;
+    c.save();c.translate(f.x,f.y);c.rotate(f.a);
+    putOn(c,b.h,f.k,f.room);
+    c.restore();
+  }
   function hit(world, kind) {
     if (!world || world.y > 508) return null;
+    if(caps.head && kind==="shower"){
+      const p=toLocal("head",world.x,world.y);
+      if(p.y< -124 && inFroth(p))return {part:"head",x:clamp(p.x,-58,58),y:-105,world};
+    }
     if (kind === "towel") {
       const h = toLocal("head", world.x, world.y);
       const side = h.x < 0 ? -1 : 1;
@@ -5997,6 +6486,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     )
       return;
     stopInput();
+    restoreCap(true);
     const landscape = r.width >= 490 && innerHeight <= 540 && r.width > r.height;
     const inset = landscape ? 166 : 0;
     const compact = r.width <= 825;
@@ -6296,6 +6786,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     distanceDriven = true,
     sampleTime,
   ) {
+    if(kind==="towel")meltCap(to,dt*1.61+Math.hypot(to.x-from.x,to.y-from.y)*.014);
     if (kind === "towel") return towelStroke(from, to, dt, sampleTime);
     const dx = to.x - from.x,
       dy = to.y - from.y;
@@ -6305,6 +6796,8 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
         ? strokeFeedback(dx, dy, distance, sampleTime)
         : null;
     const steps = Math.min(160, Math.max(1, Math.ceil(distance / 5)));
+    if(kind==="sponge" && distanceDriven)mould(state.active,from,to,dx,dy,distance);
+    if(kind==="shower")meltCap(to,dt*1.94+distance*.011);
     const dab = kind === "sponge" && distanceDriven && !distance;
     if(state.active)state.active.travel+=distance;
     const amount =
@@ -6429,6 +6922,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
   }
   function stopInput(released = false) {
     const active = state.active;
+    finishCap(active,released);
     const id = active?.id;
     if(released && mood.palm>.54 && mood.pawY < -6 && active?.petAnchor?.zone==="paw") {
       duck.landAt=state.time+.145;duck.landSide=mood.palmSide;
@@ -6495,6 +6989,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
   }
   const shownTools=new Set();
   function selectTool(tool) {
+    restoreCap();
     stopInput();
     endRally();
     state.tool = tool;
@@ -6507,7 +7002,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     }
     if (tool !== "towel") groom.work = groom.dx = groom.dy = 0;
     const tips = {
-      sponge: "按住搓大泡",
+      sponge: "直拉兔耳，斜拉奶油卷",
       shower: "轻轻滑动冲水",
       towel: "擦一擦，松手吹干",
     };
@@ -6525,6 +7020,11 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     used();
     state.settlingShake=null;
     state.shake = shakeProfile();
+    if(!drying && caps.head?.ready && !caps.trip && !duck.flight){
+      state.shake.send=true;
+      state.shake.finish="look";
+    }
+    if(drying)caps.head=null;
     if (drying) {
       // A short wind-up, then a small shiver. Use the same joint delays,
       // droplet origins and planted paws as the full shake.
@@ -6546,6 +7046,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     audio.shake(state.shake.wet, state.shake);
   }
   function takeOver() {
+    restoreCap();
     const sh=state.shake;
     if(!sh)return;
     sh.caughtAt=state.time;
@@ -6759,6 +7260,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     )
       e.preventDefault();
     if (e.key === "Escape") {
+      restoreCap();
       endRally();
       stopInput();
       state.keys.clear();
@@ -6881,6 +7383,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
   soundButton.addEventListener("click", () => requestSound(!state.sound));
   function pauseScene() {
     if (state.hidden) return;
+    restoreCap(true);
     state.hidden = true;
     ++soundRequest;
     attention.cancel();
@@ -6950,6 +7453,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     active.film=null;
     active.water={ x:p.x, y:p.y, fromX:p.x, fromY:p.y, start:state.time, toy,
       vx:0, last:state.time, distance:0, rippleAt:-10, offset:duck.x-p.x };
+    if(toy && duckHatAt(p))active.water.capGrab=clamp(duck.y-21-p.y,0,101);
     active.tapOnly=true;
     state.toolVisual.alpha=0;
     if(toy && duck.flight) {
@@ -6973,7 +7477,11 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     // A shallow horizontal stroke can still offer it to the left paw.
     if (w.toy && (duck.flight || p.y<410 && p.y<w.fromY-13 || p.x>302 || p.x<182 || p.y>495)) {
       w.x=p.x; w.y=p.y;
-      carryDuck(p);
+      const lift=w.capGrab||0;
+      // Grip the brim at its actual height. Ease the bill into the usual
+      // nose/forehead targets as the finger approaches the head.
+      const mix=lift*(1-smooth((w.fromY-p.y-12)/112));
+      carryDuck(mix?{x:p.x+w.offset*mix/lift,y:p.y+mix}:p);
       return true;
     }
     if(!w.toy && !waterAt(p) && (p.y<421 || p.y>494 || p.x<186 || p.x>614)) {
@@ -7056,7 +7564,8 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
   }
   function paintDuck(c,age=-1) {
     const press = beakPressure(age);
-    const close = smooth((age-.05)/.13)*(1-smooth((age-.72)/.26));
+    const catchAge=state.time-caps.impact;
+    const close = Math.max(pulse(catchAge,.36),smooth((age-.05)/.13)*(1-smooth((age-.72)/.26)));
     const flutter = reduced ? 0 : pulse(age-.38,.36)+.61*pulse(age-.74,.33);
     drawSprite(c,duckArt);
     c.save(); c.translate(-7,10); c.rotate(flutter*.56);
@@ -7078,9 +7587,11 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
       strokePath(c,"M2-4l-1 2M5-4L4-2","#fff1ad",1);
       c.restore();
     }
+    crownOnDuck(c);
   }
   function duckAt(p) {
     if (!p || state.shake) return false;
+    if(duckHatAt(p))return true;
     const pt = duck.flight || {x:duck.x, y:duck.y-20};
     const r = Math.max(35,22/view.scale);
     return ((p.x-pt.x)/(r+3))**2 + ((p.y-pt.y)/r)**2 < 1;
@@ -7093,7 +7604,8 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
       duck.flight = {mode:"hand", x:duck.x, y:duck.y-22, dir:1, angle:0, scale:1};
       duck.offered=false;
       addRipple(duck.x,453,.84);
-      if(!duck.kisses)cue("靠近鼻尖",1.9);
+      if(caps.duck && !caps.head)cue("拖到头顶，或靠近鼻尖",2.3);
+      else if(!duck.kisses)cue("靠近鼻尖",1.9);
     }
     const f=duck.flight;
     const nose=toWorld("head",pose.landmarks.nx,pose.landmarks.ny);
@@ -7106,7 +7618,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
       if (near) {
         life.sniff=state.time;
         audio.sniff?.(nose.x,.4);
-        if(!duck.kisses)cue("松手亲亲",1.6);
+        if(!duck.kisses && !caps.duck)cue("松手亲亲",1.6);
       } else if(f.near)cueUntil=state.time||.01;
       f.near=near;
     }
@@ -7124,6 +7636,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
       cueUntil=state.time || .01;
       return;
     }
+    giveBack(f);
     f.mode=f.near?"kiss":"back";
     f.start=state.time;
     f.from={x:f.x,y:f.y};
@@ -7941,6 +8454,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     c.translate(pose.soak * 6.6, -Math.abs(pose.soak) * 1.9);
     c.rotate(pose.soak * .046);
     fields.head.paint(c, state.time, reduced);
+    crownOnHead(c);
     c.restore();
     drawWaterline(c);
     drawParticles(c);
@@ -8437,7 +8951,8 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     v.attention = active || state.keyboard ? 1 : hoverAttention();
     v.contactMass = h && !h.blocked ? fields[h.part].sample(h.x, h.y) : 0;
     const leavingPet=!active && state.hoverTime<=(state.petRelease??-5);
-    const petting = kind === "sponge" && (h?.blocked || leavingPet);
+    const shaping=active && state.active.form?.stretched;
+    const petting = kind === "sponge" && (h?.blocked || leavingPet || shaping);
     const targetAlpha = petting ? 0 : active && state.active.fromTray ? .98 : kind === "towel" ?
       active ? 1 : h && state.keyboard ? .45 : 0 :
       h || pool
@@ -8770,6 +9285,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     drawAir(ctx);
     drawTool(ctx);
     drawLiftedDuck(ctx);
+    airborne(ctx);
     const cursor = bubbleAt(state.hover) || duckAt(state.hover) || onTowel(state.hover) || onSponge(state.hover)
       ? "pointer"
       : state.active
@@ -8894,6 +9410,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     balanceFilm();
     advanceMouth();
     updateDuckFlight(dt);
+    tickCaps(dt);
     advanceWater();
     updateToolVisual(elapsed);
     audio.rest?.(state.breathPhase, state.feel.calm, !state.active && !state.shake, life.lickValue, life.reach, life.paw, mood.rest, pose.head.x);
@@ -8965,7 +9482,12 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
   raf = requestAnimationFrame(frame);
   // Read-only diagnostics for repeatable local acceptance checks; no production telemetry.
   window.bathDiagnostics = () => ({
-    version: "12.3",
+    version: "13.0",
+    hats:{head:caps.head?.style,ready:!!caps.head?.ready,mass:caps.head?.mass,
+      left:caps.head?.left,right:caps.head?.right,duck:caps.duck?.style,
+      trip:caps.trip?.returning?"back":caps.trip?"out":"",
+      position:caps.trip?.frame && {...caps.trip.frame},
+      impact:caps.impact,tosses:caps.tosses,returns:caps.returns},
     play: { ...play, bat:play.bat && {...play.bat}, splash:play.splash && {...play.splash} },
     groom: { ...groom },
     companion: { ...mood },

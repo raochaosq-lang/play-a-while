@@ -122,6 +122,7 @@ window.makeLap = function(frame, photos, audio, reduced, expression) {
     }
   }
   const port=new Float32Array(4),tips=new Map(),points=new Float32Array(8),drag=new Float32Array(4);
+  let lure=null;
   let live=false,render,building=false,next=0,last=0,t=0,held=0;
   let lean=0,tilt=0,reach=0,eyes=0,left=0,right=0,lids=0,fold=0,breath=0,wag=0,sink=0,sniff=0;
   let comfort=0,vigour=0,direction=0,after=-10,blinkAt=2.2,pulse=-10,sniffAt=-10,hushAt=-10;
@@ -223,7 +224,7 @@ window.makeLap = function(frame, photos, audio, reduced, expression) {
     const blink=blinkAt<t?smooth((t-blinkAt)/.082)*smooth((blinkAt+.24-t)/.14):0;
     if(t>blinkAt+.3)blinkAt=t+2.35+Math.random()*3.8;
     const relax=active?clamp(want*1.49+comfort*.54):smooth((rest-.24)/.57)*smooth(comfort/.29);
-    const close=max(blink,relax,.52*smooth(beat/.06)*smooth((.26-beat)/.17));
+    const close=max(blink,lure?.squint||0,relax,.52*smooth(beat/.06)*smooth((.26-beat)/.17));
     eyes=follow(eyes,close,blink?39:close>eyes?12:5.7);
     lids=follow(lids,clamp(ears*.19+cheek*.17,-.23,.23),13);
     fold=follow(fold,relax,relax>fold?8:4);
@@ -231,14 +232,16 @@ window.makeLap = function(frame, photos, audio, reduced, expression) {
     const nuzzle=direction*seek*(.029+.015*comfort);
     breath=slow*(.67+comfort*.32);
     const pull=direction*rest;
-    lean=follow(lean,.008*pull+nuzzle+.005*sin(t*2.39)*rest-.002*slow,7.4);
-    tilt=follow(tilt,.036*pull+.043*cheek+.016*ears,8);
-    sink=follow(sink,.015*fold+.012*press-.039*chin+.009*rest*slow,9.7);
+    const turn=lure?.look||0,pressIn=lure?.lean||0;
+    lean=follow(lean,.082*turn+.008*pull+nuzzle+.005*sin(t*2.39)*rest-.002*slow,7.4);
+    tilt=follow(tilt,.11*turn+.036*pull+.043*cheek+.016*ears,8);
+    sink=follow(sink,.037*pressIn+.015*fold+.012*press-.039*chin+.009*rest*slow,9.7);
     sniff=follow(sniff,-.017*nose+.014*sin((t-sniffAt)*22)*smooth((sniffAt+.43-t)/.33),14);
-    reach=follow(reach,.083*seek+.048*rest+.015*slow-.06*(1-smooth(t/.54)),6.7);
+    reach=follow(reach,.085*pressIn+.083*seek+.048*rest+.015*slow-.06*(1-smooth(t/.54)),6.7);
     phase+=dt*(4.3+vigour*8+2.6*rest);
     wag=(.008+rest*.022+.048*vigour)*sin(phase);
-    if(wasClosed?fold<.3:fold>.64){
+    const repose=lure&&!render?max(fold,lure.squint,pressIn):fold;
+    if(wasClosed?repose<.3:repose>.64){
       wasClosed=!wasClosed;expression(wasClosed,!!render);
     }
     if(render){
@@ -274,7 +277,7 @@ window.makeLap = function(frame, photos, audio, reduced, expression) {
   }
   document.addEventListener('visibilitychange',()=>document.hidden?pause():resume());
   window.addEventListener('pagehide',pause);window.addEventListener('pageshow',resume);
-  return {activate,set,end,reset,resize,zone,pet(){
+  return {activate,set,end,reset,resize,zone,follow(value){lure=value},pet(){
     held=0;autoUntil=t+1.83;pulse=t;direction=direction>=0?-.65:.65;audio.play('pet')
   }}
 };

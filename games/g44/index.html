@@ -933,7 +933,7 @@ body[data-view=festival] .views [aria-pressed=true] {background:#ffcb7a19;border
   window.addEventListener('pageshow', sync);
 })();
 </script>
-<script src="../../keepsake.js?v=017af93ecc67" data-game="g44" data-hint="长按聚砂，等图案成形再松手" defer></script>
+<script src="../../keepsake.js?v=de2e2392a3d4" data-game="g44" data-hint="长按聚砂，等图案成形再松手" defer></script>
 <style>
 /* The same controls and tap targets sit in a dark brushed surround. */
 body[data-lens=macro] {
@@ -998,12 +998,12 @@ body[data-view] main.app .header-actions button svg {width:19px;height:19px}
 body[data-view] main.app .play-area {grid-area:2 / 1;position:relative;margin:0;max-height:none;height:100%}
 body[data-view] main.app .scene {width:100%;height:100%;max-height:none;padding:3px;--rim:18px}
 body[data-view] main.app .controls {
-  grid-area:3 / 1;position:relative;display:grid;grid-template-columns:minmax(0,6fr) 1fr;gap:2px;
+  grid-area:3 / 1;position:relative;display:grid;grid-template-columns:minmax(0,7fr) 1fr;gap:2px;
   align-items:center;justify-self:center;align-self:end;width:min(100%,540px);max-width:none;
   padding:0;margin:0;min-height:0;border:0;background:none;box-shadow:none;overflow:visible;
   transition:opacity .28s ease-out;
 }
-body[data-view] main.app .controls .tool-switch {display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:2px;width:100%;padding:0}
+body[data-view] main.app .controls .tool-switch {display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px;width:100%;padding:0}
 body[data-view] main.app .controls :is(button.tool,#palette) {
   position:relative;display:flex;flex-direction:column;gap:3px;align-items:center;justify-content:center;
   margin:0;width:100%;height:50px;min-width:0;min-height:0;padding:0;border-radius:14px;
@@ -1078,6 +1078,8 @@ body.is-focused[data-view] main.app .masthead #focus {pointer-events:auto;backgr
 
 body[data-view] main.app .controls .tool-switch {grid-area:1/1}
 body[data-view] main.app .controls .tool-switch button {grid-column:auto}
+body[data-view] main.app .controls .tool-switch button[data-tool=whale] {order:-2}
+body[data-view] main.app .controls button[data-tool=whale] svg {width:23px;stroke:none}
 body[data-view] main.app .controls #palette {grid-area:1/2}
 body[data-view] main.app .controls > .rule {display:none}
 
@@ -1172,6 +1174,8 @@ body[data-view] main.app .controls > .rule {display:none}
       <button class="tool" data-tool="wind" aria-pressed="false" title="按住扬砂，左右拖动"><svg aria-hidden="true"><use href="#i-wind"/></svg>吹砂</button>
       <button class="tool" data-tool="drain" aria-pressed="false" title="按住砂堆，让砂从指尖漏走"><svg aria-hidden="true"><use href="#i-drain"/></svg><span>放灯</span></button>
       <button class="tool" data-tool="gather" aria-pressed="false" title="拖动带出同伴，绕圈换图，松手放飞，轻点吹散"><svg aria-hidden="true"><use href="#i-gather"/></svg>聚砂</button>
+      <button class="tool" data-tool="whale" aria-pressed="false" title="牵住砂鲸，松手跃起。向左带出小鲸，向上挑起翻身。">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12C1 7 6 4 10 6S16 14 19 11C19 9 19 7 22 6L22 10Q22 12 20 13C21 14 23 16 22 19Q18 18 18 14Q14 19 8 18C5 18 2 16 2 12Z" fill="#e4aa65"/><path d="M2 12C4 18 12 17 17 14C14 20 3 20 2 12" fill="#fff4db"/><circle cx="6" cy="11" r="1.14" fill="#122735"/><path d="M10 13Q9 17 13 20Q15 18 13 14" fill="#528e9a"/></svg>砂鲸</button>
     </div>
     <button id="palette" aria-expanded="false" aria-controls="swatches" title="选择砂色"><i aria-hidden="true"></i>砂色</button>
     <div id="swatches" class="colors" hidden role="group" aria-label="选择烟花或砂色">
@@ -8125,8 +8129,10 @@ body[data-view] main.app .controls > .rule {display:none}
         ctx.restore();
       }
       ctx.imageSmoothingEnabled = true;
+      if(this.whale?.enabled)this.whale.draw(ctx,!!cursor);
       const pose = background!==this.backdrop && this.heart;
       ctx.drawImage(pose ? pose.sand : this.texture, 0, 0, this.width, this.height);
+      if(this.whale?.enabled)this.whale.shade(ctx);
       if(f?.enabled && f.veil){
         ctx.save();ctx.scale(this.width/f.w,this.height/f.h);
         f.drawVeil(ctx,background!==this.backdrop);ctx.restore();
@@ -8152,7 +8158,7 @@ body[data-view] main.app .controls > .rule {display:none}
       if (cursor && f?.dust.length) {
         ctx.save(); ctx.scale(this.width/f.w,this.height/f.h); f.fingertip(ctx); ctx.restore();
       }
-      if (cursor && cursor.visible) {
+      if (cursor && cursor.visible && !this.whale?.enabled) {
         if (cursor.paired) this.drawCursor(ctx, cursor.paired);
         this.drawCursor(ctx, cursor);
       }
@@ -8856,6 +8862,596 @@ body[data-view] main.app .controls > .rule {display:none}
 (function () {
   'use strict';
   const $ = (s) => document.querySelector(s);
+  const Shoal=(()=>{
+const COLD=false;
+/* The little leviathan. Local units run from the rostrum to the notch in
+   the flukes. Rows are cross sections of a flexible spine, not sprite frames.
+   A small software depth buffer keeps flippers, body and tail interleaved
+   when rolling towards the camera, even without WebGL. */
+const TAU=2*Math.PI, sin=Math.sin, cos=Math.cos;
+const cap=(v,min=0,max=1)=>Math.max(min,Math.min(max,v));
+function soft(v){v=cap(v);return v*v*(3-2*v)}
+function seeded(n){return ()=>((n=Math.imul(1664525,n)+1013904223>>>0)/4294967296)}
+function surface(w,h=w){
+  const b=document.createElement('canvas');b.width=w;b.height=h;return b
+}
+function rowAt(rows,t){
+  let i=1;
+  while(i<rows.length-1&&t>rows[i][0])i++;
+  const a=rows[i-1],b=rows[i],q=cap((t-a[0])/(b[0]-a[0]));
+  return a[1]+(b[1]-a[1])*q
+}
+const girth=[[0,.22],[.006,.14*40],[.022,10],[.052,15.6],[.105,21.1],[.155,26.6],[.22,33.2],[.29,37.4],[.37,38.2],[.46,35.6],[.56,30.4],[.63,26.6],[.72,20],[.82,12.4],[.91,7.2],[.963,5.8],[1,3.5]];
+function hideMap(cold){
+  const rand=seeded(cold?331:971),w=512,h=256;
+  const chips=new Uint32Array(w*h);
+  // The throat pleats, lip and eye follow the surface as it twists.
+  for(let i=0;i<w;i++){
+    const u=i/(w-1),lip=.29+.17*sin(u*12-.46);
+    for(let j=0;j<h;j++){
+      const a=j/255*TAU,b=cos(a);
+      const seam=lip+.05*sin(27*u)+.026*sin(69*u)*u;
+      const thin=u<.242?(b-seam):5;
+      const ripple=.044*sin(30*u+sin(a*12))+.033*sin(46*u+a*6)+.029*sin(19*a);
+      const belly=soft((b-seam+ripple*soft((u-.21)*10))*16+1.1);
+      const band=sin(u*22+b*4+sin(u*9))*sin(b*11-u*24);
+      const mica=rand(),n=rand()+rand()-1;
+      const layer=soft((u-.39)*3+b*.31+band*.21+n*.09);
+      const tide=.5+.5*sin(6.7*u+1.45*b+band*.48);
+      let r=cold?28+12*tide:197-layer*162,g=cold?75+62*tide:123-layer*19,l=cold?115+48*tide:45+76*layer;
+      if(cold){
+        const aurora=soft(.85+.54*sin(u*19+2.8*b)-Math.abs(b+.34)*1.24);
+        r+=49*soft(.77-tide*1.3);g+=70*aurora;l+=36*aurora;
+      }
+      r+=(246-r)*belly;g+=((cold?245:216)-g)*belly;l+=((cold?223:157)-l)*belly;
+      const fleck=sin(u*118+a*9)*sin(b*26+u*38)+sin(u*243+sin(a*31))*.42;
+      let factor=1+fleck*.048+n*(cold?.19:.62);
+      if(belly && u<.61){
+        const phase=(b-seam)*49/(1+.68*u)+3.2*u;
+        factor+=belly*(.11*sin(phase)-.24*soft((cos(phase)-.55)*3))*(1-soft((u-.45)*6));
+      }
+      if(Math.abs(thin)<.085)factor*=.16+.84*soft((Math.abs(thin)-.025)/.058);
+      const eye=Math.hypot((u-.237)*247,(b-.28)*29);
+      if(eye<5.4)factor*=.3+.8*soft(eye/5.3);
+      if(eye<3.78){r=34;g=20;l=11;factor=1}
+      if(eye>2.6&&eye<3.3){r=184;g=119;l=56}
+      if(eye<2.65){r=4;g=10;l=14}
+      let grain=mica>(cold?.975:.946)?90+rand()*47:mica<.034?-48:0;
+      if(eye<4)grain=Math.hypot((u-.232)*290,(b-.241)*33)<1.12?225:0;
+      if(b<.24 && eye>6 && u<.22 && Math.abs(sin(u*131))>.916 && Math.abs(sin(b*9.6+u*26))>.89)grain+=106;
+      chips[i+512*j]=(cap(r*factor+grain,0,255)|0)|(cap(g*factor+grain,0,255)<<8)|(cap(l*factor+grain,0,255)<<16);
+    }
+  }
+  return chips
+}
+class Leviathan {
+  constructor(cold,calf=false){
+    this.cold=cold;this.parts=[];
+    this.body=this.mesh(calf?34:58,calf?18:32,0);this.hump=this.mesh(14,8,3);
+    for(let side of [-1,1]){this.mesh(19,10,1,side);this.mesh(19,12,2,side)}
+    this.makeBuffer(calf?.635:1.36);
+  }
+  makeBuffer(scale){
+    this.scale=scale;
+    const size=this.size=Math.ceil(400*scale);
+    this.sheet=surface(size);this.ctx=this.sheet.getContext('2d');
+    this.pixels=this.ctx.createImageData(size,size);
+    this.rgba=new Uint32Array(this.pixels.data.buffer);
+    this.depth=new Float32Array(size*size);
+  }
+  mesh(n,m,kind,side=0){
+    const verts=[];
+    for(let i=0;i<=n;i++)for(let j=0;j<=m;j++){
+      const q=i/n,t=kind===0?.5-.5*cos(q*Math.PI):q;
+      const a=j*TAU/m;
+      verts.push({i,j,t,sa:sin(a),ca:cos(a),R:rowAt(girth,t),u:t*510,v:j*254/m,x:0,y:0,z:0,value:0});
+    }
+    const mesh={n,m,kind,side,verts};
+    this.parts.push(mesh);return mesh
+  }
+  vertex(p,x,y,z,twist,cy){
+    const c=cos(twist),s=sin(twist);
+    const dy=y*c-z*s+cy,dz=y*s+z*c;
+    const u=this.ca*x-this.sa*dy,v=this.sa*x+this.ca*dy;
+    const d=dz*this.cy+u*this.sy;
+    const k=this.scale*(1+d*.00086);
+    p.x=this.size*.5+(u*this.cy-dz*this.sy)*k;
+    p.y=this.size*.5+v*k;p.z=d;
+  }
+  // Barycentric texture and illumination interpolation on a cropped plate.
+  triangle(a,b,c,fin){
+    const ax=a.x,ay=a.y,dx=b.x-ax,dy=b.y-ay,sx=c.x-ax,sy=c.y-ay;
+    const det=dx*sy-dy*sx;if(Math.abs(det)<.005)return;
+    const n=this.size,zbuf=this.depth,out=this.rgba,tex=this.tex;
+    const i0=Math.max(0,Math.ceil(Math.min(ax,b.x,c.x))),i1=Math.min(n-1,Math.max(ax,b.x,c.x)|0);
+    const j0=Math.max(0,Math.ceil(Math.min(ay,b.y,c.y))),j1=Math.min(n-1,Math.max(ay,b.y,c.y)|0);
+    const dk=sy/det,dl=-dy/det;
+    for(let j=j0;j<=j1;j++){
+      let k=((i0-ax)*sy-(j-ay)*sx)/det,l=((j-ay)*dx-(i0-ax)*dy)/det;
+      let idx=j*n+i0;
+      for(let i=i0;i<=i1;i++,idx++,k+=dk,l+=dl){
+        if(k<-.00005||l<-.00005||k+l>1.00005)continue;
+        const m=1-k-l,z=m*a.z+k*b.z+l*c.z;
+        if(zbuf[idx]>z)continue;
+        zbuf[idx]=z;
+        const U=(a.u*m+b.u*k+c.u*l)|0,V=(a.v*m+b.v*k+c.v*l)|0;
+        const rgb=tex[(V<<9)+U];
+        const light=a.value*m+b.value*k+c.value*l;
+        const spec=a.gloss*m+b.gloss*k+c.gloss*l;
+        const r=Math.min(255,(rgb&255)*light+spec+4);
+        const g=Math.min(255,((rgb>>8)&255)*light+.97*spec+7);
+        const blue=Math.min(255,(rgb>>16)*light+.91*spec+10);
+        out[idx]=0xff000000|(blue<<16)|(g<<8)|r;
+      }
+    }
+  }
+  render(time,pitch,yaw,roll,force,busy){
+    if(!this.tex)this.tex=hideMap(this.cold);
+    const tick=busy?.051:.027;
+    if(this.last!=null && time-this.last<tick && Math.abs(this.roll-roll)<.108 && Math.abs(this.yaw-yaw)<.08 && Math.abs(this.pitch-pitch)<.06)return;
+    this.last=time;this.pitch=pitch;this.yaw=yaw;this.roll=roll;
+    this.ca=cos(pitch);this.sa=sin(pitch);this.cy=cos(yaw);this.sy=sin(yaw);
+    this.rgba.fill(0);this.depth.fill(-999);
+    const phase=time*3.47;
+    for(const part of this.parts){
+      const {verts,n,m,kind,side}=part,s=m+1;
+      const tail=sin(phase-3.82),tilt=1.02+roll+.21*cos(phase-3.7);
+      for(const p of verts){
+        const {ca,sa,t}=p;
+        let x,y,z,u;
+        if(!kind){
+          u=t;
+          x=290*(.434-u);
+          const r=p.R;
+          y=ca*r*(1+.025*force*sin(phase)*sin(Math.PI*u));
+          z=sa*r*(1.04+.41*soft((.22-u)*6));
+          y-=soft((.24-u)*5)*5;
+        }else if(kind===1){
+          // Flukes hinge on the peduncle, with a swept fork at the notch.
+          const width=8*(1-t**2.4)+12*sin(t*Math.PI)+.26;
+          x=-161-31*t**2.15+width*ca;
+          z=side*(.3+t*62);
+          y=sa*width*.26+t*t*(tail*8-9);
+          u=1;
+          p.u=368+t*132;p.v=51+ca*10+sa*11;
+        }else if(kind===2){
+          const wave=sin(phase*.74+side*.36), base=soft(t*4);
+          const width=1+10.9*sin((.15+.85*t)*Math.PI)+2.2*cos(t*19)*sin(t*Math.PI);
+          x=34-93*t+ca*width*.77;
+          z=side*(19+base*18+sin(t*1.84)*(35+11*wave)+sa*width*.43);
+          y=14+47*t+13*sin(t*Math.PI)+t*wave*17+ca*width;
+          u=.328+t*.07;
+          p.u=178+t*251;p.v=63+12*ca+sa*7-15*t*t;
+        }else{
+          u=.66+t*.18;
+          x=290*(.434-u);
+          y=-rowAt(girth,u)*.77-sin(Math.PI*t)*(7+14*t*t)+ca*6;
+          z=sa*(.1+4*sin(Math.PI*t));p.u=u*510;p.v=97+sa*8;
+        }
+        const tailPower=u*u*u;
+        const cy=sin(phase-3.82*u)*tailPower*(21+24*force)-7*sin(u*Math.PI)+10*tailPower;
+        const twist=kind===1?tilt:roll+.39*cos(phase-3.7*u)*tailPower;
+        this.vertex(p,x,y,z,twist,cy);
+      }
+      // Compute normals on the animated geometry so highlights move over the ribs.
+      for(let k=0;k<verts.length;k++){
+        const p=verts[k],a=verts[p.i?k-s:k],b=verts[p.i<n?k+s:k];
+        const c=verts[p.j?k-1:k+m-1],d=verts[p.j<m?k+1:k-m+1];
+        const x=b.x-a.x,y=b.y-a.y,z=(b.z-a.z)*this.scale;
+        const u=d.x-c.x,v=d.y-c.y,w=(d.z-c.z)*this.scale;
+        let nx=y*w-z*v,ny=z*u-x*w,nz=x*v-y*u;
+        const len=(nz<0?-1:1)/Math.sqrt(nx*nx+ny*ny+nz*nz+.000001);
+        nx*=len;ny*=len;nz*=len;
+        const shade=cap(-.48*nx-.74*ny+.42*nz);
+        const rim=1-cap(nz*2.25);
+        const sun=cap(-.31*nx-.49*ny+.814*nz);
+        const glint=sun*sun*sun*sun;
+        p.value=(.58+shade*.72+.08*nz)*(kind===2 && p.z<0?.66:1);
+        p.gloss=glint**7*(this.cold?101:68)+rim*rim*(44+shade*113);
+      }
+      for(let i=0;i<n;i++)for(let j=0,k=i*s;j<m;j++,k++){
+        this.triangle(verts[k],verts[k+s],verts[k+s+1],kind);
+        this.triangle(verts[k],verts[k+s+1],verts[k+1],kind);
+      }
+    }
+    this.ctx.putImageData(this.pixels,0,0);
+  }
+}
+
+// One continuous pose: touch catches a whale in mid-turn instead of resetting it.
+// The finger and velocity history are measured in CSS pixels; the bed stays in
+// its original 520 x 360 space and all persistent material lives there.
+class Passage {
+  constructor(){
+    this.model=null;this.cargo=[];this.route=[];this.mode='rest';this.time=0;
+    this.u=.56;this.v=COLD?.378:.577;this.yaw=.12;this.pitch=-.31;
+    this.roll=.19;this.zoom=1;this.side=1;this.variant=0;this.age=0;
+    this.seed=seeded(COLD?147:609);this.fresh=true;this.timer=0;
+    this.vx=this.vy=0;this.jets=[];this.shards=[];this.hole=0;
+  }
+  get enabled(){return cursor.tool==='whale'}
+  get reduced(){return festival.reduced.matches}
+  get span(){return Math.min(this.w*.876,this.h*1.035,496)}
+  get active(){return this.enabled && !!(this.mode!=='rest'||this.jets.length||this.shards.length||this.route.length)}
+  measure(){
+    this.w=festival.w;this.h=festival.h;this.short=Math.min(this.w,this.h);
+    this.s=this.span/324;
+  }
+  point(x,y){
+    return {u:cap(x/physics.width),v:cap(y/physics.height),time:this.time}
+  }
+  dist(a,b){return Math.hypot((a.u-b.u)*this.w,(a.v-b.v)*this.h)}
+  begin(){
+    this.measure();this.model??=new Leviathan(COLD);
+    const pt=this.point(cursor.x,cursor.y);
+    this.stopCall();
+    this.before=this.fresh;this.fresh=false;this.mode='lead';this.startTime=performance.now();
+    this.age=this.length=this.vx=this.vy=0;this.origin=this.pen=pt;
+    this.route=[pt];this.nextTone=0;
+    this.toneX=pt.u;this.pathTime=performance.now();this.variant=0;
+    this.enter(pt);
+  }
+  trace(x,y){
+    if(this.mode!=='lead')return;
+    const pt=this.point(x,y),last=this.pen,d=this.dist(pt,last);
+    if(d<1)return;
+    const now=performance.now(),dt=cap((now-this.pathTime)/1000,.008,.135);
+    const rate=1-Math.exp(-dt*21);
+    this.vx+=(cap((pt.u-last.u)*this.w/dt,-1400,1400)-this.vx)*rate;
+    this.vy+=(cap((pt.v-last.v)*this.h/dt,-1400,1400)-this.vy)*rate;
+    this.pathTime=now;this.length+=d;this.pen=pt;
+    const tail=this.route[this.route.length-1],steps=Math.ceil(this.dist(tail,pt)/12);
+    if(this.dist(tail,pt)>6){
+      for(let i=1;i<=steps;i++){
+        this.route.push({u:tail.u+(pt.u-tail.u)*i/steps,v:tail.v+(pt.v-tail.v)*i/steps,time:this.time});
+      }
+      if(this.route.length>86)this.route.splice(0,this.route.length-86);
+    }
+    if(Math.abs(this.vx)>80 && Math.abs(pt.u-this.u)>.038)this.side=Math.sign(this.vx);
+    if(this.age>this.nextTone && Math.abs(pt.u-this.toneX)>.143){
+      this.toneX=pt.u;this.nextTone=this.age+.26;this.strokeSound(pt);
+    }
+  }
+  release(ok){
+    if(this.mode!=='lead')return;
+    if(!ok || hidden || document.hidden){this.fresh=this.before;this.reset(true);return}
+    const pt=this.pen,elapsed=(performance.now()-this.startTime)*.001;
+    const dx=(pt.u-this.origin.u)*this.w,up=(this.origin.v-pt.v)*this.h;
+    const threshold=Math.min(95,this.short*.205);
+    // A brief tap just nudges the animal. Only an intentional, completed
+    // stroke can reveal an entry in the shared album.
+    const earned=(this.length>threshold && elapsed>.085)||elapsed>.54;
+    const vy=this.vy*Math.exp(-Math.max(0,performance.now()-this.pathTime-45)/85);
+    this.variant=up>threshold*.8 && up>Math.abs(dx)*.72?2:dx<-threshold*.44?1:0;
+    this.side=this.variant===1?-1:dx>threshold*.44?1:this.side;
+    this.originX=this.u;this.originY=this.v;
+    this.press=cap(.26+this.length/this.short*.75+elapsed*.18-vy*.00025);
+    this.age=0;this.mode=earned?'breach':'nudge';
+    if(!earned)this.variant=0;
+    this.detach(earned);
+    if(earned){
+      this.call(this.variant);
+      window.dispatchEvent(new CustomEvent('arcade:moment',{detail:{variant:this.variant}}));
+    }
+  }
+  reset(revert=false){
+    const was=this.mode;this.hole=0;this.target=null;
+    if(this.cargo.length){
+      if(revert && was==='lead' && studio.pending){
+        const s=studio.pending;
+        physics.restore({...s,velocity:s.velocity||new Uint8Array(s.cells.length)});
+        this.cargo.length=0;
+      }else this.empty();
+    }
+    this.stopCall();clearTimeout(this.timer);this.timer=0;
+    this.route.length=this.jets.length=this.shards.length=0;
+    this.mode='rest';this.age=0;this.zoom=1;this.variant=0;this.last=0;
+    this.u=this.side>0?.56:.44;this.v=COLD?.378:.577;
+    this.yaw=this.side>0?.12:Math.PI-.12;this.pitch=-.31;this.roll=.19;
+  }
+  tick(dt){
+    if(!this.enabled)return;
+    this.measure();
+    const now=performance.now();
+    if(this.mode==='rest'&&!this.active)dt=this.last?cap((now-this.last)/1000,0,.15):.016;
+    this.last=now;dt=cap(dt,0,.084);
+    this.age+=dt;
+    this.time+=dt;
+    if(this.mode==='lead'){
+      if(keyboardDown)this.trace(cursor.x,cursor.y);
+      this.guide(dt);
+    }else if(this.mode==='breach'||this.mode==='nudge')this.jump(dt);
+    else{
+      this.u=this.side>0?.56:.44;
+      this.v=(COLD?.378:.577)+(this.reduced?0:.009*sin(this.time*1.16));
+      this.pitch=-.31+(this.reduced?0:.047*sin(this.time*1.29));
+      this.roll=.19;this.zoom=1;
+    }
+    const turn=this.side>0?.12:Math.PI-.12;
+    this.yaw+=(turn-this.yaw)*(1-Math.exp(-dt*8.1));
+    if(this.reduced)this.yaw=turn;
+    this.flow(dt);
+    if(!this.active && !this.reduced && !this.timer && !hidden){
+      this.timer=setTimeout(()=>{this.timer=0;if(this.enabled && !hidden && !this.active)requestFrame()},109);
+    }
+  }
+  steer(x,y,rate,dt){
+    const blend=1-Math.exp(-dt*rate);
+    const q=cap((y-this.v)*this.h/this.span,-.48,.47);
+    this.u+=(x-this.u)*blend;this.v+=(y-this.v)*blend;
+    this.pitch+=(cap(-.19+q*1.36,-.89,.55)-this.pitch)*(1-Math.exp(-dt*7));
+    const fade=Math.exp(-(performance.now()-this.pathTime)/112);
+    const wish=.14+.32*cap(fade*this.vx/630,-1,1)*this.side;
+    this.roll+=(wish-this.roll)*blend;
+  }
+  // A shared call goes through each edition's own effects, mixer and mute
+  // gates. A breath starts quietly in the chest and opens into the fifth.
+  call(n){
+    const ctx=sound.context,output=COLD?sound._output:sound.mix?.sparks;
+    if(!sound.enabled||sound._hidden||ctx?.state!=='running'||!output||
+       !(COLD?sound.mix.effects:sound.levels.effects))return;
+    this.stopCall();
+    const t=ctx.currentTime,source=ctx.createBufferSource(),g=ctx.createGain();
+    if(!this.song){
+      const sr=16000,b=ctx.createBuffer(1,Math.floor(2.18*sr),sr),a=b.getChannelData(0);
+      let phase=0,swirl=0,low=0;
+      for(let i=0;i<a.length;i++){
+        const x=i/sr;
+        const hz=(COLD?184.997:146.832)*(1+.22*soft(x*2.1)-.32*soft((x-.64)*.87)+.009*sin(x*18));
+        phase+=TAU*hz/sr;swirl+=.31*(Math.random()*2-1-swirl);low+=.09*(swirl-low);
+        const env=soft(x/.28)*(1-soft((x-.51)/1.67));
+        const air=(swirl-low)*(.17+.65*soft(x*2.3));
+        a[i]=env*(sin(phase)*.49+sin(phase*2.005)*.24+sin(phase*3.002)*.091+air);
+      }
+      this.song=b;
+    }
+    source.buffer=this.song;
+    source.playbackRate.value=[1,.891,1.123][n];
+    g.gain.value=COLD?.036:.046;
+    const pan=ctx.createStereoPanner?.();
+    source.connect(g);
+    if(pan){
+      g.connect(pan);pan.connect(output);pan.pan.value=(this.u-.5)*.85;
+      pan.pan.linearRampToValueAtTime(this.side*.23,t+.94);
+    }else g.connect(output);
+    this.voice={source,g};
+    source.onended=()=>{
+      source.disconnect();g.disconnect();pan?.disconnect();
+      if(this.voice?.source===source)this.voice=null;
+    };
+    source.start();
+  }
+  stopCall(){
+    if(!this.voice)return;
+    const {source,g}=this.voice,ctx=g.context;
+    this.voice=null;
+    const t=ctx.currentTime;
+    g.gain.cancelScheduledValues(t);g.gain.setTargetAtTime(0,t,.013);
+    source.stop(t+(ctx.state==='running'?.081:0));
+  }
+  // Keep the full spatial model on slow devices; only extra surface glints
+  // and the frequency of skeletal rasterization follow the frame budget.
+  animal(c){
+    const t=this.reduced?1.3:this.time;
+    const power=this.mode==='rest'?.18:this.mode==='lead'?.46:.92;
+    this.model??=new Leviathan(COLD);
+    this.model.render(t,this.pitch,this.yaw,this.roll,this.reduced?0:power,renderer.material.busy);
+    const w=this.s*this.zoom*400,x=this.u*this.w,y=this.v*this.h;
+    c.drawImage(this.model.sheet,x-w*.5,y-w*.5,w,w);
+    if(this.mode==='breach' && this.variant===1){
+      const t1=this.age*(this.reduced?1.89:1);
+      const q=soft(t1/.49)*(1-soft((t1-1.52)/.62));
+      if(q>.01){
+        // Calf follows a shorter delayed arc. Share the grain field, but
+        // not the fluke phase or the forefin pose. Keep the two profiles
+        // distinct on both a shallow landscape bed and a tall phone.
+        if(!this.calf){
+          this.calf=new Leviathan(COLD,true);
+          this.calf.tex=this.model.tex;
+        }
+        const calf=this.calf;
+        const size=w*.464;
+        const wide=soft((this.w/this.h-.76)*1.16);
+        const xp=x+w*((.067-.528*wide)-.092*sin((t1-.7)*2.65));
+        const yp=y+w*(.392-.219*wide+.039*cos(t1*5.46));
+        calf.render(t+.57,-.388+.128*sin(t1*3.77),Math.PI-.21,.136,.72,true);
+        c.save();c.globalAlpha*=q;
+        c.drawImage(calf.sheet,xp-size/2,yp-size/2,size,size);c.restore();
+      }
+    }
+  }
+  // Blowhole anchor from the projected dorsal cross-section, not a
+  // screen-space sprite offset.
+  vent(){
+    const m=this.model?.body,pt=m?.verts[20*(m.m+1)+16];
+    const r=this.s*this.zoom/(this.model?.scale||1);
+    return pt?{x:this.u*this.w+r*(pt.x-this.model.size*.5),y:this.v*this.h+r*(pt.y-this.model.size*.5)}:{x:this.u*this.w,y:this.v*this.h};
+  }
+  draw(c,live){
+    this.measure();
+    c.save();c.scale(physics.width/this.w,physics.height/this.h);
+    this.paint(c,live);
+    c.restore();
+  }
+  cue(c,line,top){
+    c.save();c.textAlign='center';c.textBaseline='middle';
+    c.font='600 '+cap(this.short*.041,12,18)+'px "Songti SC",STSong,serif';
+    c.shadowBlur=6;c.shadowColor='#040f16';c.shadowOffsetY=1;c.fillStyle=COLD?'#fffaf2':'#fff1c9';
+    c.strokeStyle='#0b182560';c.lineWidth=2;c.strokeText(line,this.w*.5,top);c.fillText(line,this.w*.5,top);c.restore();
+  }
+}
+
+// A grain in flight is on loan from the bed. No duplicate pigment is
+// created on landing, interruption, tool changes or a second catch.
+class Dunes extends Passage {
+  enter(pt){
+    this.carry=0;this.scoop=0;this.hit=false;
+    this.dive=cap(physics.bank(pt.u*physics.width)/physics.height+.045,.54,.82);
+    this.lift(this.reduced?44:100);
+    sound.rustle('brush',pt.u,this.u,.64);
+  }
+  strokeSound(pt){sound.rustle('brush',this.u,pt.u,.54)}
+  lift(n){
+    const p=physics,w=p.width,h=p.height,r=this.seed;
+    const ceiling=this.reduced?480:renderer.material.busy?1150:1960;
+    const cx=this.pen.u*w;
+    for(let i=0;i<n && this.cargo.length<ceiling;i++){
+      const x=cap(Math.round(cx+(r()+r()-1)*83),0,w-1),y=p.bank(x);
+      if(y>=h)continue;
+      const j=y*w+x,id=p.cells[j];
+      if(!id)continue;
+      p.cells[j]=0;p.velocity[j]=0;p.count--;p.wake(x,y);p.loosen(x,12);p.revision++;
+      const a=r(),b=r(),d=r();
+      this.cargo.push({x,y,ox:x,oy:y,id,age:0,a,b,d,
+        tint:a>.87?'#ffedbe':a>.56?'#ebad58':a>.36?'#96d0c1':a>.15?'#478995':'#a46439',
+        life:.47+.25*d,fall:0,skid:0});
+      this.scoop++;
+    }
+  }
+  guide(dt){
+    const pt=this.pen,t=this.age;
+    const dive=this.reduced?0:soft(t/.22)*(1-soft((t-.22)/.46));
+    const x=cap(.5+(pt.u-.5)*.52,.361,.639);
+    const y=cap(pt.v-.19*this.span/this.h,.245,.598);
+    this.steer(x,y+(this.dive-y)*dive,7.9,dt);
+    if(dive)this.pitch+=(-.8*soft((t-.22)/.31)-this.pitch)*dive*.24;
+    this.zoom=1-.21*dive;
+    this.carry+=dt*(825+Math.min(810,Math.abs(this.vx)*2)+Math.max(0,1-t)*1240);
+    const n=Math.floor(this.carry);this.carry-=n;
+    if(this.scoop<4200 || performance.now()-this.pathTime<220)this.lift(n);
+  }
+  detach(earned){
+    this.route.length=0;
+    this.startPitch=this.pitch;this.startZoom=this.zoom;
+    if(this.scoop)changed();
+    if(earned){
+      sound.rustle('lift',this.u,.5+.34*this.side,.89);
+      sound.bead('layer',this.u,.59);
+    }else sound.rustle('fall',this.u,this.pen.u,.43);
+    for(const g of this.cargo){
+      g.release=earned?.16+g.d*1.04+g.a*.32:0;
+    }
+  }
+  jump(dt){
+    const t=this.age,small=this.mode==='nudge',flip=this.variant===2;
+    const scale=this.reduced?.34:1;
+    const duration=(small?1.04:2.94)*(this.reduced?.66:1),k=t/duration;
+    const crest=soft(k/.295),land=soft((k-.295)/.36),returning=soft((k-.655)/.345);
+    const x=.5+.06*this.side,y=.577;
+    const apex=cap(this.originY-.193-(flip?.077:0),Math.max(.248,this.span/this.h*(flip?.44:.345)),.461);
+    const height=small?this.originY-.061:apex;
+    const top=this.originY+(height-this.originY)*scale;
+    const dx=small?.04:.138*this.press;
+    const launchX=.5+(this.originX-.5)*.25+this.side*.012;
+    const bank=cap(physics.bank(physics.width*(launchX+this.side*dx))/physics.height+.083,.52,.88);
+    const dive=small?y:y+(bank-y)*scale;
+    this.u=this.originX+(launchX-this.originX)*crest+this.side*dx*land;
+    this.u+=(x-this.u)*returning;
+    this.v=this.originY+(top-this.originY)*crest+(dive-top)*land+(y-dive)*returning;
+    const tilt=small?-.37:flip?-.93:-.53;
+    this.pitch=this.startPitch+(tilt-this.startPitch)*soft(k/.21)+(.85-tilt)*soft((k-.275)/.276)*scale;
+    this.pitch+=(-.61-this.pitch)*soft((k-.55)/.22);
+    this.pitch+=.3*soft((k-.78)/.22);
+    if(small)this.pitch=-.31-.12*sin(k*Math.PI);
+    this.roll=.19+(flip && !this.reduced?TAU*soft((k-.198)/.38):.22*sin(k*TAU));
+    this.zoom=this.startZoom+(1-this.startZoom)*crest+.027*sin(k*TAU);
+    if(!small && !this.hit && k>.421 && (this.v+.14*this.span/this.h>=bank-.12 || k>.56)){
+      this.hit=true;
+      const p=physics,hit=this.u+.153*this.side*this.span/this.w;
+      const cx=cap(hit)*p.width;
+      if(!this.reduced){
+        for(const side of [-1,1]){
+          const x=cap(cx+side*27,1,p.width-2);
+          p.blow(x,p.bank(x)-6,side*.85,.47+.47*this.press);
+        }
+      }
+      sound.rustle('fall',this.u,cap(hit),.77);
+      sound.bead('layer',cap(hit),.61);
+    }
+    if(k>=1){
+      this.empty();this.mode='rest';this.age=0;this.roll=.19;this.pitch=-.31;this.zoom=1;
+    }
+  }
+  flow(dt){
+    const p=physics,w=p.width,h=p.height,sw=this.span/this.w*w,sh=this.span/this.h*h;
+    const lead=this.mode==='lead',t=this.age;
+    let count=0;
+    for(const g of this.cargo){
+      g.age+=dt;
+      if(!g.fall){
+        const along=(g.a-.58)*.77,radius=.096*sin(Math.PI*g.a)+.014;
+        const u=this.u*w+this.side*sw*along*cos(this.pitch);
+        const v=this.v*h+sh*(sin(this.pitch)*along+radius*(.85+.63*cos(7*g.age+g.b*TAU)));
+        const blend=soft(g.age/g.life);
+        g.x=g.ox+(u-g.ox)*blend+sin(g.age*4+g.d*5)*sw*.041*blend*(1-blend);
+        g.y=g.oy+(v-g.oy)*blend-sh*.23*blend*(1-blend);
+        if(lead?g.age>1.68+g.d*1.28:t>g.release){
+          g.fall=1;
+          const burst=!lead && this.mode==='breach' && !this.reduced;
+          const force=burst?this.press:0;
+          g.skid=(g.b-.5)*sw*(.16+force*.45)+this.side*sw*force*.16;
+          g.vy=sh*(.08-force*(.11+.5*g.d+(this.variant===2?.19:0)));
+        }
+      }else{
+        g.x+=g.skid*dt;g.vy+=dt*h*1.81;g.y+=g.vy*dt;
+        if(g.x<0||g.x>w-1)g.skid*=-.32;
+      }
+      g.x=cap(g.x,0,w-1);g.y=cap(g.y,p.top,h-1);
+      const j=Math.floor(g.y)*w+Math.floor(g.x);
+      if(g.fall && (g.y>=h-1 || (g.vy>0 && (p.cells[j] || p.cells[j+w])))){
+        gather.put(g,Math.abs(g.skid)>41?g.skid:0);continue;
+      }
+      this.cargo[count++]=g;
+    }
+    this.cargo.length=count;
+  }
+  empty(){
+    for(const g of this.cargo)gather.put(g);
+    this.cargo.length=0;
+  }
+  paint(c,live){
+    const w=this.w,h=this.h,t=this.time,sw=this.span;
+    const x=this.u*w,y=this.v*h;
+    const glow=c.createRadialGradient(x-.16*sw,y-.04*sw,1,x-.16*sw,y-.04*sw,.58*sw);
+    glow.addColorStop(0,'#edbe7550');glow.addColorStop(.64,'#f5be5b0e');glow.addColorStop(1,'#f4ac4f00');
+    c.fillStyle=glow;c.fillRect(0,0,w,h);
+    this.animal(c);
+    const sx=w/physics.width,sy=h/physics.height;
+    for(const g of this.cargo){
+      c.fillStyle=g.tint;
+      const d=.65+g.b*1.02;
+      c.fillRect(sx*g.x,sy*g.y,d,g.fall?d+cap(g.vy*.004,0,2):d);
+    }
+    if(this.mode==='lead'){
+      const u=this.pen.u*w,v=this.pen.v*h;
+      c.strokeStyle='#ffedbfab';c.lineWidth=1.2;c.beginPath();
+      c.ellipse(u,v,17+2*sin(8*t),11+2*sin(8*t),-.24,0,TAU);c.stroke();
+    }
+    if(this.fresh && live)this.cue(c,'向左拖，松手双鲸跃起',h*.256);
+  }
+  // Grounding on the ridge and grains occluding the submerged silhouette.
+  shade(c){
+    const w=this.w,h=this.h,p=physics,sw=this.span;
+    const cx=this.u*w,cy=this.v*h,base=p.bank(this.u*p.width)/p.height*h;
+    const strength=cap(1-Math.abs(base-cy)/(sw*.57));
+    if(!strength)return;
+    c.save();c.scale(p.width/w,p.height/h);
+    c.beginPath();
+    for(let i=0;i<w+3;i+=3){
+      const surface=p.bank(i*p.width/w)/p.height*h;
+      if(i)c.lineTo(i,surface);else c.moveTo(i,surface);
+    }
+    c.lineTo(w,h);c.lineTo(0,h);c.closePath();c.clip();
+    c.translate(cx+sw*.09,base);c.scale(sw*.63,sw*.27);
+    const ink=c.createRadialGradient(0,0,0,0,0,1);
+    ink.addColorStop(0,'#27170fa1');ink.addColorStop(.53,'#2e1a145e');ink.addColorStop(1,'#34221700');
+    c.globalAlpha=strength;c.fillStyle=ink;c.fillRect(-1,-1,2,2);
+    c.restore();
+  }
+}
+
+return Dunes;
+  })();
   const canvas = $('#sand'), status = $('#status'), hint = $('#hint');
   const physics = new SandPhysics(), renderer = new SandRenderer(canvas, physics), sound = new SandSound();
   const studio = new SandStudio(physics);
@@ -8875,6 +9471,7 @@ body[data-view] main.app .controls > .rule {display:none}
   let rubbing = false, visiting = false, specialStroke = false;
   let scatterHold = -1, stamped = false;
   const card = new SandPostcard(renderer, $('#letter'));
+  const whale=renderer.whale=new Shoal();
   const keys = new Set();
   let partner=null, outside=false;
   let pointerId = null, pointerType = '', valid = false, keyboardDown = false;
@@ -8962,7 +9559,7 @@ body[data-view] main.app .controls > .rule {display:none}
       yearButton();updateHint();requestFrame();return;
     }
     renderer.heart=null; stopInteraction(); gather.finish(); studio.begin(); festival.stop(); announce();
-    if(cursor.tool==='gather')selectTool('spark');
+    if(whale.enabled || cursor.tool==='gather')selectTool('spark');
     if (studio.year === 2026) newYear(.5);
     else { studio.light=0; studio.year=2026; syncYear(); changed(); requestFrame(); }
   });
@@ -8972,7 +9569,7 @@ body[data-view] main.app .controls > .rule {display:none}
   let ebb=null,bankRevision=-1;
   const releaseHint='松开手，让灯飞起来。';
   function updateBank(){
-    if(ebb || cursor.down || physics.awake || gather.count || bankRevision===physics.revision)return;
+    if(ebb || cursor.down || physics.awake || whale.cargo.length || gather.count || bankRevision===physics.revision)return;
     bankRevision=physics.revision;
     let high=false;
     for(let x=1;x<physics.width;x+=4){
@@ -9044,6 +9641,7 @@ body[data-view] main.app .controls > .rule {display:none}
     updateHint();
   }
   function updateHint() {
+    if(whale.enabled){hint.textContent='牵住砂鲸，松手跃起。向左带出小鲸，向上挑起翻身。';return}
     if(cursor.tool==='gather'){
       if(!physics.count && !gather.count)hint.textContent='砂盒空了，选个颜色倒一点砂吧。';
       else if(gather.first && !cursor.down)hint.textContent='拖出同伴，绕圈换图案';
@@ -9096,7 +9694,7 @@ body[data-view] main.app .controls > .rule {display:none}
   }
   function persistScene() {
     clearTimeout(saveTimer); saveTimer = 0;
-    if (gather.count || physics.revision === lastStorageAttemptRevision) return;
+    if (whale.cargo.length || gather.count || physics.revision === lastStorageAttemptRevision) return;
     const result = storage.save();
     lastStorageAttemptRevision = physics.revision; // Retry failures only after the scene changes.
     if (result === 'unavailable' && !storageNoticeShown) {
@@ -9105,10 +9703,12 @@ body[data-view] main.app .controls > .rule {display:none}
     }
   }
   function queuePersist() {
-    if (!gather.count && !saveTimer && physics.revision !== lastStorageAttemptRevision) saveTimer = setTimeout(persistScene, 550);
+    if (!whale.cargo.length && !gather.count && !saveTimer && physics.revision !== lastStorageAttemptRevision) saveTimer = setTimeout(persistScene, 550);
   }
   function requestFrame() { if (!raf && !hidden) raf = requestAnimationFrame(frame); }
   function stopInteraction(keepAudioWindow = false) {
+    if(whale.mode==='lead')whale.release(keepAudioWindow && valid);
+    else if(!keepAudioWindow && whale.enabled)whale.reset();
     stepEbb(2);
     if(winter.ready && lastNotice===releaseHint)announce();
     const launched=winter.letGo(keepAudioWindow && cursor.tool==='drain');
@@ -9270,6 +9870,10 @@ body[data-view] main.app .controls > .rule {display:none}
     }
   }
   function beginStroke() {
+    if(whale.enabled){
+      stepEbb(2);gather.finish();renderer.heart=null;whale.empty();
+      studio.begin();announce();whale.begin();return;
+    }
     clue='';
     stepEbb(2);
     if(cursor.tool==='gather' && gather.airborne){
@@ -9388,6 +9992,7 @@ body[data-view] main.app .controls > .rule {display:none}
       headingX = headingY = 0;
     }
     cursor.x = p.x; cursor.y = p.y; valid = p.inside;
+    if(whale.mode==='lead' && valid)whale.trace(p.x,p.y);
     cursor.visible = valid; cursor.down = pointerId !== null && valid;
     if(!valid){
       edgeTap=null; ripple.clear(); festival.trail.length=0; festival.path.length=0;
@@ -9699,7 +10304,7 @@ body[data-view] main.app .controls > .rule {display:none}
   } catch (_) { /* The selected scenery is an optional preference. */ }
   applyScene(initialScene); syncYear();
   function defaultToolForScene(scene) { return physics.count && scene === 'aurora' ? 'gather' : 'pour'; }
-  setTool(physics.count?'gather':'pour');
+  setTool(physics.count?'whale':'pour');
   festival.fold=Number(festival.folded);
   $('#scene-select').addEventListener('click', () => {
     stopInteraction(); cursor.visible = false;
@@ -9749,6 +10354,7 @@ body[data-view] main.app .controls > .rule {display:none}
     }
   }
   async function power(desired){
+    if(!desired)whale.stopCall();
     const seq=++changing;primed=false;
     if(desired && !Object.values(sound.levels).some(Boolean))sound.setLevels({...defaults});
     soundIntent=desired;syncSound();
@@ -9992,6 +10598,7 @@ body[data-view] main.app .controls > .rule {display:none}
     const gestureDt=slow ? frameSpan*.45 : frameSpan;
     stepEbb(gestureDt);
     const crossing=festival.time>=0;
+    whale.tick(gestureDt);
     festival.update(gestureDt); village.update(gestureDt);
     if(crossing && festival.time<0){yearButton();updateHint()}
     if(ripple.active || echo.active){
@@ -10172,14 +10779,14 @@ body[data-view] main.app .controls > .rule {display:none}
     // Glow may outlive the sand. Save promptly when the actual material settles.
     updateBank();
     if (!ebb && !physics.awake && !cursor.down && !partner && !keys.size) queuePersist();
-    if ((scatterHold>=0 && active) || ebb || physics.awake || ripple.active || echo.active || gather.releasing || running || tandem || keys.size || postureMoving || festival.active || village.active) requestFrame();
+    if (whale.active || (scatterHold>=0 && active) || ebb || physics.awake || ripple.active || echo.active || gather.releasing || running || tandem || keys.size || postureMoving || festival.active || village.active) requestFrame();
     else { previousTime = 0; accumulator = 0; queueCursorRest(); }
   }
   updateHint();
 
   requestFrame();
   // Read-only diagnostics; the material itself is exposed only in an explicit local QA session.
-  window.sandDiagnostics = () => ({ count: physics.count + gather.count, contacts:(pointerId===null?0:1)+(partner?1:0), held: gather.count, slow, paired, capacity: physics.capacity, awake: physics.awake || !!gather.count, pointerId, keyboardDown, valid, tool: cursor.tool, color: cursor.color, auto: cursor.auto, year: studio.year, celebrating: festival.active, scene: renderer.scene, undo: studio.past.length, redo: studio.future.length, hidden, lastAdded, lastMotion, restored: persistedInitially, focused, cursorVisible: cursor.visible, audioEnabled: sound.enabled, audioState: sound.context?.state || 'not-created', frames: frameCount, meanWorkMs: frameCount ? frameTotal / frameCount : 0, maxWorkMs: maxFrame, revision: physics.revision });
+  window.sandDiagnostics = () => ({ count: physics.count + gather.count + whale.cargo.length, contacts:(pointerId===null?0:1)+(partner?1:0), held: gather.count, slow, paired, capacity: physics.capacity, awake: physics.awake || !!gather.count, pointerId, keyboardDown, valid, tool: cursor.tool, color: cursor.color, auto: cursor.auto, year: studio.year, celebrating: festival.active, scene: renderer.scene, undo: studio.past.length, redo: studio.future.length, hidden, lastAdded, lastMotion, restored: persistedInitially, focused, cursorVisible: cursor.visible, audioEnabled: sound.enabled, audioState: sound.context?.state || 'not-created', frames: frameCount, meanWorkMs: frameCount ? frameTotal / frameCount : 0, maxWorkMs: maxFrame, revision: physics.revision });
   if (new URLSearchParams(location.search).has('qa')) window.sandQA = { village, winter, physics, gather, studio, festival, renderer, sound, storage, persistScene, cursor, stopInteraction, requestFrame, setTool, snapshot: () => physics.snapshot() };
 })();
 

@@ -606,7 +606,7 @@ dialog p,#mix-panel p{color:#e7dfde}
   window.addEventListener('pageshow', sync);
 })();
 </script>
-<script src="../../keepsake.js?v=017af93ecc67" data-game="g07" data-hint="拖动球里的金星，松手让狐狸接住" defer></script>
+<script src="../../keepsake.js?v=de2e2392a3d4" data-game="g07" data-hint="拖动球里的金星，松手让狐狸接住" defer></script>
 </head>
 <body>
   <main class="experience">
@@ -732,6 +732,7 @@ dialog p,#mix-panel p{color:#e7dfde}
       <div class="guide-body" tabindex="0" role="region" aria-label="玩法与快捷键"><dl>
         <dt>摇雪</dt><dd>轻划玻璃，停一停，雪会慢下来。</dd>
         <dt>冰晶</dt><dd>轻点连星，按住让冰花长大。<span data-rich>轻划冰花变雪蝶。带到爪边或耳边停一停，再轻轻向上挑。点落下的雪蝶，它会换个地方。</span></dd>
+        <dt data-rich>霜门</dt><dd>在球内画 ∩ 让狐狸跑来。碰鼻尖、碰爪子，或抹开雾气画一笔。点树上挂坠再见它。</dd>
         <dt data-rich>狐狸</dt><dd>顺着耳朵摸到尾巴。往上提或按住拿雪球，松手抛出。<span class="star-guide">在天上画圈会有惊喜。</span></dd>
         <dt data-rich>金星</dt><dd>拖到左、中、右松手，分别遇见鲸鱼、狐狸、雪兔。再点金星合影。</dd>
         <dt data-rich>看雪</dt><dd>点月亮藏起按钮，点箭头<span class="esc-note">或按 Escape</span> 回来。</dd>
@@ -741,7 +742,7 @@ dialog p,#mix-panel p{color:#e7dfde}
         <dt data-rich>更多</dt><dd>画烟花、调窗灯或去跨年。松手跨年后，点年份放灯，点相机留影。</dd>
         <dt>听雪</dt><dd>扬声器开关声音，滑杆调音量。下次触碰时恢复。</dd>
       </dl>
-      <p class="key-guide">聚焦雪景球后，按 Enter 扬雪，长按空格慢看，<span class="fox-key">按住空格后用方向键引雪蝶，停落后按 ↑ 换落点，S 送星星，B 收信，F 逗狐狸，T 抛球，</span>按左右键换景。<span data-rich>按 G 拆礼物，按 L 在 2027 放灯。聚焦「换装」后按退格键可重堆。</span></p>
+      <p class="key-guide">聚焦雪景球后，按 Enter 扬雪，长按空格慢看，<span class="fox-key">D 开关霜门，近景空格碰鼻、左右键碰爪、↑ 画线。按住空格后用方向键引雪蝶，停落后按 ↑ 换落点，S 送星星，B 收信，F 逗狐狸，T 抛球，</span>按左右键换景。<span data-rich>按 G 拆礼物，按 L 在 2027 放灯。聚焦「换装」后按退格键可重堆。</span></p>
       </div>
       <button class="primary" data-close>回去看雪</button>
     </dialog>
@@ -3563,6 +3564,25 @@ dialog p,#mix-panel p{color:#e7dfde}
       const pan=(unit(x)-.5)*.69;
       const b=this.buffers.skin??=skinContact(this.ctx,this.buffers.snow);
       this._play(b,1.02-.14*unit(y),.022+.009*unit(pressure),0,pan);
+    }
+    door(action,side=0){
+      if(!this.settings.fx||!this._allow('door-'+action,action==='wipe'?.27:.16))return;
+      const pan=side*.31;
+      if(action==='open'){
+        this._play(this._foley('powder'),.67,.026,0,0,.69,0,true);
+        this._note(0,.024,0,-.27,true);this._note(4,.016,.22,.29,true);
+      }else if(action==='sniff'){
+        this._play(this._foley('rub'),1.11,.019,.02,.03);
+        this._play(this._foley('rub'),.93,.016,.24,-.03);
+      }else if(action==='touch'||action==='wipe'){
+        this._play(this._foley('rub'),action==='wipe'?.77:1.18,.014,0,pan);
+      }else if(action==='home'){
+        this._note(4,.012,0,.2,true);this._note(1,.013,.17,.25,true);
+      }else{
+        const n=action==='paw'?1:action==='ice'?5:3;
+        this._play(this._foley(action==='paw'?'step':'powder'),.79,.022,0,pan);
+        this._note(n,.023,.052,pan,true);this._note(n-1,.012,.27,0,true);
+      }
     }
     wing(action,x,y){
       if(!this.settings.fx||!this._allow('wing',action==='sweep'?.47:.25))return;
@@ -8342,6 +8362,679 @@ dialog p,#mix-panel p{color:#e7dfde}
   }
   Fox.restScale=restScale;
   P.Fox = Fox;
+  // Portrait lens. Reproject the village fox's actual coat, including
+  // the reverse angles of its head as it follows a fingertip. Keep only
+  // thirteen small yaw tiles. The eyes, muzzle, ears and paws stay live.
+  const lenses=[],PW=270,PH=210;
+  let lensDepth;
+  const yawFrame=q=>({s:sin(q),c:cos(q),h:sin(-.29),v:cos(-.29)});
+  function portrait(index){
+    if(lenses[index])return lenses[index];
+    const tile=document.createElement('canvas');tile.width=PW;tile.height=PH;
+    const c=tile.getContext('2d'),pixels=c.createImageData(PW,PH),out=pixels.data;
+    const f=yawFrame((index-6)*.07);
+    const zbuf=lensDepth??=new Float32Array(PW*PH);zbuf.fill(-100);
+    for(let i=0;i<fur.length;i+=9){
+      const x=fur[i],y=fur[i+1],z=fur[i+2],tx=fur[i+3],ty=fur[i+4],tz=fur[i+5];
+      const d=x*f.s+z*f.c,dv=tx*f.s+tz*f.c;
+      const u=135+10*(x*f.c-z*f.s),v=103+10*(y*f.v-d*f.h);
+      const du=10*(tx*f.c-tz*f.s),dw=10*(ty*f.v-dv*f.h);
+      const distance=d*f.v+y*f.h;
+      const rim=unit(.88-distance*.17)*unit(.58-y*.25);
+      const steps=Math.ceil(Math.max(Math.abs(du),Math.abs(dw)))+1;
+      const cheek=unit((y-.3)*.54)*unit((7.2-z)*.38);
+      const red=fur[i+6]+rim*74,green=fur[i+7]+rim*79,blue=fur[i+8]+rim*53;
+      for(let j=0;j<=steps;j++){
+        const t=j/steps,X=Math.round(u+t*du),Y=Math.round(v+t*dw);
+        if(X<1||Y<1||X>=PW-2||Y>=PH-2)continue;
+        const id=X+Y*PW,depth=distance+t*(dv*f.v+ty*f.h+.18);
+        const count=t<.26?9:t<.71?4:1;
+        for(let m=0;m<count;m++){
+          const o=id+(m<4?(m&1)+(m>>1)*PW:m<7?m-5-PW:m===7?-1:PW-1);
+          if(depth<zbuf[o])continue;
+          zbuf[o]=depth;
+          const r=o*4,k=.91+.15*t+.08*cheek;
+          out[r]=red*k;out[r+1]=green*k;out[r+2]=blue*k;out[r+3]=255;
+        }
+      }
+    }
+    // Fill pinholes between fibres with the underlying guard coat.
+    c.putImageData(pixels,0,0);
+    c.globalCompositeOperation='destination-over';
+    oval(c,135,107,71,69,shade(c,130,41,140,154,['#dd8c42','#af4920','#b65b2b','#dbc9b4']));
+    c.globalCompositeOperation='source-atop';
+    const hairs=['#fff3c848','#75240d2d','#ffc7934d','#50251838'];
+    for(let j=0;j<4;j++){
+      c.beginPath();
+      for(let i=j*9;i<fur.length;i+=36){
+        const x=fur[i],y=fur[i+1],z=fur[i+2],a=x*f.s+z*f.c;
+        const u=135+10*(x*f.c-z*f.s),v=103+10*(y*f.v-a*f.h);
+        if(a*f.v+y*f.h<zbuf[Math.round(u)+PW*Math.round(v)]-.28)continue;
+        const dx=10*(fur[i+3]*f.c-fur[i+5]*f.s);
+        const dy=10*(fur[i+4]*f.v-(fur[i+3]*f.s+fur[i+5]*f.c)*f.h);
+        c.moveTo(u,v);c.quadraticCurveTo(u+.4*dx+.51,v+.51*dy,u+dx,v+dy);
+      }
+      c.lineWidth=.79;c.strokeStyle=hairs[j];c.stroke();
+    }
+    return lenses[index]=tile;
+  }
+  function glassEye(c,f,side,p){
+    const [x,y]=facialPoint(f,side*4.01,-.48,5.73);
+    const k=unit(1-p.blink),a=side*p.yaw;
+    c.save();c.translate(x,y);c.scale(side*(.90+.28*a),.93);c.rotate(.051);
+    P.glow(c,-.15,.18,3.34,'#2a100a',.58,.82);
+    c.beginPath();c.moveTo(-1.79,.34);
+    c.quadraticCurveTo(-1.92,.88,-2.34,1.64);c.lineTo(-1.33,.75);
+    c.fillStyle='#5329186c';c.fill();
+    const seam=.27*(1-k),lo=seam+1.68*k,hi=seam-1.89*k;
+    c.beginPath();c.moveTo(-1.98,.22);
+    c.bezierCurveTo(-1.05,hi,1.13,hi-.08,2.01,-.06);
+    c.bezierCurveTo(1.05,lo,-.93,lo+.08,-1.98,.22);
+    c.fillStyle='#1a1010';c.fill();c.strokeStyle='#2c1710';c.lineWidth=.28;c.stroke();
+    if(k>.035){
+      c.save();c.clip();
+      const tx=side*(p.sightX*.49+.18*p.yaw)-.13,ty=.04+p.sightY*.46;
+      c.drawImage(irisDisc(),tx-1.79,ty-1.8,3.58,3.6);
+      oval(c,tx,ty,.98+.09*p.contact,1.47,'#100e0b');
+      c.fillStyle=shade(c,0,-1.32,0,.42,['#100b09fb','#1d100cd2','#44251413']);
+      c.fillRect(-2.2,-1.62,4.5,3.12);
+      oval(c,-.06,-.91,1.8,.94,shade(c,0,-1.22,0,.08,['#120f13','#90bed079','#4c819900']));
+      c.save();c.translate(tx*.48-side*.42,ty*.38-.39);c.rotate(.23);
+      oval(c,-.08,-.06,.29,.26,'#fff9e1');oval(c,-.03,.02,.6,.31,'#fffbdc48');
+      oval(c,.48,.16,.125,.11,'#eff9ff');c.restore();
+      oval(c,tx+side*.55,.53,.32,.105,'#ffe599a8');
+      c.restore();
+    }
+    c.beginPath();c.moveTo(-1.98,.22);c.bezierCurveTo(-1.04,hi,1.13,hi-.18,2.13,-.19);
+    c.lineWidth=.26;c.strokeStyle='#201411';c.stroke();
+    for(let i=0;i<17;i++){
+      const u=i/17,h=hi-.27+.87*(2*u-1)**2;
+      c.beginPath();c.moveTo(-1.7+3.3*u,h);c.lineTo(-1.56+3.88*u,h-.24-.21*sin(14*i));
+      c.lineWidth=.065;c.strokeStyle='#ffe2ac92';c.stroke();
+    }
+    c.restore();
+  }
+  let noseTexture;
+  function blackNose(c,x,y,p){
+    const load=p.contact,breath=p.sniffIn;
+    c.save();c.translate(x,y);
+    for(const side of [-1,1]){
+      c.save();c.scale(side,1);
+      for(let i=0;i<9;i++){
+        const u=1.18+i*.186,v=.54+.58*sin(i*5.2);
+        oval(c,u,v,.089,.07,'#2d1816b4');
+        c.beginPath();c.moveTo(u,v);
+        const lift=breath-.82*load+.29*cos(p.phase+i);
+        c.quadraticCurveTo(6.6+sin(i),.08+i*.24,8.44+2.43*cos(i*13),-2.87+i*.94-lift);
+        c.strokeStyle=i%3?'#fff6d7c9':'#492f2994';c.lineWidth=.067;c.stroke();
+      }
+      c.restore();
+    }
+    c.beginPath();c.moveTo(-2.07,1.17);c.quadraticCurveTo(-1.33,1.98,0,1.43);
+    c.quadraticCurveTo(1.08,1.98,2.3,1.21);c.moveTo(0,1.44);c.lineTo(0,.8);
+    c.lineWidth=.14;c.strokeStyle='#382426';c.stroke();
+    c.scale(1+.093*load+.029*breath,1-.108*load);
+    if(!noseTexture){
+      const t=noseTexture=document.createElement('canvas');t.width=108;t.height=82;
+      const g=t.getContext('2d'),rnd=P.seeded(42);g.scale(20,20);g.translate(2.7,2.05);
+      g.fillStyle=shade(g,.07,-1.61,-.33,1.5,['#868387','#333037','#141219','#302327']);
+      g.fill(new Path2D('M-1.96 -.55C-2 -1.74 1.9 -1.66 2 -.61Q2.05 .41 1.24 .62Q.2 1.64 -.61 1.07Q-2 .51 -1.96 -.55Z'));
+      g.globalCompositeOperation='source-atop';
+      for(let i=0;i<480;i++)oval(g,rnd()*4-2,rnd()*3-1.6,.04+rnd()*.048,.045,i%3?'#07090e42':'#dfebff48');
+      oval(g,-.54,-.91,.39,.087,'#fffdea99',-.16);
+    }
+    c.drawImage(noseTexture,-2.7,-2.05,5.4,4.1);
+    for(let side of [-1,1]){
+      c.save();c.scale(side,1);c.translate(1.1,.02);
+      c.scale(.98+.15*breath,.92+.16*breath);
+      paint(c,'M-.49 .26C-.73 -.48 .33 -.59 .58 -.31Q.32 -.29 .29 -.09Q.08 .5 -.49 .26','#0b090b');
+      oval(c,-.03,.36,.32,.055,'#b2988995',-.36);c.restore();
+    }
+    c.restore();
+  }
+  function glassHead(c,p){
+    c.save();c.translate(p.x,p.y);c.rotate(p.tilt);
+    const f=yawFrame(p.yaw),cam=p.k;
+    c.scale(cam,cam);
+    for(const side of [-1,1])silkEar(c,f,side,p);
+    const idx=6+p.yaw/.07,lo=Math.max(0,Math.min(12,Math.floor(idx))),blend=unit(idx-lo);
+    c.drawImage(portrait(lo),-13.5,-10.3,27,21);
+    if(lo<12&&blend>.025){
+      c.save();c.globalAlpha*=blend;
+      c.drawImage(portrait(lo+1),-13.5,-10.3,27,21);c.restore();
+    }
+    for(const side of [-1,1])glassEye(c,f,side,p);
+    const [x,y]=facialPoint(f,0,1.46,14.4);
+    blackNose(c,x,y-.32*p.sniffIn,p);
+    c.restore();
+  }
+  // A foreshortened brush curling around the haunch. Each strand is
+  // planted in the normal plane of its section, in root-to-tip order.
+  let brushImage;
+  function brushPortrait(c,p){
+    if(!brushImage){
+      const tile=brushImage=document.createElement('canvas');tile.width=284;tile.height=396;
+      const g=tile.getContext('2d'),rnd=P.seeded(58);
+      g.translate(64,338);g.scale(15,15);
+      const groups=Array.from({length:24},()=>new Path2D());
+      for(let i=0;i<6200;i++){
+        const t=i/6200,u=2*rnd()-1,h=Math.sqrt(1-u*u);
+        const angle=1.67*t+.21,ax=cos(angle),ay=-sin(angle);
+        const width=1.84*(1-t)+3.48*sin(PI*t)**.82;
+        const x=11.2*(sin(angle)-.21)-ay*width*u;
+        const y=11.2*(cos(angle)-.978)+ax*width*u;
+        const f=.83+rnd()*2,flow=u*.45+.18*sin(11*t+5*u);
+        const dx=(ax-ay*flow)*f,dy=(ay+ax*flow)*f,w=.063+.127*rnd();
+        const j=Math.floor(11.98*unit(.09+.62*h-.16*u+.53*(rnd()-.5)));
+        const b=groups[j+(t>.69+.11*u+.13*rnd()?12:0)];
+        b.moveTo(x+ay*w,y-ax*w);b.quadraticCurveTo(x+dx*.62+.12,y+dy*.41,x+dx,y+dy);
+        b.lineTo(x-ay*w,y+ax*w);
+      }
+      for(let i=0;i<24;i++){
+        const j=i%12;
+        g.fillStyle=i<12?'rgb('+(91+13*j)+','+(32+10*j)+','+(19+4*j)+')':
+          'rgb('+(99+15*j)+','+(81+15*j)+','+(77+13*j)+')';g.fill(groups[i]);
+      }
+    }
+    c.save();c.translate(4.12,13.66);
+    c.rotate(.15+.14*sin(p.phase-.64)+p.run*.16*sin(p.step)-.15*p.contact);
+    c.drawImage(brushImage,-64/15,-338/15,284/15,396/15);c.restore();
+  }
+  let earLens;
+  function silkEar(c,f,side,p){
+    if(!earLens){
+      const tile=earLens=document.createElement('canvas');tile.width=202;tile.height=294;
+      const g=tile.getContext('2d'),rnd=P.seeded(512);
+      g.scale(16,16);g.translate(5,15);
+      paint(g,'M-3 0C-3 -4 -1.68 -8.18 2.89 -12.92Q4.4 -14.47 4.55 -12.1C5.29 -7.31 5.47 -2.71 3.04 .86Z',
+        shade(g,2.41,-13,0,.65,['#100e11','#251b19','#733423','#e57734']));
+      paint(g,'M-2 .1Q-1.96 -5.43 2.8 -11.26Q3.8 -6.71 2.6 .06Z',shade(g,0,-12,1,-1,['#c0764d','#7b3931','#26191b','#6d372b']));
+      const hairs=['#151211ce','#e09355bc','#dfbea0b3','#fff0c8a4','#633528b7'];
+      for(let i=0;i<1050;i++){
+        const a=rnd(),t=rnd(),edge=i%3,dir=a*2-1;
+        const x=edge===0?-2.92+1.6*t+4.24*t*t+dir*.54:edge===1?4.03+.58*sin(PI*t)+dir*.56:dir*2.54+.39;
+        const y=edge<2?-12.86*t:-4.97*t;
+        const ex=edge===2?2.16*t-.9*dir:edge?.66-a:.03+.73*t;
+        const ey=edge===2?-(.71+3.16*rnd()):-(.51+1.29*rnd());
+        g.beginPath();g.moveTo(x,y);g.quadraticCurveTo(x+.5*ex+.23*dir,y+.35*ey,x+ex,y+ey);
+        g.strokeStyle=hairs[edge===2?(i%4?2+i%2:4):t>.75?(i%9?0:1):edge===0?1+i%3:i%2?4:1];
+        g.lineWidth=.026+.079*rnd();g.stroke();
+      }
+    }
+    const e=earFrame(f,side,p);
+    c.save();c.transform(e.a,e.b,e.c,e.d,e.x,e.y);
+    c.scale(1.055,.83);
+    c.drawImage(earLens,-5,-15,202/16,294/16);c.restore();
+  }
+  // Forelimbs move on separate planes. A lifted paw rolls from the nails
+  // onto the pads. Its dark stockings overlap the ruff at the wrist.
+  function padMark(c,pale,splay=0){
+    const hide=pale?'#b6e8fc':shade(c,-1,-1.3,.7,1.64,['#d7a489','#88534c','#4e3031','#251c21']);
+    paint(c,'M-1.94 .98C-1.98 .34 -1.18 .1 -.96 -.35Q-.15 -1.54 .95 -.34C1.29 .04 1.97 .46 1.94 1.14Q1.73 2.14 .61 1.76Q0 1.51 -.63 1.76Q-1.92 2.06 -1.94 .98Z',hide);
+    for(let i=-1.5;i<2;i++){
+      const x=i*(1.44+.18*splay),y=-2.04+.45*i*i;
+      oval(c,x,y,.59+.058*splay,.95,hide,i*.29);
+      if(!pale){
+        oval(c,x-.14,y-.43,.25,.18,'#ffddc472');
+        oval(c,x-i*.23,y-1.13,.107,.23,'#ceb69a',i*.27);
+      }
+    }
+  }
+  function glassPaw(c,side,x,y,p,k){
+    const reach=p.reach,up=reach*(side===p.side?1:0);
+    const step=side*sin(p.step)*p.run;
+    const turn=up*1.32+step*.27;
+    const ax=x+side*5.07*k,ay=y+8.1*k;
+    const bx=mix(x+(side*5.74+step*.52)*k,p.padX,up);
+    const by=mix(y+(16.2-3.8*Math.max(0,step))*k,p.padY,up);
+    const wx=bx+side*k*(.52-up*.23),wy=by+(up*5.5-2.6)*k;
+    c.save();c.translate(ax,ay);c.scale(k,k);
+    const sx=(wx-ax)/k,sy=(wy-ay)/k;
+    bone(c,0,0,sx*.48,sy*.46+2.1*up,3.05,2.64,true,false);
+    bone(c,sx*.48,sy*.46+2.1*up,sx,sy,2.55,2,false,false);
+    bone(c,sx,sy,(bx-ax)/k,(by-ay)/k,2.03,2.4,false,false);c.restore();
+    c.save();c.translate(bx,by);
+    const scale=k*(.94+.16*up+.087*step);
+    c.rotate(side*(-.075+.19*up));c.scale(scale,scale*(.49+.56*sin(turn)));
+    oval(c,0,.61,3.23,2.76,shade(c,-2,-3,1,3,['#835337','#3a2520','#181316']));
+    for(let j=-1.5;j<2;j++){
+      const tx=j*(1.52+.15*up);
+      oval(c,tx,-1.93+.46*j*j,1.02,1.59,shade(c,tx-.5,-3,tx+.38,.71,['#86624e','#352627','#0e0c10']),.21*j);
+    }
+    c.beginPath();
+    for(let j=0;j<78;j++){
+      const a=j*.081,r=2.93+.21*sin(j*8);
+      c.moveTo(cos(a)*r,sin(a)*r);c.lineTo(cos(a)*(r+.32),sin(a)*(r+.26)+.12);
+    }
+    c.lineWidth=.059;c.strokeStyle='#f5c78a64';c.stroke();
+    if(up>.11){
+      c.globalAlpha*=ease((up-.11)/.66);
+      c.scale(1+.054*up,1-.047*up);padMark(c,false,up*up);
+    }
+    c.restore();
+  }
+  function frontFox(c,p){
+    const {k,x,y}=p;
+    const cx=p.root,cy=y+.58*k;
+    c.save();c.translate(cx,cy);
+    c.scale(k,k);
+    brushPortrait(c,p);
+    c.save();c.scale(1.27,1.05);pelt(c,'thigh',0,-1.06);c.restore();
+    c.restore();
+    for(const side of [-1,1])if(p.reach<.02||p.side!==side)glassPaw(c,side,cx,cy,p,k);
+    c.save();c.translate(mix(cx,x,.45),cy+k*(8.25+.23*sin(p.phase)));
+    c.scale(k*.99,k*(.837+.028*sin(p.phase)));
+    pelt(c,'bib',0,0);c.restore();
+    c.save();c.translate(x,y+5.3*k);c.scale(k,k);
+    P.glow(c,0,0,7.14,'#71321d',.41,.59);c.restore();
+    glassHead(c,p);
+    if(p.reach>=.02)glassPaw(c,p.side,cx,cy,p,k);
+  }
+  function roadFox(c,p){
+    // At the far end of the road the fox can turn side on. The same
+    // snow contact, gait and coat as the village animal carry the token.
+    const side=poseAt(0,0,true),k=p.k;
+    const back=p.back;
+    side.beat=p.step*2;side.gait=p.run*.66;side.tail=-.13+.17*sin(p.step*.8);
+    side.sniff=.36+.23*p.run;
+    side.nod=-.28*sin(p.step*2);side.lean=-.04*p.run;
+    side.tilt=.078*sin(p.step);side.listenR=.12*sin(p.step-.5);
+    c.save();c.translate(p.root,p.ground-p.jump);c.scale(back?-k:k,k);
+    c.rotate(side.lean);brushTail(c,side,true);body(c,side,true);head(c,side,1,true);c.restore();
+  }
+  const gild=['#ffcf83','#b5eeff','#8fffe8'];
+  function trail(c,list,w,colour){
+    if(!list||list.length<2)return;
+    c.beginPath();c.moveTo(list[0].x,list[0].y);
+    for(let j=1;j<list.length-1;j++){
+      const a=list[j],b=list[j+1];
+      c.quadraticCurveTo(a.x,a.y,(a.x+b.x)*.5,(a.y+b.y)*.5);
+    }
+    const p=list[list.length-1];
+    c.lineTo(p.x,p.y);c.lineWidth=w;c.strokeStyle=colour;c.lineCap='round';c.lineJoin='round';c.stroke();
+  }
+  // Frost crystals radiate from two hinges. The broken lip is also the
+  // gesture guide; no overlay, timeout or separate mode button is needed.
+  function arch(c,t,opening,guide=false){
+    const r=143+opening*35,top=196-opening*99,bottom=347+opening*36;
+    const y=top+.73*(bottom-top);
+    c.save();c.beginPath();c.arc(300,269,201,0,2*PI);c.clip();
+    for(const side of [-1,1]){
+      c.save();c.translate(300,0);c.scale(side,1);
+      c.beginPath();c.moveTo(r,bottom);c.lineTo(r,y);c.bezierCurveTo(r,top+26,r*.54,top,0,top);
+      c.lineCap='round';
+      if(guide){c.strokeStyle='#2b475f9b';c.lineWidth=3;c.stroke();c.setLineDash([1.9,4.8]);}
+      if(!guide){
+        c.strokeStyle='#bdecff33';c.lineWidth=10;c.stroke();
+        c.strokeStyle='#88ddff76';c.lineWidth=4;c.stroke();
+      }
+      c.lineWidth=guide?1.9:1.6;c.strokeStyle=guide?'#fff5ceef':'#fffce4';c.stroke();
+      c.setLineDash([]);
+      if(!guide){
+        const width=r*(1-opening);
+        c.beginPath();c.moveTo(r-width,bottom);c.lineTo(r,bottom);
+        c.lineTo(r,y);c.bezierCurveTo(r,top+26,r-.46*width,top,r-width,top);
+        c.closePath();
+        const ice=shade(c,r-width,top,r,bottom,['#c1edffb0','#bde4f241','#77a5d97a','#fff6c9b3']);
+        c.fillStyle=ice;c.fill();c.strokeStyle='#fff2bd';c.lineWidth=1.2;c.stroke();
+        P.glow(c,r-width,top+68,33,'#ffde8c',.57,2.91);
+        for(let i=0;i<12;i++){
+          const a=(i+.36)/12*PI*.5,px=r*cos(a),py=y-(y-top)*sin(a);
+          c.save();c.translate(px,py);c.rotate(-a);c.scale(.7+.42*sin(i*2.8),1);
+          paint(c,'M0 7 L-4 -4 L0 -16 L3 -3Z','#caecff99');
+          paint(c,'M0 6 L0 -16 L3 -4Z','#fff9d9bb');c.restore();
+        }
+      }
+      c.translate(r,bottom);P.glow(c,0,0,24,'#fcd697',.52);
+      if(guide)oval(c,0,0,13.4,13.4,'#14304be3');
+      c.rotate(.28);c.scale(3.6,3.6);
+      padMark(c,true);c.restore();
+    }
+    if(guide){
+      const u=unit(t/2.6),a=PI*(1-u);
+      if(t<2.6){
+        const x=300+r*cos(a),py=y-(y-top)*sin(a);
+        P.glow(c,x,py,19,'#fffbdc',sin(PI*u)*.76);
+        P.star(c,x,py,3.9*sin(PI*u),'#ffffea');
+      }
+    }
+    c.restore();
+  }
+  let vapour;
+  function hazeTile(){
+    if(vapour)return vapour;
+    const t=vapour=document.createElement('canvas');t.width=320;t.height=230;
+    const g=t.getContext('2d'),rnd=P.seeded(712);
+    g.translate(160,115);P.glow(g,0,0,153,'#d5ebfa',.68,.7);
+    for(let i=0;i<24;i++){
+      const a=i*2.4,k=72*rnd();
+      P.glow(g,k*cos(a),.61*k*sin(a),48+32*rnd(),'#b8daf4',.17,.91);
+    }
+    for(let i=0;i<1360;i++){
+      const a=i*2.4,r=Math.sqrt(rnd()),x=132*r*cos(a),y=91*r*sin(a);
+      const k=.31+.96*rnd()**4;
+      g.globalAlpha=.72*(1-r*r);
+      oval(g,x,y,k,k*1.13,'#637d9680');
+      oval(g,x-.19*k,y-.32*k,.73*k,.51*k,'#ffffffd8');
+    }
+    return t;
+  }
+  // An etched mark is formed from the player's actual stroke, compressed
+  // into a locket only for the journey back to the tree.
+  function imprint(c,token,r){
+    const {kind,ink}=token;
+    c.save();c.scale(r/30,r/30);
+    if(kind===0){
+      paint(c,'M0 21C-7 15 -29 -1 -18 -13Q-8 -22 0 -10Q8 -22 18 -13C29 -1 7 15 0 21Z',
+        shade(c,0,-22,0,24,['#fff7ce','#ffcb85','#df764a']));
+      oval(c,-11,-9,4.8,2.5,'#fff7ccad',-.45);
+    }else if(kind===1){
+      c.scale(7.6,7.6);c.translate(0,.41);padMark(c,true,.8);
+    }else{
+      c.scale(44/ink.size,44/ink.size);c.translate(-ink.cx,-ink.cy);
+      trail(c,ink.list,.103*ink.size,'#93f9e4');trail(c,ink.list,.039*ink.size,'#fffef6');
+    }
+    c.restore();
+  }
+  function locket(c,token,x,y,r,t){
+    const gold=gild[token.kind];
+    c.save();c.translate(x,y);c.rotate(t);
+    P.glow(c,0,0,r*2,gold,.45);
+    oval(c,0,-r,r*.18,r*.23,'#dfb772');
+    oval(c,0,0,r,r,shade(c,-r,-r,r,r,['#ffeab6','#a76b31','#f7dc92','#704025']));
+    oval(c,0,0,r*.91,r*.91,shade(c,-r*.4,-r,.3*r,r,['#6a9dbf','#12233d','#23374d','#83adb7']));
+    imprint(c,token,r);oval(c,-.38*r,-.61*r,.31*r,.086*r,'#fffbe1ad',-.47);
+    c.restore();
+  }
+  function imprintOf(hand){
+    const {kind,line}=hand;
+    if(kind!==2)return {kind};
+    let left=510,right=90,top=480,bottom=58;
+    for(const p of line){
+      left=Math.min(left,p.x);right=Math.max(right,p.x);top=Math.min(top,p.y);bottom=Math.max(bottom,p.y);
+    }
+    return {kind,ink:{list:line.slice(),size:Math.max(right-left,bottom-top,12),cx:(left+right)/2,cy:(top+bottom)/2}};
+  }
+  class FrostVisit{
+    constructor(){
+      this.phase='idle';this.trace=null;this.hand=null;this.preview=true;
+      this.depth=0;this.time=0;this.token=null;this.traceAge=0;
+      this.still=false;this.age=0;this.earned=false;
+    }
+    get active(){return this.phase!=='idle';}
+    get tracing(){return this.trace?.rise>18;}
+    get front(){return this.active&&this.depth>.15;}
+    begin(p){
+      this.trace={list:[p],start:p,peak:p,rise:0,span:0,drop:0};
+    }
+    follow(p){
+      const t=this.trace;
+      if(!t)return false;
+      const dx=Math.abs(p.x-t.start.x);
+      if((dx<30&&t.rise>85&&Math.abs(t.start.x-300)<72)||(dx>89&&t.rise<24)||p.y>t.start.y+52||Math.hypot(p.x-300,p.y-269)>242){
+        this.trace=null;return false;
+      }
+      if(p.y<t.peak.y)t.peak=p;
+      t.rise=t.start.y-t.peak.y;t.span=dx;t.drop=p.y-t.peak.y;
+      const prev=t.list[t.list.length-1];
+      if(Math.hypot(prev.x-p.x,prev.y-p.y)>3){
+        if(t.list.length>=128)t.list=t.list.filter((_,i)=>i%2===0);
+        t.list.push(p);
+      }
+      return this.tracing;
+    }
+    valid(){
+      const t=this.trace;
+      if(!t||t.span<117||t.rise<58||t.drop<51)return false;
+      const p=t.list[t.list.length-1],a=t.start,m=t.peak;
+      return Math.abs(a.y-p.y)<Math.max(100,t.rise*.86)&&
+        Math.min(a.x,p.x)<296&&Math.max(a.x,p.x)>304&&
+        m.x>=Math.min(a.x,p.x)-17&&m.x<=Math.max(a.x,p.x)+17;
+    }
+    open(state,sound){
+      this.still=state.reduced;this.phase='run';this.preview=false;
+      this.age=this.idle=this.time=this.depth=this.after=0;
+      this.trace=null;this.hand=this.last=null;this.earned=false;
+      this.side=1;this.reach=this.press=this.dx=this.dy=this.turn=this.vx=this.vy=0;
+      this.padX=395;this.padY=362;this.foot=0;this.phaseAngle=0;
+      this.contactX=300;this.contactY=313;
+      this.foxPose=null;this.track=[];this.warm=0;
+      this.readyPose=false;this.didBreathe=false;
+      sound.door('open');
+    }
+    close(){
+      this.phase='idle';this.trace=this.hand=this.last=null;
+      this.depth=this.time=0;
+    }
+    pressAt(p,sound){
+      if(this.phase==='back')return;
+      const side=p.x>300?1:-1;
+      const paw=Math.abs(p.x-300)>89||p.y>352&&Math.abs(p.x-300)>32;
+      this.hand={kind:paw?1:0,start:p,point:p,line:[p],side,age:0,dist:0};
+      this.side=side;this.last=null;this.idle=0;this.after=0;
+      this.contactX=p.x;this.contactY=p.y;
+      if(this.depth>.65)sound.door('touch',side);
+    }
+    drag(p,sound){
+      const h=this.hand;
+      if(!h)return;
+      const a=h.line[h.line.length-1],d=Math.hypot(a.x-p.x,a.y-p.y);
+      h.point=p;
+      if(d<2.1)return;
+      h.dist+=d;
+      if(h.line.length>=128)h.line=h.line.filter((_,i)=>i%2===0);
+      h.line.push(p);
+      if(h.dist>65&&Math.hypot(h.start.x-p.x,h.start.y-p.y)>32)h.kind=2;
+      if(h.kind===2)sound.door('wipe',(p.x-300)/200);
+    }
+    release(ok,sound){
+      const h=this.hand;
+      this.hand=null;
+      if(!ok||!h||this.phase!=='near'){this.idle=0;return;}
+      const token=imprintOf(h);
+      this.last={...h,token};this.token=token;
+      this.after=this.idle=0;
+      sound.door(['kiss','paw','ice'][h.kind],h.side);
+      if(!this.earned){
+        this.earned=true;
+        window.dispatchEvent(new CustomEvent('arcade:moment',{detail:{variant:h.kind}}));
+      }
+    }
+    leave(){
+      if(this.phase==='back'||!this.active)return;
+      this.departDepth=this.depth;this.time=this.foot=0;this.phase='back';this.hand=null;
+    }
+    step(dt,sound,snow){
+      const still=this.still;
+      this.age+=dt;this.time+=dt;
+      if(this.hand)this.hand.age+=dt;
+      if(this.last)this.after+=dt;
+      if(this.phase==='run'){
+        // Approach accelerates in projection before the paws find the rim.
+        const u=still?1:ease((this.time-.17)/1.67);
+        this.depth=unit(u/(1.93-.93*u));
+        if(!still&&this.warm<13){
+          const i=this.warm++;
+          portrait(6+(i%2?1:-1)*Math.ceil(i/2));
+        }
+        if(u>=1){this.phase='near';this.time=this.idle=0;}
+      }else if(this.phase==='near'){
+        if(!this.hand)this.idle+=dt;
+        if(this.idle>(this.earned?2.34:8.8))this.leave();
+      }else if(this.phase==='back'){
+        this.depth=this.departDepth*(1-ease((this.time-.21)/1.37));
+        if(still)this.depth=this.time<.29?1:0;
+        if(this.time>(still?.6:2.18)){this.close();return;}
+      }
+      if(this.depth>.87&&!this.didBreathe){
+        sound.door('sniff');this.didBreathe=true;
+      }
+      const z=this.depth,back=this.phase==='back',t=still?0:this.age;
+      const run=still?0:ease(z/.19)*(1-ease((z-.68)/.32));
+      const phase=this.phaseAngle+=still?0:dt*(1.77-.42*this.press+run*3.6);
+      const step=back?this.time*11.96:this.age*12;
+      const bob=run*sin(step*2);
+      const k=(1.69+8.46*z)*(1+.012*sin(phase)+.053*this.press);
+      const root=355-55*z+(back?-52:-29)*sin(z*PI)+2.3*run*sin(step);
+      const ground=411+20*z;
+      const jump=run*(2.9+7*z)*(1-cos(step*2));
+      if(run>.27&&Math.floor(step/PI)>this.foot){
+        this.foot=Math.floor(step/PI);
+        const x=root+((this.foot%2)?4:-4)*k;
+        sound.snowStep((root-90)/420,.26+.62*z);
+        snow.indent(x,ground,.21+.32*z,back?1:-1);
+        this.track.push({x,y:ground,r:1.8+k*.28,t:this.age});
+      }
+      const target=this.hand||(this.last&&this.after<1.21?this.last:null);
+      const h=target?.point;
+      const effort=target?this.hand?1:1-ease((this.after-.45)/.76):0;
+      const focus=effort*ease((z-.6)/.39);
+      const toe=target?.kind===1,point=target?.kind===2;
+      const ax=h?h.x-300:0,ay=h?h.y-313:0;
+      const rate=still?1:1-Math.exp(-dt*17);
+      this.vx+=rate*(P.clamp(ax/102,-1,1)*focus-this.vx);
+      this.vy+=rate*(P.clamp(ay/69,-1,1)*focus-this.vy);
+      const drag=still?1:1-Math.exp(-dt*10.5);
+      this.dx+=drag*(this.vx*(toe?.31:1)-this.dx);this.dy+=drag*(this.vy*(toe?.2:1)-this.dy);
+      this.press+=drag*((toe?0:point?.5:1)*focus-this.press);
+      this.reach+=drag*((toe?focus:0)-this.reach);
+      if(!toe&&this.reach<.012)this.reach=0;
+      if(toe&&h){
+        this.padX+=rate*(P.clamp(h.x,158,442)-this.padX);
+        this.padY+=rate*(P.clamp(h.y,241,397)-this.padY);
+      }else{
+        this.padX+=rate*(300+81*this.side-this.padX);this.padY+=rate*(391-this.padY);
+      }
+      const gesture=target?(this.hand?this.hand.age:this.last.age+this.after):0;
+      const hunt=.43*sin(phase)*z;
+      const tilt=still?0:.038*sin(t*2.6)+.087*this.dx-.058*bob;
+      const yaw=P.clamp(.33*(1-z)*(back?-1:1)-.39*this.dx+.031*sin(phase*.93),-.419,.419);
+      const snoot=this.press*(.56+.4*sin(gesture*12))+pulse(t,1.55,1.96)+.69*pulse(t,1.98,2.37);
+      const cheek=unit((1.08-this.dy)*.67)*this.press;
+      const shut=still?.52*this.press:Math.max(lid(t%5.8,3.91,.32),
+        cheek*(.18+.81*lid(gesture,.06,.81)+.8*ease((gesture-.99)/1.15)),lid(t,1.53,.31)*.62);
+      const p=this.foxPose={
+        root,ground,jump,k,back,step,run,phase,side:this.side,reach:this.reach,padX:this.padX,padY:this.padY,
+        x:root-6*(1-z)+z*(25*this.dx+2.4*sin(phase*.69)),y:ground-17.2*k-9*(1-z)-jump+
+          z*(37*this.dy+1.54*cos(phase)+4.4*this.press)-1.8*bob,
+        yaw,tilt,blink:shut,contact:this.press,sniffIn:snoot,
+        sightX:this.vx-.74*this.dx+.2*hunt,sightY:this.vy-.46*this.dy+.08*hunt,
+        earLoad:.14*this.press+.045*sin(phase),listenL:-.19*this.vx+.19*pulse(t%4.5,2.3,2.62),
+        listenR:.16*this.vx+.21*pulse(t%5.6,3.18,3.6),flick:.064*bob,sniff:0
+      };
+      const [nx,ny]=facialPoint(yawFrame(yaw),0,1.46,14.4);
+      this.noseX=p.x+k*(nx*cos(tilt)-(ny-.32*snoot)*sin(tilt));
+      this.noseY=p.y+k*(nx*sin(tilt)+(ny-.32*snoot)*cos(tilt));
+    }
+    mist(c){
+      const h=this.hand||this.last;
+      const power=h?this.hand?1:1-ease((this.after-1.35)/.94):0;
+      const u=this.depth,base=this.still?.3:.21+.09*sin(this.phaseAngle);
+      if(u<.71||!this.foxPose)return;
+      if(!this.fog){
+        const tile=document.createElement('canvas');tile.width=430;tile.height=424;
+        this.fog=tile.getContext('2d');
+      }
+      const g=this.fog;
+      g.clearRect(0,0,430,424);
+      g.save();g.translate(-85,-57);
+      const x=this.noseX,y=this.noseY;
+      const fog=(cx,cy,s,a)=>{
+        g.globalAlpha=a;g.drawImage(hazeTile(),cx-160*s,cy-115*s,320*s,230*s);
+      };
+      fog(x,y+30,.83,base);
+      if(h){
+        const w=h.point;
+        fog(w.x,w.y,.92,power*(h.kind===1?.27:.43));
+        const path=h.line;
+        if(h.kind===2){
+          const stride=Math.max(1,Math.floor(path.length/8));
+          for(let i=0;i<path.length;i+=stride)fog(path[i].x,path[i].y,.72,.14*power);
+          g.globalCompositeOperation='destination-out';g.globalAlpha=power;
+          trail(g,path,21,'#0000006e');trail(g,path,15,'#000000');
+          g.globalCompositeOperation='source-over';g.globalAlpha=power;
+          trail(g,path,3.9,'#57e5c593');trail(g,path,1.36,'#ecfff6');
+          P.glow(g,w.x,w.y,26,'#88fadd',.72);
+        }else if(this.last){
+          const frost=ease((this.after-.32)/.55)*power;
+          g.save();g.translate(w.x,w.y+(h.kind===0?37:0));g.globalAlpha=frost;
+          P.glow(g,0,0,53,gild[h.kind],.67);
+          imprint(g,h.token,h.kind===1?37:33);g.restore();
+        }
+      }
+      g.restore();
+      c.save();c.globalAlpha*=ease((u-.71)/.25);
+      c.drawImage(g.canvas,85,57);c.restore();
+    }
+    drawFox(c,lean){
+      if(!this.active||!this.foxPose)return;
+      const p=this.foxPose,z=this.depth;
+      if(this.still&&p.back&&!z)return;
+      c.save();c.beginPath();c.arc(300,269,202,0,PI*2);c.clip();
+      const split=this.still?1:ease((this.age-.01)/.82)*(p.back?1-ease((this.time-.85)/.94):1);
+      const glow=(1-ease((this.age-1.42)/.77))+(p.back?ease((this.time-.63)/.77)*(1-ease((this.time-1.55)/.56)):0);
+      if(glow>.01&&!this.still){
+        c.save();c.globalAlpha=unit(glow)*.95;arch(c,this.time,split);c.restore();
+      }
+      if(!this.still){
+        for(let i=0;i<this.track.length;i++){
+          const m=this.track[i],a=this.age-m.t;
+          if(a>1.6)continue;
+          c.save();c.translate(m.x,m.y);c.scale(m.r*.6,m.r*.32);
+          c.globalAlpha=.71*(1-ease(a/1.6));
+          padMark(c,true);c.restore();
+          if(!lean)powder(c,a,m.x,m.y,m.r*3.4);
+        }
+      }
+      c.save();c.translate(p.root,p.ground);
+      c.globalAlpha=.76-.38*p.run;
+      P.glow(c,0,0,23*p.k,'#302740',.76,.16);c.restore();
+      const near=this.still?Number(z>.5):ease((z-.075)/.15);
+      if(near<1){
+        c.save();c.globalAlpha=1-near;
+        if(p.back&&this.time>1.36){
+          c.globalAlpha=1-ease((this.time-1.36)/.25);roadFox(c,p);
+        }else roadFox(c,p);
+        c.restore();
+      }
+      if(near>0){
+        c.save();c.globalAlpha=near;
+        frontFox(c,p);c.restore();
+      }
+      this.mist(c);
+      if(p.back&&this.earned&&this.token&&!this.still){
+        const hand=this.last?.point||{x:300,y:352},t=this.time;
+        const lift=ease(t/.55),hang=ease((t-1.28)/.75),m=ease((t-.88)/.39);
+        const bob=.15*sin(t*13)*p.run;
+        const u=mix(this.noseX,p.root+13*p.k,m),v=mix(this.noseY,p.ground-p.jump-18*p.k,m);
+        const x=mix(mix(hand.x,u+bob*33,lift),407,hang);
+        const y=mix(mix(hand.y+(this.token.kind===0?37:0),v+5.1*p.k,lift),278,hang)-47*sin(PI*hang);
+        const r=mix(mix(33,2.99*p.k,lift),17,hang);
+        c.save();c.globalAlpha=ease(t/.23);
+        trail(c,[{x:mix(u,407,hang),y:mix(v,243,hang)},{x,y}],1.19,'#ffdfa9');
+        locket(c,this.token,x,y,r,bob+.23*sin(PI*2*hang));c.restore();
+      }
+      c.restore();
+    }
+    drawSurface(c,state){
+      if(this.active||state.party.mode!=='snow'||state.sheltered||state.visitor.letter||state.star.phase!=='idle'||state.fox.playing||state.fox.fetch||state.butterfly)return;
+      if(this.token){
+        trail(c,[{x:407,y:243},{x:407,y:275}],1.46,'#ffe6a7');
+        locket(c,this.token,407,278,17,0);
+      }
+      if(this.tracing){
+        const line=this.trace.list,p=line[line.length-1];
+        trail(c,line,11,'#ccf7ff34');trail(c,line,4,'#8ce6ffbd');trail(c,line,1.71,'#fffadf');
+        for(let i=0;i<line.length;i+=6)P.star(c,line[i].x,line[i].y,2.68,'#ffe7b8');
+        P.glow(c,p.x,p.y,21,this.valid()?'#ffe29d':'#ebfaff',.83);
+      }else if(this.preview&&!state.fox.touch&&!state.calm&&!state.press&&state.clock<9.6){
+        c.save();c.globalAlpha=.73*(1-ease((state.clock-7.6)/2));
+        arch(c,state.reduced?4:state.clock,0,true);c.restore();
+      }
+    }
+  }
+  P.FrostVisit=FrostVisit;
+
 })();
 </script>
   <script>(() => {
@@ -10817,7 +11510,7 @@ dialog p,#mix-panel p{color:#e7dfde}
       this.rearGlass(ctx);
       if(state.light<.999){ctx.drawImage(this.cache[0],0,0,P.W,P.H);}
       if(state.light>.001){ctx.globalAlpha=state.light;ctx.drawImage(this.cache[1],0,0,P.W,P.H);ctx.globalAlpha=1;}
-      const rack=state.fox?.chase?.flight||0;
+      const rack=state.door?.depth||state.fox?.chase?.flight||0;
       if(rack>.04&&!this.economy){
         const blur=.73*rack*rack;
         if(state.light<.999){
@@ -10842,7 +11535,8 @@ dialog p,#mix-panel p{color:#e7dfde}
       const nearFox=state.fox?.chase?.flight>0&&!state.visitor?.letter;
       const visitorVisible=state.party?.mode==='snow'||state.party?.mode==='mist';
       if(visitorVisible&&nearFox)state.visitor?.draw(ctx,state.reduced,background);
-      state.fox?.draw(ctx,state.light,{
+      const atGate=state.door?.active;
+      if(!atGate||state.door.phase==='back'&&state.door.time>=(state.reduced?.29:1.52))state.fox?.draw(ctx,state.light,{
         time:state.clock||0,reduced:state.reduced,leanRender:this.economy&&!background,
         butterfly:state.butterfly,target:state.fox.gaze.weight?state.fox.gaze:null,roll:state.bank?.roll,press:background?null:state.press,festive:state.party?.visited&&state.party.phase!=='mix'
       });
@@ -10869,6 +11563,7 @@ dialog p,#mix-panel p{color:#e7dfde}
         ctx.fillStyle=this.twilight;ctx.fillRect(90,255,420,220);ctx.restore();
       }
       this.snow(ctx,snow,state);
+      if(atGate)state.door.drawFox(ctx,this.economy&&!background);
       ctx.drawImage(this.glassCache,0,0,P.W,P.H);
       this.edgeLight(ctx,state,snow);
       this.meniscus(ctx,state);
@@ -10894,11 +11589,12 @@ dialog p,#mix-panel p{color:#e7dfde}
         ctx.lineWidth=1.25-t;circle(ctx,x,y,r);ctx.stroke();ctx.restore();
       }
       state.star.reflection(ctx,state);
-      if(state.party?.mode==='snow'&&!state.sheltered&&!state.visitor.letter&&!state.fox.fetch)
+      if(!atGate&&state.party?.mode==='snow'&&!state.sheltered&&!state.visitor.letter&&!state.fox.fetch)
         state.star.draw(ctx,state,background);
       state.quiet?.draw(ctx,state);
       state.frost?.draw(ctx,state);
       state.butterfly?.draw(ctx,state.fox);
+      if(state.door&&(!background||state.door.token))state.door.drawSurface(ctx,state);
       // A restrained trace on the glass makes the quiet hold discoverable.
       // It follows the finger, not the snow, and never covers the miniature.
       if(state.contact&&state.calm>.001){
@@ -10986,6 +11682,20 @@ dialog p,#mix-panel p{color:#e7dfde}
   const {visitor,mist,quiet,bank}=state;
   let wingIndex=0;
   const star=state.star=new P.Starfall(state.fox);
+  const door=state.door=new P.FrostVisit();
+  function inviteFox(){
+    if(renderer.mode!=='canvas'||party.mode!=='snow'||sheltered||state.fox.fetch||visitor.letter)return;
+    visitor.leave(state.reduced);bank.clear();star.reset();pulseTime=0;
+    state.press=state.butterfly=state.contact=null;
+    state.frost.touch=state.frost.hold=null;state.frost.clearSky();
+    target={x:0,y:0,angle:0};state.fox.watchStar();
+    door.open(state,sound);hint('');attend();wake();
+  }
+  function homeFox(){
+    if(!door.active)return;
+    if(active?.mode==='door')finish(false);
+    door.close();starHint();wake();
+  }
   const mount=state.mount={air:0,airSpeed:0,swing:0,speed:0,lastVX:0,
     wave:0,flow:0,swell:0,ripple:0};
   function moveMount(dt){
@@ -11031,6 +11741,7 @@ dialog p,#mix-panel p{color:#e7dfde}
     sound.environment({day:visitor.info.serial,period:visitor.info.period,world:state.world,lamp:state.lamp,rest:sheltered});
   }
   function shelter(on){
+    homeFox();
     if(sheltered===on||on&&(party.mode!=='snow'||renderer.mode!=='canvas'))return;
     tools(false);cancelInput();star.reset();state.sheltered=sheltered=on;visitor.hide();
     state.fox.nest(on,state.reduced);
@@ -11090,6 +11801,7 @@ dialog p,#mix-panel p{color:#e7dfde}
   });
   function doorAt(p){return renderer.mode==='canvas'&&party.mode==='snow'&&Math.abs(p.x-270)<15&&Math.abs(p.y-383)<22;}
   function readNote(){
+    homeFox();
     if(renderer.mode!=='canvas'||party.mode!=='snow')return;
     if(active?.mode==='star')cancelInput();
     star.reset();
@@ -11234,6 +11946,7 @@ dialog p,#mix-panel p{color:#e7dfde}
     else hint('拖动摇雪，轻点结晶，按住慢慢看');
   }
   function setMode(mode,focus=false){
+    homeFox();
     if(sheltered)shelter(false);
     const old=party.mode;mist.flight=null;party.spark=mist.sent;
     if(mode==='mist'){
@@ -11272,7 +11985,7 @@ dialog p,#mix-panel p{color:#e7dfde}
   // A modal covers the globe. Hold both the timeline and its music until
   // the user can see the scene again. No timeout can fire behind the sheet.
   function openPanel(dialog){
-    if(party.showing||star.moving){showPaused=true;sound.suspend();}
+    if(door.active||party.showing||star.moving){showPaused=true;sound.suspend();}
     if(sheltered){sound.stopShelter();}
     dialog.showModal();
   }
@@ -11311,6 +12024,7 @@ dialog p,#mix-panel p{color:#e7dfde}
     wake();
   }
   function buildMan(reset=false){
+    homeFox();
     if(renderer.mode!=='canvas')return;
     if(reset)state.man.reset(state.reduced);
     else state.man.play(state.reduced);
@@ -11397,9 +12111,10 @@ dialog p,#mix-panel p{color:#e7dfde}
     document.querySelector('.fox-guide').hidden=simple;
     document.querySelector('.fox-key').hidden=simple;
     for(const el of document.querySelectorAll('.star-guide'))el.hidden=simple||state.reduced;
-    interaction.setAttribute('aria-label','拖动摇雪，点玻璃结晶，按住慢看。按 Enter 扬雪，按住空格慢看，'+(simple?'':'按住空格再按方向键引雪蝶，S 送金星给狐狸，F 逗狐狸，')+'左右键换景。');
+    interaction.setAttribute('aria-label','拖动摇雪，点玻璃结晶，按住慢看。按 Enter 扬雪，按住空格慢看，'+(simple?'':'按 D 开霜门，空格碰鼻，左右碰爪，上键留画。按住空格再按方向键引雪蝶，S 送金星给狐狸，F 逗狐狸，')+'左右键换景。');
   }
   function changeWorld(direction){
+    homeFox();
     if(active)cancelInput();
     attend();visitor.reset();bank.clear();state.fox.cancelFetch();
     if(state.blend<1&&renderer.mode==='canvas')renderer.freezeSky(state);
@@ -11473,6 +12188,7 @@ dialog p,#mix-panel p{color:#e7dfde}
     for(const side of [-1,1])snow.brush(x+side*reach,y-6,side*reach,-6,.4+power*.52,.046);
   }
   function playFox(){
+    homeFox();
     if(renderer.mode!=='canvas')return;
     attend();state.fox.play(state.reduced);
     if(state.fox.playing&&!state.fox.queued)sound.fox(state.fox.action);
@@ -11486,7 +12202,7 @@ dialog p,#mix-panel p{color:#e7dfde}
       if(document.hidden)return;
       experience.classList.add('watching');
       // Let the first snow/build hint finish before inviting a new player back.
-      if(!active&&!keyHold&&!call.isConnected&&!party.spark&&!sheltered&&
+      if(!door.active&&!active&&!keyHold&&!call.isConnected&&!party.spark&&!sheltered&&
          !visitor.letter&&!state.fox.fetch&&!document.querySelector('dialog[open]')&&
          star.phase==='idle'&&party.mode==='snow'&&renderer.mode==='canvas')starHint();
     },3500);
@@ -11497,7 +12213,7 @@ dialog p,#mix-panel p{color:#e7dfde}
   const call=document.createElement('button');
   call.id='star-call';
   call.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1l3.35 7.1L23 9l-5.56 5.5 1.45 7.5L12 18.35 5.1 22l1.45-7.5L1 9l7.65-.9Z"/></svg><span></span>';
-  function starHint(text=wingIndex?'轻划摇雪，点金星看极光':'按住轻划变雪蝶，点星看极光'){
+  function starHint(text=door.preview&&!wingIndex?'画个 ∩ 唤狐狸 · 点星看极光':wingIndex?'轻划摇雪，点金星看极光':'按住轻划变雪蝶，点星看极光'){
     if(renderer.mode!=='canvas'){hint('拖动摇雪，轻点结晶，按住慢慢看');return;}
     if(call.isConnected&&call.lastChild.textContent===text)return;
     call.lastChild.textContent=text;
@@ -11530,6 +12246,7 @@ dialog p,#mix-panel p{color:#e7dfde}
     return star.hit(p,touch?P.clamp(30*600/size,26,50):P.clamp(23*600/size,24,37));
   }
   function takeStar(point){
+    homeFox();
     if(!star.begin(state.reduced,point))return false;
     attend();state.butterfly=null;state.frost.clearSky();state.meteor=null;gentleRecovery=false;
     sound.tap((star.pos.x-90)/420,.21);
@@ -11645,6 +12362,7 @@ dialog p,#mix-panel p{color:#e7dfde}
   // folds the existing column back instead of replaying the same animation.
   let lastShake=-Infinity,rock=1;
   function shake(silent=false){
+    homeFox();
     attend();gentleRecovery=false;pulseDirection*=-1;pulseTime=.7;
     const gap=state.clock-lastShake;
     rock=1;
@@ -11697,6 +12415,25 @@ dialog p,#mix-panel p{color:#e7dfde}
   function windowAt(p){return Math.hypot(p.x-271,p.y-319)<14||P.windows.some(w=>Math.hypot(p.x-w.x,p.y-w.y)<Math.max(w.radius,17));}
   function finish(allowClick,event){
     if(!active)return;
+    if(active.mode==='door'){
+      const id=active.id;active=null;
+      if(event&&allowClick)door.drag(objectLocal(local(event.clientX,event.clientY)),sound);
+      door.release(allowClick,sound);
+      if(allowClick&&door.last)hint('');
+      interaction.classList.remove('dragging');
+      if(interaction.hasPointerCapture?.(id))interaction.releasePointerCapture(id);
+      wake();return;
+    }
+    if(door.trace){
+      const enter=allowClick&&active.mode==='snow'&&!active.fetch&&!active.pet&&door.valid();
+      door.trace=null;
+      if(enter){
+        const id=active.id;active=null;
+        interaction.classList.remove('dragging');
+        if(interaction.hasPointerCapture?.(id))interaction.releasePointerCapture(id);
+        inviteFox();return;
+      }
+    }
     if(active.mode==='wing'){
       if(allowClick&&event)state.butterfly?.pin(objectLocal(local(event.clientX,event.clientY)));
       const id=active.id;active=null;
@@ -11796,6 +12533,16 @@ dialog p,#mix-panel p{color:#e7dfde}
     if(active||keyHold||!e.isPrimary||(e.pointerType==='mouse'&&e.button!==0))return;
     const p=local(e.clientX,e.clientY),op=objectLocal(p);if(!onObject(op))return;
     tools(false);attend();interaction.classList.add('direct-input');
+    if(door.active||door.token&&party.mode==='snow'&&!sheltered&&star.phase==='idle'&&
+       !state.butterfly&&!state.fox.fetch&&!visitor.letter&&Math.hypot(op.x-407,op.y-278)<23){
+      if(door.phase==='back'||!door.active)inviteFox();
+      if(!door.active)return;
+      active={mode:'door',id:e.pointerId,point:op,startX:e.clientX,startY:e.clientY,maxDistance:0};
+      interaction.setPointerCapture(e.pointerId);interaction.classList.add('dragging');
+      if(op.y>467){door.leave();hint('');}
+      else door.pressAt(op,sound);
+      wake();return;
+    }
     const flutter=state.butterfly;
     const arrived=flutter&&(flutter.phase==='rest'||(!flutter.reduced&&flutter.perch>.89&&
       (flutter.phase==='glide'||flutter.phase==='dock'||flutter.phase==='hop'&&flutter.time>.4||flutter.phase==='lift')));
@@ -11875,6 +12622,9 @@ dialog p,#mix-panel p{color:#e7dfde}
         if(canFlutter())active.bud=state.frost.catchAt(op);
       }
     }
+    if(active.mode==='snow'&&!active.fetch&&!active.fox&&!active.bird&&!active.paper&&!sheltered&&
+      renderer.mode==='canvas'&&!visitor.letter&&!state.butterfly&&star.phase==='idle'&&
+      active.glass&&p.y>210&&p.y<433)door.begin(p);
     interaction.setPointerCapture(e.pointerId);interaction.classList.add('dragging');pulseTime=0;wake();
   });
   interaction.addEventListener('pointermove',e=>{
@@ -11899,6 +12649,9 @@ dialog p,#mix-panel p{color:#e7dfde}
     }
     const a=active,p=local(e.clientX,e.clientY),r=interaction.getBoundingClientRect(),distance=Math.hypot(e.clientX-a.startX,e.clientY-a.startY);
     a.maxDistance=Math.max(a.maxDistance,distance);
+    if(a.mode==='door'){
+      a.point=objectLocal(p);door.drag(a.point,sound);wake();return;
+    }
     if(a.mode==='wing'){
       a.point=objectLocal(p);state.butterfly?.pin(a.point);wake();return;
     }
@@ -11908,9 +12661,16 @@ dialog p,#mix-panel p{color:#e7dfde}
       if(ice){
         const travel=Math.hypot(e.clientX-a.anchorX,e.clientY-a.anchorY);
         if(travel<(held?4.4:7))return;
-        a.mode='wing';a.point=objectLocal(p);
+        door.trace=null;a.mode='wing';a.point=objectLocal(p);
         openWings(a.point,ice,held?state.contact:state.frost.pose(ice));wake();return;
       }
+    }
+    if(door.trace&&a.mode==='snow'&&!a.fetch&&!a.calm&&door.follow(p)){
+      a.point=objectLocal(p);a.stillTime=0;
+      a.moved=true;a.lastT=e.timeStamp;a.lastX=p.x;a.lastY=p.y;
+      target={x:0,y:0,angle:0};bank.roll=null;state.frost.touch=null;
+      if(door.valid()&&!a.heard){a.heard=true;sound.door('ice');}
+      wake();return;
     }
     if(a.fetch){
       a.point=objectLocal(p);
@@ -12100,6 +12860,23 @@ dialog p,#mix-panel p{color:#e7dfde}
       }
       return;
     }
+    if(!active&&!keyHold&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&party.mode==='snow'&&renderer.mode==='canvas'){
+      if(e.code==='KeyD'){
+        e.preventDefault();if(!e.repeat&&!sheltered)door.active?door.leave():inviteFox();return;
+      }
+      if(door.active){
+        if(e.code==='Escape'){e.preventDefault();homeFox();return;}
+        if(['Space','ArrowLeft','ArrowRight','ArrowUp','Enter'].includes(e.code)){
+          e.preventDefault();
+          if(e.repeat||door.phase!=='near')return;
+          const p=e.code==='ArrowLeft'?{x:209,y:361}:e.code==='ArrowRight'?{x:391,y:361}:{x:300,y:313};
+          door.pressAt(p,sound);
+          if(e.code==='ArrowUp')for(const q of [[252,295],[278,256],[361,287],[346,337]])door.drag({x:q[0],y:q[1]},sound);
+          door.release(true,sound);hint('');wake();return;
+        }
+        if(!e.repeat&&e.code.startsWith('Key'))homeFox();
+      }
+    }
     if(e.code==='ArrowUp'&&!keyHold&&!active&&state.butterfly?.phase==='rest'&&
       !sheltered&&canFlutter()){
       e.preventDefault();if(!e.repeat){state.butterfly.pass();wake();}return;
@@ -12169,6 +12946,7 @@ dialog p,#mix-panel p{color:#e7dfde}
     if(party.mode==='snow'&&e.code==='Space'&&keyHold&&state.butterfly?.phase==='hand'){
       e.preventDefault();keyHold=false;freeWings(true);return;
     }
+    if(door.active&&e.code==='Space')return;
     if(party.mode==='snow'&&e.code==='Space'){e.preventDefault();const short=keyHold&&keyHeldTime<.48;gentleRecovery=keyHold&&!short;if(gentleRecovery)releaseFrost();keyHold=false;if(short)tap({x:275,y:412});wake();}});
   interaction.addEventListener('blur',()=>{interaction.classList.remove('direct-input');if(keyHold){freeWings(false);restHint();gentleRecovery=false;if(party.ready){party.charge=0;sound.stopSong();updateMode();}}keyHold=false;keyHeldTime=0;wake();});
   interaction.addEventListener('contextmenu',e=>e.preventDefault());
@@ -12192,7 +12970,7 @@ dialog p,#mix-panel p{color:#e7dfde}
   window.addEventListener('resize',resize);
   media.addEventListener('change',e=>{
     star.reset();
-    bank.clear();state.butterfly=null;state.reduced=e.matches;if(state.reduced&&mist.flight){mist.flight=null;syncUndo();}state.fox.nest(sheltered,state.reduced);state.frost.clearSky();state.frost.flurry=[];syncGuide();cancelInput();pulseTime=0;
+    homeFox();bank.clear();state.butterfly=null;state.reduced=e.matches;if(state.reduced&&mist.flight){mist.flight=null;syncUndo();}state.fox.nest(sheltered,state.reduced);state.frost.clearSky();state.frost.flurry=[];syncGuide();cancelInput();pulseTime=0;
     if(party.mode==='snow')starHint();
     if(party.mode!=='snow'){
       sound.stopSong();party.clear();party.reduced=state.reduced;
@@ -12275,7 +13053,7 @@ dialog p,#mix-panel p{color:#e7dfde}
   $('mix-close').addEventListener('click',()=>mixer(false,true));
   function restoreSound(e){
     if(!pending||hidden||e.target.closest('#mix,#mix-panel,#audio,#help,#save,dialog'))return;
-    if(e.type==='keydown'&&!['Space','Enter','KeyB','KeyT','KeyF','KeyG','KeyL','KeyS','ArrowLeft','ArrowRight'].includes(e.code))return;
+    if(e.type==='keydown'&&!['Space','Enter','KeyD','KeyB','KeyT','KeyF','KeyG','KeyL','KeyS','ArrowLeft','ArrowRight'].includes(e.code))return;
     enableSound(true,true);
   }
   document.addEventListener('pointerdown',e=>{
@@ -12398,7 +13176,7 @@ dialog p,#mix-panel p{color:#e7dfde}
       if(active.man&&!active.moved&&!active.held&&state.man.stage>0&&active.stillTime>.84){
         active.held=true;buildMan(true);
       }
-      if(active.glass&&!bank.ready&&(!(active.bird||active.door||active.paper||active.window||active.fox||active.man||active.gift)||active.moved)&&inside&&active.stillTime>=(active.moved?.63:.38)){
+      if(!door.tracing&&active.glass&&!bank.ready&&(!(active.bird||active.door||active.paper||active.window||active.fox||active.man||active.gift)||active.moved)&&inside&&active.stillTime>=(active.moved?.63:.38)){
         bank.roll=null;active.calm=true;active.held=true;
       }
     }
@@ -12505,6 +13283,18 @@ dialog p,#mix-panel p{color:#e7dfde}
     if(star.phase==='fall'&&(state.fox.fetch||state.fox.petting||state.fox.playing)){
       star.reset();
     }
+    if(door.active){
+      const was=door.phase;
+      door.step(Math.min(elapsed,.065),sound,snow);
+      if(was!==door.phase){
+        if(door.phase==='near'&&!door.earned)hint('碰鼻尖、碰爪子，或在雾上画');
+        if(door.phase==='back')hint('');
+        if(!door.active){
+          if(door.earned){sound.door('home');hint('点树上的挂坠，再叫它来');}
+          else starHint();
+        }
+      }
+    }
     const lit=star.step(elapsed,sound);
     if(wasNight&&star.phase==='idle'&&call.isConnected&&!sheltered)starHint();
     const b=state.butterfly;
@@ -12545,7 +13335,7 @@ dialog p,#mix-panel p{color:#e7dfde}
     const busy=(!state.finger&&!star.signal&&state.fox.gaze.weight>0)||party.moving||bank.moving||quiet.moving||visitor.moving||(party.mode==='mist'&&mist.moving)||(active?.fox&&!active.window&&!active.held&&active.maxDistance<=active.threshold&&(party.card||party.mode==='snow'))||(state.showGift&&state.gift.moving)||state.man.moving||state.smoke>0||state.meteor||state.fox.moving||state.frost.moving||state.blend<1||waitingForHold||pulseTime>0||state.tap||poseMoving||state.calm!==Number(calm)||state.pace!==paceGoal||state.light!==goal;
     const swinging=Math.abs(mount.air)+Math.abs(mount.swing)+Math.abs(mount.speed)+Math.abs(mount.airSpeed)+Math.abs(mount.flow)+Math.abs(mount.ripple)>.001;
     const wingMoving=state.butterfly&&!(state.reduced&&flying&&state.butterfly.opacity===1);
-    const moving=busy||swinging||wingMoving||star.moving||snow.particles.some(p=>!p.rest||snow.time-(p.landedAt??-10)<1);
+    const moving=door.active||busy||swinging||wingMoving||star.moving||snow.particles.some(p=>!p.rest||snow.time-(p.landedAt??-10)<1);
     // Once the shower settles, the curtain can drift at half rate.
     // Any gesture or active physics gets the normal schedule immediately.
     const gliding=star.phase==='night'&&!state.reduced&&star.time>3.5&&star.time<15&&
@@ -12574,6 +13364,7 @@ dialog p,#mix-panel p{color:#e7dfde}
   // Read-only observations for local acceptance; no telemetry or stored user data.
   Object.defineProperty(window,'snowglobe',{value:Object.freeze({snapshot:()=>Object.freeze({...snow.snapshot(),mode:party.mode,
     star:{phase:star.phase,round:star.round,friends:star.friends.slice(),x:star.pos.x,y:star.pos.y,night:star.night,animal:star.palette.name},
+    door:{phase:door.phase,depth:door.depth,kind:door.token?.kind,valid:door.valid(),reach:door.reach,hand:door.hand?.kind,nose:[door.noseX,door.noseY]},
     butterfly:state.butterfly?{x:state.butterfly.x,y:state.butterfly.y,phase:state.butterfly.phase,
       path:state.butterfly.track.length,kind:state.butterfly.kind,
       perch:state.butterfly.seated>0&&state.butterfly.perch>.95?state.butterfly.site:null,

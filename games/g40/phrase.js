@@ -82,7 +82,7 @@
     update() {
       const free = this.mode === 'free', loop = this.mode === 'loop';
       const messages = {
-        idle: free ? '按住琴石，上滑雨更密' : loop ? '弹一段，停下就会循环' : '轻触琴石，按住落雨',
+        idle: free ? '按住琴石，上滑雨更密' : loop ? '弹一段，停下就会循环' : '按住琴石，拖到另一颗',
         listening: loop ? '停下后循环' : '停一停，雨会回应',
         answer: '雨在回唱',
         loop: this.layer ? '已叠 ' + this.layer + ' 层' : '跟弹会叠进下一圈',
@@ -105,6 +105,7 @@
       $('listen').querySelector('span').textContent = this.playing ? '暂停' : this.phase === 'paused' ? '继续' : '再听';
       $('undo').hidden = !show || this.recording || !this.layer;
       $('undo').setAttribute('aria-label','撤回最近一圈的叠奏');
+      this.input.band?.caption();
       this.changed = true;
     }
     note(id,delay,g) {

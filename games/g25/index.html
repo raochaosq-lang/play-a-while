@@ -118,6 +118,8 @@ nav button:not(:disabled):active,.top-actions button:active {transform:translate
 .item.pointer-focus:focus-visible {outline:none;background:none}
 #rug,#window,.prop {border-radius:10px}
 .prop {touch-action:manipulation}
+.room.moon-track {touch-action:none}
+.room.moon-track .prop {pointer-events:none}
 #rug:focus-visible,#window:focus-visible,.prop:focus-visible {outline:2px dashed #79513a}
 .dog-touch {cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28'%3E%3Cpath d='M10 14V6a2 2 0 0 1 4 0v7-3a2 2 0 0 1 4 0v4-2a2 2 0 0 1 4 0v7q0 6-6 6h-2q-3 0-5-3l-5-7q-1-3 2-3l4 4' fill='%23fbf0d8' stroke='%237e775d' stroke-width='1.5'/%3E%3C/svg%3E") 10 3, pointer;}
 .dog-touch:disabled {pointer-events:none}
@@ -200,7 +202,7 @@ nav button:not(:disabled):active,.top-actions button:active {transform:translate
 })();
 </script>
 <link rel="icon" href="../../stamps/g25.svg" type="image/svg+xml">
-<script src="../../keepsake.js?v=017af93ecc67" data-game="g25" data-hint="点格子毯，陪小柴入梦" defer></script>
+<script src="../../keepsake.js?v=de2e2392a3d4" data-game="g25" data-hint="点格子毯，陪小柴入梦" defer></script>
 </head>
 <body>
 <main class="nook">
@@ -236,7 +238,7 @@ nav button:not(:disabled):active,.top-actions button:active {transform:translate
 <button class="sleep-touch" id="moon" aria-label="点月亮，换一个梦" hidden></button>
 <button class="sleep-touch" id="whale" aria-label="点鲸鱼送一朵刺绣，或拖向月亮换梦" hidden></button>
 <span class="sr-only" id="dream-story" role="status" aria-live="polite"></span>
-<p id="hint" class="hint">摸摸小柴，或点格子毯</p>
+<p id="hint" class="hint">从前爪往上划，牵出小柴的梦</p>
 <div id="notice" class="notice" role="status" aria-live="polite">
 </div>
 </section>
@@ -4064,7 +4066,7 @@ window.Shiba = (() => {
         map.ridge=ridge;
         shadow(c,-7,27,43,10,.61*curve);
         const t=ridge[30];
-        shadow(c,t.x+4,t.y+4,28,13,.7);
+        if(!d.airborne)shadow(c,t.x+4,t.y+4,28,13,.7);
 
         // Sweep a continuous round section in camera space. A darker undercoat
         // runs the full length, so the fur never breaks at the bone joints.
@@ -4298,7 +4300,100 @@ window.Shiba = (() => {
         }
         c.restore();
     }
-    return {dog,pose,pinna,onTail};
+    // In the dream, reuse the same coat, face and skeleton proportions but
+    // pose all four legs on a suspended gallop. The local origin is the track.
+    let plume;
+    function cloudTail(c,x,y,swing){
+        if(!plume){
+            plume=document.createElement('canvas');plume.width=280;plume.height=312;
+            const k=plume.getContext('2d');
+            k.scale(3,3);k.translate(47,90);
+            foldedTail(k,{facing:1,tail:0,hipRoll:0,airborne:true},{hip:1,base:79,shift:49,bob:0});
+        }
+        c.save();c.translate(x,y);c.rotate(swing);c.scale(.77,.77);
+        c.drawImage(plume,-47,-90,280/3,104);c.restore();
+    }
+    function runner(c,p){
+        const {gait:v,run,air,land,turn:f,clock:t,grab}=p;
+        const broad=.66+.34*abs(f);
+        const bob=-4.2*run*sin(2*v-.4)+land*9+1.2*cos(t*3);
+        const tilt=-.23*air+.052*run*sin(v);
+        const rear=-27*f,front=23*f;
+        const pelvis=-47+bob+air*3,shoulder=-49+bob+tilt*38;
+        const headX=35*f+1.8*run*sin(v)*f,headY=shoulder-16-6*air+4*grab;
+        const look=.403*f, pitch=(-.13-.117*air+.085*land+.05*sin(t*4))*f;
+        // Anchor the catch to the snout, including its pitch and body bounce.
+        const mx=17.3*f,my=8.52;
+        p.snoutX=headX+.759*(mx*cos(pitch)-my*sin(pitch));
+        p.snoutY=headY+.759*(my*cos(pitch)+mx*sin(pitch));
+        if(!c)return;
+        function fur(key,x,y,sx,sy,a=0){
+            if(NookStock.ready)furNode(c,key,x,y,sx,sy,a);
+            else ellipse(c,x,y,32*sx,32*sy,'#d27f3a');
+        }
+        function limb(fore,far){
+            const s=far?-1:1;
+            const phase=v+(fore?PI:0)+(far?.84:0);
+            const hipX=(fore?front:rear)+s*7*(1-f*f)+f*(far?-8:3);
+            const hipY=(fore?shoulder:pelvis)+s*2;
+            const step=sin(phase)*run*(1-air);
+            const lift=(1-air)*max(0,cos(phase))*run*16;
+            const toeX=hipX+f*((fore?3:-4)+step*21+air*(fore?(far?18:33):-23));
+            const toeY=-5+s*2.24-lift-air*(fore?(far?23:34):13);
+            const reach=toeX-hipX,dy=toeY-hipY;
+            const inv=1/Math.hypot(dy,reach);
+            const bend=Math.sqrt(max(0,24*24-(dy*dy+reach*reach)*.25));
+            const jx=hipX+.48*reach-f*dy*inv*bend*.82;
+            const jy=hipY+.48*dy+f*reach*inv*bend*.82;
+            const z=8*s;
+            c.save();
+            if(NookStock.ready){
+                if(!fore){
+                    const kx=hipX+f*(9+step*6),ky=hipY+9-.25*lift;
+                    muscle(c,'upper',kx,ky-4,z,jx,jy,z+6,10,37,16,9);
+                    muscle(c,'croup',hipX,hipY-15,z-4,kx,ky+7,z,17,62,32,14);
+                }else muscle(c,'upper',hipX,hipY-11,z-7,jx,jy,z,11.5,37,16,11);
+                muscle(c,'wrist',jx,jy,z,toeX,toeY-2,z+6,6.32,45,8,8);
+                c.translate(toeX+f*2,toeY-1);c.rotate(f*(-.16-air*.45-.019*lift));
+                furNode(c,'toes',0,0,.72,.68);
+            }else{
+                c.strokeStyle='#eec594';c.lineCap='round';c.lineWidth=11;
+                c.beginPath();c.moveTo(hipX,hipY);c.lineTo(jx,jy);c.lineTo(toeX,toeY);c.stroke();
+            }
+            c.restore();
+        }
+        if(NookStock.ready)cloudTail(c,rear-10*f,pelvis-8,-.4*f+.27*sin(v-.72)*run+.19*sin(t*4)-.36*air);
+        limb(false,true);limb(true,true);
+        fur('flank',-4*f,.5*(pelvis+shoulder)-1,.93*broad,.727,tilt*f);
+        fur('croup',rear,pelvis,.64,.68,tilt*f);
+        fur('neck',front,shoulder+1,.84,.88,.28*f);
+        limb(false,false);limb(true,false);
+        fur('neck',front+7*f,shoulder-4,.73,.7,.18*f);
+        shadow(c,headX-3*f,headY+19,24,13,.49);
+        c.save();c.translate(headX,headY);c.scale(.759,.759);
+        if(NookStock.ready){
+            const dog=p.face;
+            dog.eyes=.98-.72*grab;
+            dog.gaze=.48*f;dog.gazeY=-.32+air*.36;
+            dog.earSwing=.16+.14*air+.11*run*sin(v-.9);
+            dog.ear=.07*sin(v-.6)*run;
+            dog.flickL=.11*max(0,cos(v));dog.flickR=.12*max(0,-sin(v));
+            dog.alar=.5+.42*cos(t*6);dog.whisk=.14*run*sin(v);
+            puppyHead(c,dog,{hx:0,hy:0,pitch,yaw:look,happy:.8,away:0,nod:0,rest:0,pet:0,lean:0});
+        }else{
+            for(const i of [-1,1]){
+                ellipse(c,i*23,-30,14,21,'#d68c53');
+                ellipse(c,i*23,-33,8,14,'#925039');
+            }
+            ellipse(c,0,0,44,37,'#edaa5a');ellipse(c,12*f,17,26,17,'#ffdfb3');
+            for(const i of [-1,1])ellipse(c,13*f+i*17,-3,5,6,'#371816');
+            ellipse(c,16*f,9,7,5,'#2f211c');
+        }
+        c.restore();
+    }
+
+
+    return {dog,pose,pinna,onTail,runner};
 })();
 
 </script>
@@ -4583,6 +4678,33 @@ window.NookAudio = (() => {
             this.lastShot.set(name,t);
             return true;
         }
+        cloud(action,i,x) {
+            const step=action==='step', landing=action==='land';
+            if(!this.cue('cloud-'+action,step?.147:.36))return;
+            const low=softBand(random(192,262),1.3),air=softBand(random(659,1020),1.8);
+            if(step||landing||action==='jump'){
+                const level=step?.013:landing?.028:.023;
+                this.sample(step?.32:.56,x,u=>{
+                    const foot=gate(u,.012,step?.048:.085)+.62*gate(u-.054,.012,.046);
+                    const blow=gate(u,.029,step?.047:.108);
+                    return level*(low()*foot+.66*air()*blow);
+                },x,softRate);
+                return;
+            }
+            const hit=action==='catch', rest=action==='rest', send=action==='send';
+            const root=[293.66,392,440][i]*(rest?.75:send?1.125:1);
+            const length=hit?1.54:rest?1.21:.78;
+            const freq=TAU*root;
+            const body=hit?.059:rest?.037:send?.029:.033;
+            this.sample(length,x,u=>{
+                const a=u*freq;
+                const chime=gate(u,.019,length*.213)*(Math.sin(a)+.35*Math.sin(2.006*a));
+                const b=(u-.117)*freq*(rest?.6667:1.5);
+                const echo=gate(u-.117,.034,length*.18)*(Math.sin(b)+.22*Math.sin(2.01*b));
+                return body*(chime+.65*echo+.27*air()*gate(u,.03,.146));
+            },x*.7,softRate);
+        }
+
         fold(duration, fromHand, open=false) {
             if(!this.cue('fold',.24))return;
             const lining=softBand(random(365,427),1.2), wool=softBand(random(745,840),1.65), pad=softBand(201,1.4);
@@ -5666,10 +5788,10 @@ window.NookWorld = class {
         const dreamAt=d.dreamAt??-10;
         const dreaming=d.sleep*motion*(1-(.67-.38*d.doze)*d.pet);
         d.dream=dreaming*(pulse(dreamAt,.36)+.58*pulse(dreamAt+.406,.3));
-        d.whisk=dreaming*(pulse(dreamAt+.1,.34)-.58*pulse(dreamAt+.41,.39));
-        d.toeFlex=dreaming*(pulse(dreamAt+.254,.435)+.56*pulse(dreamAt+.74,.36));
+        d.whisk=.16*(d.cloudStep||0)+dreaming*(pulse(dreamAt+.1,.34)-.58*pulse(dreamAt+.41,.39));
+        d.toeFlex=.64*(d.cloudStep||0)+dreaming*(pulse(dreamAt+.254,.435)+.56*pulse(dreamAt+.74,.36));
         d.toeSlip=dreaming*pulse(dreamAt+.3,.95);
-        d.lidFlutter=dreaming*pulse(dreamAt+.095,.29);
+        d.lidFlutter=.37*(d.cloudStep||0)+dreaming*pulse(dreamAt+.095,.29);
         d.lamplight=Math.min(1,.32+(d.lampGlow||0)*.7+(d.night||0)*.46);
         const load=rest?(1-d.awake)*(1-(d.inhale||0))*(1-(d.part||0))*(1-(d.underChin||0))*
             (1-(d.holdPaw||0))*(1-.72*d.peek)*(1-(d.seek||0))*(1-.78*(d.softCheek||0)**2):0;
@@ -5683,7 +5805,7 @@ window.NookWorld = class {
         // as long as it stays, without restarting the automatic stretch.
         const tapAge=now-(d.pawTapAt??-10);
         const tap=ramp(tapAge/.22)*(1-ramp((tapAge-.29)/.5))*(d.tapGain||0);
-        const offer=Math.max(reach*(d.offerExtent||0),tap,d.holdPaw||0,d.givePaw*.98);
+        const offer=Math.max(.69*(d.cloudStep||0),reach*(d.offerExtent||0),tap,d.holdPaw||0,d.givePaw*.98);
         follow('pawOffer',rest?offer*motion:0,20);
         d.chinLift = motion * pulse(d.touchAt,1.28)*(1-d.petBack*.8);
         const earGain=d.windowCue && now<d.attentionUntil ? .53+.47*d.attentionGain : 1;
@@ -5696,7 +5818,7 @@ window.NookWorld = class {
         const glance = now<d.attentionUntil && rest ? .75*d.attentionGain : 0;
         const amount = Math.max(d.awake*1.34,d.peek*.95,glance,watch ? .92:0,greeting ? .82:0);
         const lids = Math.max(d.want*.98,d.trailNose*.84,d.returnLook*(d.holdPaw?.33:.53),d.attentionEye||0,Math.min(1,amount)*(1-d.pet*.98))
-            *(1-.96*d.doze)*(1-.89*d.nuzzle)
+            *(1-.96*d.doze)*(1-.89*d.nuzzle)*(1-.999*(d.cloudSleep||0))
             *(1-.995*(d.squint||0))*(1-.86*(d.lick||0))*(d.blink?0:1)*(1-.55*d.sniff);
         const prev=d.eyes;
         follow('eyes',lids,d.blink?41:d.pet>.15?16:10.2);
@@ -6079,7 +6201,7 @@ window.NookWorld = class {
         const attentive = this.clock < (d.attentionUntil || 0);
         const sleepingThrough = d.windowCue && d.attentionGain<.55;
         const deepRest = d.tucked || d.state === 'rest' && d.time > 7 && (!attentive || sleepingThrough) && !this.active && !this.pending && d.pet < .1&&d.want<.04;
-        const depth=deepRest?1:d.doze;
+        const depth=deepRest?1:Math.max(d.doze,d.cloudSleep||0);
         d.sleep=(d.sleep||0)+(depth-(d.sleep||0))*(1-Math.exp(-dt*(d.doze>.2?1.16:deepRest?.28:2.42)));
         d.look += ((attentive || d.pet > .1 ? d.lookTarget : 0) - d.look) * Math.min(1, dt * 3);
         const earPhase=Math.max(0,Math.min(1,(this.clock-(d.listenAt ?? -10))/1.28));
@@ -6171,7 +6293,7 @@ window.NookWorld = class {
             ease('awake', d.pet > .2 ? .1 : attentive ? .5*(d.attentionGain ?? 1) : 0, attentive ? 3 : .75);
             if (this.pending && !this.active && !this.deferredPlacement && d.pet < .2 && this.clock - this.pending.at > .4 && d.time > .45)
                 this.choose();
-            if (!d.tucked && this.clock > this.nextIdle && !this.active && d.pet < .1 && d.state==='rest' && !this.pending) {
+            if (!d.tucked && !d.cloudSleep && this.clock > this.nextIdle && !this.active && d.pet < .1 && d.state==='rest' && !this.pending) {
                 this.nextIdle = this.clock + 35 + this.random() * 55;
                 d.consider = false;
                 d.observeFor = 1.2 + this.random();
@@ -6788,6 +6910,576 @@ const NookCompanion=(()=>{
     };
 })();
 
+// The room opens onto a strip of sky. Its mountains, diffuse light and
+// piles of cloud are cached at viewport size, independently of the puppy.
+const MoonRun=(()=>{
+    const {sin,cos,min,max,abs,hypot,PI}=Math,tau=PI*2;
+    const {path,ellipse,grad}=NookArt;
+    const mix=(a,b,u)=>a+(b-a)*u;
+    const clip=(a,l=0,h=1)=>min(h,max(l,a));
+    const ease=t=>clip(t)**2*(3-2*clip(t));
+    const bell=(q,a,b,c,d)=>ease((q-a)/(b-a))*(1-ease((q-c)/(d-c)));
+    const tint=['#ffcf79','#7cffff','#ffa5bb'];
+    function glow(c,x,y,r,color){
+        const g=c.createRadialGradient(x,y,0,x,y,r);
+        g.addColorStop(0,color);g.addColorStop(1,color.slice(0,7)+'00');
+        c.fillStyle=g;c.fillRect(x-r,y-r,2*r,2*r);
+    }
+    function image(w,h,m){
+        const pic=document.createElement('canvas');
+        pic.width=Math.round(w*m);pic.height=Math.round(h*m);
+        const c=pic.getContext('2d');c.scale(pic.width/w,pic.height/h);
+        return c;
+    }
+    function point(c,x,y,r,col){
+        c.save();c.translate(x,y);c.scale(r,r);
+        path(c,'M0 -1 Q.04 -.06 .79 0 Q.04 .06 0 1 Q-.04 .06 -.79 0 Q-.04 -.06 0 -1',col);
+        c.restore();
+    }
+    let cloud;
+    function buildCloud(){
+        const c=image(150,58,2),{width:w,height:h}=c.canvas;
+        let seed=11;
+        const rnd=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
+        // Bake one continuous density field, then illuminate from behind.
+        // Smaller eddies disturb the lit edge without outlining each puff.
+        const field=new Float32Array(w*h);
+        for(let i=0;i<170;i++){
+            const u=rnd()*2-1,x=w*(.5+.391*u);
+            const y=h*(.36+.31*u*u+.145*rnd()+.1*sin(u*7+.9));
+            const r=i<14?31+rnd()*18:4+17*rnd();
+            for(let j=max(0,Math.floor(y-r));j<min(h,y+r);j++){
+                const dy=(j-y)/r;
+                for(let a=max(0,Math.floor(x-r));a<min(w,x+r);a++){
+                    const dx=(a-x)/r,e=max(0,1-dy*dy-dx*dx);
+                    field[j*w+a]+=e*e;
+                }
+            }
+        }
+        const frame=c.createImageData(w,h),data=frame.data;
+        for(let i=0;i<field.length;i++){
+            const x=i%w/w,y=(i/w|0)/h,density=field[i];
+            const shade=clip(.96-.68*y-.041*density+.39*(density-(field[i-w*3]||0))+.05*rnd());
+            data[i*4]=82+shade*182;
+            data[i*4+1]=75+shade*155;
+            data[i*4+2]=153+shade*72;
+            data[i*4+3]=255*(1-Math.exp(-density*1.8))*bell(x,0,.22,.78,1)*bell(y,0,.16,.44,.93);
+        }
+        c.putImageData(frame,0,0);
+        return c.canvas;
+    }
+
+    function cloudBank(c,x,y,width,depth,alpha,flip=1){
+        cloud??=buildCloud();
+        c.save();c.globalAlpha*=clip(alpha);c.translate(x,y);c.scale(flip,1);
+        c.drawImage(cloud,-width*.5,-depth*.22,width,depth);c.restore();
+    }
+    function night(g){
+        const {W,H,B,k,wide,center}=g, height=min(H,B+70*k);
+        const c=image(W,height,min(1.6,1160/W));
+        let seed=315;
+        const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
+        c.fillStyle=grad(c,0,0,0,B,[[0,'#090f32'],[.31,'#203367'],[.59,'#635497'],[.79,'#e6989e'],[.93,'#ffc69e'],[1,'#796ba7']]);
+        c.fillRect(0,0,W,height);
+        // A tilted band of interstellar dust with dense, faint stars.
+        c.globalCompositeOperation='lighter';
+        glow(c,W*.8,B*.46,B*.5,'#3b9fbc62');
+        for(let i=0;i<198;i++){
+            const x=rand()*W,f=x/W,y=B*(.53-.53*f+.08*sin(f*6)+(rand()+rand()-1)*.27);
+            glow(c,x,y,k*(6+rand()*30),i%2?'#89c9ff12':'#fd95c412');
+        }
+        for(let i=0;i<1280;i++){
+            const x=rand()*W,y=rand()*B*.84,r=(.16+.8*rand()**6)*k;
+            c.globalAlpha=(.08+.76*rand())*(1-ease((y/B-.4)*2));
+            ellipse(c,x,y,r,r,i%4?'#deefff':'#ffe9ac');
+            if(i%56===7){point(c,x,y,3.9*r+1.6*k,'#fcf5ea');glow(c,x,y,7*k,'#aadfff63');}
+        }
+        c.globalAlpha=1;c.globalCompositeOperation='source-over';
+        for(let layer=0;layer<3;layer++){
+            const n=76+layer*17;
+            c.beginPath();c.moveTo(0,height);
+            for(let i=0;i<=n;i++){
+                const v=i/n;
+                const y=.71+.055*layer+.066*sin(v*19+layer)+.09*sin(v*5+layer*.6)+.016*rand()+.007*sin(v*87);
+                c.lineTo(v*W,y*B);
+            }
+            c.lineTo(W,height);c.closePath();
+            c.fillStyle=grad(c,0,.63*B,0,B,[[0,['#8670a7b8','#61569acb','#51498e'][layer]],[1,'#70608e']]);c.fill();
+        }
+        for(let i=0;i<23;i++)cloudBank(c,rand()*W,(.76+rand()*.24)*B,(95+rand()*179)*k,(29+rand()*46)*k,.19+.59*rand(),i%2?1:-1);
+        c.globalCompositeOperation='destination-in';
+        c.fillStyle=grad(c,0,0,0,height,[[0,'#fff'],[B*.88/height,'#fff'],[B/height,'#ffffffbe'],[1,'#ffffff00']]);
+        c.fillRect(0,0,W,height);
+        if(wide){
+            c.fillStyle=grad(c,0,0,W,0,center>W/2?[[0,'#ffffff00'],[.38,'#ffffff08'],[.61,'#fff'],[1,'#fff']]:[[0,'#fff'],[.39,'#fff'],[.62,'#ffffff08'],[1,'#ffffff00']]);
+            c.fillRect(0,0,W,height);
+        }
+        return {pic:c.canvas,height};
+    }
+    let orb;
+    function lunar(){
+        const c=image(54,54,2.5);
+        const light=c.createRadialGradient(18,15,1,27,27,23);
+        light.addColorStop(0,'#fffde8');light.addColorStop(.56,'#ffe996');light.addColorStop(.92,'#eea442');light.addColorStop(1,'#bd6427');
+        ellipse(c,27,27,23,23,light);
+        c.save();c.clip();
+        for(let i=0;i<81;i++){
+            const x=27+19*sin(i*7.34)*cos(i*.24),y=27+19*sin(8.18*i),r=.36+(i%7)*.57;
+            ellipse(c,x-.1,y+.54,r,r*.92,'#fffacd4b');ellipse(c,x,y,r,r*.89,'#ad511322');
+        }
+        c.restore();
+        c.beginPath();c.arc(27,27,23,.14,4.91);
+        c.strokeStyle='#fff1a9';c.lineWidth=1;c.stroke();
+        return c.canvas;
+    }
+    function gift(c,i,x,y,scale,t,angle=0){
+        if(scale<.005)return;
+        const hue=tint[i];
+        c.save();c.translate(x,y);c.scale(scale,scale);c.rotate(angle);
+        glow(c,0,0,70,hue+'54');glow(c,0,0,36,hue+'73');
+        if(i===0){
+            orb??=lunar();c.drawImage(orb,-27,-27,54,54);
+            point(c,-14,-16,6,'#fffff2');
+        }else if(i===1){
+            for(const dir of [-1,1]){
+                c.save();c.scale(dir*(.55+.45*(.5+.5*cos(t*9))),1);
+                const wing=grad(c,2,0,26,-13,[[0,'#293876'],[.42,'#28bced'],[.79,'#8ffff6'],[1,'#fff']]);
+                path(c,'M1 2C2 -11 29 -32 33 -23Q32 -7 17 1Q31 12 17 18Q13 17 14 25Q5 16 1 2Z',wing,'#bdfff5',1.1);
+                path(c,'M2 3Q13 -5 32 -23 M2 2Q19 -3 30 -13 M1 3Q10 0 20 1 M2 3Q12 8 18 17 M2 3Q9 6 20 6',null,'#313e777a',.85);
+                for(let j=0;j<4;j++)ellipse(c,18+j*3.8,1-j*4.9,1.12,1.12,'#fff9f1');
+                path(c,'M0 -6Q1 -14 6 -15',null,'#ffd5aa',.68);
+                c.restore();
+            }
+            ellipse(c,0,0,2.24,11,'#ffecbb');
+        }else{
+            for(let n=0;n<5;n++){
+                c.rotate(tau/5);
+                path(c,'M0 -30L9 -11L0 0L-9 -11Z','#f98382','#ffda9b',.96);
+                path(c,'M0 -30L0 0L-9 -11Z','#fff2bd');
+                path(c,'M0 0L9 -11L13 -4Z','#ffb28b');
+            }
+            point(c,0,-2,9,'#fff8df');
+        }
+        c.restore();
+    }
+
+    return class {
+        constructor(w,input,view,nap,room){
+            Object.assign(this,{w,input,view,nap});
+            this.amount=0;
+            this.phase='idle';
+            this.giftUntil=-1;
+            this.paw=null;
+            this.path=[];
+            this.steps=[];
+            this.ridge=new Float32Array(33);
+            // A second touch can take the moon back in mid-flight. Intercept
+            // only visible sky, never the sleeping dog, menu or blankets.
+            room.addEventListener('pointerdown',e=>{
+                if(!e.isPrimary||e.button||this.input.pet||this.extra!=null)return;
+                if(!this.busy)return;
+                const q=this.screen(e),g=this.g;
+                if(this.sky&&!this.caught&&q.y<g.B&&q.x>g.left&&q.x<g.right){
+                    e.stopPropagation();e.preventDefault();
+                    this.extra=e.pointerId;
+                    room.setPointerCapture(this.extra);
+                    this.dropAt=this.w.clock;
+                    this.dropY=this.hero.y;
+                    this.dropLift=this.hero.air;
+                    this.phase='lead';this.throwAt=null;
+                    this.steer(q);
+                }else this.stop();
+            },true);
+            room.addEventListener('pointermove',e=>{
+                if(this.extra!==e.pointerId)return;
+                this.steer(this.screen(e));e.preventDefault();
+            });
+            for(const key of ['pointerup','lostpointercapture','pointercancel']){
+                room.addEventListener(key,e=>{
+                    if(this.extra!==e.pointerId)return;
+                    this.extra=null;
+                    if(key==='pointerup')this.throwNow();
+                    else this.stop();
+                    e.stopPropagation();
+                });
+            }
+            window.addEventListener('blur',()=>this.stop());
+            window.addEventListener('keydown',e=>{
+                if(e.key==='Escape'&&this.busy){
+                    e.preventDefault();this.stop();this.input.finish(true);
+                }
+            },true);
+        }
+        get busy(){return this.phase!=='idle'}
+        get sky(){return this.busy&&this.phase!=='fade'}
+        get home(){
+            const w=this.w,v=this.view,d=w.dog,a=w.point(d),s=w.ds*v.zoom;
+            const dx=a.x*v.zoom+v.x,dy=a.y*v.zoom+v.y;
+            return {x:dx+59*Math.sign(d.facing)*s,y:dy-(6+(d.supportHeight||0))*s,dx,dy,s};
+        }
+        bounds(){
+            const w=this.w,{W,H}=w,{dx,dy,s}=this.home;
+            const room=dy-84*s;
+            const wide=W>H*1.08||room<H*.21;
+            const left=wide&&dx<W*.5?.49*W:0,right=wide&&dx>=W*.5?.51*W:W;
+            const B=wide?.86*H:min(.585*H,room-6*s);
+            const k=min((right-left)/352,B/254,2.52);
+            return {W,H,left,right,center:(left+right)*.5,wide,B,k};
+        }
+        screen(e){
+            const box=this.input.canvas.getBoundingClientRect();
+            return {x:(e.clientX-box.left)*this.w.W/box.width,y:(e.clientY-box.top)*this.w.H/box.height};
+        }
+        arm(e){
+            const h=this.home,q=this.screen(e);
+            if(this.w.dog.state!=='rest'||this.nap.letter.phase>=0||this.nap.grip||this.nap.corner)return;
+            if(this.input.touch.hand?.zone!=='paw'&&hypot(q.x-h.x,q.y-h.y)>max(16*h.s,17*this.w.cssScale))return;
+            this.paw={...q,time:this.w.clock};
+        }
+        move(e){
+            if(!this.paw)return false;
+            const q=this.screen(e),a=this.paw,w=this.w;
+            if(!a.started){
+                const lift=a.y-q.y,dx=abs(q.x-a.x),unit=w.cssScale;
+                const wide=w.W>w.H*1.08;
+                const side=wide&&dx>max(65*unit,w.W*.115)&&lift>6*unit;
+                if(lift<min(36*unit,w.H*.105)&&!side){
+                    if(lift< -21*unit||!wide&&dx>60*unit)this.paw=null;
+                    return lift>8*unit;
+                }
+                a.started=true;
+                // Transfer the same captured pointer from paw to dream.
+                this.input.touch.release(true);
+                w.petHolding=false;w.dog.petTarget=0;w.dog.petUntil=w.clock;
+                w.audio.endRub();
+                this.open();
+            }
+            this.steer(q);
+            return true;
+        }
+        release(cancel){
+            const took=this.paw?.started;
+            this.paw=null;
+            if(!took)return false;
+            if(cancel)this.stop();
+            else if(this.phase==='lead')this.throwNow();
+            return true;
+        }
+        open(){
+            const w=this.w,g=this.g=this.bounds();
+            const {center,k,B}=g;
+            this.input.room.classList.add('moon-track');
+            this.start=w.clock;this.phase='lead';this.caught=false;
+            this.throwAt=null;this.giftUntil=-1;
+            this.kind=0;this.oldKind=0;this.swap=-2;
+            this.hitAt=this.landed=this.sent=this.lastStep=-20;this.homePart=0;this.dropAt=-20;
+            this.steerAt=-1;this.stride=0;
+            this.vx=0;this.vy=0;this.path.length=this.steps.length=0;
+            this.ridge.fill(0);
+            this.goal={x:center,y:B*.46};
+            this.moon={...this.goal};
+            this.hero={x:center-79*k,y:B,turn:1,dir:1,run:0,air:0,land:0,gait:0,
+                clock:0,grab:0,speed:0,face:{facing:1,ear:0,sleep:0,awake:1,pupil:.36,
+                pet:0,look:0,eyes:1,gaze:0,gazeY:0,yawn:0,lick:0,lickSide:1,part:0,lightPass:true}};
+            w.dog.dreamAt=w.clock+.12;
+            w.dog.peekAt=-10;
+            w.audio.cloud('rise',0,0);
+            if(!this.background||this.background.height!==min(g.H,g.B+70*g.k)||this.background.center!==center){
+                this.background=night(g);this.background.center=center;
+            }
+        }
+        steer(q){
+            const {left,right,center,B,k}=this.g,t=this.w.clock;
+            const x=clip(q.x,left+38*k,right-38*k);
+            const y=clip(q.y,65*k,B-111*k);
+            const kind=q.y<B*.27?2:x>center?1:0;
+            if(kind!==this.kind){
+                this.oldKind=this.kind;this.kind=kind;this.swap=t;
+            }
+            const {goal}=this;
+            if(this.steerAt>=0){
+                const dt=clip(t-this.steerAt,.008,.09);
+                this.vx=mix(this.vx,clip((x-goal.x)/dt,-410*k,410*k),.35);
+                this.vy=mix(this.vy,clip((y-goal.y)/dt,-310*k,310*k),.35);
+            }else{
+                this.moon={x,y};
+                const p=this.hero;
+                p.dir=p.turn=x<center?-1:1;
+                p.x=center-p.dir*71*k;
+                this.oldKind=kind;
+            }
+            goal.x=x;goal.y=y;this.steerAt=t;
+            // The stroke sculpts the elevation of the cloud shelf. Small
+            // Gaussian footprints let contiguous strokes join without steps.
+            const col=(x-left)/(right-left)*32;
+            const height=clip((B-y)/B-.28)*49;
+            for(let i=0;i<=32;i++){
+                const v=(i-col)/4;
+                this.ridge[i]=mix(this.ridge[i],height,Math.exp(-v*v)*.38);
+            }
+        }
+        floor(x){
+            const {left,right,B,k}=this.g;
+            const u=clip((x-left)/(right-left))*31.999,j=u|0;
+            return B-k*(11+mix(this.ridge[j],this.ridge[j+1],u-j)+4*sin(u*.41));
+        }
+        throwNow(){
+            if(this.phase!=='lead')return;
+            const t=this.w.clock,g=this.g,k=g.k;
+            const coast=Math.exp(-max(0,t-this.steerAt-.06)*12);
+            this.throwAt=t;this.phase='bound';
+            this.launch={...this.goal};
+            this.goal.x=clip(this.goal.x+this.vx*.146*coast,g.left+38*k,g.right-38*k);
+            this.goal.y=clip(this.goal.y+this.vy*.078*coast-5*k,65*k,g.B-116*k);
+            this.w.audio.cloud('send',this.kind,this.pan());
+        }
+        pan(){return clip(this.moon.x/this.g.W*1.7-.85,-.85,.85)}
+        stop(hard=false){
+            this.input.room.classList.remove('moon-track');
+            this.paw=null;
+            this.extra=null;
+            if(hard){
+                this.amount=0;this.phase='idle';this.giftUntil=-1;this.background=null;
+                this.w.dog.cloudSleep=this.w.dog.cloudStep=0;
+            }else if(this.busy)this.phase='fade';
+        }
+        contact(){
+            if(this.caught||this.phase!=='jump'||this.throwAt==null)return;
+            this.caught=true;
+            this.hitAt=this.w.clock;
+            this.w.audio.cloud('catch',this.kind,this.pan());
+            this.w.dog.dreamAt=this.hitAt;
+            window.dispatchEvent(new CustomEvent('arcade:moment',{detail:{variant:this.kind}}));
+        }
+        step(dt){
+            const w=this.w,t=w.clock,g=this.g,{left,right,B,k,center}=g;
+            const p=this.hero,m=this.moon,q=this.goal;
+            const elapsed=t-this.start,reduced=w.reduced;
+            p.clock=reduced?0:elapsed;
+            let shift=0,bob=0;
+            if(this.phase==='lead'){
+                const last=this.path.at(-1);
+                if(!last||hypot(m.x-last.x,m.y-last.y)>5*k){
+                    this.path.push({x:m.x,y:m.y,t});if(this.path.length>44)this.path.shift();
+                }
+                if(!reduced)bob=4*k*sin(3*elapsed);
+            }
+            if(this.phase==='bound'){
+                const a=clip((t-this.throwAt)/.62);
+                shift=(this.launch.x-q.x)*(1-ease(a));
+                bob=(this.launch.y-q.y)*(1-ease(a))-(reduced?0:min(32*k,q.y*.24)*4*a*(1-a));
+            }
+            const follow=this.caught?0:1-Math.exp(-dt*(this.phase==='lead'?24:18));
+            m.x=mix(m.x,q.x+shift,follow);
+            m.y=mix(m.y,q.y+bob,follow);
+            const chase=this.phase==='lead'||this.phase==='bound';
+            const returning=this.phase==='carry';
+            // Turn through the frontal pose; keep four planted/swinging
+            // feet in dog space instead of mirroring the whole image.
+            if(chase||returning){
+                const target=returning?this.home.x:m.x;
+                if(returning){
+                    if(abs(target-p.x)>47*k)p.dir=target>p.x?1:-1;
+                }else if(abs(target-center)>24*k)p.dir=target>center?1:-1;
+                const low=left+75*k,high=right-75*k;
+                const aim=clip(target-p.dir*(returning?19:this.phase==='lead'?33:72)*k,low,high);
+                const dx=aim-p.x;
+                const maxSpeed=k*(returning?165:206);
+                const speed=clip(dx*5,-maxSpeed,maxSpeed);
+                p.speed=mix(p.speed,speed,1-Math.exp(-dt*10.7));
+                p.turn=mix(p.turn,p.dir,1-Math.exp(-dt*(reduced?5.7:10)));
+                p.x+=dt*p.speed;
+                p.run=mix(p.run,reduced?0:clip(abs(p.speed)/(120*k)),1-Math.exp(-dt*11));
+                p.gait+=(reduced?0:abs(p.speed)*dt/(100*k)*tau);
+                const stride=Math.floor(p.gait/PI);
+                if(stride>this.stride&&p.run>.23&&!reduced){
+                    this.stride=stride;
+                    w.audio.cloud('step',this.kind,p.x/g.W-.5);
+                    this.lastStep=t;
+                    this.steps.push({x:p.x+21*k*p.turn,t});
+                    if(this.steps.length>9)this.steps.shift();
+                }
+                if(this.phase==='bound'&&t-this.throwAt>.47&&
+                    (abs(dx)<14*k&&abs(p.turn)>.78||t-this.throwAt>1.41)){
+                    this.jumpX=p.x;this.leap=t;
+                    this.phase='jump';p.speed=0;
+                    this.w.audio.cloud('jump',this.kind,this.pan());
+                }
+                if(returning&&t-this.landed>.61&&(abs(dx)<14*k||t-this.landed>1.5)){
+                    this.phase='home';this.sent=t;
+                    this.fromX=p.x;this.fromY=this.floor(p.x);this.fromScale=p.size;
+                }
+            }
+            const jumping=this.phase==='jump';
+            const v=jumping?clip((t-this.leap)/(reduced?.73:1.35)):0;
+            const flight=jumping?clip((v-.13)/.87):0;
+            const height=4*flight*(1-flight);
+            const drop=1-ease((t-this.dropAt)/.39);
+            p.air=drop>0?drop*this.dropLift:height;p.grab=this.caught?bell(t-this.hitAt,0,.1,.22,.5):0;
+            p.land=(jumping?bell(v,0,.09,.13,.21):0)+
+                (this.caught?bell(t-this.landed,0,.092,.12,.33)||0:0);
+            if(jumping)p.run*=Math.exp(-dt*8);
+            this.homePart=this.phase==='home'?ease((t-this.sent)/1.31):0;
+            p.size=k*(.93+.13*p.air);
+            Shiba.runner(null,p);
+            if(jumping){
+                const anchor=this.caught?this.goal:m;
+                const meet=anchor.x-p.turn*21*k-p.snoutX*p.size;
+                p.x=mix(this.jumpX,meet,ease(flight*2))+.09*(this.jumpX-meet)*ease(2*flight-1);
+                p.y=mix(this.floor(p.x),anchor.y+k*4-p.snoutY*p.size,height);
+                if(!this.caught&&flight>=.485)this.contact();
+                if(flight>=1){
+                    this.phase='carry';this.landed=t;
+                    this.lastStep=t;
+                    this.w.audio.cloud('land',this.kind,this.pan());
+                }
+            }else p.y=drop>0?mix(this.floor(p.x),this.dropY,drop):this.floor(p.x);
+            if(this.phase==='home'){
+                const h=this.home,u=this.homePart;
+                p.x=mix(this.fromX,h.x,u);
+                p.y=mix(this.fromY,h.y,u)-sin(PI*u)*k*22;
+                p.size=mix(this.fromScale,.12*k,u);
+                if(u>=1){
+                    this.giftUntil=t+23;this.giftKind=this.kind;
+                    this.stop();
+                    w.dog.dreamAt=t;w.dog.offerAt=t+.21;w.dog.offerExtent=.57;
+                    w.audio.cloud('rest',this.kind,this.pan());
+                }
+            }
+            if(this.caught){
+                const take=ease((t-this.hitAt)/.36);
+                const hold=clip(take*.46+.54*ease((t-this.hitAt-.12)/.32));
+                m.x=mix(m.x,p.x+p.size*(p.snoutX+16*p.turn),hold);
+                m.y=mix(m.y,p.y+p.size*(p.snoutY+10),hold);
+            }
+        }
+
+        tick(dt){
+            const w=this.w,d=w.dog,t=w.clock;
+            if(this.sky&&(d.state!=='rest'||this.input.drag||this.nap.letter.phase>=0||w.pendingLayout))this.stop();
+            if(this.sky)this.step(min(.067,dt));
+            if(this.busy){
+                this.amount=mix(this.amount,this.sky?1:0,1-Math.exp(-dt*(this.sky?6.9:5.3)));
+                if(!this.sky&&this.amount<.006){this.amount=0;this.phase='idle'}
+                d.cloudSleep=this.amount;
+                const kick=bell(t-this.lastStep,0,.06,.11,.31);
+                d.cloudStep=w.reduced?0:this.amount*max(.72*kick,.88*this.hero.air);
+            }
+            if(d.state!=='rest')this.giftUntil=-1;
+        }
+        bedside(c,guide){
+            const w=this.w,t=w.clock,d=w.dog;
+            if(d.state!=='rest'||this.nap.letter.phase>=0)return;
+            const a=this.home,s=a.s;
+            const x=a.x+(d.pawOffer||0)*8*s*d.facing,y=a.y+(8-3*(d.pawOffer||0))*s;
+            const still=w.reduced?0:t;
+            if(this.giftUntil>t){
+                c.save();c.globalAlpha*=ease((this.giftUntil-t)/2);
+                const at=t-(this.giftUntil-23),rest=w.reduced?0:sin(PI*clip(at/.57));
+                const h=y+4*s-s*rest*7;
+                NookArt.shadow(c,x,y+10*s,17*s,4*s,.49);
+                gift(c,this.giftKind,x,h,(.36+.06*rest)*s,still,.1*sin(still*3));
+                c.restore();
+            }else if(guide&&!this.busy&&(!this.input.pet||this.paw)&&!this.input.drag&&!this.nap.corner){
+                const pressed=this.paw?ease((t-this.paw.time)/.28):0;
+                const breathe=.5+.5*sin(still*2.28),r=s*(.95+.11*breathe);
+                c.save();c.translate(x+2*s*d.facing,y-pressed*8*s);
+                c.scale(r,r);
+                if(pressed>0){
+                    c.globalAlpha=pressed;gift(c,0,0,0,.33,still);
+                }
+                c.globalAlpha=(1-pressed)*(.83+.17*breathe);
+                glow(c,0,0,17,'#f6b44b96');
+                path(c,'M3 -5.5C-8 -6.5 -7 8.1 2.6 5.5Q5.1 5.2 6 1.7C.8 4 -2 -2 3 -5.5','#ffefb6');
+                point(c,4,-3,2.14,'#fffbe7');
+                c.restore();
+            }
+        }
+        paint(c,guide){
+            if(!this.sky)this.bedside(c,guide);
+            if(!this.busy||this.amount<.002)return;
+            const {left,right,k,W}=this.g,p=this.hero,m=this.moon;
+            const w=this.w,t=w.clock,still=w.reduced?0:t;
+            const alpha=this.amount*(1-.92*this.homePart);
+            c.save();c.globalAlpha=alpha;
+            c.drawImage(this.background.pic,0,0,W,this.background.height);
+            // The shelf follows the height drawn by the player. Keep it
+            // aligned with the soles while it yields under each landing.
+            const load=1-p.air;
+            for(let i=0;i<=7;i++){
+                const x=mix(left,right,i/7);
+                const squash=load*(1+7*p.land)*max(0,1-abs(x-p.x)/(68*k));
+                cloudBank(c,x,this.floor(x)+k*(squash-3),157*k,(58-squash)*k,.96,i%2?1:-1);
+            }
+            for(const a of this.steps){
+                const v=(t-a.t)/1.25;
+                if(v>1)continue;
+                cloudBank(c,a.x,this.floor(a.x)-v*14*k,(22+38*v)*k,24*k,.72*(1-v));
+                point(c,a.x,this.floor(a.x)-v*13*k,4*(1-v)*k,'#fffdec');
+            }
+            c.save();c.globalAlpha*=load*.34;
+            ellipse(c,p.x,this.floor(p.x)+3*k,47*k,4.2*k,'#4a2c66');
+            c.restore();
+            if(!w.reduced){
+                let last=null;
+                for(const a of this.path){
+                    const life=1-clip((t-a.t)/1.1);
+                    if(life<=0)continue;
+                    if(last){
+                        c.globalAlpha=life*alpha*.7;
+                        c.strokeStyle=tint[this.kind];c.lineWidth=life*k*2;
+                        c.lineCap='round';c.beginPath();c.moveTo(last.x,last.y);c.lineTo(a.x,a.y);c.stroke();
+                        if((a.t*20|0)%5===0)point(c,a.x,a.y,life*5*k,'#fffdd5');
+                    }
+                    last=a;
+                }
+                c.globalAlpha=alpha;
+            }
+            const home=this.homePart;
+            const show=1-ease((home-.61)/.35);
+            if(show>.001){
+                c.save();c.globalAlpha=this.amount*show;
+                const u=w.reduced?1:ease((t-this.start)/.45);
+                c.translate(p.x,p.y+(1-u)*k*24);
+                c.scale(p.size*(.74+.26*u),p.size*(.74+.26*u));
+                glow(c,5,-44,92,'#fff9f458');
+                Shiba.runner(c,p);
+                c.restore();
+            }
+            c.globalAlpha=this.amount;
+            const elapsed=t-this.hitAt;
+            const got=this.caught?ease(elapsed/.36):0;
+            const h=this.home,scale=mix(k*(1-.48*got),.36*h.s,home);
+            const x=mix(m.x,h.x,home),y=mix(m.y,h.y+12*h.s,home);
+            const change=ease((t-this.swap)/.16);
+            const color=tint[this.kind];
+            if(this.caught&&!w.reduced&&elapsed<.85){
+                const burst=clip(elapsed/.85);
+                const radius=k*(18+54*Math.sqrt(burst));
+                c.globalAlpha=alpha*(1-burst);
+                glow(c,x,y,2*radius,color+'8a');
+                for(let i=0;i<11;i++){
+                    const a=6.28*i/11,r=radius*(.75+.24*cos(i*3));
+                    point(c,x+cos(a)*r,y+sin(a)*r,(2+i%3)*k,'#fff8db');
+                }
+            }
+            const opacity=this.giftUntil>t?0:this.amount;
+            const roll=w.reduced?0:.134*sin(t*3)+.09*p.turn;
+            if(change<1){
+                c.globalAlpha=opacity*(1-change);gift(c,this.oldKind,x,y,scale,still,roll);
+            }
+            c.globalAlpha=opacity*change;gift(c,this.kind,x,y,scale,still,roll);
+            c.restore();
+        }
+        snapshot(){
+            const p=this.hero;
+            return {phase:this.phase,amount:this.amount,paw:this.home,armed:!!this.paw,
+                variant:this.kind,caught:!!this.caught,gift:this.giftUntil>this.w.clock?this.giftKind:null,
+                runner:p&&{x:p.x,y:p.y,run:p.run,turn:p.turn,air:p.air},light:this.moon};
+        }
+    };
+})();
+
 window.NookTouch = class {
     constructor(world){
         this.w=world;
@@ -7234,8 +7926,8 @@ window.NookInput = class {
         this.dogButton = document.createElement('button');
         this.dogButton.className = 'dog-touch';
         this.dogButton.id = 'dog-touch';
-        this.dogButton.setAttribute('aria-label', '按住空格摸摸脸，松手等它看你。按 N 轻点鼻尖');
-        this.dogButton.setAttribute('aria-keyshortcuts','N');
+        this.dogButton.setAttribute('aria-label', '按住空格摸摸脸，松手等它看你。按 N 轻点鼻尖。按左、右、上方向键，带小柴去追月亮、蓝蝶或星星');
+        this.dogButton.setAttribute('aria-keyshortcuts','N ArrowLeft ArrowRight ArrowUp');
 
         // Match the visible cheeks and muzzle, while leaving the exposed lower
         // cushion edge available to grab. Mirror with the same facing as the rig.
@@ -7249,6 +7941,7 @@ window.NookInput = class {
             e.preventDefault();
             this.pet = { id: e.pointerId, x: e.clientX, y: e.clientY, lastX: e.clientX, lastY: e.clientY, lastAt: performance.now() };
             this.strokeAt(e,true);
+            this.moonRun.arm(e);
             this.w.petHolding = true;
             this.dogButton.setPointerCapture(e.pointerId);
             this.dogButton.classList.add('pointer-focus');
@@ -7260,16 +7953,27 @@ window.NookInput = class {
             if (this.pet?.id !== e.pointerId)
                 return;
             e.preventDefault();
-            this.strokeAt(e);
+            if(!this.moonRun.move(e))this.strokeAt(e);
         });
         for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) {
             this.dogButton.addEventListener(event, e => {
-                if (this.pet?.id === e.pointerId)
+                if (this.pet?.id === e.pointerId){
+                    if(event==='pointerup'&&this.moonRun.paw&&!this.moonRun.paw.started)this.moonRun.move(e);
                     this.finishPet(event !== 'pointerup');
+                }
             });
         }
         this.dogButton.addEventListener('keydown', e => {
             this.dogButton.classList.remove('pointer-focus');
+            if(['ArrowLeft','ArrowRight','ArrowUp'].includes(e.key)&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&
+                !e.repeat&&!this.pet&&!this.drag&&this.w.canStroke()&&this.w.dog.state==='rest'&&!this.moonRun.busy){
+                e.preventDefault();
+                const run=this.moonRun;
+                run.open();
+                const {center,B,k}=run.g;
+                run.steer({x:center+(e.key==='ArrowLeft'?-88:88)*k,y:B*(e.key==='ArrowUp'?.21:.48)});
+                run.throwNow();this.w.onChange?.();return;
+            }
             if(e.key==='n'&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.repeat&&!this.drag&&!this.pet&&this.w.dog.state==='rest'&&!this.w.dog.tucked){
                 e.preventDefault();this.w.mouthCue('nose',.21);this.w.onChange?.();return;
             }
@@ -7695,6 +8399,10 @@ window.NookInput = class {
         if (!pet)
             return;
         this.pet = null;
+        if(this.moonRun?.release(cancel)){
+            if(this.dogButton.hasPointerCapture(pet.id))this.dogButton.releasePointerCapture(pet.id);
+            return;
+        }
         this.touch.release(cancel);
         this.w.petHolding = false;
         this.w.audio.endRub?.();
@@ -9276,7 +9984,7 @@ window.NookNap=(()=>{
         }
         sync(){
             const {w,on,carried}=this,read=this.letter.phase>=0;
-            const active=on&&this.rested&&this.reveal>.45;
+            const active=on&&this.rested&&this.reveal>.45&&!this.input.moonRun?.busy;
             const occupied=w.dog.occupied==='blanket'&&this.available();
             if(this.fold.hidden!==on)this.fold.hidden=on;
             // Keep the empty slot from catching a second tap during the fold.
@@ -9306,7 +10014,7 @@ window.NookNap=(()=>{
             if(this.hem.getAttribute('aria-label')!==label)this.hem.setAttribute('aria-label',label);
             // Offer a cue just once per discovery. Idle time and repeated
             // gestures are quiet, including when the dog drifts back to sleep.
-            const cue=this.corner||carried||read||this.input.drag||this.input.pet||this.input.queued?'':
+            const cue=this.corner||carried||read||this.input.moonRun?.busy||this.input.drag||this.input.pet||this.input.queued?'':
                 on?(active&&!this.sewn.size?'dream':''):
                 this.view.close&&!w.reduced&&!w.dog.mouth?'nose':
                 !w.hasPlayed&&!this.view.close?'home':'';
@@ -9315,7 +10023,7 @@ window.NookNap=(()=>{
                 this.seenCues??=new Set();
                 if(cue&&!this.seenCues.has(cue)){
                     this.seenCues.add(cue);
-                    this.hint.textContent=cue==='dream'?'碰一碰鲸鱼和月亮':cue==='nose'?'摸摸脸，停一停':'摸摸小柴，或点格子毯';
+                    this.hint.textContent=cue==='dream'?'碰一碰鲸鱼和月亮':cue==='nose'?'摸摸脸，停一停':'从前爪往上划，牵出小柴的梦';
                     this.cueEnd=w.clock+4.8;
                 }else this.cueEnd=0;
             }
@@ -9576,7 +10284,7 @@ window.NookNap=(()=>{
     let anchor,windowBox;
     const view={ close:false, zoom:1, x:0, y:0, moving:false };
     function focusDog(on) {
-        glass.cancel();
+        moonRun.stop();glass.cancel();
         if(on&&letter.phase>=0)letter.finish();
         view.close=on;
         const d=w.dog;
@@ -9592,7 +10300,7 @@ window.NookNap=(()=>{
         wake();
     }
     function camera(dt,instant=false) {
-        if (!instant && (input.drag || input.pet || glass.drawing)) {
+        if (!instant && (input.drag || input.pet || moonRun.sky || glass.drawing)) {
             if(view.moving)view.start+=dt;
             return;
         }
@@ -9648,6 +10356,7 @@ window.NookNap=(()=>{
     const letter=new NookLetter.Letter(w,view,wake,focusDog,announce);
     const nap=new NookNap(w,input,view,letter,wake);
     input.nap=nap;
+    const moonRun=input.moonRun=new MoonRun(w,input,view,nap,room);
     const glass=SnowLight.attach(pane,{
         now:()=>w.clock, wake,
         blocked:()=>!!(input.drag||input.queued||input.pet||w.pendingLayout),
@@ -9691,7 +10400,7 @@ window.NookNap=(()=>{
         wake();
     }, {passive:true});
     function resize() {
-        glass.cancel();
+        moonRun.stop(true);glass.cancel();
         nap.release();
         nap.trail.length=0;
         nap.offset={x:0,y:0};nap.flightScale=1;nap.starLink=0;
@@ -9766,9 +10475,12 @@ window.NookNap=(()=>{
         if(!w.reduced)glass.reflection(ctx,windowBox,w.W,w.H);
         if(nap.night>0||nap.traces.length){
             ctx.save();ctx.setTransform(sx,0,0,sy,0,0);
+            if(!postcard)ctx.globalAlpha*=1-moonRun.amount;
             nap.draw(ctx,postcard);ctx.restore();
         }
         if(!postcard){
+            ctx.save();ctx.setTransform(sx,0,0,sy,0,0);
+            moonRun.paint(ctx,guides);ctx.restore();
             letter.rays(ctx,windowBox,scene);
             letter.caption(ctx);
         }
@@ -9835,9 +10547,10 @@ window.NookNap=(()=>{
             w.applyLayout();
         camera(dt);
         nap.tick(dt);
+        moonRun.tick(dt);
         const expression = !w.reduced && (w.dog.want>.001 || w.dog.nuzzle>.001 || w.dog.seek>.001 || w.dog.scritch>.001 || w.dog.pawOffer>.001 || Math.abs(w.dog.tailSwish)>.002 || w.dog.peek>.02 || w.clock<w.dog.followUntil || w.clock<w.dog.attentionUntil
             || w.dog.dream>.01 || w.dog.toeSlip>.001 || !!w.dog.mouth || w.dog.flickL>.01 || w.dog.flickR>.01);
-        const active = nap.busy || letter.active || input.pat || glass.active(w.reduced) || view.moving || expression || input.drag || input.queued || input.pet ||
+        const active = moonRun.busy || nap.busy || letter.active || input.pat || glass.active(w.reduced) || view.moving || expression || input.drag || input.queued || input.pet ||
             w.pending || w.pendingLayout || w.dog.pet > .015 || w.dog.exhale > .01 ||
             w.dog.state !== 'rest' || w.items.some(o => o.lift || o.press || o.shearX ||
                 o.shearY || o.touchFX || o.napMarks?.length || o.dropTime !== undefined);
@@ -9858,7 +10571,7 @@ window.NookNap=(()=>{
         inFrame = false;
         // A still palm should cost no more than quiet breathing once the
         // answering lean and the paw curl have settled. Motion wakes at once.
-        const handRest=input.pet && w.clock-(w.dog.lastStroke??0)>3.1 &&
+        const handRest=input.pet && !moonRun.busy && w.clock-(w.dog.lastStroke??0)>3.1 &&
             !nap.busy&&!letter.active&&!w.dog.mouth&&w.dog.state==='rest';
         if(active&&!handRest)wake();
         else idleTimer=setTimeout(wake,w.reduced?214:42);
@@ -9870,7 +10583,7 @@ window.NookNap=(()=>{
             clearTimeout(idleTimer);
             idleTimer = 0;
             raf = 0;
-            w.companion.clear();
+            moonRun.stop(true);w.companion.clear();
             audio.pause();
             w.save();
         }
@@ -9946,7 +10659,7 @@ window.NookNap=(()=>{
         }, 'image/png');
     }
     window.addEventListener('pagehide', () => {
-        nap.release();glass.cancel();
+        moonRun.stop(true);nap.release();glass.cancel();
         input.finish(true);
         last=0;cancelAnimationFrame(raf);clearTimeout(idleTimer);
         raf=idleTimer=0;
@@ -9964,7 +10677,7 @@ window.NookNap=(()=>{
     window.nook = {
         snapshot: () => JSON.parse(JSON.stringify({
             nose:((r)=>({x:r.noseX,y:r.noseY,contact:r.contact}))(Shiba.pose(w.dog,w.ds,w.fw,w.fh)),
-            nap:nap.snapshot(),letter:letter.snapshot(),snowlightAge:glass.age,glass:glass.snapshot(), items: w.snapshot(), view, dog: w.dog,
+            moonRun:moonRun.snapshot(),nap:nap.snapshot(),letter:letter.snapshot(),snowlightAge:glass.age,glass:glass.snapshot(), items: w.snapshot(), view, dog: w.dog,
             active: input.drag ? { id:input.drag.item.id, waiting:input.drag.waiting, pointer:input.drag.id } : null,
             queued: input.queued ? { id:input.queued.item.id, preview:input.queued.preview, placing:!!input.queued.placing } : null,
             petting: !!input.pet,

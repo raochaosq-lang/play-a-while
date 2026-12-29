@@ -7,7 +7,7 @@
   <meta name="description" content="指尖落雨，八颗琴石在月下回唱你的旋律。">
   <title>雨滴小琴 · 月下回唱</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%23e9efec'/%3E%3Cpath d='M32 10C27 21 16 30 16 40a16 16 0 0032 0c0-10-11-19-16-30z' fill='%235e8580'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="pond.css?v=26a63dd0195f">
+  <link rel="stylesheet" href="pond.css?v=9a29af2655cd">
 <style data-arcade-gestures>
   /* Suppress double-tap zoom, keeping each game's more specific touch rules. */
   * { touch-action: manipulation }
@@ -54,7 +54,7 @@
   window.addEventListener('pageshow', sync);
 })();
 </script>
-<script src="../../keepsake.js?v=017af93ecc67" data-game="g40" data-hint="弹三声，停一下，等雨回唱三声" defer></script>
+<script src="../../keepsake.js?v=de2e2392a3d4" data-game="g40" data-hint="弹三声，停一下，等雨回唱三声" defer></script>
 </head>
 <body data-sound="off" data-phase="idle">
   <div class="page">
@@ -75,12 +75,17 @@
         <input id="volume" type="range" min="0" max="100" value="65" aria-label="音量" aria-valuetext="65%" style="--volume:65%">
       </div>
     </header>
+    <canvas id="ensemble" aria-hidden="true" hidden></canvas>
     <main>
-      <p class="hint" id="hint" role="status">轻触琴石，按住落雨</p>
+      <p class="hint" id="hint" role="status">按住琴石，拖到另一颗</p>
       <section class="instrument" aria-label="C 大调，八颗琴石从 Do 到高音 Do" aria-describedby="keyboard-help">
         <div class="play-area" id="play-area" role="group" aria-label="琴石演奏区"></div>
       </section>
       <div class="phrase">
+        <div id="duets" hidden>
+          <div id="parts" role="group" aria-label="拖动水珠换音，轻点收起"></div>
+          <button type="button" id="drain">收雨</button>
+        </div>
         <p id="status"><span class="keys-tip">数字键 1–8 弹奏</span></p>
         <button type="button" id="listen" class="action" hidden>
           <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -101,7 +106,7 @@
         <button class="mode" data-mode="loop" aria-pressed="false" type="button" aria-label="循环叠奏">循环
         </button>
       </div>
-      <p class="sr-only" id="keyboard-help">数字键 1 到 8 弹奏，8 是高音 Do。也可用方向键选择，回车或空格弹奏。按住连奏，上滑加快。青色是你，金色是雨。停下听雨滴回应。三声起会记住旋律，最长八秒。回唱时跟弹会开花，原曲不变。当前标签页可再听最近一段。循环叠奏会把新音加入下一圈，可以逐圈撤回。切到自由弹奏可以停下。</p>
+      <p class="sr-only" id="keyboard-help">数字键 1 到 8 弹奏，8 是高音 Do。也可用方向键选择，回车或空格弹奏。按住连奏，上滑加快。回唱时，按住拖到别的琴石可让水珠往返弹奏。按住 Shift 依次按两个数字可连接琴石，Escape 收雨。青色是你，金色是雨。停下听雨滴回应。三声起会记住旋律，最长八秒。回唱时跟弹会开花，原曲不变。当前标签页可再听最近一段。循环叠奏会把新音加入下一圈，可以逐圈撤回。切到自由弹奏可以停下。</p>
       <p class="sr-only" id="notice" role="status"></p>
     </main>
   </div>
@@ -635,7 +640,7 @@
       // Finite release tails even under synthetic event floods. Drop the new
       // voice rather than cutting an audible waveform or growing without bound.
       if (this.voices.size >= tone.maxVoices + tone.maxReleasing) return false;
-      const voice = { note: id, onset, echo: !!gesture.echo, layer: gesture.layer, nodes: [], oscillators: [], releasing: false, gate: ctx.createGain() };
+      const voice = { part:gesture.part, note: id, onset, echo: !!gesture.echo, layer: gesture.layer, nodes: [], oscillators: [], releasing: false, gate: ctx.createGain() };
       // A narrow, static image follows the stone's actual screen position.
       // Keep the return slightly wider without shifting its pitch.
       if (ctx.createStereoPanner) {
@@ -671,7 +676,7 @@
       const edge = Math.min(1,Math.hypot(gesture.x || 0,gesture.y || 0));
       const colour = (1-edge*.16)*(rain ? .76 : 1)*(glide ? .89 : 1);
 
-      const modes = echo ? tone.glass : tone.wood;
+      const modes = gesture.part?.modes || (echo ? tone.glass : tone.wood);
       if (this.space) voice.gate.connect(echo ? this.glassSend : this.woodSend);
       for (const [ratio, strength, attack, decay] of modes) {
         const osc = ctx.createOscillator();
@@ -764,6 +769,7 @@
       bind(stage, 'pointermove', e => this.move(e));
       bind(stage, 'pointerup', e => {
         const p = this.pointers.get(e.pointerId);
+        if (p && this.band?.finish(p,e)) { this.end(e.pointerId); return; }
         if (p && (p.x !== e.clientX || p.y !== e.clientY)) {
           const hits = [];
           this.segment(e.pointerId, p, { x: e.clientX, y: e.clientY }, hits);
@@ -859,11 +865,13 @@
         const d = ((p.x-g.x)/(g.rx+rim))**2 + ((p.y-g.y)/(g.ry+rim))**2;
         if (d <= 1 && d < best) { nearest=id; best=d; }
       });
+      if (this.band?.catchAir(p,e,nearest)) return;
       if (nearest >= 0) {
         p.active.add(nearest);
         this.acquire(e.pointerId,nearest,hits,this.gesture(nearest,'tap',p,p.sequence));
       }
       this.flush(hits);
+      if (nearest >= 0) this.band?.seed(p,nearest,e);
     }
     segment(source, p, next, hits) {
       const events = [];
@@ -900,6 +908,7 @@
       if (!p) return;
       if (e.pointerType === 'mouse' && !(e.buttons & 1)) { this.end(e.pointerId); return; }
       e.preventDefault();
+      if (this.band?.move(p,e)) return;
       const points = e.getCoalescedEvents?.() || [];
       const last = points.at(-1);
       if (!last || last.clientX!==e.clientX || last.clientY!==e.clientY) points.push(e);
@@ -922,12 +931,14 @@
     end(id) {
       const p = this.pointers.get(id);
       if (!p) return;
+      this.band?.abort(p);
       this.pointers.delete(id);
       for (const stone of p.active) this.release(id, stone);
       try { if (this.stage.hasPointerCapture(id)) this.stage.releasePointerCapture(id); } catch (_) {}
     }
     keyDown(e) {
       if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing || e.composedPath?.().some(n=>n.tagName==='DIALOG')) return;
+      if (this.band?.keyboard(e)) return;
       if (/^[1-8]$/.test(e.key) && !e.target.matches('input:not([type=range]),textarea,[contenteditable]')) {
         e.preventDefault();
         if (e.repeat || this.keys.has(e.key)) return;
@@ -1249,7 +1260,8 @@
 <script src="water.js?v=26db01b3e983"></script>
 <script src="stones.js?v=65ede7fb5585"></script>
 <script src="pond.js?v=565951fc3544"></script>
-<script src="phrase.js?v=7fb2252cc543"></script>
+<script src="ensemble.js?v=5590b49f5cfc"></script>
+<script src="phrase.js?v=9f8444eadad8"></script>
 <script>
 (() => {
   'use strict';
@@ -1278,7 +1290,7 @@
   const visual = new RainPiano.StoneVisual(buttons);
   const controller = new AbortController();
   const bind = (el, type, fn, options = {}) => el.addEventListener(type, fn, { ...options, signal: controller.signal });
-  let input, phrase, pond;
+  let input, phrase, pond, band;
   let pending = [];
   const soundKey = 'play-a-while/g40/sound';
   function rememberSound() {
@@ -1333,7 +1345,7 @@
     } else audio.play(id,offset,g);
     if (g.kind !== 'rain') visual.hit(id,g);
     pond.ring(id,g,phrase.playing);
-    phrase.note(id,offset*1000,g);
+    if (!band?.parts.length) phrase.note(id,offset*1000,g);
   }
   input = new RainPiano.StoneInput(stage, buttons, {
     hit: strike,
@@ -1354,6 +1366,9 @@
   pond = new RainPiano.Pond(input,visual.reduced);
   visual.bed = pond.bed;
   phrase = new RainPiano.Phrase(audio,input,visual,pond);
+  if (RainPiano.Ensemble) {
+    band = input.band = new RainPiano.Ensemble({audio,input,visual,pond,phrase,bind});
+  }
   try {
     const pref = JSON.parse(localStorage.getItem(soundKey));
     if (pref && Number.isInteger(pref.level) && pref.level >= 0 && pref.level <= 100) {
@@ -1442,6 +1457,7 @@
   });
   for (const button of document.querySelectorAll('.mode')) bind(button,'click',()=>{
     input.reset();
+    band?.clear();
     if (button.dataset.mode === 'loop' && phrase.track.length && audio.state === 'off' && audio.volume) audio.start();
     phrase.select(button.dataset.mode);
   });
@@ -1451,7 +1467,7 @@
   });
   bind(document.getElementById('undo'),'click',()=>phrase.undo());
   const pause = () => {
-    input.reset(true); visual.reset(); phrase.pause();
+    input.reset(true); band?.pause(); visual.reset(); phrase.pause();
     audio.dropString();
     audio.park();
     if (audio.state === 'on' || audio.state === 'starting') audio.stop('interrupted');
@@ -1463,10 +1479,11 @@
   let frame, lastFrame = 0;
   function render(now) {
     frame = requestAnimationFrame(render);
-    if (document.hidden || now - lastFrame < (phrase.playing || pond.bed.active || visual.rain.size ? 8 : 31)) return;
+    if (document.hidden || now - lastFrame < (phrase.playing || pond.bed.active || visual.rain.size || band?.active ? 8 : 31)) return;
     lastFrame = now;
     if (visual.rain.size) visual.rainStep(performance.now());
     phrase.tick();
+    band?.tick(performance.now());
     if (!visual.reduced.matches) {
       visual.unfold(now);
       pond.paint(performance.now());
@@ -1475,6 +1492,7 @@
   frame = requestAnimationFrame(render);
   // Read-only diagnostics for on-device testing. No persistence or telemetry.
   RainPiano.inspect = () => ({
+    band:band?.inspect(),
     state: audio.state, contextState: audio.context?.state ?? 'none', contexts: audio.createdContexts,
     mediaVoices: audio.clips.size, voices: audio.voices.size, peakVoices: audio.peakVoices, played: audio.playCount,
     activeVoices: [...audio.voices].filter(voice => !voice.releasing).length,
@@ -1485,7 +1503,7 @@
   });
   RainPiano.destroy = async () => {
     cancelAnimationFrame(frame); cancelAnimationFrame(warmFrame);
-    controller.abort(); input.destroy(); visual.reset(); pond.destroy(); phrase.destroy(); await audio.destroy();
+    controller.abort(); input.destroy(); band?.clear(); visual.reset(); pond.destroy(); phrase.destroy(); await audio.destroy();
   };
 })();
 </script>

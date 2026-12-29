@@ -419,6 +419,12 @@
       tone(t + 0.03, pitch(n), 0.037, 0.73, 0.026);
       tone(t + 0.19, pitch(n===67 ? 74 : 79), 0.027, 0.82, 0.018);
     },
+    mitt(t) {
+      // Pads meeting wool. A padded thump and a little claw catching.
+      tone(t,148,.073,.14,.008,0,74);
+      hush(t,560,221,.23,.14,.009,0,1.13);
+      hush(t+.073,1289,649,.122,.06,.004,0,.9);
+    },
     sniff(t) {
       for (const dt of [0, 0.19]) {
         hush(t + dt, 390, 930, 0.34, 0.19, 0.075, 0, 1.65);
