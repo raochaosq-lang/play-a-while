@@ -8,7 +8,7 @@
   // first, then the cavity and the near lip, all in the same projection.
   function crown(c,age,force,gold,deep,phase) {
     const t=clamp(age/420,0,1);
-    const hue=gold?'#ffd579':'#92e9fa';
+    const hue=gold?'#e4b579':'#98bcc6';
     const energy=(deep?1.22:.78)*force;
     const size=Math.sqrt(energy);
     const hollow=Math.max(0,1-age/152);
@@ -20,8 +20,8 @@
     const glint=(from,to,a)=>{
       c.globalAlpha=(1-t)**1.74*a;
       c.beginPath(); c.ellipse(0,0,width,depth,0,from,to);
-      c.strokeStyle='#183b55bc';c.lineWidth=1.82;c.stroke();
-      c.strokeStyle=gold?'#ffe9a3':'#edffff';c.lineWidth=.95;c.stroke();
+      c.strokeStyle='#041d2861';c.lineWidth=1.37;c.stroke();
+      c.strokeStyle=gold?'#ffe9a3e1':'#edffffcd';c.lineWidth=.66;c.stroke();
     };
     glint(.12,2.22-t*.57,1);
     glint(2.32,3.22-t*.54,.83);
@@ -34,25 +34,31 @@
       c.beginPath(); c.arc(0,0,radius,0,tau); c.fillStyle=shade; c.fill(); c.restore();
     }
     if(swell>0) {
-      const height=swell*(deep?14:10)*size;
-      const outer=radius*(1+.23*swell);
+      const height=swell*(deep?11.5:8.8)*size;
+      const outer=radius*(1+.17*swell);
       const lobes=8+Math.round(1.6*Math.cos(phase));
       const wall=c.createLinearGradient(0,-height-3,0,height);
-      wall.addColorStop(0,'#ffffffcb');wall.addColorStop(.25,hue+'9b');
-      wall.addColorStop(.49,'#2669816e');wall.addColorStop(.69,hue+'70');wall.addColorStop(1,'#feffffca');
+      wall.addColorStop(0,'#ffffffbb');wall.addColorStop(.25,hue+'60');
+      wall.addColorStop(.49,'#06172878');wall.addColorStop(.64,hue+'77');wall.addColorStop(1,'#feffff84');
       for(let half=0;half<2;half++) {
         const start=half?0:Math.PI;
         c.globalAlpha=Math.min(1,swell*1.95)*(half?.89:.69);
         c.beginPath();
-        for(let i=0;i<=36;i++) {
-          const a=start+i*Math.PI/36;
-          const tip=Math.max(0,Math.cos(a*lobes+phase+.82*Math.sin(3*a+rise)))**2.7;
+        for(let i=0;i<=54;i++) {
+          const a=start+i*Math.PI/54;
+          const tip=Math.max(0,Math.cos(a*lobes+phase+.82*Math.sin(3*a+rise)))**1.8;
           const side=Math.cos(phase+2*a);
           const h=height*(.46+.61*tip+.15*side+.084*Math.sin(a*3+phase));
           const r=outer+size*(2.2*tip+1.7*side-.84*Math.sin(a*4-phase));
           c.lineTo(Math.cos(a)*r+.12*h*Math.sin(phase),Math.sin(a)*r*.37-h);
         }
-        c.strokeStyle='#edffffcd'; c.lineWidth=.76; c.stroke();
+        // Break the skyline into short highlights on the curved sheet.
+        const gloss=c.createLinearGradient(-outer,0,outer,0);
+        for(let j=0;j<=12;j++) {
+          const light=.54+.45*Math.cos(j*2.81+rise+phase+half*2.2);
+          gloss.addColorStop(j/12,'rgba(228,244,247,'+light+')');
+        }
+        c.strokeStyle=gloss; c.lineWidth=.84; c.stroke();
         c.ellipse(0,1,radius,radius*.39,0,start+Math.PI,start,true);
         c.closePath(); c.fillStyle=wall;c.fill();
       }
@@ -123,20 +129,27 @@
       this.loss=new Float32Array(n);
       this.ctx=this.patch.getContext('2d');
       this.image=this.ctx.createImageData(this.cols,this.rows);
+      this.sample();
+      this.clear();
+    }
+    sample() {
+      const n=this.cols*this.rows;
       // Resample the moon path once. Only the moving part of the grid
       // displaces these samples during a stroke.
       const map=this.reflection;
       const {clientWidth:width,clientHeight:height}=this.bed.lake;
       const y=height*this.bed.waterline;
-      this.luma=new Uint8Array(n);
+      this.radiance=new Uint8Array(n*3);
       for(let j=0;j<this.rows;j++) for(let i=0;i<this.cols;i++) {
         const edge=Math.min(i,j,this.cols-1-i,this.rows-1-j);
         this.loss[j*this.cols+i]=Math.max(0,1-edge*.09)**2;
         const u=clamp(Math.floor((this.left+i*this.dx)/width*map.width),0,map.width-1);
         const v=clamp(Math.floor((this.top+j*this.dy-y)/(height-y)*map.height),0,map.height-1);
-        this.luma[j*this.cols+i]=map.data[(v*map.width+u)*4+1];
+        const src=(v*map.width+u)*4, dst=(j*this.cols+i)*3;
+        this.radiance[dst]=map.data[src];
+        this.radiance[dst+1]=map.data[src+1];
+        this.radiance[dst+2]=map.data[src+2];
       }
-      this.clear();
     }
     clear() {
       this.u?.fill(0); this.v?.fill(0);
@@ -222,14 +235,18 @@
           if(Math.abs(light)+.24*Math.abs(tx)<.033) {pixels[dst+3]=0;continue;}
           const du=clamp(Math.round(tx*3),j-a,j+w-1-a);
           const dv=clamp(Math.round(ty*6),low,high);
-          const sample=this.luma[a+du+w*dv];
-          const delta=sample-this.luma[a],bright=light>0;
-          const shine=Math.max(0,sample-71);
-          pixels[dst]=bright ? 132+shine*1.86+light*46 : 1;
-          pixels[dst+1]=bright ? 222+shine*.72+light*17 : 19;
-          pixels[dst+2]=bright ? 248-shine*.22 : 33;
+          // A sloped facet sees a displaced point on the bed. A narrow
+          // group of normals picks up the bright moon path across the lake.
+          const map=this.radiance, src=3*(a+du+w*dv);
+          const delta=map[src+1]-map[a*3+1], surf=Math.max(0,light);
+          const focus=1/(1+27*(light-.74)**2+6*(tx+.15*ty)**2);
+          const shine=focus*157+Math.min(1,surf)*61;
+          const gain=clamp(.85+light*.78,.18,1.4);
+          pixels[dst]=map[src]*gain+shine*.78;
+          pixels[dst+1]=map[src+1]*gain+shine;
+          pixels[dst+2]=map[src+2]*gain+shine*1.09;
           const m=1-this.loss[a];
-          pixels[dst+3]=m*m*m*Math.min(165,Math.abs(light)*128+Math.abs(tx)*13+Math.abs(delta)*.59);
+          pixels[dst+3]=m*m*m*Math.min(205,Math.abs(light)*224+Math.abs(tx)*25+Math.abs(delta));
         }
       }
       this.ctx.putImageData(image,0,0);
@@ -249,7 +266,7 @@
         light.addColorStop(Math.max(0,1-17/(r+9)),'#ffcc7798');
         light.addColorStop(1-8/(r+9),'#ffe09ff8');
         light.addColorStop(1,'#ffe58c00');
-        ink.globalAlpha=(1-age)*.94;
+        ink.globalAlpha=(1-age)*.58;
         ink.fillStyle=light;
         ink.fillRect(x-r-10,y-r-10,r*2+20,r*2+20);
       }
@@ -325,7 +342,7 @@
             c.beginPath();c.moveTo(0,-a*.67);
             c.quadraticCurveTo(h*.54,a*.46,h,-a);
             c.lineTo(h,a);c.quadraticCurveTo(h*.54,-a*.46,0,a*.67);
-            c.fillStyle='#98ddefac';c.fill();c.strokeStyle='#d8ffffda';c.lineWidth=.6;c.stroke();
+            c.fillStyle='#9abec675';c.fill();c.strokeStyle='#d8ffffac';c.lineWidth=.6;c.stroke();
             c.restore();
           }
           c.save();

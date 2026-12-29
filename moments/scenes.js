@@ -170,12 +170,14 @@
     if (close) magnify(false);
     const item = shots[at];
     try { history.replaceState(history.state, '', '#' + item.id) } catch {}
-    document.title = item.name + ' · 随手玩一会儿 3.2';
+    document.title = item.name + ' · 随手玩一会儿 4.0';
     document.documentElement.style.setProperty('--wash', item.color);
     $('#title').textContent = item.name;
     $('#headline').textContent = item.headline;
     $('#gesture').textContent = item.tip;
     $('#enter').href = item.url;
+    $('#compare').href = 'compare/#' + item.id;
+    $('#compare').setAttribute('aria-label',item.name + '，查看 3.2 和 4.0 实玩画面对照');
     $('#enter').setAttribute('aria-label', '去玩' + item.name);
     $('#page').textContent = pad(at+1) + ' / ' + shots.length;
     tabs.forEach((t,j) => j===at ? t.setAttribute('aria-current','true') : t.removeAttribute('aria-current'));

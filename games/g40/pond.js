@@ -36,167 +36,77 @@
   function line(c,x1,y1,x2,y2,color,width=1) {
     c.beginPath(); c.moveTo(x1,y1); c.lineTo(x2,y2); c.strokeStyle=color; c.lineWidth=width; c.stroke();
   }
-  function glint(c,x,y,r,color) {
-    c.beginPath();
-    c.moveTo(x,y-r); c.quadraticCurveTo(x,y,x+r*.71,y);
-    c.quadraticCurveTo(x,y,x,y+r); c.quadraticCurveTo(x,y,x-r*.71,y);
-    c.quadraticCurveTo(x,y,x,y-r); c.fillStyle=color; c.fill();
-  }
-
-  // A covered skiff with a bamboo spar, lamp and its broken reflection.
-  function skiff(c,x,y,s,random) {
-    c.save(); c.translate(x,y); c.scale(s,s);
-    for(let i=0;i<93;i++) {
-      const d=random()*random()*58;
-      c.globalAlpha=.73*(1-d/60);
-      const drift=(random()-.5)*(14+d*.45);
-      oval(c,-31+drift,d,random()*6+1,.2+random()*.48,'#ffc664c2',Math.cos(d)*.04);
-    }
-    c.globalAlpha=1;
-    glow(c,-31,7,36,'#fc9f3b89',.55);
-    oval(c,1,2,68,4,'#0a30449e');
-    line(c,-71,2,71,2,'#ffdf9455');
-    path(c,'M-57 -10 Q-22 -4 33 -8 L55 -12 Q47 0 36 1 L-42 1 Q-53 -3 -57 -10Z','#0c1e30');
-    path(c,'M-56 -10 Q0 -5 55 -12 Q10 -3 -43 -7Z','#dba162');
-    path(c,'M-15 -7 Q-14 -36 7 -34 L23 -33 Q37 -30 38 -8Z','#102032');
-    path(c,'M-15 -7 Q-15 -36 10 -33 Q-5 -34 -4 -7Z','#bc7746');
-    path(c,'M-14 -7 Q-11 -29 -4 -27 Q-7 -20 -7 -7Z','#ffcd75');
-    path(c,'M-20 -14 Q-12 -39 10 -35 L25 -34 Q34 -33 40 -13 Q31 -33 18 -32 L1 -32 Q-14 -31 -17 -13Z','#1a3448');
-    for(let i=1;i<=5;i++) {
-      c.beginPath(); c.moveTo(-6+i*6,-32); c.quadraticCurveTo(-12+i*6,-25,-9+i*6,-9);
-      c.strokeStyle='#65757a89'; c.stroke();
-    }
-    for(let i=0;i<14;i++) {
-      const h=i*1.42;
-      line(c,-3-h*.066,-29+h,31+h*.23,-29+h,'#c4996330',.37);
-    }
-    line(c,-46,-4,31,-3,'#a0674370',.72);
-    line(c,-42,-2,22,-1.6,'#dcb27c74',.46);
-    line(c,-24,-6,-28,-42,'#102236',2); line(c,-32,-37,-24,-38,'#102236',1.5);
-    line(c,-32,-37,-32,-30,'#122034');
-    glow(c,-32,-24,33,'#ff8e2ad1'); glow(c,-9,-14,25,'#ffad3f73');
-    oval(c,-32,-24,5,7,'#ffaf43'); oval(c,-32,-24,3,6,'#fff3b5');
-    line(c,-35,-31,-29,-31,'#864119',1.65);
-    line(c,-35,-17,-29,-17,'#9b491d',1.42);
-    line(c,-32,-17,-32.4,-14,'#df5839',1.2);
-    for(let i=0;i<5;i++)line(c,-36.4,-29+i*2.36,-27.6,-29+i*2.36,'#c3732b69',.54);
-    line(c,39,-14,68,6,'#142738',2);
-    path(c,'M60 1 L69 4 L71 7 L65 6Z','#0a1e2a');
-    c.strokeStyle='#99ced789';c.lineWidth=.57;c.beginPath();c.ellipse(68,6,8,1.5,0,-1.3,2.75);c.stroke();
-    c.restore();
-  }
-
-  // A petal is a curved blade in a tilted corolla. Rotate each blade out of
-  // the bud around its base, then project it and draw the near petals last.
-  function lotus(c,x,y,scale,open,tint) {
+  // Turn the petals around a shallow cup. The side facing the moon is
+  // translucent at the tip, the folded base stays in shadow.
+  function lotus(c,open,id,tint) {
     c.save();
-    c.translate(x,y); c.scale(scale,scale);
-    const width=.65+.35*open;
-    oval(c,0,4,32*width,6.6,'#061f2e81');
-    glow(c,-1,-4,36,'#ffcc7d68',.57);
-    c.beginPath(); c.ellipse(0,3,35*width,7,.01,.18,3.65);
-    c.strokeStyle='#ffedbecc'; c.lineWidth=.84; c.stroke();
-    c.fillStyle=gradient(c,1,8,[[0,'#5eae87'],[1,'#195455']]);
-    c.beginPath();c.ellipse(-1.7,2,27*width,6.6,-.05,.83,6.77);c.lineTo(0,1);c.fill();
-    c.lineWidth=.7; c.strokeStyle='#9ce4ad';c.stroke();
-    line(c,-12,10,12,10,tint+'9a',1.7);line(c,-4,12,18,12,tint+'58',1.1);
+    c.translate(84,78); c.scale(2.08,2.08);
+    const width=.62+.38*open;
+    glow(c,0,2,39,'#000913dd',.31);
+    const pad=gradient(c,-5,7,[[0,'#657b6b'],[.19,'#325751'],[.68,'#13383a'],[1,'#071d24']]);
+    c.beginPath();c.ellipse(-1.7,2,26*width,6.1,-.05,.83,6.77);c.lineTo(0,1);c.fillStyle=pad;c.fill();
+    glow(c,0,0,19,'#000c18de',.38);
+    for(let j=0;j<4;j++) {
+      const side=Math.cos(id+j*5);
+      oval(c,side*4,8+j*1.66,(14-j*2.7+side*3)*width,.68,tint+'47',.021*side);
+    }
     const petals=[];
     for(let ring=0;ring<3;ring++) {
-      const count=11-ring*2;
+      const count=12-ring*2;
       for(let i=0;i<count;i++) {
-        const a=tau*(i+.32*ring)/count+.12;
+        const a=tau*(i+.41*ring)/count+.257*id;
         const dx=Math.cos(a),dy=Math.sin(a);
-        const unfold=clamp((open-ring*.094+dx*.036)/(1-ring*.094));
-        const angle=.21+unfold*(1.03-ring*.31+.09*Math.sin(a*3));
-        const len=(28-ring*4)*(1+.07*Math.cos(5*a));
+        const unfold=clamp((open-ring*.073+dx*.056)/(1-ring*.073));
+        const angle=.21+unfold*(.98-ring*.245+.093*Math.sin(a*3+ring));
+        const len=(26-ring*3.6)*(1+.091*Math.cos(5*a));
         const reach=len*Math.sin(angle), up=len*Math.cos(angle);
-        petals.push({dx,dy,reach,up,depth:dy*reach,wide:5.5-ring*.73});
+        petals.push({dx,dy,reach,up,depth:dy*reach,wide:6.8-ring*.85,ring});
       }
     }
     petals.sort((a,b)=>a.depth-b.depth);
     let heart=false;
-    for(const {dx,dy,reach,up,wide} of petals) {
+    for(const {dx,dy,reach,up,wide,ring} of petals) {
       if(!heart && dy>0) {
         heart=true;
-        oval(c,0,-7,7.5,4.6,'#ffa548');
-        for(let i=0;i<13;i++) {
-          const tx=8*Math.sin(i*2.4),ty=-11.4-3.2*Math.cos(i*2.4);
-          line(c,0,-3,tx,ty,'#ffcc65',.91);
-          oval(c,tx,ty,1.08,1.38,'#fff1aa');
+        oval(c,0,-8,6,4.6,'#ac5f27');
+        for(let i=0;i<16;i++) {
+          const tx=6.7*Math.sin(i*2.4),ty=-11.8-3.9*Math.cos(i*2.4);
+          line(c,0,-5,tx,ty,'#ca772d',.91);
+          oval(c,tx,ty,.77,1.18,'#ffe8a2');
         }
-        glow(c,0,-10,13,'#fffabcb7',.84);
+        glow(c,0,-11,10,'#ffd47194',.84);
       }
-      const tx=dx*reach,ty=dy*reach*.41-up;
-      const midX=tx*.59,midY=ty*.61+2.9;
-      const vx=dy*wide*1.48,vy=-(dx*.67+.38)*wide;
-      const petal=gradient(c,3,Math.min(-5,ty),[[0,'#a13364'],[.47,tint],[.84,'#ffe3c8'],[1,'#fffce7']]);
-      c.beginPath(); c.moveTo(0,0);
-      c.quadraticCurveTo(midX+vx,midY+vy,tx,ty);
-      c.quadraticCurveTo(midX-vx,midY-vy,0,0);
-      c.fillStyle=petal;c.fill();
-      c.strokeStyle='#fffbd99a'; c.lineWidth=.34; c.stroke();
-      c.beginPath(); c.moveTo(0,0); c.quadraticCurveTo(midX+.52*vx,midY+.52*vy,tx,ty);
-      c.strokeStyle='#fffedc50';c.lineWidth=.33;c.stroke();
-      c.beginPath();c.moveTo(0,0);
-      c.quadraticCurveTo(midX,midY+1.6,tx,ty);
-      c.quadraticCurveTo(midX-vx,midY-vy,0,0);
-      c.fillStyle=dy>.15?'#89245640':'#fff4d945'; c.fill();
+      const tx=dx*reach,ty=dy*reach*.34-up-2;
+      const midX=tx*.57,midY=ty*.51+.5;
+      const vx=dy*wide*1.45,vy=-dx*wide*.8;
+      const g=c.createLinearGradient(.5*dx,2,tx*.97,ty);
+      const behind=dy<0;
+      g.addColorStop(0,'#331e32');
+      g.addColorStop(.39,behind?'#b2635e':'#773c51');
+      g.addColorStop(.75,tint);
+      g.addColorStop(1,behind?'#fff5d4':'#ffdac3');
+      c.beginPath(); c.moveTo(0,.5);
+      c.bezierCurveTo(vx*.5+dx*3,vy*.59+1,midX+vx,midY+vy,tx,ty);
+      c.bezierCurveTo(midX-vx,midY-vy,-vx*.46+dx*3,-vy*.46+1,0,.5);
+      c.fillStyle=g;c.fill();
+      // A crease and a narrow highlight roll across the folded petal.
+      c.beginPath();c.moveTo(0,.5);
+      c.quadraticCurveTo(midX+.14*vx,midY+1,tx,ty);
+      c.bezierCurveTo(midX-vx,midY-vy,-vx*.46+dx*3,-vy*.46+1,0,.5);
+      c.fillStyle=dx<.2?'#331a3b52':'#f7e7ae37'; c.fill();
+      c.beginPath(); c.moveTo(dx*2,0);
+      c.quadraticCurveTo(midX+.24*vx,midY+.31*vy,tx,ty);
+      c.strokeStyle=ring===2?'#ffefaa52':'#edd4c239';c.lineWidth=.42;c.stroke();
     }
-    glow(c,0,-9,10,'#ffec92cf',.74);
+    glow(c,0,-11,8,'#ffc7788c',.71);
     c.restore();
   }
   RainPiano.blossom=(canvas,id,open)=>{
     const colors=['#ff9eaa','#ffb380','#ffabb5','#ffa3c3','#99d8ff','#c8a2fd','#ff9eaa','#faba7b'];
     const c=canvas.getContext('2d');
     c.clearRect(0,0,canvas.width,canvas.height);
-    lotus(c,84,82,2.12,open,colors[id]);
+    lotus(c,open,id,colors[id]);
   };
-
-  // Fold the leaves upward at the rim. Veins fan from the point where
-  // the stem meets the blade and split into smaller veins near the edge.
-  function lily(c,x,y,r,angle,flower) {
-    const random=seed(Math.round(1e4+r*71+y));
-    c.save(); c.translate(x,y); c.rotate(angle); c.scale(r,r*.52);
-    oval(c,.04,.18,1.12,1,'#021118b7');
-    c.lineWidth=.72/r;c.beginPath();c.ellipse(.04,.07,1.055,1.14,.01,.22,2.55);
-    c.strokeStyle='#98c8be64';c.stroke();
-    const contour=new Path2D();
-    contour.moveTo(.08,.04);
-    for(let i=0;i<=92;i++) {
-      const a=.34+i*(tau-.32)/92;
-      const t=1+.03*Math.cos(a*6)+.025*Math.sin(9*a+.71*y)+.014*random();
-      contour.lineTo(Math.cos(a)*t,Math.sin(a)*t-.067*Math.cos(5*a));
-    }
-    contour.closePath();
-    const wash=c.createRadialGradient(-.3,-.65,.13,.18,.19,1.21);
-    wash.addColorStop(0,'#709a85');wash.addColorStop(.32,'#38716a');
-    wash.addColorStop(.72,'#164c4a');wash.addColorStop(1,'#0a393e');
-    c.fillStyle=wash;c.fill(contour);
-    c.strokeStyle='#6baf8b99';c.lineWidth=.48/r;c.stroke(contour);
-    c.clip(contour);
-    for(let i=0;i<16;i++) {
-      const a=.36+i*.37, u=Math.cos(a),v=Math.sin(a);
-      const t=1+.02*random(), x=u*t, y=v*t;
-      c.beginPath();c.moveTo(.08,0);
-      c.quadraticCurveTo(x*.5-v*.05,y*.5+u*.05,x,y);
-      c.lineWidth=.46/r;c.strokeStyle='#bbdeb643';c.stroke();
-      for(let j=.25;j<.9;j+=.16) {
-        const dx=x*j-.02*v,dy=y*j+.02*u;
-        line(c,dx,dy,dx+.23*u-.11*v,dy+.23*v+.11*u,'#a7ddb52e',.26/r);
-      }
-    }
-    for(let i=0;i<64;i++) {
-      oval(c,random()*2-1,random()*2-1,.04*random(),.024,random()<.5?'#9eb78421':'#0d372e31');
-    }
-    for(let i=0;i<3;i++) {
-      const xx=-.71+random()*1.08, yy=-.57+random()*.79, s=.034+random()*.077;
-      oval(c,xx+s*.3,yy+s*.51,s,s*1.42,'#081e2a94');
-      oval(c,xx,yy,s,s*1.49,gradient(c,yy-s,yy+s,[[0,'#eefbda'],[.33,'#214e52'],[.71,'#83bab5'],[1,'#eaf7c6']]));
-      oval(c,xx-.28*s,yy-.59*s,.27*s,.48*s,'#ffffff');
-    }
-    c.restore();
-    if(flower) lotus(c,x,y-2,r*.031,1,'#ffa9be');
-  }
 
   // A small spherical lens used both in free flight and when the liquid
   // bridge breaks. Inversion comes from the far face of the drop.
@@ -227,220 +137,73 @@
     return canvas;
   }
 
-  function willow(c,x,y,size,side,random) {
-    c.save(); c.translate(x,y); c.scale(side*size,size);
-    path(c,'M-7 6 Q50 5 111 -33 L94 -33 Q45 -5 -7 -7Z','#081e32');
-    for(let j=0;j<17;j++) {
-      const u=j*6+random()*4;
-      const length=(118-u*.87)*(.51+.55*random());
-      c.beginPath(); c.moveTo(u,-u*.37); c.quadraticCurveTo(u+18,10,u+6,length);
-      c.strokeStyle='#0d2939'; c.lineWidth=.8; c.stroke();
-      for(let i=0;i<length;i+=4.5+random()*3) {
-        const k=i/length, a=u+21*k-15*k*k;
-        c.save(); c.translate(a,i); c.rotate((random()-.45)*1.3);
-        path(c,'M0 0 Q5 5 -1 16 Q0 9 0 0',random()>.45?'#0a2a39':'#123b45');
-        c.restore();
-      }
+  // Embedded environment art feeds both Canvas and WebGL, also in file://
+  // exports. The sky and the lakebed have different vanishing
+  // scales. Crop the sky at the top on wide screens, preserving the horizon.
+  const plate=document.getElementById('lagoon');
+  function landscape(c,w,h,y) {
+    const ready=plate.complete && plate.naturalWidth>0;
+    const mx=w*.624;
+    const skyHeight=w*.5;
+    const my=y-skyHeight*.56;
+    const r=skyHeight*.056;
+    if(ready) {
+      const width=plate.naturalWidth, height=plate.naturalHeight;
+      const far=height*.2565, shallow=height*.512;
+      const depth=h-y, band=Math.round(depth*.177);
+      // On tall phones use the dark upper canopy to fill the extra
+      // height. Preserve the aspect ratio of the moon and boat.
+      const canopy=y>skyHeight ? Math.round(y-.75*skyHeight) : 0;
+      if(canopy) c.drawImage(plate,0,0,width,far*.25,0,0,w,canopy);
+      const crop=canopy ? .25 : 1-y/skyHeight;
+      c.drawImage(plate,0,far*crop,width,far*(1-crop),0,canopy,w,y-canopy);
+      c.drawImage(plate,0,far,width,shallow-far,0,y,w,band);
+      // In very wide views crop the foreground along with the sky. Keep a
+      // little incident moonlight in the shadows on the submerged stones.
+      const bottom=(height-shallow)*Math.min(1,1.12*h/w);
+      c.drawImage(plate,0,shallow,width,bottom,0,y+band,w,depth-band);
+      const exposure=document.createElement('canvas');
+      exposure.width=Math.min(768,c.canvas.width);
+      exposure.height=Math.min(1024,c.canvas.height);
+      const light=exposure.getContext('2d');
+      light.drawImage(c.canvas,0,0,exposure.width,exposure.height);
+      light.globalCompositeOperation='destination-in';
+      const ramp=gradient(light,0,exposure.height,[[0,'#0000'],[(y+.52*band)/h,'#0000'],[(y+1.19*band)/h,'#0006'],[.86,'#0009'],[1,'#0000']]);
+      light.fillStyle=ramp;light.fillRect(0,0,exposure.width,exposure.height);
+      c.globalCompositeOperation='screen';
+      c.drawImage(exposure,0,0,w,h);
+      c.globalCompositeOperation='source-over';
+    } else {
+      c.fillStyle=gradient(c,0,h,[[0,'#071829'],[y/h,'#385160'],[y/h+.06,'#102d39'],[1,'#06141a']]);
+      c.fillRect(0,0,w,h);
+      glow(c,mx,my,r*4,'#fff8d943');
+      oval(c,mx,my,r,r,'#f3e8d2');
+      glow(c,mx,y,r*5,'#ffeac154',.18);
     }
-    c.restore();
-  }
+    const shade=gradient(c,h*.75,h,[[0,'#030f1800'],[1,'#010e19c9']]);
+    c.fillStyle=shade;c.fillRect(0,h*.75,w,h*.25);
 
-  // A small, repeatable height field feeds erosion, thin cloud and the
-  // surface normals of the water. Only sampled when the viewport changes.
-  const relief=(()=>{
-    const rand=seed(42619), noise=new Float32Array(65536);
-    for(let size=2;size<=128;size*=2) {
-      const layer=new Float32Array(size*size), gain=.48*(2/size)**.62;
-      for(let i=0;i<layer.length;i++) layer[i]=(rand()*2-1)*gain;
-      for(let j=0;j<256;j++) {
-        const y=j*size/256, row=(y|0)*size, next=(row+size)%layer.length;
-        let v=y%1;v=v*v*(3-2*v);
-        for(let i=0;i<256;i++) {
-          const x=i*size/256, left=x|0,right=(left+1)%size;
-          let u=x%1;u=u*u*(3-2*u);
-          noise[j*256+i]+=((1-u)*layer[row+left]+u*layer[row+right])*(1-v)
-            +((1-u)*layer[next+left]+u*layer[next+right])*v;
-        }
-      }
-    }
-    return (x,y)=>noise[((y&255)<<8)+(x&255)];
-  })();
+    const sample=document.createElement('canvas');
+    sample.width=384;sample.height=384;
+    const ctx=sample.getContext('2d',{willReadFrequently:true});
+    const split=c.canvas.height*y/h;
+    ctx.drawImage(c.canvas,0,0,c.canvas.width,split,0,0,384,192);
+    const scene=ctx.getImageData(0,0,384,192);
+    ctx.drawImage(c.canvas,0,split,c.canvas.width,c.canvas.height-split,0,0,384,384);
+    const refraction=ctx.getImageData(0,0,384,384);
 
-  function skyline(c,w,y,mx,my,r) {
-    const field=document.createElement('canvas');
-    const scale=navigator.hardwareConcurrency<=4 || navigator.deviceMemory<=4 ? 1.25 : 1.68;
-    const width=field.width=Math.min(830,Math.ceil(w*scale));
-    const height=field.height=Math.min(430,Math.ceil(y*scale));
-    const k=field.getContext('2d'), buffer=k.createImageData(width,height), rgb=buffer.data;
-    const rand=seed(3243);
-    // Silhouettes define the main karst peaks. The smaller ridges and cliff
-    // faces below each silhouette share the same erosion field.
-    const ranges=[
-      [.38,.48,.25,.31,.44,.52,.39,.59,.71,.85,.79,.58,.41,.33,.57,.51,.35],
-      [.37,.18,.24,.55,.45,.57,.68,.8,.75,.88,.83,.6,.56,.42,.29,.35,.49],
-      [.26,.35,.53,.48,.54,.73,.79,.89,.93,.96,.91,.82,.65,.64,.48,.18,.25],
-      [.43,.54,.59,.69,.72,.89,.93,1,1,1,1,.96,.79,.82,.53,.45,.34]
-    ];
-    const tint=[[71,106,128],[42,81,105],[14,49,68],[4,23,37]];
-    const ridges=ranges.map((heights,id)=>{
-      const out=new Float32Array(width);
-      for(let i=0;i<width;i++) {
-        const a=i/width*16, q=a|0, f=a-q;
-        const h=heights[q]+(heights[q+1]-heights[q])*(.38*f+.62*f*f*(3-2*f));
-        const dx=(i/width*w-mx)/r;
-        const valley=.82-.13*Math.max(0,Math.abs(dx)-.23)+.06*relief(i*.89,201);
-        const rough=.12*relief(i*.58+id*25,55+id*57)+.032*relief(i*3,11+id*41);
-        out[i]=Math.max(valley,Math.min(.98,h+rough+(rand()-.5)*.009));
+    // Register twinkling speculars on actual bright points of the reflected
+    // moon instead of drifting dots in front of the camera.
+    const glints=[];
+    for(let j=1;j<65;j++) {
+      let best=54, at=-1;
+      for(let i=175;i<305;i++) {
+        const v=refraction.data[(i+j*384)*4+1];
+        if(v>best) { best=v; at=i; }
       }
-      return out;
-    });
-    for(let j=0;j<height;j++) {
-      const f=j/height, v=(f*y-my)/r;
-      for(let i=0;i<width;i++) {
-        const u=(i/width*w-mx)/r, d=u*u+v*v;
-        const px=i/width*360, py=f*210;
-        const cloud=relief(px*.73,py*2.1)+.58*relief(px*.41+41,py*5.3);
-        const veil=clamp(.18+cloud*1.12);
-        const glow=1/(.66+d*.49);
-        let red=7+31*f+glow*(121+veil*67)+veil*20;
-        let green=21+63*f+glow*(109+veil*55)+veil*22;
-        let blue=41+80*f+glow*(67+veil*32)+veil*19;
-        if(d<1) {
-          const dz=Math.sqrt(1-d);
-          const sea=clamp(.51+relief((u+1)*128+dz*51,(v+1)*105)*2.58
-            +.77*relief(u*263,v*224)+.21*relief(u*475,v*520));
-          const sun=dz*.39+.15+.5*sea;
-          red=244+25*sun+veil*4;green=188+72*sun+veil*7;blue=128+94*sun+veil*13;
-        } else if(d<1.49) {
-          const rim=55/(1+19*(d-1));
-          red+=rim;green+=rim*.8;blue+=rim*.5;
-        }
-        for(let m=3;m>=0;m--) {
-          const top=ridges[m][i];
-          if(f<top)continue;
-          const depth=f-top;
-          const flutes=relief(px*3.9+py*.4,py*.64)+.44*relief(px*8.23+py*.74,py*3.1);
-          const face=relief(px*1.61+15*m,py*.54);
-          const shade=clamp(.51+face+flutes);
-          const light=(.18+.82*shade)*(.46+glow*2.1);
-          const mist=clamp((f-.68)*2.6+.21*cloud+depth*.21);
-          const edge=(1-clamp(depth*3))*glow;
-          const fill=(4-m)*mist*(.35+glow)+edge;
-          const base=tint[m];
-          red=base[0]+light*14+fill*32;
-          green=base[1]+light*24+fill*34;
-          blue=base[2]+light*19+fill*26;
-          break;
-        }
-        const dust=(rand()-.5)*3.4;
-        const p=(j*width+i)*4;
-        rgb[p]=red+dust; rgb[p+1]=green+dust;rgb[p+2]=blue+dust;rgb[p+3]=255;
-      }
+      if(at!==-1) glints.push({x:w*(at+.5)/384,y:y+(h-y)*(j+.5)/384,w:best/57});
     }
-    k.putImageData(buffer,0,0);
-    c.drawImage(field,0,0,w,y+.5);
-    for(let i=0;i<w*.19;i++) {
-      const x=rand()*width, h=rand()*.55;
-      if(h>ridges[0][x|0]||Math.hypot(x/width*w-mx,h*y-my)<r*1.3) continue;
-      oval(c,x*w/width,y*h,.21+rand()*.58,.51,'#f2fff9a9');
-    }
-    // Pine canopies resolve at the nearer waterline.
-    for(let m=2;m<4;m++) {
-      const tone=m===3?'#081f2ebb':'#14364557';
-      for(let x=0;x<width;x+=1+rand()*3) {
-        const b=ridges[m][x|0];
-        if(b>.94 || b>ridges[3][x|0]+.01)continue;
-        const sx=x*w/width, sy=y*b;
-        const h=(.014+.056*rand()**2)*y;
-        c.beginPath(); c.moveTo(sx,sy-h);
-        for(const side of [1,-1]) {
-          for(let n=1;n<9;n++){
-            const k=(side===1?n:9-n)/8;
-            c.lineTo(sx+side*h*(.085+rand()*.19)*k,sy-h+1.29*k*h);
-            c.lineTo(sx+side*.03*h,sy-h+1.18*k*h);
-          }
-        }
-        c.closePath(); c.fillStyle=tone;c.fill();
-      }
-    }
-    glow(c,mx,y-3,r*3.8,'#ffd6946c',.24);
-    glow(c,mx,y-7,w*.66,'#f6f5d046',.045);
-    return buffer;
-  }
-
-  // Project reflected rays from a wind-rippled plane. At grazing angles the
-  // mountains dominate. Near the viewer, more light comes from the lake bed.
-  function waterView(c,w,h,y,mx,r,sky) {
-    const patch=document.createElement('canvas'), k=patch.getContext('2d');
-    const width=patch.width=Math.min(804,Math.ceil(w*1.3));
-    const height=patch.height=Math.min(870,Math.ceil((h-y)*1.2));
-    const out=k.createImageData(width,height), rgb=out.data;
-    const sw=sky.width, sh=sky.height, source=sky.data;
-    for(let j=0;j<height;j++) {
-      const z=j/height, b=z*(h-y), depth=b/y;
-      const t=1580*Math.log(1+depth*4.6);
-      const rough=.031+.45*Math.min(1,depth*2);
-      const fresnel=.72/(1+depth*3.75);
-      const fade=1-clamp((z-.52)*2.48);
-      for(let i=0;i<width;i++) {
-        const x=i/width*w, d=(x-mx)/r;
-        const swell=relief(x*.52,t*.12+x*.45);
-        const ripple=relief(x*1.83,t*.97+x*.54+swell*44);
-        const fine=relief(x*5.26,t*2.83-x*1.21+swell*29);
-        const tilt=(.84*ripple+.65*fine+.45*swell)*rough;
-        const warp=(.58*relief(x*1.82,t*.73)+.37*fine)*rough;
-        const u=clamp(i/width+warp*r*1.2/w),v=clamp(1-depth*.91+tilt);
-        const p=4*((u*(sw-1)|0)+(v*(sh-1)|0)*sw);
-        const shimmer=1/(1+3.4*(d+warp*5)**2);
-        const light=shimmer*clamp(.11+tilt*2.1+fine*.45)*fade*(.64+.36*fade);
-        const tone=clamp(.52+tilt*.51+.54*ripple+.36*fine)*fade;
-        const back=1/(1+depth*2.7);
-        const a=(j*width+i)*4;
-        const lunar=1/(1+1620*(depth*.84-.41+tilt)**2+3*(d+warp*7)**2);
-        rgb[a]=2+tone*8+7*back+source[p]*fresnel+light*122+lunar*138;
-        rgb[a+1]=17+tone*35+22*back+source[p+1]*fresnel+light*89+lunar*107;
-        rgb[a+2]=28+tone*36+28*back+source[p+2]*fresnel+light*52+lunar*66;
-        rgb[a+3]=255;
-      }
-    }
-    k.putImageData(out,0,0);
-    c.drawImage(patch,0,y,w,h-y);
-    return out;
-  }
-
-  function landscape(c,w,h,y,mx,my,r) {
-    const random=seed(817);
-    const scene=skyline(c,w,y,mx,my,r);
-    const refraction=waterView(c,w,h,y,mx,r,scene);
-    // A handful of distant house lights along the shore.
-    for(let i=0;i<22;i++) {
-      const x=(i<7?.08:.76)*w+random()*.16*w;
-      const z=y-random()*y*.041-3;
-      glow(c,x,z,6,'#ffac516e'); oval(c,x,z,1.5,.9,'#ffdd8c');
-      for(let j=0;j<5;j++) {
-        oval(c,x+random()*3-1.5,y+2+j*2.7,.75+random()*2.6,.31+random()*.47,'#ffd68765');
-      }
-    }
-    for(let i=0;i<3;i++) {
-      c.save();c.translate(mx-r*(1.36+i*.53),my+r*(.12+Math.sin(i*1.8)*.21));
-      c.scale(r/54*(1-i*.18),r/54*(1-i*.18));
-      path(c,'M-9 -3 Q-4 -4 0 .4 Q2 -4 8 -5 Q2 -3 0 2 Q-4 -2 -9 -3Z','#102636cc'); c.restore();
-    }
-    glow(c,mx,y+2,r*3.1,'#ffdd8c76',.23);
-    glow(c,mx,y+1,r*1.9,'#ffffdf89',.045);
-    // Leave the short instruction legible across the reflection.
-    glow(c,w*.5,y+h*(w>h?.078:.061),Math.min(w*.6,370),'#041c2ede',w<560?.26:.17);
-    skiff(c,w*(w>h?.275:.23),y+5,Math.min(w/486,y/165,1.52),random);
-    const edge=Math.min(w*.22,h*.17,155);
-    for(const side of [-1,1]) {
-      const x0=side===1?0:w;
-      willow(c,x0,y*.33,Math.min(w/680,y/180)*(side===1?1.04:1.4),side,random);
-      for (const [x,z,scale,flower] of [[.08,.19,.27,0],[.4,.23,.24,1],[.04,.26,.24,0],[.2,.65,.19,0],[.02,.7,.25,0],[.47,.72,.31,1],[.22,.76,.34,0],[.83,.775,.14,0]]) {
-        const v=side===1 ? z : z + (z>.5?-.09:.12);
-        lily(c,x0+side*x*edge,y+(h-y)*v,scale*edge*(.74+random()*.34),side*(random()-.5)*.5,flower);
-      }
-    }
-    return {refraction, lenses:[rainLens(scene,false),rainLens(scene,true)]};
+    return {mx,my,radius:r,glints,scene,refraction,lenses:[rainLens(scene,false),rainLens(scene,true)]};
   }
 
   // A curved spine tapers into two translucent tail lobes. Flanks, markings
@@ -520,58 +283,42 @@
     c.restore();
   }
 
-  // Bend the actual skyline over each pebble. The tiny texture is generated
-  // once per layout. Its lower edge also supplies the reflection in the pond.
-  function polish(canvas,lake,waterline,id) {
-    canvas.width=256; canvas.height=168;
-    const c=canvas.getContext('2d');
-    const tint=RainPiano.notes[id].color;
+  // Software fallback for unavailable or lost WebGL. Bake the view through
+  // a curved body once per layout, sampling the same sky and underwater bed.
+  function polish(canvas,scene,bed,id,shape,w,h,y) {
+    const width=canvas.width=256,height=canvas.height=168;
+    const c=canvas.getContext('2d'), image=c.createImageData(width,height);
+    const rgb=RainPiano.notes[id].color.match(/\w\w/g).map(v=>parseInt(v,16)/255);
     const rand=seed(520+id*17);
-    const dome=c.createRadialGradient(106,59,5,128,84,128);
-    dome.addColorStop(0,'#ffffff55');
-    dome.addColorStop(.48,'#ffffff10');
-    dome.addColorStop(.68,'#17406826');
-    dome.addColorStop(.86,'#16395154');
-    dome.addColorStop(.97,'#eaffff4d');
-    dome.addColorStop(1,'#c4f9ff89');
-    c.fillStyle=tint;
-    c.fillRect(0,0,256,168);
-    c.save();c.translate(0,30);c.scale(1,.65);c.fillStyle=dome;c.fillRect(0,-48,256,263);c.restore();
-    // A lens in the upper hemisphere reflects the moon and the line of pines.
-    const skyHeight=lake.height*waterline;
-    for(let x=5;x<252;x+=2) {
-      const k=(x-128)/123, z=Math.sqrt(Math.max(0,1-k*k));
-      const left=lake.width*(.5+.39*k+(id-3.5)*.028);
-      const width=Math.max(1,lake.width*.78/123);
-      c.globalAlpha=.48*z;
-      c.drawImage(lake,left,0,width,skyHeight,x,73-z*72,2,z*53);
+    const cx=shape.x/w, cy=(shape.y-y)/(h-y), sx=shape.rx/w, sy=shape.ry/(h-y);
+    const beam=(d,k)=>1/(1+k*d*d);
+    for(let j=0;j<height;j++) {
+      const v=(j+.5)/84-1;
+      for(let i=0;i<width;i++) {
+        const u=(i+.5)/128-1+.08*v*Math.sin(id+1);
+        const r=u*u+v*v, z=Math.sqrt(Math.max(0,1-r));
+        const rim=beam(r-.79,93);
+        const light=beam(u-.49+.06*id,113)*beam(v+.48-u*u*.08,331);
+        const side=beam(v-.62+.31*u*u,840);
+        const q=1.8*z-.56;
+        const b=4*((clamp(cx+u*q*sx)*(bed.width-1)|0)+(clamp(cy+v*q*sy)*(bed.height-1)|0)*bed.width);
+        const a=4*((clamp(.47+u*.64)*(scene.width-1)|0)+(clamp(.85+v*1.47+u*u*.28)*(scene.height-1)|0)*scene.width);
+        const dst=4*(j*width+i);
+        for(let k=0;k<3;k++) {
+          const body=(bed.data[b+k]*2.36+53*z+29*side)*rgb[k]**2;
+          const sky=scene.data[a+k]*(.37+.51*clamp(-v*3));
+          image.data[dst+k]=(body+sky)*(.46+.5*z+.26*rim)+light*224+side*38+rim*18;
+        }
+        image.data[dst+3]=255;
+      }
     }
-    c.globalAlpha=1;
-    const crown=gradient(c,0,92,[[0,'#ffffffec'],[.20,'#ffffff87'],[.57,'#f1ffff47'],[1,'#ffffff00']]);
-    oval(c,126,67,115,64,crown,-.035);
-    glow(c,98,77,92,'#fffefa65',.65);
-    glow(c,153,142,102,tint+'cf',.24);
-    // The lower caustic is deliberately broken up: thicker near the light
-    // source, with a second, much finer band behind it.
-    path(c,'M14 80C21 126 75 149 136 145Q205 142 232 103C205 161 65 179 22 111Z',
-      gradient(c,92,153,[[0,'#ddffff00'],[.63,'#deffff34'],[1,'#fbfffeef']]));
-    path(c,'M51 138Q128 178 216 121Q150 179 51 138Z','#ebffffbf');
-    path(c,'M8 85Q8 17 124 7Q20 22 8 85Z','#fcffffed');
-    path(c,'M24 67Q52 14 141 18Q61 20 36 62Z','#fffffff4');
-    path(c,'M182 15Q247 28 247 84Q237 32 182 15Z','#ffffffaa');
-    path(c,'M206 125Q245 104 222 57Q250 94 206 125Z','#fcfff7a8');
+    c.putImageData(image,0,0);
     for(let n=0;n<33;n++) {
-      const a=rand()*tau, r=.61+rand()*.31;
-      const x=128+116*r*Math.cos(a), b=83+73*r*Math.sin(a);
-      const s=.36+rand()**4*2.6;
-      oval(c,x,b,s,s,'#eaffff99');
-      if(s>1.3) oval(c,x-.25*s,b-.32*s,s*.4,s*.39,'#ffffffdc');
+      const a=rand()*tau,r=.61+rand()*.31;
+      const x=128+116*r*Math.cos(a),z=83+73*r*Math.sin(a);
+      const s=.36+rand()**4*1.6;
+      oval(c,x,z,s,s,'#eaffff77');
     }
-    const lightX=54+id*2.2;
-    glow(c,lightX,32,23,'#ffffffdd',.53);
-    glint(c,lightX,32,8,'#ffffffff');
-    glow(c,181,135,16,'#fffde1c7',.37);
-    glint(c,181,135,5,'#fffde9ec');
   }
 
   class Pond {
@@ -588,6 +335,17 @@
       this.observer=new ResizeObserver(this.refresh);
       this.observer.observe(this.lake);
       this.motion.addEventListener('change',this.refresh);
+      this.loaded=()=>{
+        if(!this.w || !this.h) return;
+        this.scene();
+        const {water,renderer,bodies,shapes}=this.bed;
+        water.sample();
+        renderer?.upload(this.lake,this.y/this.h);
+        renderer?.draw(bodies,shapes,water);
+        if(!renderer) this.polish();
+        this.paint(performance.now());
+      };
+      if(!plate.complete) plate.addEventListener('load',this.loaded,{once:true});
       // The observer also delivers an initial size notification.
       this.resize();
     }
@@ -599,18 +357,7 @@
       this.w=w; this.h=h;
       const dpr=Math.min(2,window.devicePixelRatio||1);
       const y=this.y=Math.round(h*parseFloat(getComputedStyle(this.lake).getPropertyValue('--horizon'))/100);
-      const r=this.radius=Math.min(y*.17,w*.098);
-      this.mx=w*(w>h?.57:.61); this.my=y*.6;
-      const {refraction,lenses}=landscape(fit(this.lake,dpr),w,h,y,this.mx,this.my,r);
-      this.bed.water.reflection=refraction;
-      this.bed.water.lenses=lenses;
-      for(const button of this.stage.buttons) {
-        for(const drop of button.querySelectorAll('.rain-drop,.return-drop')) {
-          const lens=drop.firstElementChild || drop.appendChild(document.createElement('canvas'));
-          lens.width=lens.height=48;
-          lens.getContext('2d').drawImage(lenses[+drop.classList.contains('return-drop')],0,0);
-        }
-      }
+      this.scene();
       this.bed.resize(this.lake,y/h);
       if(!this.bed.renderer) this.polish();
       this.ctx=fit(this.overlay,Math.min(dpr,1.55));
@@ -621,10 +368,24 @@
       }));
       this.paint(performance.now());
     }
+    scene() {
+      const {w,h,y}=this;
+      const {refraction,lenses,mx,my,radius,glints,scene}=landscape(fit(this.lake,Math.min(2,devicePixelRatio||1)),w,h,y);
+      Object.assign(this,{mx,my,radius,glints,sky:scene});
+      this.bed.water.reflection=refraction;
+      this.bed.water.lenses=lenses;
+      for(const button of this.stage.buttons) {
+        for(const drop of button.querySelectorAll('.rain-drop,.return-drop')) {
+          const lens=drop.firstElementChild || drop.appendChild(document.createElement('canvas'));
+          lens.width=lens.height=48;
+          lens.getContext('2d').drawImage(lenses[+drop.classList.contains('return-drop')],0,0);
+        }
+      }
+    }
     polish() {
       this.lenses=this.stage.buttons.map((button,id)=>{
         const surface=button.querySelector('.lens');
-        polish(surface,this.lake,this.y/this.h,id);
+        polish(surface,this.sky,this.bed.water.reflection,id,this.bed.shapes[id],this.w,this.h,this.y);
         return surface;
       });
     }
@@ -664,13 +425,13 @@
       blend.addColorStop(1,v.color);
       c.strokeStyle=blend;
       c.beginPath(); c.moveTo(a.x,a.y); c.quadraticCurveTo(cx,cy,v.x,v.y);
-      c.lineWidth=5; c.globalAlpha=fade*.23; c.stroke();
-      c.lineWidth=1.55; c.globalAlpha=fade; c.stroke();
+      c.lineWidth=3; c.globalAlpha=fade*.09; c.stroke();
+      c.lineWidth=.72; c.globalAlpha=fade*.57; c.stroke();
       for(let n=0;n<3;n++) {
         const t=(n+age/440)%3/3, u=1-t;
         const x=a.x*u*u+2*cx*u*t+v.x*t*t;
         const y=a.y*u*u+2*cy*u*t+v.y*t*t;
-        glint(c,x,y,n===2?6:3,'#fafff8');
+        oval(c,x,y,1.4,.75,'#fafff8');
       }
     }
     // The submerged part of the stone appears in broken slivers. The nearest
@@ -701,39 +462,25 @@
       });
       c.globalAlpha=1;
     }
-    // Contact shadow, refracted light on the bed, and short open arcs around
-    // the meniscus. Their centre is the water plane, not the top of the key.
-    rims(c,t,now) {
+    // Contact shadows track the rolling shoulder, below the water mesh.
+    rims(c) {
       const shine=this.bed.bodies;
       this.bed.shapes.forEach(({x,y,rx,ry},id)=>{
-        const b=shine[id],v=this.last[id];
-        const color=RainPiano.notes[id].color;
+        const b=shine[id];
         const lift=b.sink*ry;
-        const kick=v ? clamp(1-(now-v.at)/850)*v.power : 0;
-        const warp=kick*Math.sin((now-(v?.at||0))*.014);
         const cy=y+ry*.154+lift*.42;
         const cx=x+b.roll*rx*.072;
         c.globalAlpha=1;
-        glow(c,cx,cy+ry*.38,rx*1.46,'#011622d9',ry/rx*.82);
+        glow(c,cx,cy+ry*.38,rx*1.46,'#010911c9',ry/rx*.82);
         c.save();
         c.translate(cx,cy);
         c.scale(rx,ry);
         const shade=c.createRadialGradient(.025,.18,.77,.025,.18,1.2);
-        shade.addColorStop(0,'#000a1bea');
-        shade.addColorStop(.40,'#001224c1');
-        shade.addColorStop(1,'#00193300');
+        shade.addColorStop(0,'#000407f9');
+        shade.addColorStop(.40,'#00090ebf');
+        shade.addColorStop(1,'#00080e00');
         c.fillStyle=shade;c.fillRect(-1.28,-1.2,2.56,2.65);
         c.restore();
-        const dx=rx*(.12+.25*b.roll), depth=ry*(.96+.045*warp);
-        glow(c,cx+dx,cy+depth,rx*1.03,color+'6c',.235);
-        const arc=ry*(.13+.19*warp);
-        for(let i=0;i<4;i++) {
-          const drift=Math.sin(4.7*i+t*.88+id);
-          const a=cx+dx+rx*.36*drift;
-          const top=cy+depth+arc+ry*.056*i;
-          c.globalAlpha=(.32-i*.061)*(.88+kick);
-          oval(c,a,top,rx*(.22+.13*drift+.04*warp),.47+i*.13,i===0?'#ecfffc':color,-.016+.037*drift);
-        }
       });
       c.globalAlpha=1;
     }
@@ -788,9 +535,9 @@
       const warmth=still ? 0 : clamp(show/650)*clamp((7200-show)/1800);
       c.clearRect(0,0,w,h);
       if(warmth>0) {
-        c.globalAlpha=warmth*.77;
-        glow(c,mx,this.my,r*3.4,'#ffc25268');
-        glow(c,mx,y,r*4,'#ffcd5b5f',.37);
+        c.globalAlpha=warmth*.31;
+        glow(c,mx,this.my,Math.min(r*5,h*.25),'#ffc25268');
+        glow(c,mx,y,Math.min(r*6,h*.25),'#ffcd5b5f',.37);
         c.globalAlpha=1;
       }
       for (const drop of this.rain) {
@@ -799,27 +546,19 @@
         if(p<.45) {
           const a=drop.y*(p/.45);
           const x=drop.x+(drop.y-a)*.115;
-          line(c,x,a,x+1.1+k,a-7-k*11,'#c8ebf747',.55+k*.5);
+          line(c,x,a,x+1.1+k,a-7-k*11,'#c8ebf732',.36+k*.44);
         } else {
           const life=(p-.45)/.55, radius=(4+k*20)*(life**.64);
-          c.strokeStyle='#b7efff'; c.lineWidth=.9; c.globalAlpha=(1-life)*.36;
+          c.strokeStyle='#d0e6f4'; c.lineWidth=.61; c.globalAlpha=(1-life)*.34;
           c.beginPath(); c.ellipse(drop.x,drop.y,radius,radius*.31,0,0,tau); c.stroke();
           if(life<.26) oval(c,drop.x,drop.y-life*10,1.1,1.5,'#c1f4ff');
           c.globalAlpha=1;
         }
       }
-      for(let i=0;i<28;i++) {
-        const z=(i*3.23)%1, x=mx+Math.sin(i*4.76+t*.54)*r*(.75+z*.85);
-        const b=y+z*h*.47;
-        c.globalAlpha=(1-z)*(.42+.37*Math.cos(t*2+i));
-        oval(c,x,b,1+i%6,.28+z*.42,'#ffefbd',.037*Math.cos(i*4));
-        if(i%5===0) glow(c,x,b,3+i%3,'#ffe6999a');
-      }
-      for(let i=0;i<17;i++) {
-        const x=((i*.313)%1)*w+Math.sin(i*7+t*.46)*17;
-        const b=y*.81+(i*.341%1)*(h*.62)+Math.cos(i+t*.78)*11;
-        c.globalAlpha=(.48+.48*Math.sin(t*1.4+i*3.38));
-        glow(c,x,b,6,'#ffda775e'); oval(c,x,b,.65+i%3*.4,.65+i%3*.4,'#ffeda5');
+      for(const spot of this.glints) {
+        const f=Math.cos(t*3.2+spot.x+spot.y);
+        c.globalAlpha=.22*(1+f);
+        oval(c,spot.x,spot.y,spot.w*(1+f*.4),.32,'#ffecd4');
       }
       // Swimming paths extend behind the keys, changing depth as the fish turn.
       const s=Math.min(1.65,w/335,h/460);
@@ -828,12 +567,36 @@
         const a=w>h?w*.23:w*.34, b=(h-y)*.208;
         const x=w*.5+Math.cos(q)*a, z=y+(h-y)*.43+Math.sin(q*2)*b;
         const angle=Math.atan2(2*b*Math.cos(q*2),-a*Math.sin(q)) + i*Math.PI;
-        c.globalAlpha=.57+.13*Math.sin(q*3)+warmth*.27;
+        c.globalAlpha=.143+.068*Math.sin(q*3)+warmth*.112;
         koi(c,x,z,s*(1-i*.12),angle,t*4+i,i===0);
       }
       c.globalAlpha=1;
+      // Re-use two prominent lantern positions as moving light sources.
+      const glass=this.bed.renderer;
+      if(glass) {
+        const lights=glass.lamps;
+        const fading=lights[2]>0 || lights[5]>0;
+        lights.fill(0);
+        if(!still && this.floats.length) {
+          for(let k=0;k<2;k++) {
+            const l=this.floats[1+2*k];
+            const p=(now-l.at)/5700;
+            if(p<=0 || p>=1) continue;
+            lights[k*3]=l.x+Math.sin(7*l.x+p*4)*.04;
+            lights[k*3+1]=.84*p-.02;
+            lights[k*3+2]=l.s*clamp(p*7)*clamp((1-p)*5);
+          }
+        }
+        // The glass is normally cached when the pond settles. The last
+        // reflections fade at just 10 Hz if the keys are already at rest.
+        if(fading && !this.bed.active && !this.bed.water.until && !this.bed.water.spray.length &&
+          (now-(this.lastLamp||0)>100 || !(lights[2] || lights[5]))) {
+          glass.draw(this.bed.bodies,this.bed.shapes,this.bed.water);
+          this.lastLamp=now;
+        }
+      }
       this.bed.step(now);
-      if(this.bed.renderer) { this.rims(c,t,now); this.bed.water.paint(c,now,this.last); }
+      if(this.bed.renderer) { this.rims(c); this.bed.water.paint(c,now,this.last); }
       else this.reflections(c,t,now);
       if(still) {
         // Hold a quiet tableau after the response, without ascending lights.
@@ -852,23 +615,24 @@
         c.globalAlpha=clamp(p*7)*clamp((1-p)*5);
         const x=w*l.x+Math.sin(7*l.x+p*4)*w*.04;
         const z=y*(1.02-p*.84);
-        lantern(c,x,z,l.s*Math.min(1,y/160),.096*Math.sin(t*1.94+11*l.x));
-        const brightness=c.globalAlpha*(1-p*.75);
+        lantern(c,x,z,l.s*Math.min(.81,y/194),.096*Math.sin(t*1.94+11*l.x));
+        const brightness=c.globalAlpha*(1-p*.69);
         const surface=y+3+(y-z)*.24;
         c.globalAlpha=brightness*.32;
-        glow(c,x,surface,15,'#ffd574cc',1.16);
+        glow(c,x,surface,11,'#ffd574cc',1.36);
         for(let i=0;i<8;i++) {
           const sway=Math.sin(t*1.81+i*5.76+l.x*14);
           const tilt=Math.sin(i*4.2+x*.144);
           const b=surface+i*1.86+sway;
-          c.globalAlpha=brightness*(1-i/8)*(.49+tilt*.27);
-          oval(c,x+5*sway+3.5*tilt,b,(3.6+1.78*tilt)*l.s,.54+.24*sway,'#ffe4a1',sway*.084);
+          c.globalAlpha=brightness*(1-i/8)*(.39+tilt*.3);
+          oval(c,x+3.6*sway+3.3*tilt,b,(2.66+1.57*tilt)*l.s,.36+.16*sway,'#ffe4a1',sway*.084);
         }
       }
       c.globalAlpha=1;
       if(show>7600 && this.floats.length) this.floats.length=0;
     }
     destroy() {
+      plate.removeEventListener('load',this.loaded);
       this.observer.disconnect();
       this.motion.removeEventListener('change',this.refresh);
     }

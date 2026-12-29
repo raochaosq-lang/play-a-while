@@ -12,9 +12,11 @@
     [.67,-.222],[.45,-.25],[0,-.271]
   ];
 
-  const skew=id=>id%2 ? .068 : -.068;
-  const radiusAt=(id,a)=>1+.033*Math.cos(3*a+id*2.34)+.018*Math.sin(4*a+id*.92);
-  const ridgeAt=(id,a)=>.012*Math.cos(2*a+id*1.7);
+  const shear=[-.076,.043,.108,-.07,-.057,.114,.025,-.098];
+  const skew=id=>shear[id];
+  const radiusAt=(id,a)=>.981+.031*Math.cos(2*a+.81*id)
+    +.061*Math.cos(3*a+id*2.33)+.031*Math.sin(4*a+id*.92)+.012*Math.sin(5*a-.77*id);
+  const ridgeAt=(id,a)=>.023*Math.cos(2*a+id*1.7)+.011*Math.cos(3*a+.66*id);
 
   // Each stone has a different, slightly asymmetric cross section. Differentiate
   // the actual surface in the two tangent directions for continuous normals.
@@ -98,7 +100,7 @@
     varying vec2 wetEdge;
 
     uniform vec4 rect, spin;
-    uniform float sink;
+    uniform float sink, mirror;
     uniform vec3 contact;
     varying vec3 local, world, n;
     vec3 lean(vec3 p) {
@@ -110,6 +112,15 @@
       wetEdge=shore.zw;
       if(normal.z < -1.5) {
         float s=pos.z;
+        if(mirror>.5) {
+          local=vec3(pos.xy,s-6.);
+          world=shore.xyz;
+          n=vec3(0.,0.,1.);
+          vec2 origin=vec2(world.x,(world.y*.56-world.z+.148)/.64);
+          vec2 uv=origin+vec2(.24*pos.x,1.22)*s;
+          gl_Position=vec4(rect.xy+rect.zw*uv,0.,1.);
+          return;
+        }
         local=vec3(pos.xy,s-3.);
         float base=shore.w*(1.-smoothstep(.0,.32,s));
         world=vec3(shore.xy+pos.xy*s,mix(base,shore.z,exp(-max(0.,s)*18.)));
@@ -139,11 +150,23 @@
   const fragmentSource = `
     precision highp float;
     varying vec3 local, world, n;
-    uniform sampler2D sky, lakebed;
+    uniform sampler2D sky, lakebed, field, mirrorMap;
+    uniform vec4 site, rect, spin;
     varying vec2 wetEdge;
     uniform vec4 drops[3];
     uniform vec2 flow[3];
-    uniform vec3 tint;
+    uniform vec3 tint, lamps[2];
+    vec3 lampLight(vec3 ray) {
+      if(lamps[0].z+lamps[1].z<.001) return vec3(0.);
+      float glow=0.;
+      for(int i=0;i<2;i++) {
+        vec3 p=lamps[i];
+        vec2 d=ray.xz-vec2((p.x-.5)*1.48+.25*(.5-site.x),.05+p.y*.83);
+        float a=dot(d,d);
+        glow+=p.z*(.00078/(a+.00049)+.00127/(a+.018));
+      }
+      return vec3(1.,.61,.26)*glow*max(.0,-ray.y);
+    }
     uniform vec4 hit;
     uniform float index;
     float sq(float x){return x*x;}
@@ -168,140 +191,188 @@
       vec3 m=side+front*V;
       vec3 light=reflect(-V,m);
       vec2 point=vec2(m.x,m.z*.87-m.y*.49);
-      float highlight=beam(length(point-vec2(-.32,.43)),.16);
-      float focus=beam(length(point-vec2(.31,-.60)),.26);
+      float highlight=beam(length(point-vec2(.19,.48)),.112);
+      float focus=beam(length(point-vec2(-.19,-.60)),.19);
       vec3 albedo=mix(base*vec3(.64,.78,.91),vec3(.81,.97,1.),.12);
       vec3 image=texture2D(sky,clamp(vec2(.51+.43*light.x,.76-.68*light.z),.01,.99)).rgb;
       vec2 inverted=vec2(.61-.71*point.x,.72+1.05*point.y);
       vec3 back=texture2D(sky,clamp(inverted,.01,.99)).rgb;
       float rim=pow(1.-front,1.6);
       vec3 bead=mix(albedo*.73,back,.69-.36*rim);
-      bead=mix(bead,image,.09+.49*rim+.21*max(0.,point.y));
-      bead*=.86+.31*smoothstep(-.4,.45,point.y);
+      bead=mix(bead,image,.09+.58*rim+.21*max(0.,point.y));
+      bead*=.68+.31*smoothstep(-.4,.45,point.y);
       bead*=1.-.26*beam(point.y-.15+.42*sq(point.x),.11);
       bead+=vec3(.27,.55,.58)*beam(point.y+.55-.56*sq(point.x),.093);
-      bead+=vec3(.69,.90,.98)*(.61*rim+.65*focus);
-      bead+=vec3(1.,1.,.93)*(1.12*highlight+.33*beam(point.y-.62,.044)+.57*beam(length(point-vec2(-.11,.58)),.078));
+      bead+=vec3(.69,.90,.98)*(.37*rim+.77*focus);
+      bead+=vec3(1.,1.,.93)*(1.37*highlight+.12*beam(point.y-.62,.051)+.74*beam(length(point-vec2(-.35,.32)),.075));
+      bead+=lampLight(light);
       return mix(base,bead,1.-smoothstep(.77,1.,r));
     }
-    // The steep inner lip reflects the stone; the flatter toe sees the sky.
+    // A single set of light sources serves the lens, the water and its beads.
+    vec3 environment(vec3 ray) {
+      // The far bank ends where the camera-side reeds take over. The two
+      // probes meet in shadow, so the horizon does not wrap into a bright rim.
+      vec2 uv=vec2(.5+.67*ray.x+.045*(site.x-.5),.99-1.11*ray.z);
+      vec3 distant=texture2D(sky,clamp(uv,.002,.998)).rgb;
+      float skyward=smoothstep(-.05,.16,ray.z)*(1.-smoothstep(-.57,-.03,ray.y));
+      vec3 reeds=texture2D(field,vec2(.50+.39*ray.x,.80+.18*ray.y-.21*ray.z)).rgb;
+      // The dark mountain silhouette occludes skylight. Restrict the
+      // extremely bright disc in the indirect path through the stone.
+      vec3 above=distant*(.18+8.54*distant.g);
+      above=above/(1.+above*.57);
+      return mix(reeds*1.54,above,skyward);
+    }
     vec4 meniscus(vec3 V) {
       float s=max(0.,local.z+3.);
       float fall=exp(-s*18.);
-      float lean=wetEdge.y*6.;
-      vec3 m=normalize(vec3(local.xy*(1.48+lean)*fall,1.));
+      float tip=wetEdge.y*7.;
+      vec3 m=normalize(vec3(local.xy*(1.43+tip)*fall,1.));
       vec3 ray=reflect(-V,m);
-      vec3 skyLight=texture2D(sky,clamp(vec2(.54+.57*ray.x,.84-.74*ray.z),.0,1.)).rgb;
-      float ripple=sin(6.1*local.x+1.5*local.y+index+lean*2.);
-      float focus=beam(s-.036-.008*ray.x-.011*ripple-.021*lean,.0095);
-      float streak=beam(ray.z+.07,.12)+.78*beam(ray.x+.43,.078);
-      float front=smoothstep(-.55,.32,local.y);
-      vec3 water=mix(vec3(.012,.093,.142),tint*.71,fall*.67+.16);
-      water=mix(water,skyLight*.68,.1+.18*front);
-      water+=vec3(.57,.83,.95)*focus*(.42+.37*ripple+.81*streak);
-      water+=vec3(.54,.84,.95)*beam(s-.008,.004)*(.42+.20*local.x);
-      vec3 glint=mix(tint,vec3(1.,.64,.25),hit.w);
-      water+=tint*beam(s-.107-.012*ripple,.019)*.24;
-      water+=glint*hit.z*(.56*focus+.39*beam(s-.107-.012*ripple,.027));
-      water+=vec3(.37,.71,.78)*beam(s-.173-.014*ripple,.006)*(.52-.45*ripple);
-      float alpha=(1.-smoothstep(.068,.254,s))*(.55+.36*fall+.19*streak+.17*focus);
-      // The outer, nearly horizontal surface catches the projected bundle
-      // leaving the front wall. A passing wave changes both width and focus.
-      float pool=smoothstep(.065,.192,s)*(1.-smoothstep(.206,.42,s))*front;
-      vec2 lake=vec2(world.x,world.y*1.82-lean*.36);
-      float rays=texture2D(lakebed,lake*.57+vec2(index*.75,index*.31)).g;
-      float reach=.17-.032*ripple+.032*sin(15.*local.x+index)+.083*lean;
-      float image=beam(s-reach,.056)*(rays+.18);
-      float line=beam(s-reach-.075*ray.x,.014)*(rays+.09)*(.52+.39*ripple);
-      water+=glint*pool*(.42+image+line+hit.z*.46);
-      alpha+=pool*(.057+image*.38+line*.44);
-      return vec4(water,min(1.,alpha));
+      float ripple=sin(8.7*local.x+2.7*local.y+index+tip*4.);
+      float front=smoothstep(-.07,.73,local.y);
+      float rim=beam(s-.03-.008*ripple-.013*tip,.009);
+      float crossing=beam(ray.z-.51+.1*ripple,.12);
+      vec2 uv=site.xy+site.zw*(world.xy+.32*m.xy);
+      vec3 water=texture2D(field,uv).rgb*.61;
+      water=mix(water,environment(ray),.13+.61*fall);
+      float scatter=beam(ray.x-.16-.21*ripple,.124);
+      water+=vec3(.77,.88,.94)*rim*(.023+.54*crossing+1.21*scatter);
+      water+=vec3(.72,.82,.89)*crossing*(.08+.07*ripple+.53*scatter);
+      float alpha=1.-smoothstep(.04,.163,s);
+      vec2 uv2=vec2(world.x,world.y*2.67-tip*.35);
+      float flecks=texture2D(lakebed,uv2*.79+vec2(index*.75,index*.31)).g;
+      float focus=beam(s-.153+.049*ripple-.054*tip,.026+.01*ripple);
+      vec3 light=mix(tint,vec3(1.,.66,.24),hit.w);
+      float pool=front*focus*(flecks+.17);
+      water+=light*pool*(.84+hit.z*.86);
+      water+=light*hit.z*crossing*.35;
+      return vec4(water,min(1.,alpha+.61*pool));
+    }
+
+    // Sample the rendered object on the opposite side of the tangent plane.
+    // The mirror is broken up by the local contact wave and small capillary
+    // folds, with a shorter reflection where the body has gone under water.
+    vec4 reflection() {
+      float s=max(0.,local.z+6.);
+      float front=smoothstep(.06,.68,local.y);
+      float opacity=front*(1.-smoothstep(.0,.42,s));
+      vec2 anchor=vec2(world.x,(world.y*.56-world.z+.148)/.64);
+      vec2 noise=texture2D(lakebed,world.xy*vec2(.12,.36)+vec2(index,s*1.31)).rg;
+      float fold=sin(s*54.+world.x*3.6+wetEdge.y*19.+index);
+      vec2 bend=vec2(noise.x-.51,noise.y*.48+.12*fold-.17);
+      vec2 pos=anchor-vec2(.22*world.x,4.64)*s+bend*(.38+abs(wetEdge.y)*11.+s);
+      vec3 image=texture2D(mirrorMap,.5+.5*(rect.xy+rect.zw*pos)).rgb;
+      float a=.71*opacity*(.46+noise.y*.79+.18*fold);
+      return vec4(image*vec3(.83,.90,.96)*a,a);
+    }
+
+    // Intersect the refracted bundle with the tilted inner ellipsoid in
+    // *local* coordinates. Rotate the exit normal back into lake space.
+    vec3 localDir(vec3 v) {
+      v.yz=mat2(spin.z,spin.w,-spin.w,spin.z)*v.yz;
+      v.xz=mat2(spin.x,spin.y,-spin.y,spin.x)*v.xz;
+      return v;
+    }
+    vec3 worldDir(vec3 v) {
+      v.xz=mat2(spin.x,-spin.y,spin.y,spin.x)*v.xz;
+      v.yz=mat2(spin.z,-spin.w,spin.w,spin.z)*v.yz;
+      return v;
     }
     void main(){
-      vec3 N=normalize(n), V=normalize(vec3(0.,1.,.56));
-      if(local.z < -2.) {
-        gl_FragColor=meniscus(V);
-        return;
-      }
-      // Trace the beam through a flattened inner lens. The ray leaves the
-      // ellipsoid at its far positive root. Long chords absorb more blue/red
-      // according to each stone's pigment, the shallow edges reflect the sky.
+      vec3 V=normalize(vec3(0.,1.,.56));
+      if(local.z < -5.) {gl_FragColor=reflection();return;}
+      if(local.z < -2.) {gl_FragColor=meniscus(V);return;}
+      vec3 N=normalize(n);
       float facing=clamp(dot(N,V),0.,1.);
       vec3 R=reflect(-V,N);
-      vec3 ray=refract(-V,N,.682);
-      float radius=length(local.xy);
-      vec3 start=(local-vec3(0.,0.,.128))*vec3(.935,.935,2.28);
-      vec3 dir=ray*vec3(.935,.935,2.28);
+      vec3 ray=refract(-V,N,.665);
+      vec3 stretch=vec3(.999,.999,2.42);
+      vec3 start=(local-vec3(0.,0.,.128))*stretch;
+      vec3 dir=localDir(ray)*stretch;
       float b=dot(start,dir),a=dot(dir,dir);
-      float chord=clamp((sqrt(max(0.,b*b-a*(dot(start,start)-1.)))-b)/a,0.,1.68);
-      vec3 exitP=local+chord*ray;
-      vec3 exitN=normalize(exitP*vec3(1.,1.,5.8)-vec3(0.,0.,.742));
-      vec2 foot=exitP.xy+.178*exitN.xy;
+      float chord=clamp((sqrt(max(0.,b*b-a*(dot(start,start)-1.)))-b)/a,0.,1.7);
+      vec3 exitN=worldDir(normalize((start+chord*dir)*stretch));
+      vec3 exitP=world+ray*chord;
+      vec3 through=refract(ray,-exitN,1.129);
+      vec3 inside=reflect(ray,exitN);
+      float angle=dot(ray,exitN);
+      float tir=1.-smoothstep(.412,.533,angle);
+
+      // The far face magnifies different pieces of submerged vegetation.
+      // Tangential rays turn back into the glass at the critical angle.
+      float travel=clamp((exitP.z+.69)/max(.28,-through.z),.0,2.);
+      vec2 bottom=exitP.xy+through.xy*travel;
+      bottom+=wetEdge.y*vec2(1.75,-1.47);
+      vec2 uv=site.xy+site.zw*(bottom*vec2(1.36,1.63)+vec2(.0,.52));
+      vec3 bed=texture2D(field,uv).rgb;
       vec2 offset=vec2(index*.376,index*.619);
-      // Refract through the moving water below the exit face. The
-      // meridian height is the same pressure sample that drives the rim.
-      vec2 warp=wetEdge.y*(vec2(.7,1.41)+exitN.xy*.42);
-      vec2 bed=foot*.54+vec2(.19*R.x,.27*ray.z)+offset+warp;
-      vec3 floorLight=texture2D(lakebed,bed).rgb;
-      vec3 grain=texture2D(lakebed,.61*local.xy+offset.yx).rgb;
-      float shoulder=smoothstep(.48,1.01,radius);
-      float top=smoothstep(.22,.475,local.z);
-      float veil=1.-.66*top;
-      vec3 absorption=exp(-chord*2.8*(vec3(1.06)-tint));
-      vec3 transmitted=absorption*(.44+floorLight.r*.31+.42*top);
-      vec3 col=transmitted+(.08+.26*top)*tint*tint;
-      col+=vec3(.083,.099,.105)*top;
-      // Total internal reflection in the rounded edge. Caustic light is
-      // focused along the turning rays and broken up by tiny inclusions.
-      float rim=smoothstep(.77,1.,radius);
-      float tir=abs(dot(ray,exitN));
-      float arc=local.z-.174-.83*wetEdge.y+.069*R.x-.025*sin(7.5*local.x+index);
-      float caustic=floorLight.g*floorLight.g;
-      caustic*=smoothstep(.25,.63,grain.r)*(.41+.74*beam(arc-.124,.118));
-      float f=beam(tir-.574,.054)+.54*beam(tir-.717,.023);
-      col*=1.-.53*rim*(1.-top)-.22*beam(tir-.35,.19);
-      col+=mix(tint,vec3(1.,.96,.89),.39)*((.14+.45*shoulder)*caustic+f*(.077+.28*caustic));
-      col+=vec3(1.,.89,.71)*(.47*grain.b+.43*floorLight.b);
-      col+=rim*(tint*(.28+caustic)*beam(arc,.056)+vec3(.81,.96,1.)*.36*beam(arc,.008));
-      col+=tint*veil*grain.g*.091;
-      col*=1.-.54*beam(local.z-.072,.064);
-      // Two focal depths: a real view of the distant shore reflected in
-      // the top, then a refracted, inverted image returned from underneath.
-      vec2 env=vec2(.53+.95*N.x+.27*R.x+(index-3.5)*.036,.89+1.74*N.y+.009*(index-3.5));
-      vec3 skyLight=texture2D(sky,clamp(env,.002,.998)).rgb;
-      vec3 farSide=texture2D(sky,clamp(vec2(.57+.62*foot.x,.19-.87*foot.y),.001,.999)).rgb;
-      float reflectance=.044+.956*pow(1.-facing,4.);
-      float visible=(1.-smoothstep(.0,.36,N.y))*smoothstep(.2,.43,local.z);
-      float horizon=(1.-smoothstep(.85,1.14,env.y))*smoothstep(-.23,.15,env.y);
-      float lunar=beam(length((env-vec2(.61,.60))*vec2(1.,.62)),.078);
-      col*=1.-.19*visible;
-      col=mix(col,col*.31+farSide*absorption*1.12,.24*top);
-      col=mix(col,skyLight*(1.06+.25*reflectance)+.048*col,visible*horizon*.80);
-      col+=vec3(1.,.83,.56)*visible*lunar*.39;
-      col+=vec3(.71,.91,1.)*reflectance*(.28+shoulder*.09);
-      // Grazing specular ribbons are interrupted by reflected trees.
-      float slit=beam(R.z-.716,.031)*beam(R.x+.48,.162);
-      float strip=beam(R.x-.64,.029)*beam(R.z-.59,.18);
-      float broad=beam(facing-.15,.064)*(.44+.56*max(0.,R.x));
-      float back=beam(N.x+.33,.12)*beam(N.y+.123-N.x*.18,.014);
-      float spec=1.14*slit+.87*strip+.65*broad+.81*back;
-      spec+=beam(N.z-.647,.014)*(.37+.26*R.x)*veil;
-      spec+=beam(facing-.086,.02)*(.22+.49*skyLight.b);
-      col+=vec3(.85,.97,1.)*spec;
-      // An impact lights the bent shoulder without bleaching the whole dome.
-      vec3 light=mix(vec3(.36,.99,.91),vec3(1.,.73,.27),hit.w);
-      col+=light*hit.z*(.052+.26*rim+.36*beam(length(local.xy-hit.xy)-.27,.076));
-      // Intersect the tilted body with a water surface independent of its angle.
+      vec3 mineral=texture2D(lakebed,offset+.34*bottom).rgb;
+      vec3 bubbles=texture2D(lakebed,offset+.42*local.xy+.09*exitP.xy).rgb;
+      vec3 wall=environment(inside);
+      vec3 absorb=exp(-chord*(vec3(.102)+(1.-tint)*1.66));
+      // Reflected light from the bed becomes visible where the glass
+      // displaces surface glare. Colour comes from the inclusions, clear
+      // water between them still shows the gravel and dark patches of weed.
+      vec3 foundation=bed*vec3(3.17,2.83,2.65);
+      foundation*=.62+4.53*bed.g;
+      vec3 light=mix(vec3(.47,.92,1.),vec3(1.,.71,.29),hit.w);
+      float footprint=beam(length(local.xy-hit.xy),.39)*hit.z;
+      float scatter=.037+min(.5,mineral.g*mineral.g)*.26+footprint*.18;
+      vec3 transmit=foundation*absorb*(.37+mineral.r*.91);
+      transmit+=tint*absorb*chord*scatter;
+      transmit+=vec3(.66,.84,.91)*bubbles.b*chord*.65;
+      float cusp=beam(angle-.498,.022);
+      float blur=beam(inside.z-.50,.075);
+      transmit=mix(transmit,wall*absorb*(.46+.82*mineral.g)+tint*.052,tir);
+      transmit+=tint*blur*mineral.g*tir*.34;
+      transmit+=tint*absorb*(.04+1.07*mineral.g)*cusp;
+
+      vec3 skyLight=environment(R);
+      float grazing=1.-facing;
+      float fresnel=.054+.946*pow(grazing,3.4);
+      float skyward=smoothstep(-.08,.24,R.z);
+      vec3 col=mix(transmit,skyLight,fresnel);
+      col+=skyLight*(.24*skyward+.085);
+      // Foreshortened skyline across the crown, most visible close to the
+      // grazing angle. The nearer rim reflects the reeds on the camera bank.
+      float horizon=smoothstep(-.79,-.35,-R.z);
+      col*=1.-.43*skyward*horizon*(1.-smoothstep(-.66,-.08,R.y));
+      vec3 bank=texture2D(field,vec2(.5+.42*R.x,.67+.30*R.z)).rgb;
+      float streak=beam(R.z-.417-.11*R.x,.097);
+      col+=bank*bank*(2.+10.*streak)*smoothstep(.13,.64,R.y);
+      float strip=beam(R.z-.324+.27*R.x,.028);
+      col+=vec3(.57,.76,.79)*strip*smoothstep(.25,.74,R.y)*(.12+.62*bubbles.g);
+      // Broken pools of focused light run below the air/glass boundary.
+      float pool=texture2D(lakebed,offset+.4*local.xy+exitN.xy*.18+wetEdge.y*.37).g;
+      float beamAngle=dot(N,vec3(.185,-.849,.496));
+      float flank=beam(beamAngle+.33,.113);
+      float glint=smoothstep(.46,.68,pool)*flank;
+      col+=tint*(.07+.74*glint)*flank*absorb;
+      float moon=length(R-vec3(.185,-.849,.496));
+      float window=beam(length(R-vec3(-.605,-.796,.063)),.029);
+      float edge=beam(facing-.11,.069);
+      float backlight=smoothstep(-.34,.75,-R.y);
+      vec3 white=vec3(1.,.97,.88);
+      col+=vec3(.77,.91,.99)*edge*(.015+backlight*bubbles.g*1.86);
+      col+=white*(.055+.24*bubbles.g)*beam(moon-.24,.053)*backlight;
+      col+=white*(2.44*beam(moon,.033)+.081*beam(moon,.19));
+      col+=vec3(1.,.68,.29)*window*1.36;
+      col+=lampLight(R);
+      col+=light*hit.z*(.056+.24*skyward+.56*cusp+.47*mineral.g);
+      col+=vec3(1.,.53,.14)*hit.w*hit.z*(.23+.42*flank);
+      col+=light*footprint*(.17+.48*grazing);
+      // Oblique light scattered into the submerged wall changes sharply
+      // where it leaves the lens. Follow the wall, not the projected outline.
+      float band=beam(R.z+.16,.051)*smoothstep(.17,.77,R.y);
+      col+=white*band*(.14+.5*mineral.g)*absorb;
       float water=world.z-wetEdge.x;
-      float bend=beam(water-.034,.045);
-      col*=1.-.42*bend;
-      col+=vec3(.75,.91,.98)*beam(water-.059-.22*wetEdge.y,.014)*(.32+.26*R.x);
-      float wet=1.-smoothstep(-.032,.012,water);
-      col=mix(col,col*vec3(.37,.67,.78)+vec3(.03,.08,.14),wet);
-      col+=vec3(.75,.98,1.)*(beam(water-.006,.012)*(.52+.31*R.x)+.22*beam(water+.047,.009));
-      float alpha=.37+.63*smoothstep(-.16,-.034,water);
-      vec3 hot=max(vec3(0.),col-.834);
-      col=min(col,vec3(.834))+hot/(1.+hot*3.62);
+      float wet=1.-smoothstep(-.043,.028,water);
+      col*=1.-.46*beam(water-.031,.043);
+      col=mix(col,col*vec3(.38,.57,.61)+vec3(.006,.03,.04),wet);
+      col+=skyLight*beam(water-.02-.12*wetEdge.y,.009)*.69;
+      float alpha=.54+.46*smoothstep(-.18,-.03,water);
+      vec3 hot=max(vec3(0.),col-.77);
+      col=min(col,vec3(.77))+hot/(1.+hot*3.99);
       for(int j=0;j<3;j++) {
         if(drops[j].w>0. && abs(world.x-drops[j].x)<drops[j].w*1.7)
           col=dew(col,world-drops[j].xyz,V,drops[j].w,flow[j]);
@@ -380,9 +451,10 @@
       this.keys=RainPiano.notes.map(({color},id)=>{
         const at=indices.length, start=4*(vertices.length/6);
         mesh(id,vertices,indices);
+        const lip=indices.length;
         const spokes=lipMesh(id,vertices,indices);
         const tint=color.match(/\w\w/g).map(s=>parseInt(s,16)/255);
-        return {at:at*2,count:indices.length-at,tint,start,spokes};
+        return {at:at*2,count:indices.length-at,lip:lip*2,band:indices.length-lip,tint,start,spokes};
       });
       gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
       gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(vertices),gl.STATIC_DRAW);
@@ -401,8 +473,9 @@
       gl.bufferData(gl.ARRAY_BUFFER,this.contact.byteLength,gl.DYNAMIC_DRAW);
       gl.enableVertexAttribArray(a);
       gl.vertexAttribPointer(a,4,gl.FLOAT,false,0,0);
+      this.lamps=new Float32Array(6);
       this.u={};
-      for(const name of ['rect','spin','sink','contact','tint','hit','index','sky','lakebed','drops[0]','flow[0]']) {
+      for(const name of ['rect','site','spin','sink','field','mirrorMap','mirror','lamps[0]','contact','tint','hit','index','sky','lakebed','drops[0]','flow[0]']) {
         this.u[name]=gl.getUniformLocation(program,name);
       }
       gl.uniform1i(this.u.sky,0);gl.uniform1i(this.u.lakebed,1);
@@ -412,11 +485,15 @@
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.MIRRORED_REPEAT);
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.MIRRORED_REPEAT);
       gl.generateMipmap(gl.TEXTURE_2D);
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());
-      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
-      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+      gl.uniform1i(this.u.field,2);
+      gl.uniform1i(this.u.mirrorMap,3);
+      for(const unit of [gl.TEXTURE3,gl.TEXTURE2,gl.TEXTURE0]) {
+        gl.activeTexture(unit);
+        gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+      }
     }
     resolution(dpr) {
       const {canvas,gl,bounds}=this;
@@ -424,36 +501,61 @@
       canvas.width=Math.max(1,Math.ceil(bounds.width*dpr));
       canvas.height=Math.max(1,Math.ceil(bounds.height*dpr));
       gl.viewport(0,0,canvas.width,canvas.height);
+      gl.activeTexture(gl.TEXTURE3);
+      // WebGL requires a complete texture even when the mirror pass is
+      // skipped. Release its full-size allocation on a slow device.
+      gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,this.mirror?canvas.width:1,
+        this.mirror?canvas.height:1,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+      gl.activeTexture(gl.TEXTURE0);
     }
     // Only count busy frames. A quiet pond deliberately renders at 30 Hz.
     // Reduce fill rate once for this layout, leaving hit tests, sound,
     // simulation and text at the original precision.
     budget(dt) {
-      if(this.ratio<=1.48) return;
+      if(this.ratio<=1.48 && !this.mirror) return;
       this.slow=dt>.026 ? this.slow+1 : Math.max(0,this.slow-1);
-      if(this.slow>=10) this.resolution(1.44);
+      if(this.slow>=10) {
+        this.mirror=false;
+        this.resolution(Math.min(1.44,this.ratio));
+      }
     }
     resize(lake,waterline,shapes) {
       const {canvas,gl}=this;
       const r=this.bounds=canvas.getBoundingClientRect();
       this.slow=0;
+      this.mirror=!(navigator.deviceMemory<=2);
       this.resolution(Math.min(2,devicePixelRatio||1));
-      const sky=document.createElement('canvas');
-      sky.width=512; sky.height=256;
-      sky.getContext('2d').drawImage(lake,0,0,lake.width,lake.height*waterline,0,0,512,256);
-      gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,sky);
+      this.upload(lake,waterline);
+      const w=lake.clientWidth, h=lake.clientHeight;
       shapes.forEach(({x,y,rx,ry},i)=>{
+        this.keys[i].site=[x/w,y/h,rx/w,ry/h];
         this.keys[i].rect=[2*(x-r.x)/r.width-1,1-2*(y-r.y)/r.height,2*rx/r.width,-2*ry/r.height];
       });
+    }
+    upload(lake,waterline) {
+      const {gl}=this;
+      const buffer=document.createElement('canvas');
+      const ctx=buffer.getContext('2d');
+      buffer.width=512; buffer.height=256;
+      ctx.drawImage(lake,0,0,lake.width,lake.height*waterline,0,0,512,256);
+      gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,buffer);
+      const k=Math.min(1,1024/Math.max(lake.width,lake.height));
+      buffer.width=Math.ceil(k*lake.width);buffer.height=Math.ceil(k*lake.height);
+      ctx.drawImage(lake,0,0,buffer.width,buffer.height);
+      gl.activeTexture(gl.TEXTURE2);
+      gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,buffer);
+      gl.activeTexture(gl.TEXTURE0);
     }
     draw(bodies,shapes,surface) {
       const {gl,u}=this;
       this.keys.forEach((key,id)=>contactLine(key,bodies[id],shapes[id],surface,this.contact));
       gl.bufferSubData(gl.ARRAY_BUFFER,0,this.contact);
       gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
-      this.keys.forEach(({rect,tint,count,at},i)=>{
+      gl.uniform3fv(u['lamps[0]'],this.lamps);
+      this.keys.forEach(({rect,site,tint,count,at},i)=>{
         const b=bodies[i];
         gl.uniform4fv(u.rect,rect);
+        gl.uniform4fv(u.site,site);
         gl.uniform4f(u.spin,Math.cos(b.roll),Math.sin(b.roll),Math.cos(b.pitch),Math.sin(b.pitch));
         gl.uniform1f(u.sink,b.sink);
         gl.uniform3f(u.contact,b.padX,b.padY,b.dent);
@@ -464,6 +566,24 @@
         gl.uniform4f(u.hit,b.padX,b.padY,b.flash,b.gold);
         gl.drawElements(gl.TRIANGLES,count,gl.UNSIGNED_SHORT,at);
       });
+
+      if(!this.mirror) return;
+      // Resolve on the GPU, then draw only the narrow ring meshes, under
+      // the existing image. All eight reflections share this one copy.
+      gl.activeTexture(gl.TEXTURE3);
+      gl.copyTexSubImage2D(gl.TEXTURE_2D,0,0,0,0,0,this.canvas.width,this.canvas.height);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.disable(gl.DEPTH_TEST);
+      gl.blendFunc(gl.ONE_MINUS_DST_ALPHA,gl.ONE);
+      gl.uniform1f(u.mirror,1);
+      this.keys.forEach(({rect,lip,band},i)=>{
+        gl.uniform4fv(u.rect,rect);
+        gl.uniform1f(u.index,i);
+        gl.drawElements(gl.TRIANGLES,band,gl.UNSIGNED_SHORT,lip);
+      });
+      gl.uniform1f(u.mirror,0);
+      gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
+      gl.enable(gl.DEPTH_TEST);
     }
   }
 
