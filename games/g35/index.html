@@ -656,6 +656,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
 #keepsake.illustrated::after{content:"";position:absolute;right:7px;top:-6px;width:15px;height:17px;background:#fff3ad;clip-path:polygon(50% 0,63% 37%,100% 50%,63% 63%,50% 100%,37% 63%,0 50%,37% 37%)}
 
 #replace{touch-action:none;-webkit-touch-callout:none}
+#replace *{pointer-events:none}
 .app:not(.midnight) #replace.refilling{background:linear-gradient(150deg,#fffce4,#9fe4d4);color:#275b56}
 @media(prefers-reduced-motion:no-preference){
   #replace.refilling svg{transform:rotate(-180deg);transition:transform .34s ease-out}
@@ -1351,14 +1352,38 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     return t*t*(3-2*t);
   }
   const laminates=new Map();
-  function laminate(recipe){
+  function laminate(recipe,swirls=null){
     const bar=get(recipe);
-    if(laminates.has(bar))return laminates.get(bar);
+    if(!swirls&&laminates.has(bar))return laminates.get(bar);
     const [base,leaf,cream,skin]=bar.colors;
     const blend=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t);
     const milk=blend(cream,[1,.991,.945],.44);
     const data={laminate:true,blend:.008,thresholds:[.087,.166,.288,.382,.477,.562],
       colors:[base,blend(milk,skin,.18),leaf,blend(skin,base,.22),blend(milk,leaf,.25),milk,skin]};
+    if(swirls){
+      const ink=swirls.map(code=>[(code>>16&255)/255,(code>>8&255)/255,(code&255)/255]);
+      const petal=t=>ink[Math.round(t*(ink.length-1))];
+      // Fresh cream between translucent strata keeps repeated pours distinct.
+      data.colors=[blend(petal(.8),base,.56),blend(petal(.6),milk,.69),
+        blend(petal(.27),leaf,.54),blend(petal(.55),skin,.36),
+        blend(petal(.2),cream,.44),blend(petal(.03),milk,.88),blend(petal(1),skin,.28)];
+      data.swirl=swirls;
+      const votes=[0,0,0];
+      let curl=0;
+      for(let i=0;i<swirls.length;i++){
+        const code=swirls[i]>>>24;
+        votes[code%3]++;
+        if(i)curl+=Math.sin((Math.floor(code/3)-Math.floor((swirls[i-1]>>>24)/3))*Math.PI/8);
+      }
+      const blade=votes.indexOf(Math.max(...votes));
+      const phase=Math.floor((swirls[0]>>>24)/3)*Math.PI/8;
+      const count=blade===1?6:blade===2?4:Math.abs(curl)>1.6?3:2;
+      const pitch=(blade===1?3.15:blade===2?5.1:7.8)*(curl<-.3?-1:1);
+      data.pleat=[count,pitch,phase+.397*swirls.length+.21*curl];
+      const face=data.colors[6];
+      if(face[0]+face[1]+face[2]>2.26)data.colors[6]=blend(face,base,.33);
+
+    }
     // A 1-D section through the poured wax. The narrow pale seams belong
     // to the interfaces, including when a cut exposes them at a slant.
     const band=new Uint8Array(1024*4);
@@ -1368,7 +1393,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       for(let j=0;j<3;j++)band[i*4+j]=Math.round(255*rgb[j]);
       band[i*4+3]=Math.round(255*(1-smoothstep(.001,.012,edge)));
     }
-    data.band=band;laminates.set(bar,data);
+    data.band=band;if(!swirls)laminates.set(bar,data);
     return data;
   }
   function colorAtDepth(q, recipe, output) {
@@ -2326,6 +2351,8 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     c.putImageData(image,0,0);return card;
   }
   /** A bounded height field. Every visible ribbon is funded by removed volume. */
+  const validPetals=cuts=>Array.isArray(cuts)&&cuts.length<=24&&
+    cuts.every(k=>Number.isInteger(k)&&k>=0&&k<48*16777216);
   class Material {
     constructor(options = {}) {
       const cfg = Object.assign({}, DEFAULTS, options);
@@ -2417,6 +2444,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       this._recipeData = Palette.get(recipe);
       this.recipe = this._recipeData.id;
       this.classic=!!classic&&this.recipe!=='new-year';
+      this.petals=[];
       this.pours=this.classic?Palette.laminate(this.recipe):this._recipeData;
       this.mould=castFace(this,this.classic?'plain':this._recipeData.design);
       this.rise=this.mould?1.51:1;
@@ -2428,6 +2456,21 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         for (let i = 0; i < this.nx; i++) {
           this._warps[j * this.nx + i] = Palette.warpAt(-this.width / 2 + i * this.dx, -this.depth / 2 + j * this.dy, this._recipeData);
         }
+      }
+    }
+
+    // Rotate the fold around the same origin on the CPU and in the shader.
+    // Every curl then carries the colours of the exact patch that was cut.
+    mill(cuts){
+      if(!this.classic||!validPetals(cuts)||!cuts.length)return;
+      this.pours=Palette.laminate(this.recipe,cuts.slice());
+      for(let j=0,k=0;j<this.ny;j++)for(let i=0;i<this.nx;i++,k++){
+        const x=i*this.dx-this.width*.5,y=j*this.dy-this.depth*.5;
+        const r=Math.hypot(x,y),a=Math.atan2(y,x+.0001);
+        const [count,pitch,start]=this.pours.pleat;
+        const angle=count*a-pitch*r+start+.22*Math.sin(y*7)+.22*Math.cos(4*x+5*y);
+        const vein=Math.sin(3*angle+.7*Math.sin(9*r));
+        this._warps[k]+=Math.min(1,r*9)*(.058+.071*Math.sin(angle)+.017*vein);
       }
     }
 
@@ -2527,7 +2570,9 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         const start = cursor + first * this.step;
         const stop = Math.min(distance, interval[1] * distance);
         for (let along = start; along <= stop + 1e-10; along += this.step) {
-          const sample = this._stamp(a.x + tx * along, a.y + ty * along, tx, ty, width, passDepth);
+          const x=a.x+tx*along,y=a.y+ty*along;
+          const offset=options?.bank?this._bank(x,y,tx,ty,width):0;
+          const sample=this._stamp(x-ty*offset,y+tx*offset,tx,ty,width,passDepth);
           if (sample) {
             result.volume += sample.volume;
             result.samples.push(sample);
@@ -2561,6 +2606,32 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         }
       }
       return [lo, hi];
+    }
+
+    _lip(x,y){
+      const i=Math.round((x+this.width*.5)/this.dx),j=Math.round((y+this.depth*.5)/this.dy);
+      return i<0||i>=this.nx||j<0||j>=this.ny?0:this.heights[j*this.nx+i];
+    }
+
+    _bank(x,y,tx,ty,width){
+      const edge=this._stroke,offset=edge.bank||0;
+      // Catch only a hollow channel. On a whole surface there is no steering.
+      if(this._lip(x,y)>.066&&!offset)return 0;
+      const run=width*.56;
+      let goal=0;
+      if(this._lip(x+tx*.072,y+ty*.072)<.058&&this._lip(x,y)<.072){
+        const left=this._lip(x-ty*run,y+tx*run),right=this._lip(x+ty*run,y-tx*run);
+        const nearer=this._lip(x-ty*run*.61,y+tx*run*.61),other=this._lip(x+ty*run*.61,y-tx*run*.61);
+        const a=left+nearer*.65,b=right+other*.65;
+        // Hold the chosen bank until the bevel leaves it. Avoid zig-zagging
+        // between two equally tall walls as one side gives way.
+        const side=offset>.012&&a>.008?1:offset<-.012&&b>.008?-1:
+          Math.abs(a-b)<.045?(tx*1.14-ty>=0?-1:1):a>b?1:-1;
+        if((side>0?a:b)>.008)goal=side*width*(this.mode==='crisp'?.62:.57);
+      }
+      const slip=clamp((goal-offset)*.15,-this.step*1.1,this.step*1.1);
+      edge.bank=Math.abs(offset+slip)<.0006?0:offset+slip;
+      return edge.bank;
     }
 
     _stamp(x, y, tx, ty, width, passDepth) {
@@ -2735,6 +2806,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         nx: this.nx,
         ny: this.ny,
         recipe: this.recipe, classic:this.classic, opened: this.opened, relief: this.relief,
+        petals:this.petals.slice(),swirls:this.pours.swirl,
         heights: new Float32Array(this.heights),
         directionsX: new Float32Array(this.directionsX),
         directionsY: new Float32Array(this.directionsY)
@@ -2775,6 +2847,8 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       }
       // Snapshots predating recipes used the original cream/peach/lilac/mint soap.
       this._setRecipe(snapshot.recipe,snapshot.classic===true||snapshot.recipe===undefined);
+      if(this.classic&&validPetals(snapshot.petals))this.petals=snapshot.petals.slice();
+      if(snapshot.swirls)this.mill(snapshot.swirls);
       this.opened = !this.classic && this.recipe !== 'new-year' && snapshot.opened === true;
       if(this.opened){
         this.die=root.SoapCarvings.die(this._recipeData.design,this.nx,this.ny);
@@ -3824,6 +3898,28 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       source.start(now);
     }
 
+    roseNote(petals,mill){
+      if(!this.levels.fx||!this._ready()||this._foley.size>=5)return;
+      const c=this.context,t=c.currentTime,hz=[329.63,392,440,523.25,587.33][petals%5];
+      if(t-(this._lastBud??-1)<.14)return;
+      this._lastBud=t;
+      const rate=Math.min(c.sampleRate,22050);
+      const buffer=c.createBuffer(1,Math.ceil(rate*(mill?1.31:.79)),rate);
+      const pcm=buffer.getChannelData(0);
+      drop(pcm,rate,.009,hz,.18,9.5);
+      ring(pcm,rate,.027,hz*.5,.135,13);
+      if(mill){
+        drop(pcm,rate,.132,hz*1.25,.122,8.7);
+        drop(pcm,rate,.252,hz*1.5,.115,7.2);
+      }
+      const source=c.createBufferSource(),gain=c.createGain();
+      source.buffer=buffer;gain.gain.value=.27;
+      source.connect(gain);gain.connect(this._fx);
+      const voice={source,gain,start:t};
+      this._foley.add(voice);
+      source.onended=()=>{this._foley.delete(voice);source.disconnect();gain.disconnect();};
+      source.start();
+    }
     stopPorcelain(){
       if(!this._plateVoice)return;
       this._retire(this._plateVoice);
@@ -4612,8 +4708,49 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     attribute vec3 aPosition;attribute vec3 aNormal;attribute vec3 aColor;attribute float aWear;attribute vec2 aForm;uniform float uRise;uniform vec4 uLoad,uLip;
     uniform vec3 uRight,uUp,uView;uniform vec2 uScale,uOffset;uniform float uSoap,uMoment,uWish;uniform vec3 uPress;uniform vec4 uRing[3];
     varying vec3 vWorld,vPos,vNormal,vColor;varying float vWear,vBurr;varying vec2 vForm;
+    vec3 petal(float u,float v,float stage,float spin){
+      float i=aPosition.z;
+      float t=clamp(i/26.,.0,1.);
+      float edge=abs(u);
+      float flute=aNormal.y;
+      float curl=sin(3.14159*v);
+      float open=uPress.y;
+      float arc=1.64-.82*sqrt(t);
+      float theta=spin+u*arc*(.5+.53*v)+i*2.39996+.12*sin(i*4.1)+.34*(v-.5)*(1.-t)+.2*(1.-stage);
+      float bend=(.21+.72*t)*stage;
+      float r=(.049+.048*i)*(.26+.74*v)+(.099+.086*t)*curl;
+      // The petals overlap along one edge. Inner sheets are cupped,
+      // outer sheets turn away toward the window as the bud unfurls.
+      r+=u*(.041+.068*t)*v-.057*edge*edge*v;
+      r+=bend*(.19*v*v+open*(.04+.245*v*v));
+      r+=flute*.028*sin(12.*u+1.6*v)*v;
+      float h=v*(.81-.45*t+.043*sin(i*7.3))*(1.-.33*edge*edge);
+      h-=.042*v*v*cos(7.*u+i*4.)+.26*open*t*v;
+      h+=.064*curl+.048*sin(5.*u+1.74*i)*v*v;
+      h+=flute*.035*cos(11.*u+.5)*v;
+      h=(.052+h+.13*t+.045*curl)*(.42+.58*stage);
+      r*=.68+.32*stage;
+      return vec3(r*cos(theta),r*sin(theta),h);
+    }
     void main(){vPos=aPosition;vNormal=aNormal;vColor=aColor;vWear=aWear;
       vBurr=0.;vForm=aForm;
+      if(uSoap< -2.5){
+        float u=aPosition.x,v=aPosition.y;
+        float stage=smoothstep(aWear-.4,aWear+1.10,uMoment);
+        vec3 p=petal(u,v,stage,uPress.z);
+        vec3 tangent=petal(u+.012,v,stage,uPress.z)-p;
+        vec3 rise=petal(u,v+.012,stage,uPress.z)-p;
+        vNormal=normalize(cross(tangent,rise)+vec3(0.,0.,.00000001));
+        vWear=stage;vWorld=p;vBurr=aNormal.z;
+        vec3 q=p*uPress.x*max(.001,sqrt(stage));
+        q.z*=1.-uLip.w;
+        gl_Position=vec4(dot(q,uRight)*uScale.x+uOffset.x,dot(q,uUp)*uScale.y+uOffset.y,-dot(q,uView)/12.,1.);
+        vec2 flight=aNormal.xz;
+        float arc=stage*(1.-stage);
+        gl_Position.xy+=flight*(1.-stage)+vec2(.15,1.20)*arc*min(.60,length(flight));
+
+        return;
+      }
       if(aWear<=-16.){
         float code=-16.-aWear;
         float along=floor(code*.25);
@@ -4821,7 +4958,34 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       base=mix(base,vec3(1.,.935,.69),glow*(.36*pool+.67*line*pool)*surface);
       return mix(base,litPrint(base,ink),surface*smoothstep(.525,.907,uMoment));
     }
+    float folded(vec2 p,vec3 form){
+      float r=length(p),a=atan(p.y,p.x+.0001);
+      float angle=form.x*a-form.y*r+form.z+.22*sin(7.*p.y)+.22*cos(4.*p.x+5.*p.y);
+      return min(1.,r*9.)*(.058+.071*sin(angle)+.017*sin(3.*angle+.7*sin(9.*r)));
+    }
     void main(){
+      if(uSoap< -2.5){
+        float v=vPos.y;
+        vec3 N=normalize(vNormal);
+        if(dot(uView,N)<0.)N=-N;
+        vec3 L=normalize(vec3(-.82,.4,.85));
+        vec3 V=normalize(uView);
+        float rim=smoothstep(.81,1.,v);
+        float glare=pow(1.-abs(dot(N,V)),2.);
+        float wax=texture2D(uGrain,vec2(.21*vPos.x,.38*v)+vPos.z*.71).r;
+        float key=dot(N,L);
+        float seam=smoothstep(.975,1.,v)+.5*smoothstep(.957,1.,abs(vPos.x));
+        float light=.83+.30*key+.093*rim;
+        vec3 pearly=vec3(1.,.925,.78);
+        vec3 tint=mix(vColor,pearly,.16*rim+.18*glare+.18*seam);
+        float reflected=pow(max(0.,dot(N,normalize(L+V))),23.);
+        vec3 rgb=tint*(light+.045*(wax-.46))+vec3(.15,.127,.109)*reflected;
+        rgb+=pearly*(.101*seam+.065*glare);
+        rgb*=.58+.42*smoothstep(.04,.92,v);
+        rgb*=.88+.12*smoothstep(.25,.9,vWear);
+        gl_FragColor=vec4(rgb,1.);
+        return;
+      }
       // Texture coordinates stay fixed to each ribbon as its mesh curls up.
       if(uSoap>2.5){
         if(vWear>.049 || length(max(abs(vColor.xy)-vec2(1.38,.88),0.))>.267)discard;
@@ -4914,7 +5078,16 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         vec2 uv=vec2(.5+vPos.x/3.3,.5-vPos.y/2.3);
         if(uCore.w<-.5){
           float q=vPos.z-uWarp.x*sin(uWarp.y*vPos.x+uWarp.w)*cos(uWarp.z*vPos.y+uLayerBlend.x);
-          vec4 ply=texture2D(uPrint,vec2(q+.125,.5));
+          float previous=q;
+          if(uCore.w< -1.5)q-=folded(vPos.xy,uCore.xyz);
+          vec4 ply=texture2D(uPrint,vec2(q+.125,.25));
+          if(uFold.w>1.){
+            if(uFold.x>0.)previous-=folded(vPos.xy,uFold.xyz);
+            vec4 skin=texture2D(uPrint,vec2(previous+.125,.75));
+            float mixAt=smoothstep(.0,1.,uFold.w-2.-length(vPos.xy-uOrigin));
+            ply=mix(skin,ply,mixAt);
+            ply.rgb+=vec3(.22,.18,.14)*mixAt*(1.-mixAt);
+          }
           float gauze=1.-smoothstep(.005,.129,vPos.z);
           c=mix(ply.rgb,vec3(1.,.956,.852),.135*ply.a+.25*gauze*cut);
         }else if(uWish<0.){
@@ -5757,6 +5930,65 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       c.globalAlpha=.37;c.drawImage(a.tile,-1.637,-1.161,3.30,2.30);
       c.restore();
     }
+    flowerMesh(cuts){
+      const gl=this.gl,U=16,V=8,cols=U+1,rows=V+1,max=27;
+      if(!this.flowerBuffer){
+        const index=new Uint16Array(max*U*V*6);
+        for(let i=0,n=0;i<max;i++)for(let y=0;y<V;y++)for(let x=0;x<U;x++){
+          const k=i*cols*rows+y*cols+x;
+          index[n++]=k;index[n++]=k+1;index[n++]=k+cols;
+          index[n++]=k+cols;index[n++]=k+1;index[n++]=k+cols+1;
+        }
+        this.flowerIndex=gl.createBuffer();gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,this.flowerIndex);
+        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,index,gl.STATIC_DRAW);
+        this.flowerBuffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,this.flowerBuffer);
+        gl.bufferData(gl.ARRAY_BUFFER,cols*rows*max*40,gl.DYNAMIC_DRAW);
+        this.petals=new Float32Array(cols*rows*10);
+      }
+      const count=cuts.length+3;
+      if(cuts!==this.lastCuts){this.lastCuts=cuts;this.uploaded=0;}
+      if(this.uploaded<count){
+        gl.bindBuffer(gl.ARRAY_BUFFER,this.flowerBuffer);
+        const colors=this.material._recipeData.colors,mesh=this.petals;
+        for(let i=this.uploaded;i<count;i++){
+          const id=Math.max(0,i-3),ink=cuts[id],kind=(ink>>>24)%3;
+          const tone=[(ink>>16&255)/255,(ink>>8&255)/255,(ink&255)/255];
+          const start=this.flower?.origins?.[id];
+          const ox=start?2*(start.x-this.flower.x)/this.width:0;
+          const oy=start?2*(this.flower.y-start.y)/this.height:0;
+          for(let y=0,k=0;y<rows;y++)for(let x=0;x<cols;x++){
+            const u=x/U*2-1,v=y/V;
+            mesh[k++]=u;mesh[k++]=v;mesh[k++]=i;
+            mesh[k++]=ox;mesh[k++]=kind===1?1:kind===2?-.55:0;mesh[k++]=oy;
+            for(let j=0;j<3;j++){
+              const tint=colors[3][j];
+              mesh[k++]=tone[j]*.70+tint*.24+.055;
+            }
+            mesh[k++]=i<4?.07*i:id+.39;
+          }
+          gl.bufferSubData(gl.ARRAY_BUFFER,i*mesh.byteLength,mesh);
+        }
+        this.uploaded=count;
+      }
+      this.bind(this.flowerBuffer);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,this.flowerIndex);
+      gl.drawElements(gl.TRIANGLES,count*6*U*V,gl.UNSIGNED_SHORT,0);
+    }
+    drawRose(){
+      const f=this.mixing?.bud||this.flower;
+      if(!f||f.radius<1||!f.cuts.length)return;
+      const gl=this.gl,r=f.radius;
+      const ground=this.atHeight(f.x,f.y+r*.23,0);
+      this.shadow(ground.x+.34*r/this.scale,ground.y-.16*r/this.scale,0,(.85+.014*f.stage)*r/this.scale,.46-.22*f.lift,.64);
+      this.shadow(ground.x,ground.y,0,(.5+.014*f.stage)*r/this.scale,.78*(1-f.lift),.62);
+      gl.clear(gl.DEPTH_BUFFER_BIT);
+      gl.uniform1f(this.loc.uSoap,-3.);
+      gl.uniform4f(this.loc.uLip,0,0,0,f.press||0);
+      gl.uniform1f(this.loc.uMoment,f.stage);
+      gl.uniform3f(this.loc.uPress,r/this.scale/(.69+.044*f.stage),f.open,f.rotation);
+      gl.uniform2f(this.loc.uOffset,2*f.x/this.width-1,1-2*(f.y+r*.28)/this.height);
+      this.flowerMesh(f.cuts);
+    }
     drawBackdrop(shadows,board){
       // Use a second cached glaze for the night. Blend only while the sky changes.
       const t=this.welcome?clamp(((this.reveal?.t??3)-.13)/.86,0,1):0;
@@ -6058,7 +6290,9 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       const bloom=this.bloom;
       const bed=recipe.colors[recipe.design==='year'?1:[1,0,0][global.SoapCarvings.kind(recipe.design)]];
       gl.uniform4f(this.loc.uCarve,...bed,bloom?.carving?.amount??this.material.relief);
-      gl.uniform4f(this.loc.uCore,bloom?.front??4,bloom?.wink??0,bloom?.glint??4,this.material.classic?-1:this.material.opened?1:0);
+      const pleat=this.material.pours.pleat;
+      if(pleat)gl.uniform4f(this.loc.uCore,pleat[0],pleat[1],pleat[2],-2);
+      else gl.uniform4f(this.loc.uCore,bloom?.front??4,bloom?.wink??0,bloom?.glint??4,this.material.classic?-1:this.material.opened?1:0);
       const press=this.press;
       const waves=this.waveData??=new Float32Array(12);
       waves.fill(0);
@@ -6080,13 +6314,23 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       gl.uniform4f(this.loc.uLip,tool?.x||0,tool?.y||0,Math.cos(heading)*lip,Math.sin(heading)*lip);
       gl.uniform4fv(this.loc.uFold,folds);gl.uniform1f(this.loc.uMoment,moment);
       const sheets=this.material.classic&&!board;
-      const printId=sheets?'layers-'+recipe.id:recipe.id;
+      const mixing=sheets&&this.mixing;
+      const printId=sheets?mixing||this.material.pours:recipe.id;
+      if(mixing){
+        const old=mixing.old.pleat;
+        gl.uniform4f(this.loc.uFold,old?.[0]||0,old?.[1]||0,old?.[2]||0,2+mixing.front);
+        gl.uniform2f(this.loc.uOrigin,mixing.x,mixing.y);
+      }
       if(this.printId!==printId){
         gl.bindTexture(gl.TEXTURE_2D,this.printTexture);
         gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
         gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
         gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
-        if(sheets)gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1024,1,0,gl.RGBA,gl.UNSIGNED_BYTE,this.material.pours.band);
+        if(mixing){
+          const map=new Uint8Array(8192);
+          map.set(this.material.pours.band);map.set(mixing.old.band,4096);
+          gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1024,2,0,gl.RGBA,gl.UNSIGNED_BYTE,map);
+        }else if(sheets)gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1024,1,0,gl.RGBA,gl.UNSIGNED_BYTE,this.material.pours.band);
         else gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,global.SoapInlay.texture(recipe,this.material));
         this.printId=printId;
       }
@@ -6170,6 +6414,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       if(marker){const z=marker.z+.012;for(let i=0;i<48;i++){const a=i*TAU/48,b=(i+1)*TAU/48;quad(geom,[marker.x+Math.cos(a)*.060,marker.y+Math.sin(a)*.060,z],[marker.x+Math.cos(b)*.060,marker.y+Math.sin(b)*.060,z],[marker.x+Math.cos(b)*.073,marker.y+Math.sin(b)*.073,z],[marker.x+Math.cos(a)*.073,marker.y+Math.sin(a)*.073,z],[.28,.43,.33]);}}
       if(geom.length){gl.uniform1f(this.loc.uSoap,0);gl.bindBuffer(gl.ARRAY_BUFFER,this.dynamicBuffer);gl.bufferData(gl.ARRAY_BUFFER,this.upload(geom),gl.DYNAMIC_DRAW);this.bind(this.dynamicBuffer);gl.drawArrays(gl.TRIANGLES,0,geom.length/10);}
       const shadows=shavings.shadows();if(tool)shadows.push({x:tool.x,y:tool.y,z:tool.z+.12,radius:.28,alpha:.12*(1-(tool.release||0))});this.drawBackdrop(shadows);
+      if(this.material.classic)this.drawRose();
     }
   }
   global.SoapRenderer=Renderer;global.SoapGeometry={vertex,tri,quad,normalize,colorAt,clamp};
@@ -6344,6 +6589,15 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       for (const sample of samples) {
         if (!(sample.volume > 0) || !(sample.length > 0)) continue;
         this.removedVolume += sample.volume;
+        if(this.material.classic){
+          const list=this.material.petals,i=list.length;
+          if(i<24&&this.removedVolume>=this.material.initialVolume*(.003+i*.0022+i*i*.00173)){
+            const [r,g,b]=sample.color;
+            const tool=motion.mode==='crisp'?2:motion.mode==='wave'?1:0;
+            const sector=Math.round(Math.atan2(sample.ty,sample.tx)*8/Math.PI)&15;
+            list.push((3*sector+tool)*16777216+Math.round(r*255)*65536+Math.round(g*255)*256+Math.round(b*255));
+          }
+        }
         if (!this.active) {
           this.active = {
             x: tool.x, y: tool.y, z: tool.z + .012,
@@ -8497,6 +8751,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     const valid = validatedMaterial(snapshot);
     return {
       nx: NX, ny: NY, recipe: valid.recipe, classic:valid.classic, opened: valid.opened, relief: valid.relief, encoding: 'f32le-base64',
+      petals:valid.petals,swirls:valid.swirls,
       heights: encodeFloats(valid.heights),
       directionsX: encodeFloats(valid.directionsX),
       directionsY: encodeFloats(valid.directionsY)
@@ -8507,6 +8762,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     requireValue(isObject(value) && value.nx === NX && value.ny === NY && value.encoding === 'f32le-base64');
     return validatedMaterial({
       nx: NX, ny: NY, recipe: value.recipe, classic:value.classic===true, opened: value.opened === true, relief: value.relief,
+      petals:value.petals,swirls:value.swirls,
       heights: decodeFloats(value.heights),
       directionsX: decodeFloats(value.directionsX),
       directionsY: decodeFloats(value.directionsY)
@@ -12717,6 +12973,106 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     if(!ok&&!saveWarned){saveWarned=true;say('这里暂时无法存档，仍可继续玩。');}
   }
   function queueSave(){if(!saveStore)return;clearTimeout(saveTimer);saveTimer=setTimeout(saveNow,1400);}
+  // The loose rose lives on the worktop. Only a deliberate drop into the
+  // well recasts a bar. A tap, an interrupted drag or a missed drop rebounds.
+  const rose={cuts:null,stage:0,radius:0,rotation:0,open:0,velocity:0,spin:0,lift:0,
+    dx:0,dy:0,hand:null,shown:false};
+  function flowerFrame(dt){
+    const f=rose,cuts=material.petals;
+    if(!material.classic||special()||!cuts.length){
+      renderer.flower=null;
+      f.cuts=null;f.stage=f.radius=f.spin=f.velocity=f.open=f.dx=f.dy=f.lift=0;
+      return false;
+    }
+    renderer.flower=f;
+    const n=cuts.length+.7;
+    if(f.cuts!==cuts){
+      f.cuts=cuts;f.stage=f.source===cuts?0:n;f.rotation=0;
+      if(f.source!==cuts)f.origins=null;
+    }
+    const hand=f.hand;
+    let target=hand?(hand.over?.85:-.46):cleared?.52:.16;
+    if(reduced.matches){
+      f.stage=n;f.open=target;f.velocity=f.spin=0;
+    }else{
+      f.stage=Math.min(n,f.stage+dt*(2.3+4.1*(n-f.stage)));
+      f.velocity+=(target-f.open)*dt*157;
+      f.velocity*=Math.exp(-dt*13.2);
+      f.open=clamp(f.open+f.velocity*dt,-.56,1.06);
+      f.rotation+=f.spin*dt;f.spin*=Math.exp(-dt*4.25);
+    }
+    if(!hand){
+      const decay=reduced.matches?0:Math.exp(-dt*18);
+      f.dx*=decay;f.dy*=decay;f.lift*=decay;
+    }
+    const {width:w,height:h,scale:s,cx,cy}=renderer;
+    const side=w>6*s;
+    const radius=Math.min(s*.79,side?(w*.5-2.26*s)*.47:cy*.233,103);
+    f.radius=radius*(.83+.17*Math.min(1,f.stage/22))*(1+.11*f.lift);
+    f.homeX=side?cx-Math.min(3.18*s,2.32*s+radius):cx-(cy<2.91*s?1.72:1.4)*s;
+    f.homeY=side?cy-.38*s:Math.max(radius+.08*s+3,cy-2.19*s);
+    f.x=f.homeX+f.dx;f.y=f.homeY+f.dy;
+    return f.stage<n||Math.abs(target-f.open)+Math.abs(f.spin)+Math.abs(f.velocity)>.012||
+      (!hand&&Math.abs(f.dx)+Math.abs(f.dy)+f.lift>.21);
+  }
+  function flowerPress(p){
+    if(!renderer.flower||rose.stage<.8||!material.petals.length||special()||!material.classic)return false;
+    const f=rose,r=Math.max(touchInput?28:19,f.radius*(.59+.46*f.stage/25));
+    if(Math.hypot(p.x-f.x,p.y-f.y)>r)return false;
+    f.hand={x:p.x,y:p.y,originX:f.dx,originY:f.dy,over:false};
+    f.spin=0;f.velocity=-3.8;
+    gestureMode='rose';tool=null;
+    audio.touch({x:-1.2,mode:'silk'});
+    flowerHint('把皂花拖回盘里');wake();return true;
+  }
+  function flowerMove(q){
+    const f=rose,b=f.hand;if(!b)return;
+    const dx=q.x-b.x,dy=q.y-b.y;
+    f.dx=dx+b.originX;f.dy=dy+b.originY;
+    f.lift=clamp(Math.hypot(dx,dy)/35,0,1);
+    if(!reduced.matches)f.rotation+=((q.x-lastScreen.x)-.22*(q.y-lastScreen.y))/Math.max(47,f.radius);
+    const pt=renderer.atHeight(q.x,q.y,cleared?0:.43);
+    const over=!b.blocked&&f.lift>.98&&Math.abs(pt.x)<1.53&&Math.abs(pt.y)<1.05;
+    if(b.over!==over){
+      b.over=over;
+      if(over){audio.land(.21,{x:pt.x});f.velocity=4.1;}
+      flowerHint(over?'松手，揉成新皂':'把皂花拖回盘里');
+    }
+    lastScreen=q;wake();
+  }
+  let roseTimer=0;
+  function flowerHint(msg,brief=false){
+    clearTimeout(roseTimer);
+    guide.textContent=msg;guide.removeAttribute('data-quiet');
+    if(brief)roseTimer=setTimeout(()=>{roseTimer=0;if(!rose.hand)classicTip();},3300);
+  }
+  function flowerRelease(cancel){
+    const f=rose,b=f.hand;
+    if(!b)return;
+    f.hand=null;
+    if(!cancel&&!b.over&&!b.blocked){
+      f.velocity=16;f.spin=f.lift<.4?3.45:1.55;
+      audio.roseNote(f.cuts.length,false);
+      flowerHint('把皂花拖回盘里',true);
+    }else classicTip();
+  }
+  function recast(){
+    if(!material.petals.length||!material.classic||special())return;
+    const swirls=material.petals.slice();
+    const origin=renderer.atHeight(rose.x,rose.y,cleared?0:.43);
+    const bud={...rose,lift:1,hand:null,stage:swirls.length+.7};
+    const old=material.pours;
+    replace(window.SoapPalette.get(material.recipe),true,true,null,swirls);
+    if(refill){
+      const x=clamp(origin.x,-1.19,1.19),y=clamp(origin.y,-.79,.79);
+      const rad=new Float32Array(material.heights.length);
+      for(let j=0,i=0;j<material.ny;j++)for(let k=0;k<material.nx;k++,i++){
+        rad[i]=Math.hypot(material.dx*k-material.width*.5-x,material.dy*j-material.depth*.5-y);
+      }
+      refill.flow={x,y,rad,bud,old,front:0,size:bud.radius,spin:bud.rotation};
+    }
+    audio.roseNote(swirls.length,true);
+  }
   let cleared=false,settling=null,nextTap=null,plateReady=0;
   function cleanPlate(left){
     const tail=left>0&&left<=material.initialVolume*.005&&!reduced.matches?material.heights.slice():null;
@@ -12762,13 +13118,15 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     if(!material.classic||mode==='cubes'||mode==='foam')return;
     const remaining=(left??material._volume())/material.initialVolume;
     cleared=remaining===0;
-    if(cleared)document.querySelector('#keyboard-help').textContent='按空格再来一块';
+    if(material.petals.length||cleared)document.querySelector('#keyboard-help').textContent=
+      (cleared?'按空格再来一块':'方向键移动 · 按住空格操作')+(material.petals.length?' · R 揉皂':'');
     const tip=cleared?'削完啦 · 轻点盘心再来一块':remaining<.12?'顺着薄边，轻轻一刮':'轻轻来回划，削到底';
     const guide=document.querySelector('#guide');
     guide.toggleAttribute('data-quiet',remaining>.12&&remaining<.99999);
     if(guide.textContent!==tip)guide.textContent=tip;
   }
   function updateRecipe(){
+    clearTimeout(roseTimer);roseTimer=0;renderer.flower=renderer.mixing=null;
     refill=null;settling=null;cleared=false;nextTap=null;plateReady=0;renderer.glaze=0;
     audio.stopPorcelain();
     const recipe=window.SoapPalette?.get(material.recipe);if(!recipe)return;
@@ -13008,6 +13366,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     last=p;lastCutTime=0;motionSpeed=.5;hasRemoved=false;hasHeading=false;turnTrail=[];
     material.beginStroke(p);toolVisibleUntil=performance.now()+2000;wake();
   }
+  const bankGuide={bank:true};
   function move(p,motion={}){
     if(!last){start(p);return;}
     // Keep each continuous shallow pass on a stable contact surface. Rebase
@@ -13028,7 +13387,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     }
     angle=nextAngle;if(!hasHeading)toolAngle=angle;hasHeading=true;
     // Visible blade and material samples share a world-space contact point.
-    const result=material.cutSegment(last,p);last=p;
+    const result=material.cutSegment(last,p,material.classic&&motion.screen?bankGuide:undefined);last=p;
     if(result.changed){
       if(!hasRemoved){
         remember(pending);gift?.slide(motion.direction,true);
@@ -13045,7 +13404,12 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       }
       tool={...contact,angle,pressed:true};
       if(material.opened&&material.relief<1)bloom.travel+=result.samples.length*material.step;
+      const index=material.petals.length;
       const released=shavings.feed(result.samples,angle,contact,{speed:motionSpeed,curvature:delta,touch:touchInput,mode});
+      if(material.classic&&material.petals.length>index&&!reduced.matches){
+        if(rose.source!==material.petals){rose.source=material.petals;rose.origins=[];}
+        rose.origins[index]=renderer.project(contact.x,contact.y,Math.min(contact.z+.21,material.ceiling));
+      }
       if(released)audio.snap(.35,{mode,x:contact.x,speed:motionSpeed});
       const time=motion.time??performance.now();
       const elapsed=lastCutTime?clamp((time-lastCutTime)/1000,.004,.12):.016;lastCutTime=time;
@@ -13108,12 +13472,13 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     // The visible head follows sub-pixel movement even between material stamps.
     // Quiet friction bridges those quantized intervals only after a real cut.
     const point=pointAt(screen),height=material.sample(point.x,point.y);
-    if(point.contact&&height>.001){
+    if(point.contact&&height>.001&&!material._stroke?.bank){
       tool={x:point.x,y:point.y,z:height,angle:hasHeading?angle:heading,pressed:true};wake();
       if(hasRemoved&&material.version===versionBefore)audio.continueCut?.({mode,contact:true,distance:Math.hypot(pb.x-pa.x,pb.y-pa.y),speed,x:point.x,width:material.bladeWidth});
     }else if(material.version===versionBefore&&!shavings.active)audio.stop();
   }
   function finish(cancel=false){
+    if(rose.hand)flowerRelease(cancel);
     const complete=!cancel&&canWelcome();
     const blade=(space||activePointer!==null)&&!welcomed&&gestureMode==='cut';
     const touch=gift?.push;
@@ -13140,6 +13505,9 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       let left=material._volume();
       if(!cancel)left=cleanPlate(left);
       classicTip(left);
+      if(!cancel&&!cleared&&left>material.initialVolume*.28&&material.petals.length>=3&&!rose.shown){
+        rose.shown=true;flowerHint('把皂花拖回盘里',true);
+      }
     }
     if(complete)celebrate();
     else if(cancel&&!welcomed&&id!==null)gift?.festival.sync();
@@ -13158,6 +13526,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       if(touchInput&&e.pointerType==='touch'&&e.pointerId!==activePointer){
         nextTap=null;
         const q=local(e);
+        if(rose.hand){rose.hand.blocked=true;rose.hand.over=false;classicTip();return;}
         if(welcomed){fireworks?.glints(q,5,performance.now());wake(false);}
         else if(gestureMode==='cut'&&!gift?.catchAt(q))gift?.echo(renderer.pick(q.x,q.y),true);
       }
@@ -13170,6 +13539,8 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     touchInput=e.pointerType==='touch';activePointer=e.pointerId;canvas.focus({preventScroll:true});canvas.setPointerCapture(e.pointerId);
     lastHeight=material.ceiling;screenCarry=0;screenStep=Math.max(.35,renderer.scale*.004);lastInputTime=e.timeStamp??performance.now();delivered=lastScreen=local(e);
     if(beginSpecial(lastScreen))return;
+    if(flowerPress(lastScreen))return;
+    if(roseTimer&&material.classic){clearTimeout(roseTimer);roseTimer=0;classicTip();}
     if(cleared){
       const pt=renderer.atHeight(lastScreen.x,lastScreen.y,0);
       if(Math.abs(pt.x)<1.46&&Math.abs(pt.y)<.99){
@@ -13197,6 +13568,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     }
     if(delivered&&q.x===delivered.x&&q.y===delivered.y)return;
     delivered=q;
+    if(gestureMode==='rose'){flowerMove(q);return;}
     if(cleared&&gestureMode!=='nudge'){
       if(nextTap&&Math.hypot(q.x-nextTap.x,q.y-nextTap.y)>13)nextTap=null;
       return;
@@ -13225,14 +13597,18 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     if(e.pointerId!==activePointer)return;
     const cancel=e.type!=='pointerup';
     if(!cancel)deliver(e,canvas.getBoundingClientRect());
-    const fresh=!cancel&&nextTap;
+    const fresh=!cancel&&nextTap,remake=!cancel&&rose.hand?.over;
     finish(cancel);
-    if(fresh)anotherBar();
+    if(remake)recast();
+    else if(fresh)anotherBar();
   };
   canvas.addEventListener('pointerup',pointerEnd);canvas.addEventListener('pointercancel',pointerEnd);canvas.addEventListener('lostpointercapture',pointerEnd);
   canvas.addEventListener('pointerleave',()=>{if(activePointer===null){tool=null;canvas.classList.remove('nudgeable');wake();}});
   canvas.addEventListener('contextmenu',e=>e.preventDefault());
   canvas.addEventListener('keydown',e=>{
+    if(e.code==='KeyR'&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&!e.repeat&&!space&&!renderingUnavailable&&activePointer===null&&material.petals.length&&!special()){
+      e.preventDefault();audio.wake();recast();return;
+    }
     if(renderingUnavailable||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Space'].includes(e.code))return;
     e.preventDefault();if(activePointer!==null)return;gift?.stopIntro();touchInput=false;keyboard=true;canvas.classList.add('keyboard-mode');
     if(e.code==='Space'){if(!space){
@@ -13274,8 +13650,9 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
   window.addEventListener('focus',returnToGame);
   window.addEventListener('pageshow',returnToGame);
   document.addEventListener('visibilitychange',returnToGame);
-  function replace(recipe,renew=false,classic=material.classic||material.recipe==='new-year',other=null){
+  function replace(recipe,renew=false,classic=material.classic||material.recipe==='new-year',other=null,swirls=null){
     finish(true);fireworks?.clear();foam?.clear();
+    const blend=swirls||(renew&&material.pours.swirl);
     const previous=snapshot('replace');
     if(board)previous.board=board.snapshot();
     previous.fromCubes=mode==='cubes';previous.day=gift?.rememberDay();
@@ -13291,6 +13668,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       material.restore(other.material);shavings.restore(other.shavings);everCut=other.everCut;
     }else{
       material.restore(new SoapMaterial({recipe,classic}).snapshot());shavings.clear();everCut=false;
+      if(blend)material.mill(blend);
     }
     board?.reset(material.recipe);tool=null;lastHeight=.62;
     keyPoint={x:0,y:0};status.classList.remove('visible');updateRecipe();syncActions();queueSave();wake();
@@ -13315,10 +13693,26 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
   // Interpolate display heights only. Saving, an immediate next cut or Undo
   // always sees a complete bar, never a half-saved animation frame.
   function refillFrame(now){
-    const t=(now-refill.start)/490;
+    renderer.mixing=null;
+    const t=Math.max(0,(now-refill.start)/(refill.flow?710:490));
     renderedVersion=-1;dirty=true;
     if(t>=1||activePointer!==null||space||reduced.matches){refill=null;return;}
     const {surface,before}=refill,{nx,heights}=material;
+    if(refill.flow){
+      const f=renderer.mixing=refill.flow;
+      const k=clamp(t*2,0,1),ease=k*k*(3-2*k);
+      f.bud.radius=f.size*(1+.36*Math.sin(k*Math.PI))*(1-ease);
+      f.bud.rotation=f.spin+1.37*ease;
+      f.bud.open=.3+.57*ease;
+      f.bud.press=.76*ease;
+      f.front=4.64*t;
+      for(let i=0;i<surface.length;i++){
+        const u=clamp(f.front-f.rad[i],0,1);
+        const v=u*u*(3-2*u);
+        surface[i]=before[i]*(1-v)*(1-.87*v)+heights[i]*v*(1+.16*(1-v));
+      }
+      renderer.updateMaterial(surface);return;
+    }
     for(let x=0;x<nx;x++){
       const u=clamp(t*2.45-1.45*x/(nx-1),0,1),a=u*u*(3-2*u);
       for(let i=x;i<surface.length;i+=nx)surface[i]=before[i]+(heights[i]-before[i])*a;
@@ -13440,6 +13834,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     syncActions();
     if(refill)refillFrame(now);
     if(settlePlate(now))motion=true;
+    if(flowerFrame(dt))motion=true;
     if(!refill&&!settling?.tail&&!bloom.before&&!bloom.carving&&material.version!==renderedVersion){
       renderer.updateMaterial();renderedVersion=material.version;dirty=true;
     }
@@ -13462,7 +13857,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
   }
   // Read-only diagnostics aid repeatable local acceptance without adding any product UI.
   Object.defineProperty(window,'soapDebug',{value:Object.freeze({
-    stats:()=>({...material.stats(),classic:material.classic,mode,offcuts:shavings.burrs.length,impacts:shavings.impacts,compression:renderer.load,heart:material.opened?bloom.name:null,relief:material.relief,progress:material.classic?1-material._volume()/material.initialVolume:bloom.enabled?bloom.progress:0,rolling:!!bloom.before,smiling:!!bloom.wink,year:welcomed?2027:2026,armed,sketch:!!fireworks?.sketch,celebrating:fireworks?.started!=null,shells:fireworks?.shells.length||0,foam:foam?.count||0,cubes:board?.remaining,cycle:board?.cycle,undo:history.length,activePointer,space,gestureMode,activeRibbon:!!shavings.active,activeLength:shavings.active?.length||0,cutAngle:angle,toolAngle:tool?.angle??null,thumbGap,pieces:shavings.pieces.length,moving:shavings.movingCount,removedVolume:shavings.removedVolume,version:material.version,recipe:material.recipe,saveAvailable:!!saveStore,sound:audio.enabled,renderMs:frameTimes.length?frameTimes.reduce((a,b)=>a+b,0)/frameTimes.length:0}),
+    stats:()=>({...material.stats(),classic:material.classic,petals:material.petals.length,milled:!!material.pours.swirl,rose:renderer.flower?[rose.x,rose.y,rose.radius]:null,mode,offcuts:shavings.burrs.length,impacts:shavings.impacts,compression:renderer.load,heart:material.opened?bloom.name:null,relief:material.relief,progress:material.classic?1-material._volume()/material.initialVolume:bloom.enabled?bloom.progress:0,rolling:!!bloom.before,smiling:!!bloom.wink,year:welcomed?2027:2026,armed,sketch:!!fireworks?.sketch,celebrating:fireworks?.started!=null,shells:fireworks?.shells.length||0,foam:foam?.count||0,cubes:board?.remaining,cycle:board?.cycle,undo:history.length,activePointer,space,gestureMode,activeRibbon:!!shavings.active,activeLength:shavings.active?.length||0,cutAngle:angle,toolAngle:tool?.angle??null,thumbGap,pieces:shavings.pieces.length,moving:shavings.movingCount,removedVolume:shavings.removedVolume,version:material.version,recipe:material.recipe,saveAvailable:!!saveStore,sound:audio.enabled,renderMs:frameTimes.length?frameTimes.reduce((a,b)=>a+b,0)/frameTimes.length:0}),
     pieces:()=>shavings.pieces.map(p=>({x:p.x,y:p.y,z:p.z,angle:p.angle,roll:p.roll,length:p.length,fade:p.fade})),
     shavingAt:(x,y)=>shavings.pieces.indexOf(renderer.pickShaving(shavings,x,y,5)),
     operationPoint:()=>keyboard?{...keyPoint}:null,
