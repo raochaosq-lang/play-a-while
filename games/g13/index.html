@@ -808,6 +808,8 @@ button:active{transform:translateY(2px) scale(.975)}
       this.context = null;
       this.enabled = this.hidden = this.disposed = false;
       this.lastError = null;
+      this.connected = false;
+      this.nextWelcome = 0;
       this.operation = this.popCount = 0;
       this.events = new Set();
       this.loops = {};
@@ -841,12 +843,31 @@ button:active{transform:translateY(2px) scale(.975)}
         return false;
       }
       try {
-        const context = new Context({ latencyHint: "interactive" });
+        // Chromium can synchronously wait for the audio process on a cold
+        // device open. Construct a silent graph with a known rate first.
+        // Only switch to the system default, never enumerate hardware.
+        let context;
+        if (!this.direct && typeof Context.prototype.setSinkId === "function") {
+          try {
+            context = new Context({
+              latencyHint: "interactive", sampleRate: 48000, sinkId: { type: "none" }
+            });
+          } catch (_) { this.direct = true; }
+        }
+        context ??= new Context({ latencyHint: "interactive" });
         this.context = context;
         this.master = context.createGain();
         this.master.gain.value = 0;
         this.master.connect(context.destination);
         this.clips = makeClips(context);
+        if (context.sinkId?.type === "none") {
+          if (this.direct) throw new Error("No default audio output");
+          // Rapid toggles reuse this one connection. A rejected route gets
+          // one attempt through the ordinary path used by WebKit.
+          try {
+            this.output = context.setSinkId("").then(() => true, () => false);
+          } catch (_) { this.output = Promise.resolve(false); }
+        }
         return true;
       } catch (_) {
         this.lastError = "声音暂时没有打开，仍然可以安静地玩。";
@@ -864,7 +885,7 @@ button:active{transform:translateY(2px) scale(.975)}
       cancelAnimationFrame(this.warming);
       const work = ["cloth", "foam", "jets", "basin"].filter(name => typeof this.clips[name] === "function");
       const next = () => {
-        if (!this._active()) return;
+        if (!this.enabled || this.hidden || this.disposed) return;
         this._buffer(work.shift());
         if (work.length) this.warming = requestAnimationFrame(next);
       };
@@ -888,7 +909,19 @@ button:active{transform:translateY(2px) scale(.975)}
       return { source, gain, panner, level, speed, pan };
     }
 
+    _dropLoop(name) {
+      const v = this.loops[name];
+      if (!v) return;
+      clearTimeout(v.retire);
+      v.source.stop();
+      v.source.disconnect();
+      v.gain.disconnect();
+      v.panner?.disconnect();
+      delete this.loops[name];
+    }
+
     _loop(name, level, speed, pan, fade = 0.045) {
+      level = Math.round(level * 1000) / 1000;
       let v = this.loops[name];
       if (!v) {
         if (!level) return;
@@ -897,8 +930,14 @@ button:active{transform:translateY(2px) scale(.975)}
         v.source.start();
       }
       const now = this.context.currentTime;
-      level = Math.round(level * 1000) / 1000;
       if (level !== v.level) {
+        // Bridge short gaps between strokes. Once the tail has faded,
+        // stop processing silence and keep only the reusable PCM buffer.
+        if (v.retire) {
+          clearTimeout(v.retire);
+          v.retire = 0;
+        }
+        if (!level) v.retire = setTimeout(() => this._dropLoop(name), 340);
         v.level = level;
         ramp(v.gain.gain, level, now, fade);
       }
@@ -941,7 +980,7 @@ button:active{transform:translateY(2px) scale(.975)}
     }
 
     _active() {
-      return this.enabled && !this.hidden && !this.disposed &&
+      return this.connected && this.enabled && !this.hidden && !this.disposed &&
         this.context?.state === "running";
     }
 
@@ -1212,20 +1251,50 @@ button:active{transform:translateY(2px) scale(.975)}
 
     _quiet(immediate) {
       cancelAnimationFrame(this.warming);
+      this.connected = false;
       this._reset();
       if (!this.context) return;
       const now = this.context.currentTime;
       const fade = immediate ? 0 : 0.044;
       ramp(this.master.gain, 0, now, fade);
-      for (const v of Object.values(this.loops)) {
-        ramp(v.gain.gain, 0, now, fade);
-        v.level = 0;
+      for (const name of Object.keys(this.loops)) {
+        if (immediate) this._dropLoop(name);
+        else this._loop(name, 0, 1, 0, fade);
       }
       for (const v of this.events) {
         v.source.stop(now + fade);
-        if (immediate) v.source.disconnect();
+        if (immediate) {
+          v.source.onended = null;
+          v.source.disconnect();
+          v.gain.disconnect();
+          v.panner?.disconnect();
+        }
       }
       if (immediate) this.events.clear();
+    }
+
+    _welcome() {
+      if (performance.now() < this.nextWelcome) return;
+      this.nextWelcome = performance.now() + 720;
+      this._play("slosh", 0.103, 1.08, -0.14);
+      this._play("drip", 0.076, 1.08, -0.14, 0.13);
+    }
+
+    _startWithWater(context) {
+      // On first use WebKit can start asynchronously from a real sound
+      // inside the tap. An immediate cold resume() can block the UI thread.
+      ramp(this.master.gain, .44, context.currentTime, .112);
+      this._welcome();
+      if (context.state === "running") return;
+      return new Promise(resolve => {
+        const done = () => {
+          clearTimeout(timeout);
+          context.removeEventListener("statechange", done);
+          resolve();
+        };
+        const timeout = setTimeout(done, 95);
+        context.addEventListener("statechange", done);
+      });
     }
 
     async enable(value, resuming = false) {
@@ -1235,35 +1304,70 @@ button:active{transform:translateY(2px) scale(.975)}
       this.enabled = Boolean(value);
       if (!this.enabled) {
         this._quiet(false);
-        // Allow the fade and hardware buffer to drain before sleeping the
-        // four looping sources. A quick second tap cancels this timer.
+        // Let the fade drain before sleeping the device. A second tap
+        // cancels this timer without reopening the audio graph.
         if (this.context) this.muteTimer = setTimeout(() => {
-          if (operation === this.operation && !this.enabled && this.context?.state === "running")
+          if (operation === this.operation && !this.enabled && this.context) {
+            this._quiet(true);
             this.context.suspend().catch(() => {});
-        }, 240);
+          }
+        }, 155);
         return false;
       }
+      if (this.hidden) return true;
+      if (this.context?.state === "closed") this._close();
+      const fresh = !this.context;
       if (!this._create()) {
         this.enabled = false;
         return false;
       }
-      if (this.hidden) return true;
       try {
-        await this.context.resume();
-        if (operation !== this.operation || !this.enabled || this.hidden || this.disposed)
+        const context = this.context;
+        const playFirst = fresh && !resuming && !this.output && context.state === "suspended";
+        this._warmLoops();
+        if (playFirst) {
+          await this._startWithWater(context);
+          if (operation !== this.operation) return this.enabled;
+        }
+        // A context suspended explicitly still needs resume() on the tap.
+        // The same path handles devices where a first source didn't unlock.
+        // Always queue resume on a reused graph. An earlier suspend can
+        // still be in flight when the user comes back or taps twice.
+        const running = fresh && context.state === "running" ? null : context.resume();
+        let timeout, ready;
+        try {
+          [, ready] = await Promise.race([
+            Promise.all([running, this.output]),
+            new Promise((_, reject) => {
+              timeout = setTimeout(() => reject(new Error("Audio startup timed out")), 2400);
+            })
+          ]);
+        } finally { clearTimeout(timeout); }
+        if (operation !== this.operation || !this.enabled || this.hidden || this.disposed) {
+          if (context === this.context && (!this.enabled || this.hidden) && context.state === "running")
+            context.suspend().catch(() => {});
           return this.enabled;
+        }
+        if (ready === false) {
+          this.direct = true;
+          this._close();
+          return this.enable(true, resuming);
+        }
+        this.output = null;
+        this.connected = true;
         this.lastError = null;
         const now = this.context.currentTime;
-        this._warmLoops();
-        ramp(this.master.gain, .44, now, .112);
         this.restAt = now + 0.76;
-        if (!resuming) {
-          this._play("slosh", 0.103, 1.08, -0.14);
-          this._play("drip", 0.076, 1.08, -0.14, 0.13);
+        if (!playFirst) {
+          ramp(this.master.gain, .44, now, .112);
+          if (!resuming) this._welcome();
         }
         return true;
       } catch (_) {
         if (operation === this.operation) {
+          if (this.output) this.direct = true;
+          this._quiet(true);
+          this._close();
           this.enabled = false;
           this.lastError = "声音暂时没有打开，可以再点一下声音按钮。";
         }
@@ -1272,7 +1376,7 @@ button:active{transform:translateY(2px) scale(.975)}
     }
 
     async suspend() {
-      if (this.disposed) return;
+      if (this.disposed || this.hidden) return;
       clearTimeout(this.muteTimer);
       this.hidden = true;
       const operation = ++this.operation;
@@ -1288,7 +1392,9 @@ button:active{transform:translateY(2px) scale(.975)}
 
     async resume() {
       if (this.disposed) return false;
+      if (!this.hidden && this._active()) return true;
       this.hidden = false;
+      this.connected = false;
       return this.enabled ? this.enable(true, true) : false;
     }
 
@@ -1316,6 +1422,9 @@ button:active{transform:translateY(2px) scale(.975)}
       cancelAnimationFrame(this.warming);
       clearTimeout(this.muteTimer);
       const context = this.context;
+      this.connected = false;
+      this.output = null;
+      for (const name of Object.keys(this.loops)) this._dropLoop(name);
       this.context = this.master = this.clips = null;
       this.events.clear();
       this.loops = {};
@@ -5886,15 +5995,8 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
   window.addEventListener("pointerup", (e) => {
     if (state.active?.id === e.pointerId) stopInput(e.type === "pointerup");
   });
-  window.addEventListener("blur", () => {
-    stopInput();
-    state.keys.clear();
-    state.hover = null;
-    audio.suspend();
-  });
-  window.addEventListener("focus", () => {
-    if (!document.hidden && !state.hidden) audio.resume();
-  });
+  window.addEventListener("blur", pauseScene);
+  window.addEventListener("focus", resumeScene);
   canvas.addEventListener("blur", () => {
     if (state.active?.id === "keyboard") stopInput();
     state.keys.clear();
@@ -6007,27 +6109,33 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     notice.hidden = !text;
     if (text) noticeTimer = setTimeout(() => notice.hidden = true, 3800);
   }
-  $("#sound").addEventListener("click", async () => {
-    state.sound = !state.sound;
-    const desired = state.sound;
-    const enabled = await audio.enable(desired);
-    if (desired !== state.sound) return;
-    if (desired && !enabled) state.sound = false;
-    notifyQuietly(desired && !enabled ? "声音暂时打不开，仍可安静地玩。" : "");
-    $("#sound").setAttribute("aria-pressed", String(state.sound));
-    $("#sound").setAttribute(
-      "aria-label",
-      state.sound ? "关闭声音" : "开启声音",
-    );
-    $("#sound").title = state.sound ? "关闭声音" : "开启声音";
-    $("#status").textContent = state.sound
-      ? "声音已开启。"
-      : desired && !enabled
-        ? "声音暂时无法开启，可以继续安静地玩。"
-        : "声音已关闭。";
-  });
+  const soundButton = $("#sound");
+  let soundRequest = 0;
+  function reflectSound(on) {
+    state.sound = on;
+    const label = on ? "关闭声音" : "开启声音";
+    soundButton.setAttribute("aria-pressed", String(on));
+    soundButton.setAttribute("aria-label", label);
+    soundButton.title = label;
+  }
+  async function requestSound(desired, resume = false) {
+    const id = ++soundRequest;
+    // Respond to the tap now, including a second tap during device startup.
+    reflectSound(desired);
+    const enabled = await (resume ? audio.resume() : audio.enable(desired));
+    if (id !== soundRequest || state.hidden) return;
+    const failed = desired && !enabled;
+    if (failed) reflectSound(false);
+    notifyQuietly(failed ? "声音暂时打不开，仍可安静地玩。" : "");
+    if (!resume || failed)
+      $("#status").textContent = failed ? "声音暂时无法开启，可以继续安静地玩。"
+        : enabled ? "声音已开启。" : "声音已关闭。";
+  }
+  soundButton.addEventListener("click", () => requestSound(!state.sound));
   function pauseScene() {
+    if (state.hidden) return;
     state.hidden = true;
+    ++soundRequest;
     attention.cancel();
     stopInput();
     state.keys.clear();
@@ -6042,11 +6150,11 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     audio.suspend();
   }
   function resumeScene() {
-    if (document.hidden || state.frozen) return;
+    if (document.hidden || state.frozen || !state.hidden) return;
     state.hidden = false;
     lastTime = 0;
     physicsAccum = 0;
-    audio.resume();
+    requestSound(state.sound, true);
     if (!raf) raf = requestAnimationFrame(frame);
   }
   document.addEventListener("visibilitychange", () =>
@@ -7923,10 +8031,31 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
   // decodes. Give it a few frames to settle instead of drawing an entire
   // alternate dog for one frame. A decode failure falls back immediately.
   const coatDeadline=performance.now()+90;
+  let keepAwakeUntil=0;
+  function wake(event) {
+    keepAwakeUntil = performance.now() + 1100;
+    // A phone call or an output change may interrupt sound without
+    // hiding the page. Retry only on a fresh interaction, never on mute.
+    if (!state.hidden && state.sound && audio.connected && !soundButton.contains(event.target) &&
+        audio.context?.state !== "running") {
+      audio.connected = false;
+      requestSound(true, true);
+    }
+  }
+  window.addEventListener("pointerdown",wake,{capture:true,passive:true});
+  window.addEventListener("keydown",wake,true);
   function frame(now) {
     raf = 0;
     if (state.hidden) return;
     if (!metrics.frames && bathStudio.pending && performance.now() < coatDeadline) {
+      raf=requestAnimationFrame(frame);
+      return;
+    }
+    // Keep fur, breathing and water alive at 30 Hz after the pup settles.
+    // Test inputs every display frame so the first touch never waits.
+    const resting = life.quiet > 4.2 && now > keepAwakeUntil && !state.active &&
+      !state.shake && !state.bubbles.length && !duck.flight && !hoverAttention();
+    if (resting && lastTime && now-lastTime < 30) {
       raf=requestAnimationFrame(frame);
       return;
     }
@@ -7946,7 +8075,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     }
     const cost = performance.now() - started;
     // Hysteresis keeps the optional wet glints stable during a stroke.
-    metrics.slowFrames=clamp(metrics.slowFrames+(cost>10||elapsed>.036?3:-1),0,66);
+    metrics.slowFrames=clamp(metrics.slowFrames+(cost > 10 || elapsed > (resting ? .052 : .036) ? 3 : -1),0,66);
     if(!metrics.renderTier && metrics.slowFrames>32)metrics.renderTier=1;
     else if(metrics.renderTier && metrics.slowFrames<3 && !state.active && !state.shake)metrics.renderTier=0;
     metrics.frames++;
