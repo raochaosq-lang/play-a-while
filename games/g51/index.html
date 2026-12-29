@@ -379,7 +379,7 @@ body{background:linear-gradient(#29363b,#dbae7a 23%,#666f6a 58%,#243435)}
   window.addEventListener('pageshow', sync);
 })();
 </script>
-<script src="../../keepsake.js?v=de2e2392a3d4" data-game="g51" data-hint="长按蓝羽毛种树，等青鸟落巢" defer></script>
+<script src="../../keepsake.js?v=3b15f381bfbe" data-game="g51" data-hint="长按蓝羽毛种树，等青鸟落巢" defer></script>
 </head>
 <body>
 <svg aria-hidden="true" class="symbols" xmlns="http://www.w3.org/2000/svg">
@@ -476,7 +476,7 @@ body{background:linear-gradient(#29363b,#dbae7a 23%,#666f6a 58%,#243435)}
   <h2 id="island-guide">岛上漫游</h2>
   <div class="guide-grid">
     <p class="row"><svg><use href="#i-grow"/></svg><span><b>花草与树</b>轻点开花，慢划长草，快划铺花田。按住空地种树，按住树冠搬家，也能轻揉小动物。</span></p>
-    <p class="row"><svg><use href="#i-water"/></svg><span><b>溪流与瀑布</b>慢画放纸船，画圈或引到崖边，升空后拖回岛上。长按旧溪再来。用「生长」划水种莲、在天空画心，拖动落花留住图案。</span></p>
+    <p class="row"><svg><use href="#i-water"/></svg><span><b>溪流与瀑布</b>慢画放船，绕圈或引到崖边。轻点灯船撒花，拖回岛上画花路。长按旧溪再来。用「生长」划水种莲、在天空画心，拖动落花留住图案。</span></p>
     <p class="row"><svg><use href="#i-wind"/></svg><span><b>微风与青鸟</b>溪边种树引来青鸟，三朵花能孵出雏鸟。划过青鸟，带它飞。用微风按住花丛捧到天空，松手化蝶，再从天空拖回岛上种花。</span></p>
   </div>
   <div class="secondary">
@@ -10008,10 +10008,10 @@ const paper=(()=>{
   const smooth=q=>{q=clamp(q);return q*q*(3-2*q)};
   const px=x=>W*.5+x*unit,py=y=>islandY()+y*unit*stretch;
   const lens=()=>clamp(min(W,H)/390,.74,1.37);
-  let trip=null,explained=false,welcomed=false,variation=false;
+  let trip=null,explained=false,welcomed=false,variation=false,landed=false;
   function clear(){trip=null}
   function suggest(){
-    if(welcomed&&!variation){
+    if((welcomed||trip)&&!variation){
       hint('绕一圈接双兔，画到崖边放鲤灯',3.7);
       $('hint').setAttribute('data-clue','');
       variation=true;
@@ -10019,7 +10019,7 @@ const paper=(()=>{
     }
     if(explained)return;
     explained=true;
-    hint('慢画溪流放纸船，长按旧溪再出发',4.2);
+    hint('慢画小溪放纸船，长按旧溪再出发',4.2);
     $('hint').setAttribute('data-clue','');
   }
 
@@ -10083,7 +10083,25 @@ const paper=(()=>{
       const gap=hypot(f.x-end.x,edge(f.x)-end.y);
       if(gap<best){fall=f;best=gap}
     }
-    return {track,length,start,end,fall,variant:paired?2:fall?1:0};
+    if(!paired&&!fall){
+      let reach=76;
+      for(const outlet of river.falls){
+        const x=outlet.x,y=edge(x)-4,dist=hypot(x-end.x,y-end.y);
+        if(dist>=reach||y<end.y+4)continue;
+        let open=true;
+        for(let i=1;i<=12;i++){
+          const u=lerp(end.x,x,i/12),v=lerp(end.y,y,i/12);
+          if(!inside(u,v,1)||!river.hit(u,v)||!river.hit(u-5,v)||!river.hit(u+5,v)){open=false;break}
+        }
+        if(open){fall=outlet;reach=dist}
+      }
+      if(fall){
+        const y=edge(fall.x)-4;
+        length+=hypot(fall.x-end.x,(y-end.y)*stretch);
+        track.push({x:fall.x,y,d:length});
+      }
+    }
+    return {track,length,start,end:track.at(-1),fall,variant:paired?2:fall?1:0};
   }
   function at(b,d){
     const pts=b.track;
@@ -10107,7 +10125,8 @@ const paper=(()=>{
     a.voyage=true;
     const duration=clamp(.94+course.length*unit/111,1.83,4.2);
     trip={...course,age:0,duration,d:0,x:start.x,y:start.y,heading:0,bank:0,face:1,
-      next:25,notes:0,phase:'water',power:0,wake:[],air:0,canopy:0,swing:0,rate:0,boost:0};
+      next:25,notes:0,phase:'water',power:0,wake:[],air:0,canopy:0,swing:0,rate:0,boost:0,
+      gustX:0,gustY:0,driftX:0,driftY:0,gifts:0,fallingSeeds:[]};
     ring(start.x,start.y,true,.98);
     audio.play('sail',.2,season,start.x);
     $('hint').classList.add('quiet');
@@ -10144,9 +10163,23 @@ const paper=(()=>{
     b.X=b.base.x;b.Y=b.base.y;
     b.scale=.467*lens();
     if(!reduced.matches)audio.play('hush',b.variant/2,season,b.x);
-    if(!welcomed&&!active){
-      welcomed=true;hint('拖住灯船，送小兔回岛种花',4.5);
-      $('hint').setAttribute('data-clue','');
+  }
+  // A breeze also catches the lantern. The wind stroke still belongs to
+  // the island, and never starts a ride or writes to the garden.
+  function blow(a,dx,dy){
+    const b=trip;
+    if(!b||b.touchdown!=null||a.brush!=='wind'||a.leader||a.vortex||reduced.matches)return;
+    const z=lens();
+    // Starting a stroke dismisses clues. A breeze right at lift-off can
+    // otherwise dismiss the invitation before the opacity fade finishes.
+    if(!b.tried&&b.prompt&&t-b.prompt<1.5&&!b.retried){
+      b.prompt=0;b.retried=true;
+    }
+    b.gustX=clamp(b.gustX+dx*.82,-85*z,85*z);
+    b.gustY=clamp(b.gustY+dy*.64,-37*z,37*z);
+    if(b.phase==='air'&&b.air>6.8){
+      if(b.air>11)b.from={x:b.X,y:b.Y,t};
+      b.air=6.8;
     }
   }
   function sail(b,dt){
@@ -10193,15 +10226,32 @@ const paper=(()=>{
     b.air+=dt;
     const calm=reduced.matches,z=lens(),a=active?.cabin===b?active:null;
     const u=calm?1:smooth((b.air-.22)/1.92);
-    const hover=max(0,b.air-2.14),park=calm?0:smooth((hover-6.6)/2.5);
+    const hover=max(0,b.air-2.14),park=calm?0:smooth((hover-9)/2.5);
     const scale=min(z,(captionY-documentTop)/233);
     const midY=max(documentTop+(b.variant===1?185:214)*scale,cy-242*unit*stretch);
-    const aimX=W*.5+(calm?0:sin(b.air*1.05)*W*.094);
-    const aimY=min(captionY-22,midY+(calm?0:cos(b.air*2.3)*8*z));
+    // Settle within thumb reach after take-off. After a few seconds the
+    // breeze can still send a moored lantern back out over the meadow.
+    const ease=1-Math.exp(-6*dt);
+    b.driftX+=ease*(b.gustX-b.driftX);
+    b.driftY+=ease*(b.gustY-b.driftY);
+    const decay=Math.exp(-.83*dt);
+    b.gustX*=decay;b.gustY*=decay;
+    const sway=W*(.013+.047*smooth((hover-3.2)/2.4));
+    const cx=clamp(W*.5+b.driftX+sin(motionT*.91)*sway,106*scale,W-106*scale);
+    const aimX=calm?W*.5:cx;
+    const aimY=clamp(midY+(calm?0:b.driftY+cos(motionT*2.2)*4*z),
+      documentTop+(b.variant===1?180:215)*scale,captionY-22);
     const old=b.X;
     if(b.touchdown!=null){
       if(t-b.touchdown>.71)clear();
       return;
+    }
+    if(!calm&&Math.abs(b.driftX)>6&&b.air>6.8)b.air=6.8;
+    if(!active&&!b.tried&&!b.prompt&&!landed&&(calm||b.air>1.58)&&
+      !document.querySelector('dialog[open]')){
+      b.prompt=t;welcomed=true;
+      hint('点灯船撒花，拖回岛上画花路',4.8);
+      $('hint').setAttribute('data-clue','');
     }
     if(a){
       b.air=2.14;
@@ -10226,8 +10276,10 @@ const paper=(()=>{
       b.rate*=Math.exp(-5.7*dt);b.swing+=b.rate*dt;
     }
     b.canopy=calm?1:smooth(b.air/.94);
-    const size=lerp(.467*z,scale*(1-.54*park),u)*(a?1-.36*smooth(a.travel/143):1);
+    const size=lerp(.467*z,scale*(1-.54*park),u)*(a?1-.42*smooth(a.travel/143):1);
     b.scale=lerp(b.scale,size,calm?1:1-Math.exp(-13*dt));
+    if(!a&&!b.offer&&(calm||b.air>1.32))selectBed(b);
+    if(b.fallingSeeds.length&&t-b.fallingSeeds[0].time>1.13)b.fallingSeeds.shift();
   }
   function step(dt){
     const a=active;
@@ -10248,10 +10300,16 @@ const paper=(()=>{
       a.mode='tow';a.hull=b;a.before=null;
       return true;
     }
-    if(b.phase!=='air'||b.air<.62&&!reduced.matches)return false;
+    if(b.phase!=='air'||b.air<.34&&!reduced.matches)return false;
     const q=b.scale||1,x=a.baseX-b.X,y=a.baseY-b.Y;
-    if(hypot(x,y)>max(25,44*q)&&hypot(x/(b.variant===1?105:81), (y+108*q)/83)>q+.07)return false;
+    const height=b.variant===1?128:b.variant===2?129:137;
+    const center=b.Y-22*q-(height-22)*q*b.canopy;
+    const offset=sin(b.swing)*height*b.canopy*q;
+    const tail=abs(x)<max(20,29*q)&&y>=0&&y<46*q;
+    if(!tail&&hypot(x,y+13*q)>max(26,47*q)&&
+      hypot((x-offset)/((b.variant===1?115:b.variant===2?106:82)*q+8),(a.baseY-center)/(82*q+8))>1)return false;
     a.mode='tow';a.before=null;a.cabin=b;
+    b.tried=true;
     a.offsetX=-x;a.offsetY=-y;
     $('hint').classList.add('quiet');
     audio.play('crease',.43,season,a.pos.x);
@@ -10263,25 +10321,108 @@ const paper=(()=>{
     const d=hypot(X-a.baseX,Y-a.baseY);
     a.travel=max(a.travel,d);
     if(a.cabin){
-      a.landing=d>16&&inside(a.pos.x,a.pos.y,5);
-      if(a.landing){
-        a.garden=gardenAt(a.pos,a.cabin);
+      const q=insetPoint(a.pos.x,a.pos.y,6);
+      // Let an imprecise last sample ride just over the edge. A deliberate
+      // pull back to the sky lifts every uncommitted flower.
+      a.landing=d>16&&unit*hypot(q.x-a.pos.x,(q.y-a.pos.y)*stretch)<10;
+      if(!a.landing){
+        a.sown=[];a.tail=null;a.pathLength=0;
+      }else{
+        plantAlong(a,q);
+        a.garden=flowerBed(q,a.cabin,a.sown);
       }
     }
     return true;
   }
-  function gardenAt(q,b){
-    const v=b.variant;
+  function free(x,y,other){
+    if(!inside(x,y,5))return false;
+    for(const p of other)if(abs(x-p.x)<23&&hypot(x-p.x,(y-p.y)*stretch)<23)return false;
+    for(const p of world.flowers){
+      if((p.hand||p.burst)&&abs(x-p.x)<17&&(x-p.x)**2+(y-p.y)**2<289)return false;
+    }
+    return true;
+  }
+  function stem(b,x,y,j,z){
+    const v=(j%4===0||j%4===3)&&b.petals?b.petals.v:j%3?[4,2,5][b.variant]:1;
+    return {x,y,z,v,lily:river.hit(x,y),burst:true,kind:'flowers'};
+  }
+  // Use the actual arc in the meadow, not the number of pointer samples.
+  // Quick traces fan out, slow traces draw a close line of buds.
+  function plantAlong(a,q){
+    const prev=a.tail;a.tail=q;
+    if(!prev){
+      a.sown=[];a.pathLength=0;a.nextBud=0;
+      return;
+    }
+    const dx=q.x-prev.x,dy=(q.y-prev.y)*stretch,d=hypot(dx,dy);
+    if(d<.03)return;
+    const ms=max(6,(a.endStamp??a.stamp)-(a.lastBudTime??a.stamp));
+    a.lastBudTime=a.endStamp??a.stamp;
+    const speed=clamp(unit*d/ms);
+    const start=a.pathLength;
+    a.pathLength+=d;
+    while(a.nextBud<=a.pathLength&&a.sown.length<48){
+      const u=clamp((a.nextBud-start)/d),j=a.sown.length;
+      const sway=(j%2?1:-1)*(5+speed*11);
+      const x=lerp(prev.x,q.x,u)-sway*dy/d;
+      const y=lerp(prev.y,q.y,u)+sway*dx/(stretch*d);
+      a.nextBud+=32+speed*7;
+      if(!free(x,y,a.sown))continue;
+      a.sown.push({...stem(a.cabin,x,y,j,.81+.16*sin(j*1.6)),born:t-.044,fade:.84});
+      if(!(j%4)){
+        audio.play('pick',.23+speed*.22,season,x);
+        if(river.hit(x,y))waterImpulse(x,y,.34);
+        else breezeField.pulse(x,y,.28);
+      }
+    }
+  }
+  function flowerBed(q,b,other){
     const set=[];
     for(let j=0;j<7;j++){
       const a=TAU*j/7;
       const x=q.x+53*cos(a),y=q.y+47*sin(a);
-      if(!inside(x,y,5))continue;
-      if(world.flowers.some(p=>(p.hand||p.burst)&&hypot(x-p.x,y-p.y)<17))continue;
-      const color=(j===0||j===3)&&b.petals?b.petals.v:j%3?[4,2,5][v]:1;
-      set.push({x,y,z:.92+.16*cos(2.4*j),v:color,lily:river.hit(x,y),burst:true,kind:'flowers'});
+      if(free(x,y,other))set.push(stem(b,x,y,j,.92+.16*cos(2.4*j)));
     }
     return set;
+  }
+  // The offered sprig and the actual tap use the same target. Find a new
+  // pocket of ground between taps, never consuming an established plant.
+  function selectBed(b){
+    const base=pointAt(b.X,b.Y);
+    let best=[];
+    for(let i=0;i<12;i++){
+      const theta=(b.gifts+i)*2.4;
+      const x=clamp(base.x+sin(theta+.54)*min(223,102+i*27),-367,367);
+      const y=79+cos(theta*.87)*73;
+      const list=[];
+      for(let j=0;j<3;j++){
+        const u=x+(j-1)*32,v=y+(j===1?-16:8);
+        if(free(u,v,list))list.push(stem(b,u,v,b.gifts+j,j===1?1.21:.97));
+      }
+      if(list.length>best.length)best=list;
+      if(best.length===3)break;
+    }
+    b.offer=best;
+  }
+  function send(b,a){
+    if(!b.offer)selectBed(b);
+    const spots=b.offer.filter(o=>free(o.x,o.y,[]));
+    if(!spots.length||world.flowers.length+spots.length>7500){b.offer=null;return}
+    a.before=snapshot();
+    const originX=b.X,originY=b.Y;
+    for(let j=0;j<spots.length;j++){
+      const o=spots[j],delay=j*.098;
+      const when=reduced.matches?t:t+.51+delay;
+      world.flowers.push({...o,born:when});
+      if(!reduced.matches){
+        b.fallingSeeds.push({originX,originY,o,time:t+delay,side:j-1});
+        if(b.fallingSeeds.length>18)b.fallingSeeds.shift();
+      }
+    }
+    a.changed=true;
+    b.latest=t;b.gifts++;b.offer=null;
+    audio.play('sail',.2+.2*(b.gifts%4),season,spots[0].x);
+    announce('小兔撒下了花种，拖着船也能画花路');
   }
   function release(a,cancel){
     if(a.mode!=='tow')return;
@@ -10293,17 +10434,21 @@ const paper=(()=>{
       trip.boost=360;ring(trip.x,trip.y,true,.93);audio.play('drop',.37,season,trip.x);
     }
     if(!b||b!==trip)return;
-    if(!a.landing||!a.garden.length||world.flowers.length+a.garden.length>7500){
+    if(!a.landing||!a.garden.length&&!a.sown.length||world.flowers.length+a.garden.length+a.sown.length>7500){
       b.from={x:b.X,y:b.Y,t};b.air=2.14;
+      if(a.travel<12)send(b,a);
       return;
     }
     a.before=snapshot();
-    for(const [i,o] of a.garden.entries()){
-      world.flowers.push({...o,born:t+i*.047});a.changed=true;
+    for(const o of a.sown){
+      delete o.fade;
+      world.flowers.push(o);
     }
+    for(const [i,o] of a.garden.entries())world.flowers.push({...o,born:t+i*.047});
+    landed=a.changed=true;
     b.touchdown=t;b.landX=a.lastX;b.landY=a.lastY;
     audio.play('duet',.72,season,a.pos.x);echo.shower(a.pos.x,a.pos.y,'tap',.84);
-    if(a.changed)announce('小兔种下了花，可以撤销');
+    announce('小兔种下了花，可以撤销');
   }
   const petalTint=['#ffc594','#fff6d1','#ff9356','#ffabbd','#bcceff','#ffb09d'];
   // Artwork is in boat-local coordinates, with the keel at (0,0).
@@ -10565,6 +10710,12 @@ const paper=(()=>{
   }
   function queue(c,sorted){
     const b=trip;
+    if(active?.cabin===b&&active?.landing){
+      for(const o of active.sown){
+        if(!o.lily)sorted.push(o);
+        else{c.save();c.globalAlpha*=o.fade;floatingBloom(c,o);c.restore()}
+      }
+    }
     if(!b||b.phase==='air')return;
     const under=b.phase==='water'&&b.y<-62&&b.x>0&&b.x<181;
     if(b.phase==='water'){
@@ -10614,6 +10765,72 @@ const paper=(()=>{
     }
     c.restore();
   }
+  // Give a glimpse of the passenger before the finger lifts. The cue is
+  // conservative. Only chart() on the finished river can award a voyage.
+  function folding(a,open){
+    const pts=a.points,o=pts[0],last=pts.at(-1);
+    if(open<.7||a.travel<max(51,unit*138)||pts.length<3)return;
+    if(a.tipChecked!==last){
+      a.tipChecked=last;
+      let loop=false;
+      if(hypot(last.x-o.x,last.y-o.y)<90){
+        let twice=0;
+        for(let i=1;i<pts.length;i++){
+          const l=pts[i-1],r=pts[i];
+          twice+=(l.x-o.x)*(r.y-o.y)-(r.x-o.x)*(l.y-o.y);
+        }
+        loop=abs(twice)>11000;
+      }
+      const lip=abs(last.x)<409&&edge(last.x)-last.y<23;
+      const variant=loop?2:lip?1:0;
+      if(!a.passengers||variant!==a.passengers.variant){
+        a.passengers={variant,phase:'water',length:1,d:0,start:t};
+        if(variant)audio.play('sail',variant===1?.6:.8,season,last.x);
+      }
+    }
+    const b=a.passengers;
+    b.d=reduced.matches?1:(t-b.start)*1.33;
+    return b;
+  }
+  // An unfurling sprig extends the handle below the moving basket.
+  function tassel(c,b){
+    const open=reduced.matches?1:smooth((b.air-1.19)/.75);
+    if(!open)return;
+    const angle=.18*sin(motionT*2.36)+b.swing*1.16;
+    c.save();c.globalAlpha*=open;
+    const x=sin(angle)*39,y=34*open;
+    curve(c,0,0,x*.81,y*.4,x,y,2.8,'#764023af');
+    curve(c,0,0,x*.81+.5,y*.4,x,y,1.32,'#ffe3a0');
+    disk(c,x-4,y-6,5.2,2.36,'#83b483',.71);
+    disk(c,x+4,y-7,5.4,2.22,'#beda7f',-.76);
+    blurDot(c,x,y,17,15,'#fffabb7a');
+    blossom(c,x,y,7.2,petalTint[b.offer?.[0]?.v??1]);
+    c.restore();
+  }
+  function guideFlowers(c,b,hold,end){
+    if(!hold&&!end&&!b.tried&&b.offer?.length&&b.air<9&&!reduced.matches){
+      const u=(b.air-1.91)/2.83;
+      if(u>=0&&u<2){
+        const f=u%1;
+        const o=b.offer[min(b.offer.length-1,1)];
+        const x=lerp(b.X,px(o.x),smooth(f))+.086*W*sin(f*pi);
+        const y=lerp(b.Y+34*b.scale,py(o.y)-4,smooth(f));
+        c.save();c.globalAlpha=sin(f*pi)**.55;
+        blurDot(c,x,y,12,12,'#ffe49692');
+        c.translate(x,y);c.rotate(f*4.83);
+        blossom(c,0,0,4.8,petalTint[o.v]);c.restore();
+      }
+    }
+    for(const {originX,originY,o,time,side} of b.fallingSeeds){
+      const u=(t-time)/.51;
+      if(u<0||u>=1)continue;
+      const x=lerp(originX,px(o.x),u)+side*21*sin(pi*u);
+      const y=lerp(originY+15,py(o.y)-4,u*u)-9*sin(pi*u);
+      c.save();c.translate(x,y);c.rotate(side*u*4.71);
+      blurDot(c,0,0,13,15,'#ffefae90');
+      blossom(c,0,0,5*(1-.47*u),petalTint[o.v]);c.restore();
+    }
+  }
   function front(c){
     const a=active;
     if(a?.mode==='water'){
@@ -10625,13 +10842,22 @@ const paper=(()=>{
         const close=clamp(1-a.travel/51);
         c.save();c.translate(px(q.x),py(q.y)-close*27-13*sin(open*pi));
         c.scale(z,z);c.rotate((1-open)*.33);c.globalAlpha*=clamp(open*4);
-        boat(c,open,null);c.restore();
+        const passengers=folding(a,open);
+        if(passengers?.variant===1){
+          const rise=smooth(passengers.d*3);
+          line(c,-28,-15,-28,-15-rise*49,1.84,'#f4c468');
+          c.save();c.translate(-44,-15-rise*46);c.scale(.24*rise,.24*rise);
+          if(rise>.01)carp(c,motionT,0);
+          c.restore();
+        }
+        boat(c,open,passengers);c.restore();
       }
     }
     const b=trip;
     if(!b||b.phase!=='air')return;
     const end=b.touchdown==null?0:smooth((t-b.touchdown)/.71);
     const hold=a?.cabin===b;
+    guideFlowers(c,b,hold,end);
     if(hold&&a.landing){
       for(const o of a.garden){
         const x=px(o.x),y=py(o.y);
@@ -10646,15 +10872,17 @@ const paper=(()=>{
     c.translate(x,y);c.scale(size,size);
     c.lineWidth=1;c.lineJoin=c.lineCap='round';
     c.globalAlpha=1-end;
+    if(!hold&&!end)tassel(c,b);
     lantern(c,b);
-    c.rotate(b.swing*.31+.042*sin(motionT*2.6));
+    const toss=reduced.matches?0:clamp((t-(b.latest??-10))/.51);
+    c.rotate(b.swing*.31+.042*sin(motionT*2.6)+.16*sin(TAU*toss)*(1-toss));
     boat(c,1,b,b.swing);
     if(b.petals)blossom(c,22,-19,5.8,petalTint[b.petals.v]);
     for(let j=-1;j<=1;j+=2)knot(c,25*j,0,15,.15*sin(motionT*3+j)+b.swing);
     c.restore();
   }
 
-  return {clear,suggest,launch,step,queue,pass,front,grab,drag,release};
+  return {clear,suggest,launch,step,queue,pass,front,grab,drag,release,blow};
 })();
 // play.js
 let tipTimer=0,transition=null,keyboard=null,afterStroke=null,wake=null;
@@ -11309,6 +11537,7 @@ function drag(X,Y,stamp,released=false){
       if(!inside(cur.x,cur.y))return;
       a.reached=true;prev=waterEdge(cur,prev);a.origin=prev;a.travel=unit*hypot(cur.x-prev.x,(cur.y-prev.y)*stretch);
     }
+    paper.blow(a,dx,dy);
     aviary.trace(a,cur);
     if(!a.leader&&inside(cur.x,cur.y))curlWind(a,cur);
     if(a.sky){
@@ -11779,7 +12008,7 @@ function start() {
   window.addEventListener('blur',pause);
   window.addEventListener('focus',resume);
   if(!history.length&&!aviary.ready()){
-    hint('轻点开花，长按种树，画条小溪放纸船',5);$('hint').setAttribute('data-clue','');
+    hint('轻点开花，长按种树，选「小溪」画河放船',5);$('hint').setAttribute('data-clue','');
   }
   if(!document.hidden)raf=requestAnimationFrame(tick);else pause();
 }

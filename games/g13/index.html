@@ -279,6 +279,15 @@ button:active{transform:translateY(2px) scale(.975)}
 .tool svg{filter:saturate(.58) drop-shadow(0 1.25px 1px #402c1531)}
 .tool.selected svg{filter:saturate(.79) drop-shadow(0 1.5px 1.5px #19160d46)}
 .shake-button[aria-disabled=true]{color:#34554e;background:#cbcebc94}
+.tool-pair{position:relative;display:flex;align-items:center;justify-content:center;pointer-events:none}
+.tool-pair canvas{
+  position:absolute;inset:auto;right:-31%;top:-2%;width:90%;height:auto;
+  filter:saturate(.84) drop-shadow(0 1px 1px #2c181850);opacity:0;
+  transform:translateX(-4px) scale(.6);transition:opacity .12s,transform .18s ease-out;
+}
+.tool-pair.peeking canvas{opacity:1;transform:rotate(-12deg) scale(-1,1)}
+.tool.selected .tool-pair.peeking svg{animation:none;transform:translateX(-30%) scale(.81)}
+@media(prefers-reduced-motion:reduce){.tool-pair canvas,.tool-pair svg{transition:none}}
 @media(max-width:825px){.masthead{top:max(env(safe-area-inset-top),14px)}.sound,.brand{font-size:13px}}
 
 @media(orientation:landscape) and (max-height:540px){.sound{width:44px;padding:0}.hint{font-size:12px}}
@@ -330,7 +339,7 @@ button:active{transform:translateY(2px) scale(.975)}
   window.addEventListener('pageshow', sync);
 })();
 </script>
-<script src="../../keepsake.js?v=de2e2392a3d4" data-game="g13" data-hint="选毛巾，从胸口擦到头顶再松手" defer></script>
+<script src="../../keepsake.js?v=3b15f381bfbe" data-game="g13" data-hint="选毛巾，从胸口擦到头顶再松手" defer></script>
 </head>
   <body>
     <noscript>请在浏览器中允许 JavaScript，再打开《柴柴泡泡澡》。</noscript>
@@ -366,7 +375,7 @@ button:active{transform:translateY(2px) scale(.975)}
           Edge。</canvas
         >
         <p id="keyboard-help" class="sr-only">
-          可以从下方直接拖工具到柴柴身上，搓泡泡或冲水。花洒也可以轻冲浴盆两侧的水面。把小鸭拖到鼻尖松手，或轻点小鸭、摸摸鼻尖和耳朵。键盘用 Tab
+          可以从下方直接拖工具到柴柴身上，搓泡泡或冲水。花洒也可以轻冲浴盆两侧的水面。把小鸭拖到鼻尖松手，或放在头顶，轻点小鸭会跳，甩水时跳回浴盆。也可以摸摸鼻尖和耳朵。键盘用 Tab
           进入画面，方向键移动操作点，按住空格使用工具。数字 1 选海绵，数字 2
           选花洒，数字 3 选毛巾。按住空格擦一会儿，松开吹干。擦到最后向上、横向或向下，可以换发型。
           头顶横揉做王冠，向上拉兔耳，斜拉奶油卷。按 R 甩给小鸭，拖回头顶还给柴柴。轻点前爪或按 P 键来回传泡泡。把泡泡轻放在小鸭或爪上，让它们帮忙接住。长按爪爪再松开，可以让柴柴用鼻尖顶出爪印泡泡。R 甩水，Escape
@@ -4531,7 +4540,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
       p.bat.echo=.4;
       return;
     }
-    if(state.hidden || state.shake || rally.ball || duck.flight || p.bat ||
+    if(state.hidden || state.shake || rally.ball || inHandOrAir() || p.bat ||
         t-p.lastBat < (waterPlay ? 1.08 : 2.87) || state.active?.water?.toy ||
         state.active?.heldBubble || state.active?.palmStart)return;
     p.bat={side,start:t,power,waterPlay,hit:false,echo:0,fade:1};
@@ -4549,7 +4558,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     const pool=h?.water&&!h.water.toy;
     const held=stroking && h.hold>.37;
     const vigor=stroking && t-state.stroke.time<.105 ? state.feel.speed : 0;
-    const quiet=state.shake || duck.flight || rally.ball || h?.heldBubble || h?.palmStart ||
+    const quiet=state.shake || inHandOrAir() || rally.ball || h?.heldBubble || h?.palmStart ||
       h?.water?.toy || h?.tool==="towel" || h && (z==="nose" || z==="eye") && live;
     if(stroking || warm || pool){
       p.enjoy=t;
@@ -4642,7 +4651,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     face.right=Math.max(rest,lid+.067*p.lean,face.right*(1-look*smooth((.88-face.right)/.29)));
     face.gy=lerp(face.gy,.5,.43*look);
     // Beads, the toy and a licking tongue own the lips while in contact.
-    if(!lap && !duck.flight && !state.shake){
+    if(!lap && !inHandOrAir() && !state.shake){
       const room=smooth((1-face.guard)*1.4);
       face.jaw=Math.max(face.jaw,clamp(.14*g+.73*p.pant+.084*p.breath*k)*room);
       face.loll=clamp(p.pant*1.09)*smooth((face.jaw-.24)/.38);
@@ -5019,7 +5028,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     audio.volley?.(b.x,(r.turns-1)*2,power);
   }
   function pat(side,power,film=null) {
-    if(state.shake || state.hidden || duck.flight)return;
+    if(state.shake || state.hidden || inHandOrAir())return;
     used();
     if(rally.mode==="float")endRally();
     if (!rally.ball) {
@@ -5075,7 +5084,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     if(holding && r.mode!=="cup")r.start=Math.min(t,r.start+dt);
     let lift=0;
     if(!r.ball && hand?.palmStart && hand.petAnchor?.zone==="paw" &&
-        hand.travel<=58 && !duck.flight && state.bubbles.length<(reduced?1:2)){
+        hand.travel<=58 && !inHandOrAir() && state.bubbles.length<(reduced?1:2)){
       const a=t-hand.began;
       lift=hand.palmStart.side*smooth((a-.08)/.39)*(1-smooth((a-1.34)/.51));
       if(lift){
@@ -5420,7 +5429,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
         return;
       }
       const side=nearbyPaw(grab,11)||nearbyPaw(b,8);
-      if(side && !duck.flight){
+      if(side && !inHandOrAir()){
         catchOnPalm(b,side);return;
       }
     }
@@ -5701,7 +5710,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     // The outer notes travel to opposite ears and eyelids. The inner
     // pair produce a curious nose crinkle and a loose, happy pant.
     const notes=rally.notes;
-    if(!state.shake && !duck.flight && t-rally.lastNote<.92){
+    if(!state.shake && !inHandOrAir() && t-rally.lastNote<.92){
       const face=pose.expression;
       const left=pulse(t-notes[0],.54), right=pulse(t-notes[3],.54);
       const sniff=pulse(t-notes[1],.57), pant=pulse(t-notes[2],.78);
@@ -5856,15 +5865,21 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     f.drag+=dist;
     if(f.drag<9)return;
     const h=caps.head ||= blankCap();
-    const rise=(f.y-to.y)/headRoom(), side=to.x-f.x;
+    // Read the last upward stroke in finger space. A moving muzzle must
+    // not turn a straight pull into a diagonal one.
+    if(!f.stretched && !f.ear && Math.abs(dx)>Math.abs(dy)*1.6 && p.y>capRoot-9){
+      f.root=to.x;f.base=to.y;
+    }
+    const vertical=(f.base??f.y)-to.y;
+    const rise=vertical/headRoom(), side=to.x-f.x;
     const height=(capRoot-p.y)/headRoom();
-    const angle=Math.abs(to.x-f.root)/Math.max(25,rise);
+    const run=to.x-f.root;
+    const angle=Math.abs(run)/Math.max(38,vertical);
     const was=h.style;
     const old=f.old;
     if(height<29 && Math.abs(p.x)<103){
       // Swiping sideways packs the collar. Pushing an old crest down into
       // it is also a way to start over without leaving the sponge.
-      if(height<0 && Math.abs(dx)>Math.abs(dy))f.root=to.x;
       h.mass=clamp(h.mass+(Math.abs(dx)+.42*Math.abs(dy))*.0087);
       if(Math.abs(side)>39 || f.stretched && height<2 || f.local.y< -146 && rise< -32){
         h.style=0;
@@ -5878,14 +5893,14 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
         const ear=f.ear<0?"left":"right";
         h[ear]=clamp(old[ear]+rise/129,.42,1.14);
         h.fold=clamp(old.fold+side/83,-1,1);
-      }else if(angle>.64 || Math.abs(p.x)>80){
+      }else if(angle>(was===2 ? .37 : .47)){
         h.style=2;
-        h.turn=clamp((to.x-f.root)/69,-1.18,1.18);
+        h.turn=clamp(run/76,-1.24,1.24);
         h.stem=clamp(.43+height/142,.68,1.15);
       }else{
         h.style=1;
         const len=clamp(.42+height/166,.61,1.1);
-        h.fold=clamp((p.x+.35*(to.x-f.root))/86,-1,1);
+        h.fold=clamp((p.x*.52+run*.99)/82,-1,1);
         h.left=len*(p.x>0?.91:1);
         h.right=len*(p.x>0?1:.91);
       }
@@ -5923,7 +5938,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     if(f.stretched)audio.crown?.("puff",pose.head.x,h.style);
     $("#status").textContent=capNames[h.style]+"揉好了，按甩甩水送给小鸭。";
     if(!h.style)capHint(1,"上拉兔耳，或甩给小鸭");
-    else capHint(8,"点甩甩水，送给小鸭");
+    else capHint(8,onCrown() ? "点甩甩水，让小鸭跳水" : "点甩甩水，送给小鸭");
   }
   function meltCap(point,loss){
     const h=caps.head;
@@ -5948,7 +5963,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
   }
   function castCap(sh) {
     const h=caps.head;
-    if(!sh.send || !h?.ready || caps.trip || duck.flight || state.hidden)return;
+    if(!sh.send || !h?.ready || caps.trip || state.hidden || (duck.flight && duck.flight.mode!=="dive"))return;
     caps.trip={start:state.time,span:reduced ? .78 : 1.17,origin:capFrame(),
       h,spin:sh.dir,returning:false};
     caps.head=null;
@@ -6004,7 +6019,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
         play.enjoy=play.rub=state.time;
         play.fur=.88;
         audio.crown?.("puff",d.x,h.style);
-        capHint(4,"再拉一拉，换个造型");
+        capHint(4,h.style===1 ? "斜着拉，试试奶油卷" : "直着拉，试试兔耳");
       }
       return;
     }
@@ -6164,7 +6179,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
   function coronet(c,h,bend){
     const span=h.span;
     for(const s of [1,-1,0]){
-      const r=s?65:92;
+      const r=s?65:92-(onCrown() && h===caps.head ? 49*smooth((state.time-duck.flight.start)/duck.flight.settle):0);
       const tilt=s*(.15+.09*span)+bend*.35;
       for(let j=6;j>=0;j--){
         const t=j/6;
@@ -6729,6 +6744,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     return true;
   }
   function finishTowel(hand, release) {
+    if(groom.preview){groom.preview=0;towelPair.classList.remove("peeking")}
     if (!hand?.wiped) return;
     if (!release) {
       groom.work = 0;
@@ -6745,6 +6761,11 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
   }
   function updateGroom(dt) {
     const g = groom, sh = state.shake;
+    const peek=g.work>.42 && state.active?.wiped && state.active.tool==="towel" ? 1 : 0;
+    if(peek!==g.preview){
+      g.preview=peek;
+      towelPair.classList.toggle("peeking",!!peek);
+    }
     const blowing = sh?.drying;
     const t = blowing ? state.time - sh.start : 0;
     if (cueUntil && state.time >= cueUntil) {
@@ -7020,10 +7041,11 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     used();
     state.settlingShake=null;
     state.shake = shakeProfile();
-    if(!drying && caps.head?.ready && !caps.trip && !duck.flight){
+    if(!drying && caps.head?.ready && !caps.trip && (!duck.flight || onCrown())){
       state.shake.send=true;
       state.shake.finish="look";
     }
+    diveDuck();
     if(drying)caps.head=null;
     if (drying) {
       // A short wind-up, then a small shiver. Use the same joint delays,
@@ -7098,7 +7120,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
   }
   function beginContact(p,fromTray) {
     const bubble=!fromTray && bubbleAt(p);
-    const toy=!fromTray && duckAt(p);
+    const toy=!fromTray && duckAt(p) && (!onCrown() || state.tool==="sponge");
     state.active.tapOnly=!!(bubble || toy);
     if(!fromTray && !bubble && !toy)touchPaw(p);
     if(rally.ball && bubble!==rally.ball && !state.active.palmStart)endRally();
@@ -7456,6 +7478,11 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     if(toy && duckHatAt(p))active.water.capGrab=clamp(duck.y-21-p.y,0,101);
     active.tapOnly=true;
     state.toolVisual.alpha=0;
+    if(toy && onCrown()){
+      active.water.perched=true;
+      duck.flight.lastTouch=state.time;
+      return;
+    }
     if(toy && duck.flight) {
       duck.flight.mode="hand";
       carryDuck(p);
@@ -7469,6 +7496,11 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
   function surfaceStroke(p) {
     const active=state.active,w=active.water;
     if(!w)return false;
+    if(w.perched){
+      if(Math.hypot(p.x-w.fromX,p.y-w.fromY)*view.scale<8)return true;
+      w.perched=false;
+      if(onCrown())duck.flight.mode="hand";
+    }
     const elapsed=clamp(state.time-w.last,.008,.1);
     const dx=p.x-w.x, dy=p.y-w.y, dist=Math.hypot(dx,dy);
     w.vx=lerp(w.vx,clamp(dx/elapsed,-520,520),.67);
@@ -7513,6 +7545,10 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     const w=state.active?.water;
     if(!w)return;
     state.active.water=null;
+    if(w.perched && onCrown()){
+      if(release)hopDuck(duck.flight);
+      return;
+    }
     if (w.toy && duck.flight) {
       releaseDuck(release);
       return;
@@ -7565,8 +7601,11 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
   function paintDuck(c,age=-1) {
     const press = beakPressure(age);
     const catchAge=state.time-caps.impact;
-    const close = Math.max(pulse(catchAge,.36),smooth((age-.05)/.13)*(1-smooth((age-.72)/.26)));
-    const flutter = reduced ? 0 : pulse(age-.38,.36)+.61*pulse(age-.74,.33);
+    const close = Math.max(pulse(catchAge,.36),smooth((age-.05)/.13)*(1-smooth((age-.72)/.26)),
+      onCrown() ? pulse(state.time-duck.flight.bump,.35) : 0);
+    const tip=onCrown()?duck.flight:null;
+    const flutter = reduced ? 0 : tip ? .88*pulse(state.time-tip.bump,.39)+clamp(Math.abs(tip.u)/189) :
+      pulse(age-.38,.36)+.61*pulse(age-.74,.33);
     drawSprite(c,duckArt);
     c.save(); c.translate(-7,10); c.rotate(flutter*.56);
     drawSprite(c,duckWing); c.restore();
@@ -7593,11 +7632,101 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     if (!p || state.shake) return false;
     if(duckHatAt(p))return true;
     const pt = duck.flight || {x:duck.x, y:duck.y-20};
-    const r = Math.max(35,22/view.scale);
+    const r = onCrown() ? Math.max(28,17/view.scale) : Math.max(35,22/view.scale);
     return ((p.x-pt.x)/(r+3))**2 + ((p.y-pt.y)/r)**2 < 1;
   }
   function duckTarget(dir, nose=toWorld("head",pose.landmarks.nx,pose.landmarks.ny)) {
     return {x:nose.x-54*dir,y:nose.y+13};
+  }
+  // The same rubber duck can balance on the crown. No foam is created by
+  // placing it there. Its support comes from the actual sponge strokes.
+  function onCrown(){
+    return duck.flight?.mode==="perch";
+  }
+  function inHandOrAir(){
+    return !!duck.flight && !onCrown();
+  }
+  function seatDuck(f){
+    if(f.near || caps.duck || caps.trip || state.shake)return false;
+    const h=toLocal("head",f.x,f.y);
+    if(Math.abs(h.x)>103 || h.y> -55 || h.y< -276)return false;
+    const side=clamp(h.x/63,-1,1);
+    const point=toWorld("head",side*38,-129);
+    f.mode="perch";
+    f.start=state.time;
+    f.from={x:f.x,y:f.y,angle:f.angle};
+    f.slide=side*38;
+    f.u=0; f.rise=0; f.v=0;
+    f.bump=-9;f.lastTouch=state.time;
+    if(Math.abs(side)>.62)f.dir=side>0?-1:1;
+    f.touchdown=false;
+    f.settle=clamp(Math.hypot(f.x-point.x,f.y-point.y)/470,.16,.36);
+    state.curiosity=f;state.curiousUntil=state.time+1.3;
+    cueUntil=state.time || .01;
+    life.flick=state.time;life.side=f.dir;
+    $("#status").textContent="小鸭在头顶站稳了。";
+    return true;
+  }
+  function hopDuck(f){
+    if(state.time-f.bump<.22)return;
+    f.bump=f.lastTouch=state.time;
+    f.v+=reduced?12:88;
+    f.u+=f.slide>0?-48:48;
+    life.flick=state.time;
+    life.side=f.dir;
+    play.enjoy=play.rub=state.time;play.fur=.83;
+    audio.peck?.(f.x,true);
+  }
+  function diveDuck(){
+    if(!onCrown())return;
+    const f=duck.flight;
+    f.mode="dive";f.start=state.time;
+    f.from={x:f.x,y:f.y,angle:f.angle,scale:f.scale};
+    f.dir=-1;
+    state.curiosity=f;state.curiousUntil=state.time+1.2;
+    audio.crown?.("takeoff",f.x,2);
+  }
+  function balanceDuck(f,dt){
+    const h=caps.head,t=state.time-f.start;
+    const moving=state.active?.tool==="sponge" && state.active.form && state.pointer;
+    if(moving || state.active?.water?.perched)f.lastTouch=state.time;
+    if(state.time-f.lastTouch>10 || state.active?.tool==="shower" ||
+        state.active?.tool==="towel" || state.shake){
+      diveDuck();
+      return;
+    }
+    // Sit in the fork between ears, compress one peak of the crown, or
+    // ride up the sloping side of a soft-serve curl. Conserve lateral motion
+    // through shape changes rather than snapping to the next support.
+    const k=reduced ? .2 : 1;
+    const lift=h ? h.lift*headRoom() : 0;
+    const crown=h?h.shape[0]*lift:0,ears=h?h.shape[1]*lift:0,roll=h?h.shape[2]*lift:0;
+    const swash=moving?clamp((state.pointer.x-pose.head.x)*.22,-22,22):0;
+    const dx=pose.head.a*118+swash-caps.lean*32;
+    const center=clamp(dx*k,-43,43)*(1-.82*ears)-(h?.turn||0)*roll*22;
+    const height=57*crown+21*ears+62*roll+groom.loft*18;
+    const steps=Math.max(1,Math.ceil(dt*90)),d=dt/steps;
+    for(let i=0;i<steps;i++){
+      f.u+=((center-f.slide)*87-f.u*10.8)*d;
+      f.slide=clamp(f.slide+f.u*d,-55,55);
+      f.v+=((height-f.rise)*211-f.v*18)*d;
+      f.rise=clamp(f.rise+f.v*d,-5,112);
+    }
+    const a=smooth(t/f.settle);
+    const bounce=k*(pulse(state.time-f.bump,.45)*22-5*pulse(t-f.settle+.05,.25));
+    const point=toWorld("head",f.slide,-129+.0021*f.slide*f.slide-f.rise-bounce);
+    const angle=f.dir*(pose.head.a+f.slide*.006+k*clamp(f.u*.0017,-.16,.16));
+    f.x=lerp(f.from.x,point.x,a);
+    f.y=lerp(f.from.y,Math.max(point.y,31-view.y/view.scale),a)-k*13*pulse(t,f.settle);
+    f.angle=lerp(f.from.angle,angle,a);
+    f.scale=1.16+.045*pulse(t-f.settle+.02,.28);
+    if(!f.touchdown && a>=1){
+      f.touchdown=true;
+      audio.crown?.("puff",f.x,0);
+      play.enjoy=play.rub=state.time;play.fur=.86;
+      life.side=-f.dir;
+      capHint(16,h?.ready?"点甩甩水，送它下水":"揉揉额头，给小鸭垫泡泡");
+    }
   }
   function carryDuck(p) {
     if (!duck.flight) {
@@ -7605,7 +7734,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
       duck.offered=false;
       addRipple(duck.x,453,.84);
       if(caps.duck && !caps.head)cue("拖到头顶，或靠近鼻尖",2.3);
-      else if(!duck.kisses)cue("靠近鼻尖",1.9);
+      else if(!duck.kisses)capHint(32,"靠近鼻尖，或放到头顶");
     }
     const f=duck.flight;
     const nose=toWorld("head",pose.landmarks.nx,pose.landmarks.ny);
@@ -7636,7 +7765,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
       cueUntil=state.time || .01;
       return;
     }
-    giveBack(f);
+    if(!giveBack(f) && seatDuck(f))return;
     f.mode=f.near?"kiss":"back";
     f.start=state.time;
     f.from={x:f.x,y:f.y};
@@ -7669,6 +7798,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
   function updateDuckFlight(dt) {
     const f=duck.flight;
     if (!f || f.mode==="hand") return;
+    if(f.mode==="perch"){balanceDuck(f,dt);return}
     const t=state.time-f.start;
     if (f.mode==="kiss") {
       const aim=duckTarget(f.dir), land=smooth(t/.19);
@@ -7705,11 +7835,23 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
       f.mode="back"; f.start=state.time; f.from={x:f.x,y:f.y};
       return;
     }
-    const u=clamp(t/(reduced?.26:.64));
-    f.x=lerp(f.from.x,duck.x,smooth(u));
-    f.y=lerp(f.from.y,duck.y-22,reduced?smooth(u):u*u)- (reduced?0:44*Math.sin(u*Math.PI));
-    f.angle=reduced?0:Math.sin(u*Math.PI)*.49-.08;
-    f.scale=1.16-.16*u;
+    const dive=f.mode==="dive";
+    const u=clamp(t/(reduced ? .26 : dive ? .81 : .64));
+    if(dive){
+      // Get clear of the cheek before dropping past it. The duck reaches
+      // the water before the lighter hat, which is still in free flight.
+      const launch=reduced ? 0 : Math.sin(Math.PI*u);
+      const up=clamp(f.from.y+view.y/view.scale-34,0,65);
+      f.x=lerp(f.from.x,duck.x,1-(1-u)**2.7)-25*launch;
+      f.y=lerp(f.from.y,duck.y-22,reduced?smooth(u):u*u)-up*launch;
+      f.angle=lerp(f.from.angle,0,smooth(u))+.62*launch*Math.cos(4.5*u);
+      f.scale=lerp(f.from.scale,1,u);
+    }else{
+      f.x=lerp(f.from.x,duck.x,smooth(u));
+      f.y=lerp(f.from.y,duck.y-22,reduced?smooth(u):u*u)- (reduced?0:44*Math.sin(u*Math.PI));
+      f.angle=reduced?0:Math.sin(u*Math.PI)*.49-.08;
+      f.scale=1.16-.16*u;
+    }
     if (u>=1) {
       duck.flight=null;
       duck.velocity=168;
@@ -7767,8 +7909,8 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     addRipple(duck.x, duck.y, .94);
     if (!byHand) return;
     duck.taps++;
-    if (duck.taps===1 && !duck.kisses) cue("把小鸭拖到鼻尖",2.6);
     used();
+    if(duck.taps===1 && !duck.kisses && !caps.duck)cue("拖到鼻尖，或放到头顶",2.6);
     audio.drop?.(duck.x, .71);
     state.curiosity = duck;
     state.curiousUntil = state.time + 1.65;
@@ -8663,6 +8805,14 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     ellipse(c,54,-15,4,12,"#823c25");
     strokePath(c,"M31-26L31-4","#fff9cead",2.5);
   });
+  // The tool itself previews what lifting the finger will do. Reuse the
+  // actual painted dryer so the nozzle matches the one that blows the coat.
+  const towelIcon=$("#towel svg");
+  const towelPair=document.createElement("i");
+  towelPair.className="tool-pair";
+  towelPair.setAttribute("aria-hidden","true");
+  towelIcon.before(towelPair);
+  towelPair.append(towelIcon,dryer.el);
   function drawWarmAir(c) {
     const g = groom;
     const age = state.time - g.reveal;
@@ -9482,7 +9632,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
   raf = requestAnimationFrame(frame);
   // Read-only diagnostics for repeatable local acceptance checks; no production telemetry.
   window.bathDiagnostics = () => ({
-    version: "13.0",
+    version: "13.1",
     hats:{head:caps.head?.style,ready:!!caps.head?.ready,mass:caps.head?.mass,
       left:caps.head?.left,right:caps.head?.right,duck:caps.duck?.style,
       trip:caps.trip?.returning?"back":caps.trip?"out":"",

@@ -882,7 +882,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
   window.addEventListener('pageshow', sync);
 })();
 </script>
-<script src="../../keepsake.js?v=de2e2392a3d4" data-game="g35" data-hint="点「玩花芯」，在皂面来回划到花芯绽开" defer></script>
+<script src="../../keepsake.js?v=3b15f381bfbe" data-game="g35" data-hint="点「玩花芯」，在皂面来回划到花芯绽开" defer></script>
 <style>/* Leave room for the arcade link on narrow phones. */
 @media (max-width:390px) and (orientation:portrait) { .wordmark svg { display:none } }
 </style>
@@ -1041,6 +1041,9 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
  .app[data-heart] .actions :is(#undo,#sweep):disabled{transition:opacity .17s,visibility 0s .17s;opacity:0}
 }
 .app[data-heart] #guide[data-quiet]{opacity:0}
+/* The word and the hint occupy one physical line. Never cross-fade them. */
+.app[data-heart] .instructions:has(#cut-word.offered) :is(#guide,#keyboard-help),
+.app[data-heart] #cut-word:not(.offered){visibility:hidden;transition:none}
 @media(prefers-reduced-motion:no-preference){
  .app[data-heart] #guide{transition:opacity .38s ease-out}
 }
@@ -2145,7 +2148,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
   const finitePoint = point => point && Number.isFinite(point.x) && Number.isFinite(point.y);
   const WAVE_DEPTH = 0.0295;
   const CRISP_DEPTH = 0.043;
-  const CLASSIC_DEPTH_SCALE = 0.25;
+  const CLASSIC_DEPTH_SCALE = 0.3125;
 
   // u is distance from blade centre in half-widths. The four deepest
   // points lie at u = ±1/4, ±3/4, just inside the tapered shoulders.
@@ -5395,7 +5398,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         wear=max(0.,wear-.084*lifted-.246*uCarve.w*(1.-vColor.z));
       }
       if(uSoap>.5&&uWish>.5)wear*=1.-smoothstep(.35,.68,uMoment);
-      float cut=smoothstep(.002,.018,wear);
+      float cut=uCore.w<-.5?smoothstep(.00055,.005,wear):smoothstep(.002,.018,wear);
       float grain=(hash(floor(vPos.xy*510.0)+floor(vPos.z*410.0)*vec2(.371,.719))-.5)*.023;
       float gloss=pow(max(dot(n,normalize(vec3(-.29,-.07,1.0))),0.0),30.0);
       float edge=1.0-abs(dot(n,vec3(-.15,-.65,.74)));
@@ -5417,6 +5420,13 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
           }
           float gauze=1.-smoothstep(.005,.129,vPos.z);
           c=mix(ply.rgb,vec3(1.,.956,.852),.135*ply.a+.25*gauze*cut);
+          // The unpolished cut scatters window light into the layer just
+          // below it. No change to cut geometry, hidden text or die wear.
+          if(wear>.00055&&q>.539&&vForm.y>=0.){
+            float satin=cut*smoothstep(.539,.586,q)*smoothstep(.25,.78,n.z);
+            vec3 under=texture2D(uPrint,vec2(q+.057,.25)).rgb;
+            c=mix(c,mix(under,vec3(1.,.945,.82),.19),satin*.38);
+          }
         }else if(uWish<0.){
           // Leave a full texel between tiles, including the side triangles
           // at the exact outline which otherwise read the neighbouring ink.
@@ -5896,7 +5906,9 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
           gx=.28*gx+.72*(h[i+2]-h[i-2])/(4*dx);
           gy=.28*gy+.72*(h[i+2*nx]-h[i-2*nx])/(4*dy);
           // Multiple crossed ridges otherwise produce dark one-pixel pits.
-          const soft=1-.52*Math.min(1,Math.max(0,(initial[i]-z-.027)*17));
+          const depth=initial[i]-z;
+          const freshCut=m.classic?1.1*clamp(1-depth/.04,0,1):0;
+          const soft=1+freshCut-.52*Math.min(1,Math.max(0,(depth-.027)*17));
           gx*=soft;gy*=soft;
         }
         // Compare local removal to the neighbouring wax, not to a flat
@@ -6474,6 +6486,15 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       }else this.oldTray=null;
       c.drawImage(this.tray,0,0,this.width,this.height);c.globalAlpha=1;
       if(this.classicTray)this.classicShadow(c,board);
+      if(this.flower?.hand&&!this.flower.hand.blocked&&this.flower.lift>.22){
+        c.save();
+        const ready=this.flower.hand.over;
+        this.roundPath(4.24,3.28,.56,.025);
+        c.lineWidth=this.scale*(ready?.042:.019);
+        c.strokeStyle=ready?'#bd7022c4':'#ca96579c';c.stroke();
+        c.lineWidth=this.scale*.018;c.strokeStyle=ready?'#fffbc5':'#fff5deaa';c.stroke();
+        c.restore();
+      }
       if(this.classicTray&&!board&&this.glaze>0&&this.glaze<1)this.glint(c,this.glaze);
       // The back lip catches the flash. Leave the glaze and cast shadows
       // intact at the front, so the plate still has weight in the dark.
@@ -13514,7 +13535,16 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       }
       return {pts,anchors,kind};
     }
-    function inlay(c,layer,z,lift,active,single){
+    function inlay(c,layer,z,lift,active,single,buds){
+      function roll(x,y,r,a,hue,k,n){
+        blossom(c,x,y,r,a,inks[layer.tone][hue],k,lift,n);
+        if(buds)buds.push({x,y,r,tone:layer.tone,mark:[hue,n,a,k]});
+      }
+      if(layer.mark){
+        const [hue,n,angle,depth]=layer.mark;
+        roll(0,0,.313+.053*sin(4*z),angle+z*.45,hue,depth+.29*z,n);
+        return;
+      }
       const {pts,anchors,kind}=trace(layer,z,active),inks2=inks[layer.tone];
       c.save();
       if(kind===0&&single&&!active){
@@ -13536,14 +13566,14 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         }
       }
       for(const [i,q] of anchors.entries()){
-        const r=q.r,p=inks2[i%3===1?1:0],a=q.ang+.13*i;
-        blossom(c,q.x,q.y,r,a,p,z,lift,i);
+        const r=q.r,a=q.ang+.13*i;
+        roll(q.x,q.y,r,a,i%3===1?1:0,z,i);
         if((kind===0||i%2===0)&&!active){
           const k=a+.88+z*.78;
-          blossom(c,q.x+cos(k)*r*1.03,q.y+sin(k)*r*1.03,r*(.4+.16*sin(z*4+i)),a+2,inks2[1],z,lift,i+1);
+          roll(q.x+cos(k)*r*1.03,q.y+sin(k)*r*1.03,r*(.4+.16*sin(z*4+i)),a+2,1,z,i+1);
           // A small diagonal branch widens into view on the second cut.
           const bud=ease((z-.29)/.64);
-          if(bud>0)blossom(c,q.x-cos(k)*r,q.y-sin(k)*r,r*bud*.57,a-2,inks2[1],z,lift,i+3);
+          if(bud>0)roll(q.x-cos(k)*r,q.y-sin(k)*r,r*bud*.57,a-2,1,z,i+3);
         }
       }
       c.restore();
@@ -13578,7 +13608,10 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       oval(c,0,0,.934,.934,grad(c,-.95,-.4,.75,.82,'#ffeac1','#fffaec','#fff0cf','#e8bc85'));
       c.save();c.clip();
       if(!cover){
-        for(const layer of layers)inlay(c,layer,z,lift,layer===active,layers.length===1);
+        const buds=z>0?[]:null;
+        c.canvas.buds=buds;
+        for(const layer of layers)if(!layer.mark)inlay(c,layer,z,lift,layer===active,layers.length===1,buds);
+        for(const layer of layers)if(layer.mark)inlay(c,layer,z,lift,false,false,buds);
       }else{
         // Die-impressed flower on the blank side of the first slice.
         oval(c,0,0,.92,.92,grad(c,-.81,-.5,.61,.7,dye[4],dye[3],dye[2],dye[1]));
@@ -13635,7 +13668,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       c.restore();
       if(b>.002){
         c.translate(dx*hh*.5,dy*hh*.5);
-        c.transform(co,-DEPTH*si,0,VIEW,0,0);c.rotate(spin);
+        c.transform(co,DEPTH*si,0,VIEW,0,0);c.rotate(spin);
         c.drawImage(near>0?top:bottom,-1,-1,2,2);
         c.beginPath();c.arc(0,0,.988,0,T);
         edge(c,grad(c,-.75,-.7,.73,.79,'#fff9dfed','#fff5bc8e','#7b372a51'),.022);
@@ -13702,9 +13735,38 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
           !Array.isArray(cuts)||cuts.length>2||(!layers.length&&!add)||(cuts.length&&add)||
           !layers.every(l=>dye(l.tone)&&Array.isArray(l.p)&&l.p.length&&l.p.length<=140&&l.p.every(p=>Array.isArray(p)&&p.length===2&&p.every(x=>Number.isFinite(x)&&Math.abs(x)<1.01)))||
           !cuts.every(a=>Number.isFinite(a)&&Math.abs(a)<=PI))return blank(0);
+        for(const layer of layers){
+          const mark=layer.mark;
+          if(mark!==undefined&&(!Array.isArray(mark)||mark.length!==4||![0,1].includes(mark[0])||
+            !Number.isInteger(mark[1])||!mark.every(n=>Number.isFinite(n)&&Math.abs(n)<256)))return blank(0);
+        }
         return {tone,layers,cuts,add};
       }catch(_){return blank(0);}
     }
+    // Let the tool itself show the last handmade pattern, including on
+    // a return visit. This miniature needs no live shader or ticking timer.
+    function badge(state){
+      const slot=document.querySelector('[data-mode=mill] .toy');
+      if(!slot)return;
+      const c=tile(98),tone=state.tone;
+      c.canvas.className='toy';c.canvas.setAttribute('aria-hidden','true');
+      c.scale(.78,.94);
+      const ink=tile(84);
+      oval(ink,0,0,.995,.995,'#fff1cf');
+      ink.save();ink.clip();
+      if(state.layers.length){
+        for(const l of state.layers)if(!l.mark)inlay(ink,l,.06,0,false,state.layers.length===1);
+        for(const l of state.layers)if(l.mark)inlay(ink,l,.06,0,false,false);
+      }else{
+        leaf(ink,.57,-.43,.54,-.64,0);leaf(ink,-.59,.42,.63,2.62,0);
+        blossom(ink,-.16,-.07,.67,.3,inks[tone][0],.3,0,1);
+        blossom(ink,.46,.34,.376,.13,inks[tone][1],0,0,2);
+      }
+      ink.restore();
+      cylinder(c,0,0,.935,.48,0,ink.canvas,ink.canvas,tone);
+      slot.replaceWith(c.canvas);
+    }
+    badge(restore());
     class Mill{
       constructor(audio,reduced,guide,wake,free){
         this.audio=audio;this.reduced=reduced;this.guide=guide;this.wake=wake;
@@ -13722,7 +13784,11 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         });
         this.remake.addEventListener('click',()=>{
           if(!free())return;
-          this.commit(blank((this.s.tone+1)%3));this.audio.sweep();
+          const sprig=this.sprig;
+          const next=blank(((sprig?.tone??this.s.tone)+1)%3);
+          if(sprig)next.layers.push({tone:sprig.tone,p:[[0,0]],mark:sprig.mark});
+          this.commit(next);
+          if(sprig)this.audio.roseNote(2,true);else this.audio.sweep();
         });
       }
       info(){const s=this.s;return {layers:s.layers.length,cuts:s.cuts.length,tone:s.tone,drawing:s.add,variant:this.variant()};}
@@ -13734,7 +13800,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       quiet(){this.anim=this.hand=this.inspect=null;}
       save(){
         try{localStorage.setItem(KEY,JSON.stringify(this.s));}catch(_){}
-        this.cache.clear();this.ui();this.wake();
+        this.cache.clear();this.sprig=null;badge(this.s);this.ui();this.wake();
       }
       commit(next){
         this.history.push(this.s);if(this.history.length>9)this.history.shift();
@@ -13748,11 +13814,14 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         const {add,cuts,layers,tone}=this.s;
         this.more.hidden=add||cuts.length!==0||layers.length>=3;
         this.remake.hidden=!layers.length;
+        this.remake.textContent=this.sprig?'带花再做':'再做一块';
         this.dyes[0].parentNode.hidden=!add;
         this.dyes.forEach((el,i)=>el.setAttribute('aria-pressed',String(i===tone)));
         this.guide.removeAttribute('data-quiet');
         this.guide.textContent=add?(layers.length?'再画一笔，叠上新颜色':'轻点卷一朵，拖动画花纹'):
-          cuts.length===0?'横划一刀，切开夹心':cuts.length===1?'再划一刀，看看下一层':'按住一片，细看花纹';
+          cuts.length===0?'横划一刀，切开夹心':cuts.length===1?'再划一刀，或点花留给下一块':'轻点留花，按住细看';
+        if(this.sprig)this.guide.textContent='带走这朵，或再点一下松开';
+        if(add&&layers[0]?.mark)this.guide.textContent='绕着花心，再铺一圈';
       }
       layout(renderer){
         const {width,height}=renderer;
@@ -13774,12 +13843,37 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         c.drawImage(this.tray,0,0,width,height);
         return c;
       }
+      // Match the actual (possibly mirrored) flower to the touch. Walk
+      // from the top coin down and respect occlusion at overlapping edges.
+      pickFlower(q){
+        const n=this.s.cuts.length,places=this.places(n);
+        for(let i=n;i>=0;i--){
+          const [x,y,r]=places[i],z=i||n;
+          const centre=y+r*((i?0:.135)-DEPTH*(i?(i===1?.125:.1095):(n===1?.447:.228)));
+          const local=[(q[0]-x)/r,(q[1]-centre)/(r*VIEW)];
+          if(hypot(...local)>.974)continue;
+          if(i)local[0]*=-1;
+          const buds=this.section(z).buds;
+          let selected=null,best=Infinity;
+          for(let j=buds.length-1;j>=0;j--){
+            const f=buds[j],d=hypot(local[0]-f.x,local[1]-f.y);
+            if(f.r<.045||d>f.r+.135||d-f.r>=best)continue;
+            best=d-f.r;
+            selected={...f,key:i+'-'+j,x:x+(i?-1:1)*r*f.x,y:centre+r*VIEW*f.y,r:f.r*r,at:performance.now()};
+            if(d<f.r*.88)break;
+          }
+          if(!selected)return;
+          this.sprig=this.sprig?.key===selected.key?null:selected;
+          if(this.sprig)this.audio.roseNote(selected.mark[1]%4,false);
+          this.ui();this.wake();return;
+        }
+      }
       point(q){return [(q.x-this.X)/this.R,(q.y-this.Y)/this.R];}
       begin(screen){
         this.quiet();
         const q=this.point(screen),s=this.s;
         const type=s.add?'draw':s.cuts.length===2?'inspect':'slice';
-        const h=this.hand={q,start:q,type,last:performance.now(),span:0,progress:0,a:0};
+        const h=this.hand={q,start:q,type,last:performance.now(),since:performance.now(),span:0,progress:0,a:0};
         if(type==='draw')h.layer={p:[],tone:s.tone};
         if(type==='inspect'){
           h.started=h.last;
@@ -13792,7 +13886,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       move(screen){
         const h=this.hand;if(!h)return;
         const now=performance.now(),q=this.point(screen),delta=dist(q,h.q);
-        if(h.type==='inspect'){h.q=q;return;}
+        if(h.type==='inspect'){h.q=q;h.span+=delta;return;}
         if(h.type==='draw'){
           const pts=h.layer.p;
           let x=q[0],y=(q[1]+.135)/VIEW;
@@ -13825,6 +13919,9 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         const h=this.hand;if(!h)return;
         this.hand=null;this.ui();
         if(cancel)return;
+        if(this.s.cuts.length&&h.span<.14&&performance.now()-h.since<320){
+          this.pickFlower(h.start);return;
+        }
         if(h.type==='inspect'){
           if(!this.reduced.matches)this.inspect={id:h.id,q:h.q,peak:h.lift||0,at:performance.now()};
           this.audio.land(.16,{x:h.q[0]});return;
@@ -13902,7 +13999,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       }
       opened(c,t){
         const s=this.s,n=s.cuts.length,h=this.hand,opening=this.anim?.type==='open';
-        const step=opening?n-1:n,cutting=h?.type==='slice'&&h.contact,split=opening||cutting;
+        const step=opening?n-1:n,cutting=h?.type==='slice'&&h.contact&&(!n||h.span>.08),split=opening||cutting;
         const f=opening?ease((t-.085)/.82):0;
         const from=this.places(step),to=this.places(n);
         const layers=[.697,.447,.228],thin=split?layers[step]-layers[step+1]:0;
@@ -13963,16 +14060,29 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         }
         if(t>=1)this.anim=null;
         const hold=this.hand?.type==='inspect'?this.hand:null;
-        if(hold)hold.lift=this.reduced.matches?1:ease((now-hold.started)/216);
+        if(hold)hold.lift=this.reduced.matches?1:ease((now-hold.started-156)/215);
         if(this.inspect){
           this.inspect.lift=this.inspect.peak*(1-ease((now-this.inspect.at)/254));
           if(this.inspect.lift<=0)this.inspect=null;
         }
         c.save();c.translate(this.X,this.Y);c.scale(this.R,this.R);
         if(this.s.add||this.anim?.type==='press')this.bench(c,t);else this.opened(c,t);
+        let rising=false;
+        if(this.sprig&&!this.hand&&!this.inspect&&!this.anim){
+          const {mark,tone,x,y,r,at}=this.sprig;
+          const f=this.reduced.matches?1:ease((now-at)/236);
+          rising=f<1;
+          c.save();c.translate(x,y);c.scale(1,VIEW);
+          const R=mix(r,Math.max(r*1.14,.214),f);
+          oval(c,0,0,R*1.03,R*1.03,'#45180b66');
+          c.translate(0,-.068*f);
+          oval(c,0,0,R*1.05,R*1.05,'#ffebae');edge(c,'#ad7032',.012);
+          blossom(c,0,0,R,mark[2],inks[tone][mark[0]],mark[3],.26*f,mark[1]);
+          c.restore();
+        }
         c.restore();
         if(marker){oval(c,marker.x,marker.y,7,7,'#ffffe9bc');edge(c,'#723617',1.7);}
-        return !!(this.anim||this.inspect||(hold&&hold.lift<1));
+        return !!(rising||this.anim||this.inspect||(hold&&hold.lift<1));
       }
     }
     return Mill;
@@ -14099,7 +14209,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     f.spin=0;f.velocity=-3.8;
     gestureMode='rose';tool=null;
     audio.touch({x:-1.2,mode:'silk'});
-    flowerHint('把皂花拖回盘里');wake();return true;
+    gift?.clearWord();flowerHint('把皂花拖回盘里');wake();return true;
   }
   function flowerMove(q){
     const f=rose,b=f.hand;if(!b)return;
@@ -14107,8 +14217,12 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     f.dx=dx+b.originX;f.dy=dy+b.originY;
     f.lift=clamp(Math.hypot(dx,dy)/35,0,1);
     if(!reduced.matches)f.rotation+=((q.x-lastScreen.x)-.22*(q.y-lastScreen.y))/Math.max(47,f.radius);
-    const pt=renderer.atHeight(q.x,q.y,cleared?0:.43);
-    const over=!b.blocked&&f.lift>.98&&Math.abs(pt.x)<1.53&&Math.abs(pt.y)<1.05;
+    // Match the projected well of the tray rather than the smaller,
+    // elevated bar. Accept the finger or centre of an off-centre pickup.
+    const pt=renderer.atHeight(q.x,q.y,.025);
+    const inside=p=>Math.hypot(Math.max(0,Math.abs(p.x)-1.56),Math.max(0,Math.abs(p.y)-1.08))<=.56;
+    const over=!b.blocked&&f.lift>.98&&
+      (inside(pt)||inside(renderer.atHeight(f.homeX+f.dx,f.homeY+f.dy,.025)));
     if(b.over!==over){
       b.over=over;
       if(over){audio.land(.21,{x:pt.x});f.velocity=4.1;}
@@ -14129,7 +14243,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     if(!cancel&&!b.over&&!b.blocked){
       f.velocity=16;f.spin=f.lift<.4?3.45:1.55;
       audio.roseNote(f.cuts.length,false);
-      flowerHint('把皂花拖回盘里',true);
+      flowerHint(f.lift>.8?'拖到盘沿亮起，再松手':'把皂花拖回盘里',true);
     }else classicTip();
   }
   function recast(){
@@ -14148,6 +14262,11 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       refill.flow={x,y,rad,bud,old,front:0,size:bud.radius,spin:bud.rotation};
     }
     audio.roseNote(swirls.length,true);
+    if(!mill&&!rose.millHint){
+      let visited=false;
+      try{visited=!!localStorage.getItem('g35.inlay.1');}catch(_){}
+      if(!visited){rose.millHint=true;flowerHint('夹心皂能画花再切开',true);}
+    }
   }
   let cleared=false,settling=null,nextTap=null,plateReady=0;
   const inscription=document.createElement('span');
@@ -14214,9 +14333,10 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     cleared=remaining===0;
     if(material.petals.length||cleared)document.querySelector('#keyboard-help').textContent=
       (cleared?'按空格再来一块':'方向键移动 · 按住空格操作')+(material.petals.length?' · R 揉皂':'');
-    const tip=cleared?(renderer.readable?'轻点盘心再来一块':'轻划盘底，刮开金粉'):remaining<.12?'顺着薄边，轻轻一刮':'轻轻来回划，削到底';
+    const shallow=remaining<.99999&&remaining>.993;
+    const tip=shallow?'沿着刀痕，慢慢露出下一层':cleared?(renderer.readable?'轻点盘心再来一块':'轻划盘底，刮开金粉'):remaining<.12?'顺着薄边，轻轻一刮':'轻轻来回划，削到底';
     const guide=document.querySelector('#guide');
-    guide.toggleAttribute('data-quiet',remaining>.12&&remaining<.99999);
+    guide.toggleAttribute('data-quiet',remaining>.12&&remaining<.99999&&!shallow);
     if(guide.textContent!==tip)guide.textContent=tip;
   }
   function updateRecipe(){

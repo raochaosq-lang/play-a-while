@@ -564,7 +564,7 @@ body:not(.immersive) .plate:before {display:none}
   window.addEventListener('pageshow', sync);
 })();
 </script>
-<script src="../../keepsake.js?v=de2e2392a3d4" data-game="g08" data-hint="在水面画一圈，松手唤来锦鲤" defer></script>
+<script src="../../keepsake.js?v=3b15f381bfbe" data-game="g08" data-hint="在水面画一圈，松手唤来锦鲤" defer></script>
 <style>/* Leave room for the arcade link on narrow phones. */
 @media (max-width:385px) { header h1 { letter-spacing:0; gap:3px; font-size:16px } }
 </style>
@@ -4482,7 +4482,7 @@ body .experience #tools #gift{display:flex;flex-direction:row;align-items:center
       }
       const held=d?.tow?.id===this.id;
       let target=held?d.tow:aim;
-      if(d&&!held)target=null;
+      if(d&&!held)target=this.dip>.08?d:null;
       let dx=0,dy=0,dist=1;
       if(target){
         const same=(this.x-.5)*(target.x-.5)>=0;
@@ -4512,13 +4512,13 @@ body .experience #tools #gift{display:flex;flex-direction:row;align-items:center
       this.gape=.071+.16*(.5+.5*sin(tide))+.77*pumping;
       this.gills=.04+.22*(.5+.5*sin(tide-1.17))+.64*vent;
       const near=lead?smooth((.32-dist)/.188):0;
-      const rise=held?1:Math.max(near,aim?smooth((.85-elapsed)/.42):0);
+      const rise=held?1:Math.max(near,d?this.dip:0,aim?smooth((.85-elapsed)/.42):0);
       const film=rise*smooth((.45-this.depth)/.306);
       this.surf=mix(this.surf,film,1-Math.exp(-dt*(film>this.surf?10:5)));
       // The closest swimmer comes up the near side of the water column.
       // Keep room around the rim, the paired shoal and the central lotus.
       const room=smooth((.445-Math.hypot(this.x-.5,this.y-.5))/.17);
-      const size=d?(held?1+.42*this.surf*room:1.055):
+      const size=d?(held?1+.42*this.surf*room:1.055+.19*this.surf*room):
         1.295+room*this.surf*(lead?(mirror?.23:.39+.242*this.brake):.089);
       this.zoom=mix(this.zoom,size,1-Math.exp(-dt*(d&&!held?6.7:size>this.zoom?4.87:3.64)));
       if(this.eddy&&t-this.eddy.t>1.15)this.eddy=null;
@@ -4742,7 +4742,7 @@ body .experience #tools #gift{display:flex;flex-direction:row;align-items:center
   }
   // Project each curved blade separately. The petal's tilt, rolled
   // margins and foreshortening evolve while it lifts out of the water.
-  function corolla(g,name,t,pulse,reply){
+  function corolla(g,name,t,pulse,reply,cup){
     const [deep,silk,edge,n]=pools[name];
     const petals=[];
     for(let j=0;j<3;j++){
@@ -4759,7 +4759,7 @@ body .experience #tools #gift{display:flex;flex-direction:row;align-items:center
     for(const {i,j,a,open,r} of petals){
       const c=cos(a),s=sin(a);
       const w=r*(.351*8/n+.042*j+.031*sin(i*17+j));
-      const tilt=.145+j*.252+(1-open)*.754+.123*sin(t*1.23-j+i);
+      const tilt=.145+j*.252+(1-open)*.754+.123*sin(t*1.23-j+i)+cup*(.24+.072*j);
       const z=.035*j,light=.5+.5*cos(a+.8);
       const point=(u,v)=>{
         const half=w*Math.pow(Math.max(0,sin(pi*u)),.78);
@@ -4837,10 +4837,12 @@ body .experience #tools #gift{display:flex;flex-direction:row;align-items:center
     oval(g,.01,-.074,.034,.03,'#fffce1');
     return drops;
   }
-  function loosePetal(g,x,y,a,r,silk,edge){
+  function loosePetal(g,x,y,a,r,silk,edge,blush){
     g.save();g.translate(x,y);g.rotate(a);g.scale(r,r);
     const wash=g.createLinearGradient(-.25,0,.6,-.75);
-    wash.addColorStop(0,silk);wash.addColorStop(.7,edge);wash.addColorStop(1,'#fff9df');
+    wash.addColorStop(0,blush||silk);
+    if(blush)wash.addColorStop(.31,silk);
+    wash.addColorStop(.7,edge);wash.addColorStop(1,'#fff9df');
     g.beginPath();g.moveTo(0,.42);
     g.bezierCurveTo(-.63,-.15,-.21,-.62,.30,-.95);
     g.bezierCurveTo(.42,-.34,.53,.06,0,.42);
@@ -4924,12 +4926,62 @@ body .experience #tools #gift{display:flex;flex-direction:row;align-items:center
     oval(g,0,0,.010,.010,'#ffbf55');starlet(g,0,0,.012,'#ffffec');
     g.restore();
   }
+  // A walking blossom leaves its petals on the water. Their positions are
+  // in pool space, so turning the flower back never drags the wake with it.
+  function petalWake(g,s,d,now,fade,silk,edge){
+    if(!d.wake?.length)return;
+    g.save();g.scale(s,s);
+    for(const p of d.wake){
+      const u=unit((now-p.t)/2.25),spread=1-(1-u)**3;
+      const x=p.x+p.dx*spread,y=p.y+p.dy*spread;
+      const a=p.a+p.spin*(1.3*spread+.26*sin(7*u));
+      const r=p.size*(.78+.22*cos(u*12+p.a));
+      const alpha=fade*smooth(u/.084)*smooth((1-u)/.36);
+      if(u<.32){
+        g.globalAlpha=alpha*.57*(1-u/.32);
+        g.beginPath();g.lineWidth=.002;g.strokeStyle=edge;
+        g.ellipse(x,y,r+u*.116,.75*r+u*.087,a,0,tau);g.stroke();
+      }
+      g.globalAlpha=.38*alpha;oval(g,x-.005,y+.008,r*.65,r*.31,'#071b22',a+1.78);
+      g.globalAlpha=alpha*.93;loosePetal(g,x,y,a,r,silk,edge,pools[d.name][0]);
+    }
+    g.restore();
+  }
+  // A bead rises from the stamens and rolls towards the fish's actual
+  // lips, including during a change of direction or a mirror reflection.
+  function lotusDew(g,d,now,still){
+    const age=d.carry?0:now-(d.dew?.start??-9);
+    const u=smooth((age-.086)/.704);
+    const idle=still?.15:.09+.23*Math.max(0,sin(now*2.43))**4;
+    const warm=d.carry?1:Math.max(idle,1-smooth(age/.86));
+    halo(g,0,-.046,.23+.28*warm,'#ffbe42',warm*.87);
+    if(age>1.24||still)return;
+    const p=d.dew?.lip;
+    const k=!d.carry&&p?u:0;
+    const x=k?(p.x-d.x)*k/d.r:0;
+    const y=k?(p.y-d.y)*d.dir*k/d.r:0;
+    const rise=.044*(1-k)+.145*sin(k*pi)*d.dir;
+    const r=.091*(1+.34*sin(pi*k))*(1-smooth((age-.716)/.162));
+    if(r>.001){
+      oval(g,x,y+.012,r*.97,r*.56,'#4a281352');
+      halo(g,x,y-rise,r*2.4,'#ffd355',.92);
+      oval(g,x,y-rise,.81*r,.81*r,'#ffcc48');
+      dew(g,x,y-rise,r);
+    }
+    if(age>.737&&p){
+      const ring=unit((age-.737)/.46);
+      g.globalAlpha*=.79*(1-ring);g.lineWidth=.008+.01*(1-ring);
+      g.beginPath();g.arc(x,y,.048+.27*ring,0,tau);g.strokeStyle='#ffefa8';g.stroke();
+    }
+  }
   function lightLotus(g,s,dance,age,still){
     const {x,y,r,dir,name}=dance;
     const [,silk,edge]=pools[name],bloom=still?1:smooth((age-.32)/1.08);
     const t=still?1.89:age;
+    const now=age+dance.flowerStart;
+    const fade=still?1:smooth(age/.25)*smooth((dance.until-now)/(dance.retiring?.42:1.15));
+    if(!still)petalWake(g,s,dance,now,fade,silk,edge);
     g.save();g.translate(x*s,y*s);g.scale(r*s,dir*r*s);
-    const fade=still?1:smooth(age/.25)*smooth((dance.until-dance.flowerStart-age)/(dance.retiring?.42:1.15));
     g.globalAlpha=fade;
     halo(g,0,0,1.35,'#06152c',.71);
     halo(g,0,0,.93,silk,.35);
@@ -4998,11 +5050,14 @@ body .experience #tools #gift{display:flex;flex-direction:row;align-items:center
       g.lineWidth=.009+.021*(1-home);
       g.beginPath();g.arc(0,0,r,0,tau);g.stroke();
     }
-    const radius=(.14+.51*bloom)*(1+.027*sin(t*3.2)+.105*sin(pulse*tau)*(1-pulse)+.16*reply);
+    const release=unit((now-(dance.dew?.start??-9))/.8);
+    const cup=still?0:(dance.cup||0)-.53*sin(tau*release)*(1-release);
+    const radius=(.14+.51*bloom)*(1+.027*sin(t*3.2)+.105*sin(pulse*tau)*(1-pulse)+.16*reply-.117*cup);
     g.globalAlpha=fade;
     g.save();g.scale(radius,radius*.95);
     halo(g,-.026,.088,1.28,'#05172e',.87);
-    const drops=corolla(g,name,t,pulse,reply);g.restore();
+    const drops=corolla(g,name,t,pulse,reply,cup);g.restore();
+    g.save();g.globalAlpha*=bloom;lotusDew(g,dance,now,still);g.restore();
     // A falling dew bead can touch the actual surface once. Queue the
     // contact in bowl coordinates for the next fluid step, even in mirror.
     if(!still&&drops.length&&drops[0].fall===1&&dance.wet!==dance.pulseAt){
@@ -5030,24 +5085,65 @@ body .experience #tools #gift{display:flex;flex-direction:row;align-items:center
     const k=Math.min(1,(.427-r)/(Math.hypot(x-.5,y-.5)||1));
     return {x:.5+(x-.5)*k,y:.5+(y-.5)*k};
   }
-  function orbit(d,i,t){
-    const angle=d.phase+d.slots[i]+d.dir*(t-1.1)*1.39;
-    const radius=d.r*(1+.061*sin(2.33*t+i*2.13));
-    return {x:d.x+radius*cos(angle),y:d.y+radius*sin(angle),
-      angle:angle+d.dir*(pi*.5+.17+.073*sin(2.33*t+i*2.13))};
+  // Measure the wake from distance covered by the blossom, not the raw
+  // stream of pointer events. The current outlives a stop or a reversal.
+  function driftLotus(d,dt,t,still){
+    const k=still?1:1-Math.exp(-dt*(d.carry?24:14));
+    const dx=(d.goal.x-d.x)*k,dy=(d.goal.y-d.y)*k;
+    d.x+=dx;d.y+=dy;d.r=mix(d.r,d.goal.radius,k);
+    const distance=Math.hypot(dx,dy),flow=1-Math.exp(-dt*7.8);
+    const scale=1/Math.max(.001,.56*dt,distance);
+    d.vx=still?0:mix(d.vx,dx*scale,flow);
+    d.vy=still?0:mix(d.vy,dy*scale,flow);
+    while(d.wake.length&&t-d.wake[0].t>2.25)d.wake.shift();
+    if(!d.carry||still||!distance)return;
+    d.travel+=distance;
+    if(d.travel<.081||t-d.lastLeaf<.105)return;
+    const a=Math.atan2(-dy,-dx),spin=d.side;
+    const b=a+spin*.52,offset=d.r*.47;
+    d.travel=0;d.lastLeaf=t;d.side=-spin;
+    if(d.wake.length===8)d.wake.shift();
+    d.wake.push({x:d.x+cos(b)*offset,y:d.y+sin(b)*offset,
+      dx:.052*cos(b+spin*.66),dy:.052*sin(b+spin*.66),t,
+      a:b+1.36,spin,size:clamp(.15*d.r,.027,.036)});
+  }
+  function orbit(d,i,t,dip){
+    const base=d.phase+d.slots[i]+d.dir*(t-1.1)*1.39;
+    // Open the leading arc, let the rear school slip in behind. The near
+    // bank compresses only its own side, leaving space on the inside bend.
+    const lag=d.vx*sin(base)-d.vy*cos(base);
+    const shore=d.shore;
+    const angle=base+(.285-.18*shore)*lag+.085*shore*sin(base-d.bank);
+    const swing=sin(2.33*t+i*2.13);
+    // Move the entire orbit inland before clipping its outermost point.
+    // Even on a tight bend, adjacent tails have room to clear the bank.
+    const near=shore*Math.max(0,cos(angle-d.bank));
+    const radius=d.r*(1+.061*swing*(1-near)-(.176-.139*near)*dip);
+    const x=d.x+radius*cos(angle)-d.inset*cos(d.bank);
+    const y=d.y+radius*sin(angle)-d.inset*sin(d.bank);
+    const k=Math.min(1,.411/(Math.hypot(x-.5,y-.5)||1));
+    return {x:Math.min(d.twin?.458:1,.5+(x-.5)*k),y:.5+(y-.5)*k,
+      angle:angle+d.dir*(pi*.5+.17+.073*swing+.66*dip)};
   }
   // A short cubic approach matches both the old heading and the tangent
   // of the new current. Reversing a circle never teleports a swimming koi.
   function joinOrbit(f,d,age,dt,still,returning){
     const start=returning||d.from[f.id],duration=returning?.76:1.1;
     const since=returning?age-returning.age:age;
-    const target=orbit(d,f.id,age+Math.max(0,duration-since));
+    const target=orbit(d,f.id,age+Math.max(0,duration-since),f.dip);
     if(still||since>=duration){
+      const dx=target.x-f.x,dy=target.y-f.y;
       f.x=target.x;f.y=target.y;
-      const turn=short(target.angle-f.angle);
-      f.angle=still?target.angle:f.angle+clamp(turn,-8*dt,8*dt);
-      f.turn=d.dir*clamp(.094/d.r,.24,.68);f.speed=d.r*1.39;
-      f.yawSpeed=d.dir*1.39;
+      // Bank into the displacement instead of sliding the shoal sideways.
+      const moving=Math.hypot(d.vx,d.vy),speed=Math.hypot(dx,dy)/Math.max(.006,dt);
+      const steer=clamp(short(Math.atan2(dy,dx)-target.angle),-1.15,1.15);
+      const turn=short(target.angle+steer*moving*smooth(speed/.21)-f.angle);
+      const yaw=clamp(turn,-8*dt,8*dt);
+      f.angle=still?target.angle:f.angle+yaw;
+      const blend=still?1:1-Math.exp(-dt*9);
+      f.yawSpeed=still?0:mix(f.yawSpeed,dt?yaw/dt:0,blend);
+      f.turn=mix(f.turn,clamp(f.yawSpeed*.094/d.r,-.94,.94),blend);
+      f.speed=still?d.r*1.39:mix(f.speed,clamp(speed,.06,.71),blend);
       return;
     }
     const u=since/duration,v=1-u,span=d.r*duration*.46;
@@ -5550,13 +5646,22 @@ body .experience #tools #gift{display:flex;flex-direction:row;align-items:center
         const ring=Math.abs(distance-d.r)<.107||t-d.start<1.28;
         d.press=follow?{...d.seam,fish:nearest??0}:{x,y,fish:best<.103||ring?nearest:null};
         d.seam=null;
+        if(d.carry){
+          d.dew=null;d.travel=0;
+          d.press.dx=px-d.x;d.press.dy=y-d.y;
+        }
         d.until=Math.max(d.until,t+2.5);
       }
-      if(d?.press&&!home&&!touch&&Math.hypot(x-d.press.x,y-d.press.y)>.014){
+      if(d?.press&&!home&&!touch&&(d.press.moved||Math.hypot(x-d.press.x,y-d.press.y)>.014)){
         if(d.carry){
-          const space=Math.min(.427-Math.hypot(px-.5,y-.5),d.twin?.47-px:1);
-          const radius=clamp(space,d.twin?.111:.17,d.full);
-          d.goal={...centre(px,y,radius,d.twin),radius};
+          // Keep the point grabbed under the thumb, gently centring only
+          // after a longer stroke. Keep tracking when retracing the start.
+          const grab=1-smooth(Math.hypot(x-d.press.x,y-d.press.y)/.224);
+          const fx=px-d.press.dx*grab,fy=y-d.press.dy*grab;
+          d.press.moved=true;
+          const space=Math.min(.427-Math.hypot(fx-.5,fy-.5),d.twin?.47-fx:1);
+          const radius=clamp(space,d.twin?.111:.159,d.full);
+          d.goal={...centre(fx,fy,d.twin?radius:radius*.8,d.twin),radius};
           this.kept.x=d.twin&&this.kept.x>.5?1-d.goal.x:d.goal.x;
           this.kept.y=1-d.goal.y;this.kept.radius=radius;
         }else if(d.press.fish!==null){
@@ -5605,6 +5710,22 @@ body .experience #tools #gift{display:flex;flex-direction:row;align-items:center
         }
         return;
       }
+      if(d.carry&&committed){
+        d.until=Math.max(d.until,this.t+12);
+        // A tap to one side feeds the koi arriving there. A centred tap
+        // invites a new guest each time. A walk feeds the trailing fish.
+        const {moved,dx,dy}=d.press;
+        const aim=moved?Math.atan2(-d.vy,-d.vx):Math.atan2(dy,dx);
+        const directed=moved?Math.hypot(d.vx,d.vy)>.12:Math.hypot(dx,dy)>d.r*.125;
+        const count=d.twin?3:6;
+        let id=((d.guest??-1)+1)%count,best=Infinity;
+        if(directed)for(let i=0;i<count;i++){
+          const a=d.phase+d.slots[i]+d.dir*(this.t-d.start+.75-1.1)*1.39;
+          const gap=Math.abs(short(a-aim));
+          if(gap<best){best=gap;id=i;}
+        }
+        d.guest=id;d.dew={id,start:this.t};
+      }
       d.carry=false;d.press=d.seam=null;
       if(d.tow&&d.tow.released==null){
         d.tow.released=this.t;
@@ -5620,7 +5741,7 @@ body .experience #tools #gift{display:flex;flex-direction:row;align-items:center
       const twin=mirror&&Math.abs(loop.x-.5)>.127;
       const flip=twin&&loop.x>.5;
       const r=loop.radius??(twin?clamp(loop.r,.129,.17):clamp(.115+loop.r*.68,.202,.324));
-      const pos=centre(flip?1-loop.x:loop.x,1-loop.y,r,twin);
+      const pos=centre(flip?1-loop.x:loop.x,1-loop.y,loop.radius&&!twin?r*.8:r,twin);
       const dir=flip?loop.dir:-loop.dir;
       const angle=f=>Math.atan2(f.y-pos.y,f.x-pos.x);
       // Seat the three residents in their current angular order. Three more
@@ -5635,7 +5756,8 @@ body .experience #tools #gift{display:flex;flex-direction:row;align-items:center
       const phase=Math.atan2(sy,sx)+dir*.66;
       const prev=this.dance;
       const repeat=prev&&prev.twin===twin&&Math.hypot(pos.x-prev.x,pos.y-prev.y)<.16;
-      const d=this.dance={...pos,r,full:r,dir,name,twin,phase,slots,start:t,until:t+6.4,
+      const d=this.dance={...pos,r,full:r,dir,name,twin,phase,slots,start:t,until:t+8.6,
+        cup:0,vx:0,vy:0,wake:[],lastLeaf:-9,side:dir,travel:0,
         flowerStart:repeat?prev.flowerStart:t,pulseAt:repeat?t:-8,homeAt:-8,
         bloomAt:t+(repeat?.35:.73)};
       if(repeat&&prev.dir===dir){
@@ -5731,13 +5853,18 @@ body .experience #tools #gift{display:flex;flex-direction:row;align-items:center
         if(still||u>=1)f.air=null;
         else a.lift=a.height*(1-smooth(u));
       }
+      if(this.dance?.carry)this.dance.until=Math.max(t+2.5,this.dance.until);
       if(quiet||this.dance&&t>=this.dance.until)this.dance=null;
       this.mirror=mirror;this.still=still;
       const d=this.dance,age=d?(still?1.89:t-d.start):0;
-      if(d?.goal){
-        const k=still?1:1-Math.exp(-dt*(d.carry?23:13));
-        d.x=mix(d.x,d.goal.x,k);d.y=mix(d.y,d.goal.y,k);
-        d.r=mix(d.r,d.goal.radius,k);
+      if(d){
+        d.cup=still?0:mix(d.cup,d.carry?1:0,1-Math.exp(-dt*19));
+        if(d.goal)driftLotus(d,dt,t,still);
+        const reach=Math.hypot(d.x-.5,d.y-.5)+d.r;
+        d.bank=Math.atan2(d.y-.5,d.x-.5);
+        d.inset=d.twin?0:Math.max(0,reach-.408);
+        d.shore=smooth(d.inset/.043);
+        if(d.dew&&t-d.dew.start>1.35)d.dew=null;
       }
       if(quiet||this.aim&&t>=this.aim.until)this.aim=null;
       if(quiet)this.lights.length=0;
@@ -5751,6 +5878,13 @@ body .experience #tools #gift{display:flex;flex-direction:row;align-items:center
         const target=visible?(active&&f.id>=3?smooth((age-.09)/.67):1):0;
         f.alpha=still?target:mix(f.alpha,target,1-Math.exp(-dt*(visible?9:4)));
         if(!visible&&f.alpha<.012){f.trail.length=0;continue;}
+        const guest=active&&!still&&d.dew?.id===f.id&&d.tow?.id!==f.id;
+        const seek=guest?t-d.dew.start:0;
+        const dip=smooth(seek/.59)*smooth((1.31-seek)/.5);
+        f.dip=!active||still?0:mix(f.dip||0,dip,1-Math.exp(-dt*15));
+        if(guest&&!d.dew.sipped&&seek>=.555&&seek<.95){
+          f.sipAt=t;d.dew.sipped=true;
+        }
         if(active&&d.tow?.id===f.id){
           const line=d.tow;
           if(line.released!=null&&(still||t-line.released>.11)){
@@ -5784,10 +5918,18 @@ body .experience #tools #gift{display:flex;flex-direction:row;align-items:center
             depth=Math.max(depth,.69*smooth((.185-dist)/.093));
           }
         }
+        if(f.dip)depth=mix(depth,.055,f.dip);
         f.depth=still?.25+.073*(f.id%3):mix(f.depth,depth,1-Math.exp(-dt*6));
-        const fit=active?clamp((d.twin?1.33:1)*d.r/.256,.71,1):1;
+        const fit=active?clamp((d.twin?1.33:1)*d.r/.256,d.twin?.71:.67,1):1;
         f.fit=still?fit:mix(f.fit,fit,1-Math.exp(-dt*7));
         f.breathe(dt,t,this.aim,d,mirror,still);
+        if(guest&&!d.dew.landed){
+          d.dew.lip=lips(f);
+          if(seek>=.778){
+            d.dew.landed=true;
+            if(seek<1.02)this.sound?.water('sip',d.twin?.5:d.dew.lip.x,.64);
+          }
+        }
         if(!still)f.advance(t,dt,!!(d||this.aim));
         else {f.trail.length=0;f.t=t;}
       }
@@ -8896,6 +9038,8 @@ window.setupSoundPanel=function setupSoundPanel(sound,notice){
     else lights.touch.move(0,p,lights.time,stroke.pressure);
     if(!stroke.caught)stroke.caught=lights.wishStar(p,anchor);
     lights.swimTo(p,false);
+    // Leaving the flower behind in open water is a new free stroke.
+    if(stroke.busy&&!lights.koi.dance&&!stroke.summoned)stroke.busy=false;
     anchor=p;stroke.at=at;
   }
   function startDab(p,at,pressure=.5,circleKey=false){
@@ -8921,7 +9065,7 @@ window.setupSoundPanel=function setupSoundPanel(sound,notice){
     if(!stroke||!anchor||stroke.boat||stroke.mail||stroke.carried||stroke.paired||stroke.turned)return;
     const dance=lights.koi.dance;
     const movingLotus=dance?.carry||(dance?.tow&&dance.tow.released==null);
-    if(movingLotus&&stroke.dragged)return;
+    if(dance?.carry||movingLotus&&stroke.dragged)return;
     const elapsed=now-stroke.since,delay=stroke.dragged?restDelay:movingLotus?620:holdDelay;
     if(elapsed<delay||stroke.dragged&&now-stroke.at<780)return;
     if(!lights.hold)lights.gather(anchor);
@@ -9082,6 +9226,9 @@ window.setupSoundPanel=function setupSoundPanel(sound,notice){
         cue('');
         flower(anchor,clamp((elapsed-(stroke.dragged&&!stroke.carried?restDelay:holdDelay))/1080,0,1),now,launch);
       }else if(!stroke.dragged){
+        // The nectar is the tap response here. Do not grow another bubble
+        // or a generic bloom on top of the pressed flower.
+        if(lights.koi.dance?.carry)return;
         dropAt(anchor,stroke.pressure);
         if(lights.playful&&!stroke.popped)lights.rest.tap(anchor,lights.time,size);
       }else{

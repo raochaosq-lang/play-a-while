@@ -202,7 +202,7 @@ nav button:not(:disabled):active,.top-actions button:active {transform:translate
 })();
 </script>
 <link rel="icon" href="../../stamps/g25.svg" type="image/svg+xml">
-<script src="../../keepsake.js?v=de2e2392a3d4" data-game="g25" data-hint="点格子毯，陪小柴入梦" defer></script>
+<script src="../../keepsake.js?v=3b15f381bfbe" data-game="g25" data-hint="点格子毯，陪小柴入梦" defer></script>
 </head>
 <body>
 <main class="nook">
@@ -4205,6 +4205,10 @@ window.Shiba = (() => {
             -chest*53-awake*(1-chest)*14-(d.inhale||0)*19-(d.part||0)*6-nuzzle*8.3-d.petBack*3.7
             +base+.69*bob+.59*(d.shoulderRoll||0)-(d.breath||0)*(d.reduced?0:.43*(1-rest))+(d.exhale||0)*1.5
             -7.3*max(depth,0)*chest+(d.handRest||0)*1.38+1.25*(d.snug||0)-3.35*(d.holdPaw||0)-1.4*(d.squeeze||0)-(d.listenLift||0)*5-(d.peek||0)*4-(d.chinLift||0)*4+depth*8;
+        if(d.reachLight>0){
+            hx+=f*(4.7*d.reachLight+1.16*d.scentLight);
+            hy-=3.43*d.reachLight-1.53*d.scentLight;
+        }
         if(nod>0){
             const t=d.noseTarget||{x:76*f,y:base-4,weight:nod};
             const nx=45*yaw*(1-.1*abs(yaw)),ny=10-2*abs(yaw)+nod*2;
@@ -4317,13 +4321,15 @@ window.Shiba = (() => {
         const {gait:v,run,air,land,turn:f,clock:t,grab}=p;
         const broad=.66+.34*abs(f);
         const bob=-4.2*run*sin(2*v-.4)+land*9+1.2*cos(t*3);
-        const tilt=-.23*air+.052*run*sin(v);
+        const {focusX,focusY,crouch,listen}=p;
+        const tilt=-.23*air+.052*run*sin(v)+.15*crouch;
         const rear=-27*f,front=23*f;
-        const pelvis=-47+bob+air*3,shoulder=-49+bob+tilt*38;
-        const headX=35*f+1.8*run*sin(v)*f,headY=shoulder-16-6*air+4*grab;
-        const look=.403*f, pitch=(-.13-.117*air+.085*land+.05*sin(t*4))*f;
+        const pelvis=-47+bob+air*3-2.9*crouch,shoulder=-49+bob+tilt*38;
+        const headX=35*f+1.8*run*sin(v)*f+focusX*2.2,headY=shoulder-16-6*air+4*grab+2*crouch;
+        const look=.325*f+.084*focusX;
+        const pitch=(-.091-.117*air+.085*land+.025*sin(t*4)-.115*focusY)*f;
         // Anchor the catch to the snout, including its pitch and body bounce.
-        const mx=17.3*f,my=8.52;
+        const mx=45*look*(1-.09*abs(look)),my=9.81-2*abs(look);
         p.snoutX=headX+.759*(mx*cos(pitch)-my*sin(pitch));
         p.snoutY=headY+.759*(my*cos(pitch)+mx*sin(pitch));
         if(!c)return;
@@ -4362,7 +4368,7 @@ window.Shiba = (() => {
             }
             c.restore();
         }
-        if(NookStock.ready)cloudTail(c,rear-10*f,pelvis-8,-.4*f+.27*sin(v-.72)*run+.19*sin(t*4)-.36*air);
+        if(NookStock.ready)cloudTail(c,rear-10*f,pelvis-8,-.4*f+.27*sin(v-.72)*run+.16*sin(t*4)-.36*air+.28*crouch*f);
         limb(false,true);limb(true,true);
         fur('flank',-4*f,.5*(pelvis+shoulder)-1,.93*broad,.727,tilt*f);
         fur('croup',rear,pelvis,.64,.68,tilt*f);
@@ -4374,8 +4380,9 @@ window.Shiba = (() => {
         if(NookStock.ready){
             const dog=p.face;
             dog.eyes=.98-.72*grab;
-            dog.gaze=.48*f;dog.gazeY=-.32+air*.36;
-            dog.earSwing=.16+.14*air+.11*run*sin(v-.9);
+            dog.gaze=.68*focusX;
+            dog.gazeY=-.65*focusY+.15*air;
+            dog.earSwing=.16+.14*air+.11*run*sin(v-.9)-.14*listen;
             dog.ear=.07*sin(v-.6)*run;
             dog.flickL=.11*max(0,cos(v));dog.flickR=.12*max(0,-sin(v));
             dog.alar=.5+.42*cos(t*6);dog.whisk=.14*run*sin(v);
@@ -5788,8 +5795,8 @@ window.NookWorld = class {
         const dreamAt=d.dreamAt??-10;
         const dreaming=d.sleep*motion*(1-(.67-.38*d.doze)*d.pet);
         d.dream=dreaming*(pulse(dreamAt,.36)+.58*pulse(dreamAt+.406,.3));
-        d.whisk=.16*(d.cloudStep||0)+dreaming*(pulse(dreamAt+.1,.34)-.58*pulse(dreamAt+.41,.39));
-        d.toeFlex=.64*(d.cloudStep||0)+dreaming*(pulse(dreamAt+.254,.435)+.56*pulse(dreamAt+.74,.36));
+        d.whisk=.68*(d.scentLight||0)+.16*(d.cloudStep||0)+dreaming*(pulse(dreamAt+.1,.34)-.58*pulse(dreamAt+.41,.39));
+        d.toeFlex=.38*(d.scentLight||0)+.64*(d.cloudStep||0)+dreaming*(pulse(dreamAt+.254,.435)+.56*pulse(dreamAt+.74,.36));
         d.toeSlip=dreaming*pulse(dreamAt+.3,.95);
         d.lidFlutter=.37*(d.cloudStep||0)+dreaming*pulse(dreamAt+.095,.29);
         d.lamplight=Math.min(1,.32+(d.lampGlow||0)*.7+(d.night||0)*.46);
@@ -5817,7 +5824,7 @@ window.NookWorld = class {
         const greeting = this.returning && rest && d.time < 1.9 && now<2;
         const glance = now<d.attentionUntil && rest ? .75*d.attentionGain : 0;
         const amount = Math.max(d.awake*1.34,d.peek*.95,glance,watch ? .92:0,greeting ? .82:0);
-        const lids = Math.max(d.want*.98,d.trailNose*.84,d.returnLook*(d.holdPaw?.33:.53),d.attentionEye||0,Math.min(1,amount)*(1-d.pet*.98))
+        const lids = Math.max(.66*(d.reachLight||0),d.want*.98,d.trailNose*.84,d.returnLook*(d.holdPaw?.33:.53),d.attentionEye||0,Math.min(1,amount)*(1-d.pet*.98))
             *(1-.96*d.doze)*(1-.89*d.nuzzle)*(1-.999*(d.cloudSleep||0))
             *(1-.995*(d.squint||0))*(1-.86*(d.lick||0))*(d.blink?0:1)*(1-.55*d.sniff);
         const prev=d.eyes;
@@ -5856,7 +5863,7 @@ window.NookWorld = class {
         const glance=d.nearLook||0, track=d.askTilt||0;
         const look = d.posture>.7 && !attentive ? d.facing*.18 : gaze
             +glance*(approach<.96?-.43:.08)*d.facing+(d.findHand||0)*.93;
-        const goal=Math.max(-1,Math.min(1,look-d.yaw*.13+.79*(d.lookHand||0)));
+        const goal=Math.max(-1,Math.min(1,look-d.yaw*.13+.79*(d.lookHand||0)+.46*(d.reachLight||0)*d.facing));
         if(d.lockX===undefined||now>=(d.holdUntil||0)||nod>.01){
             d.lockX=goal;
             d.holdUntil=now+(this.petHolding?.089:.123+.069*(1-d.posture))*(d.sniff?0:1);
@@ -7077,6 +7084,25 @@ const MoonRun=(()=>{
             // only visible sky, never the sleeping dog, menu or blankets.
             room.addEventListener('pointerdown',e=>{
                 if(!e.isPrimary||e.button||this.input.pet||this.extra!=null)return;
+                const w=this.w;
+                if(this.phase==='home'&&this.homePart>.48){
+                    const q=this.screen(e),h=this.home;
+                    if(hypot(q.x-h.x,q.y-h.y)<max(24*h.s,26*w.cssScale))this.arrive();
+                }
+                if(!this.sky&&this.pillow&&this.giftUntil>w.clock&&this.nap.letter.phase<0&&
+                    !input.drag&&!input.queued&&!w.pendingLayout&&!this.nap.corner&&!this.nap.grip&&
+                    (w.dog.state!=='rest'||this.travelHome||!input.dogButton.contains(e.target))){
+                    const q=this.screen(e),h=this.home;
+                    if(hypot(q.x-h.x,q.y-h.y-11*h.s)<max(14*h.s,19*w.cssScale)){
+                        e.preventDefault();e.stopPropagation();
+                        this.extra=e.pointerId;
+                        room.setPointerCapture(this.extra);
+                        this.paw={...q,time:w.clock};
+                        if(w.dog.state==='rest'&&!this.travelHome)this.invite();
+                        else w.audio.cloud('rise',this.giftKind,0);
+                        return;
+                    }
+                }
                 if(!this.busy)return;
                 const q=this.screen(e),g=this.g;
                 if(this.sky&&!this.caught&&q.y<g.B&&q.x>g.left&&q.x<g.right){
@@ -7092,13 +7118,18 @@ const MoonRun=(()=>{
             },true);
             room.addEventListener('pointermove',e=>{
                 if(this.extra!==e.pointerId)return;
-                this.steer(this.screen(e));e.preventDefault();
+                if(this.paw)this.move(e);
+                else if(this.sky)this.steer(this.screen(e));
+                e.preventDefault();
             });
             for(const key of ['pointerup','lostpointercapture','pointercancel']){
                 room.addEventListener(key,e=>{
                     if(this.extra!==e.pointerId)return;
                     this.extra=null;
-                    if(key==='pointerup')this.throwNow();
+                    if(this.paw){
+                        if(key==='pointerup'&&!this.paw.started)this.move(e);
+                        this.release(key!=='pointerup');
+                    }else if(key==='pointerup')this.throwNow();
                     else this.stop();
                     e.stopPropagation();
                 });
@@ -7115,16 +7146,21 @@ const MoonRun=(()=>{
         get home(){
             const w=this.w,v=this.view,d=w.dog,a=w.point(d),s=w.ds*v.zoom;
             const dx=a.x*v.zoom+v.x,dy=a.y*v.zoom+v.y;
-            return {x:dx+59*Math.sign(d.facing)*s,y:dy-(6+(d.supportHeight||0))*s,dx,dy,s};
+            const p=this.pillow;
+            return {x:p?p.x*v.zoom+v.x:dx+59*Math.sign(d.facing)*s,
+                y:p?p.y*v.zoom+v.y:dy-(6+(d.supportHeight||0))*s,dx,dy,s};
         }
         bounds(){
             const w=this.w,{W,H}=w,{dx,dy,s}=this.home;
-            const room=dy-84*s;
+            const walking=w.dog.state!=='rest';
+            const room=dy-(walking?204:84)*s;
             const wide=W>H*1.08||room<H*.21;
             const left=wide&&dx<W*.5?.49*W:0,right=wide&&dx>=W*.5?.51*W:W;
             const B=wide?.86*H:min(.585*H,room-6*s);
             const k=min((right-left)/352,B/254,2.52);
-            return {W,H,left,right,center:(left+right)*.5,wide,B,k};
+            // Preserve a reachable upper band when the sky gets shallower.
+            const stars=walking&&!wide?min(.39*B,max(B*.27,78*w.cssScale)):B*.27;
+            return {W,H,left,right,center:(left+right)*.5,wide,B,k,stars};
         }
         screen(e){
             const box=this.input.canvas.getBoundingClientRect();
@@ -7135,16 +7171,18 @@ const MoonRun=(()=>{
             if(this.w.dog.state!=='rest'||this.nap.letter.phase>=0||this.nap.grip||this.nap.corner)return;
             if(this.input.touch.hand?.zone!=='paw'&&hypot(q.x-h.x,q.y-h.y)>max(16*h.s,17*this.w.cssScale))return;
             this.paw={...q,time:this.w.clock};
+            if(this.w.clock<this.giftUntil)this.invite();
         }
         move(e){
             if(!this.paw)return false;
             const q=this.screen(e),a=this.paw,w=this.w;
             if(!a.started){
                 const lift=a.y-q.y,dx=abs(q.x-a.x),unit=w.cssScale;
+                if(this.visit)this.visit.pull=clip((q.x-a.x)/(24*unit),-1,1);
                 const wide=w.W>w.H*1.08;
                 const side=wide&&dx>max(65*unit,w.W*.115)&&lift>6*unit;
                 if(lift<min(36*unit,w.H*.105)&&!side){
-                    if(lift< -21*unit||!wide&&dx>60*unit)this.paw=null;
+                    if((lift< -21*unit||!wide&&dx>60*unit)&&this.extra==null)this.paw=null;
                     return lift>8*unit;
                 }
                 a.started=true;
@@ -7159,6 +7197,7 @@ const MoonRun=(()=>{
         }
         release(cancel){
             const took=this.paw?.started;
+            if(cancel&&this.visit)this.visit.cancel=true;
             this.paw=null;
             if(!took)return false;
             if(cancel)this.stop();
@@ -7170,7 +7209,10 @@ const MoonRun=(()=>{
             const {center,k,B}=g;
             this.input.room.classList.add('moon-track');
             this.start=w.clock;this.phase='lead';this.caught=false;
+            this.returnUntil=this.giftUntil;
             this.throwAt=null;this.giftUntil=-1;
+            this.liftOrigin=this.visit?.pos;
+            this.visit=null;
             this.kind=0;this.oldKind=0;this.swap=-2;
             this.hitAt=this.landed=this.sent=this.lastStep=-20;this.homePart=0;this.dropAt=-20;
             this.steerAt=-1;this.stride=0;
@@ -7179,7 +7221,7 @@ const MoonRun=(()=>{
             this.goal={x:center,y:B*.46};
             this.moon={...this.goal};
             this.hero={x:center-79*k,y:B,turn:1,dir:1,run:0,air:0,land:0,gait:0,
-                clock:0,grab:0,speed:0,face:{facing:1,ear:0,sleep:0,awake:1,pupil:.36,
+                clock:0,grab:0,speed:0,focusX:0,focusY:0,crouch:0,listen:0,face:{facing:1,ear:0,sleep:0,awake:1,pupil:.36,
                 pet:0,look:0,eyes:1,gaze:0,gazeY:0,yawn:0,lick:0,lickSide:1,part:0,lightPass:true}};
             w.dog.dreamAt=w.clock+.12;
             w.dog.peekAt=-10;
@@ -7191,31 +7233,39 @@ const MoonRun=(()=>{
         steer(q){
             const {left,right,center,B,k}=this.g,t=this.w.clock;
             const x=clip(q.x,left+38*k,right-38*k);
-            const y=clip(q.y,65*k,B-111*k);
-            const kind=q.y<B*.27?2:x>center?1:0;
+            const y=clip(q.y,65*k,B-130*k);
+            // A few pixels of hysteresis keep a steady thumb from cycling
+            // two gifts on the seam. The first sample stays unambiguous.
+            const band=this.steerAt<0?0:5*k;
+            const edge=center+(this.kind===1?-band:this.kind===0?band:0);
+            const kind=q.y<this.g.stars+(this.kind===2?band:-band)?2:x>edge?1:0;
             if(kind!==this.kind){
                 this.oldKind=this.kind;this.kind=kind;this.swap=t;
             }
             const {goal}=this;
+            const travel=this.steerAt<0?0:hypot(x-goal.x,y-goal.y)/k;
+            if(travel>1.5||this.steerAt<0)this.lastMove=t;
             if(this.steerAt>=0){
                 const dt=clip(t-this.steerAt,.008,.09);
-                this.vx=mix(this.vx,clip((x-goal.x)/dt,-410*k,410*k),.35);
-                this.vy=mix(this.vy,clip((y-goal.y)/dt,-310*k,310*k),.35);
+                const inertia=1-Math.exp(-dt*22);
+                this.vx=mix(this.vx,clip((x-goal.x)/dt,-410*k,410*k),inertia);
+                this.vy=mix(this.vy,clip((y-goal.y)/dt,-310*k,310*k),inertia);
             }else{
                 this.moon={x,y};
                 const p=this.hero;
-                p.dir=p.turn=x<center?-1:1;
+                p.focusX=p.dir=p.turn=x<center?-1:1;
                 p.x=center-p.dir*71*k;
                 this.oldKind=kind;
             }
             goal.x=x;goal.y=y;this.steerAt=t;
             // The stroke sculpts the elevation of the cloud shelf. Small
             // Gaussian footprints let contiguous strokes join without steps.
+            const weight=1-Math.exp(-.064*min(17,travel+.65));
             const col=(x-left)/(right-left)*32;
             const height=clip((B-y)/B-.28)*49;
             for(let i=0;i<=32;i++){
                 const v=(i-col)/4;
-                this.ridge[i]=mix(this.ridge[i],height,Math.exp(-v*v)*.38);
+                this.ridge[i]=mix(this.ridge[i],height,Math.exp(-v*v)*weight);
             }
         }
         floor(x){
@@ -7240,8 +7290,13 @@ const MoonRun=(()=>{
             this.extra=null;
             if(hard){
                 this.amount=0;this.phase='idle';this.giftUntil=-1;this.background=null;
+                this.pillow=this.travelHome=null;
                 this.w.dog.cloudSleep=this.w.dog.cloudStep=0;
-            }else if(this.busy)this.phase='fade';
+                this.visit=null;this.w.dog.reachLight=this.w.dog.scentLight=0;
+            }else if(this.busy){
+                if(!this.caught)this.giftUntil=this.returnUntil;
+                this.phase='fade';
+            }
         }
         contact(){
             if(this.caught||this.phase!=='jump'||this.throwAt==null)return;
@@ -7321,10 +7376,19 @@ const MoonRun=(()=>{
             if(jumping)p.run*=Math.exp(-dt*8);
             this.homePart=this.phase==='home'?ease((t-this.sent)/1.31):0;
             p.size=k*(.93+.13*p.air);
+            const idle=t-this.lastMove;
+            const attention=this.phase==='lead'&&!reduced?bell(idle,.11,.48,1.24,2.2):0;
+            const head=p.x+35*k*p.turn;
+            const targetX=chase?clip((m.x-head)/(61*k),-1,1):p.turn;
+            const targetY=chase?clip((p.y-m.y-64*k)/(99*k)):0;
+            p.focusX=mix(p.focusX,targetX,1-Math.exp(-dt*19));
+            p.focusY=mix(p.focusY,targetY,1-Math.exp(-dt*11));
+            p.crouch=mix(p.crouch,attention*(1-p.run),1-Math.exp(-dt*9));
+            p.listen=mix(p.listen,attention,1-Math.exp(-dt*14));
             Shiba.runner(null,p);
             if(jumping){
                 const anchor=this.caught?this.goal:m;
-                const meet=anchor.x-p.turn*21*k-p.snoutX*p.size;
+                const meet=anchor.x-p.turn*(this.kind===1?26:23)*k-p.snoutX*p.size;
                 p.x=mix(this.jumpX,meet,ease(flight*2))+.09*(this.jumpX-meet)*ease(2*flight-1);
                 p.y=mix(this.floor(p.x),anchor.y+k*4-p.snoutY*p.size,height);
                 if(!this.caught&&flight>=.485)this.contact();
@@ -7339,12 +7403,7 @@ const MoonRun=(()=>{
                 p.x=mix(this.fromX,h.x,u);
                 p.y=mix(this.fromY,h.y,u)-sin(PI*u)*k*22;
                 p.size=mix(this.fromScale,.12*k,u);
-                if(u>=1){
-                    this.giftUntil=t+23;this.giftKind=this.kind;
-                    this.stop();
-                    w.dog.dreamAt=t;w.dog.offerAt=t+.21;w.dog.offerExtent=.57;
-                    w.audio.cloud('rest',this.kind,this.pan());
-                }
+                if(u>=1)this.arrive();
             }
             if(this.caught){
                 const take=ease((t-this.hitAt)/.36);
@@ -7354,31 +7413,119 @@ const MoonRun=(()=>{
             }
         }
 
+        arrive(){
+            const w=this.w,t=w.clock;
+            this.giftUntil=t+23;
+            this.giftKind=this.kind;
+            this.stop();
+            w.dog.dreamAt=t;w.dog.offerAt=t+.21;w.dog.offerExtent=.57;
+            w.audio.cloud('rest',this.kind,this.pan());
+        }
+        // The light stays on the paw after the chase. A slow second
+        // touch lets the real puppy investigate without restarting a dream.
+        invite(){
+            const t=this.w.clock;
+            if(this.sky||t>=this.giftUntil)return;
+            this.giftUntil=max(this.giftUntil,t+5);
+            const a=this.visit;
+            if(a&&!a.cancel&&t-a.start<.4)return;
+            this.visit={start:t,rise:a?.rise||0,drift:a?.drift||0,pull:0,
+                sniffed:false,cancel:false};
+        }
+        offer(dt){
+            const a=this.visit,w=this.w,d=w.dog,t=w.clock,age=t-a.start;
+            if(d.state!=='rest'||t>=this.giftUntil||this.nap.letter.phase>=0||this.input.drag){
+                this.visit=null;d.reachLight=d.scentLight=0;return;
+            }
+            const held=this.paw||this.input.pet?.keyboard;
+            if(!held&&a.release==null)a.release=age;
+            const back=a.cancel?0:max(.68,min(2.17,(a.release??age)+.17));
+            const target=a.cancel?0:1-ease((age-back)/.46);
+            // A light tap also gets one sniff. A resting finger can feel
+            // the second one. Subsequent stillness is always quiet.
+            a.rise=mix(a.rise,target,1-Math.exp(-dt*(a.cancel?19:target>a.rise?5.65:8.5)));
+            a.drift=mix(a.drift,a.pull,1-Math.exp(-dt*10));
+            const close=ease((a.rise-.62)/.31);
+            const sniff=bell(age,.33,.49,.54,.73)+.73*bell(age,.88,1.07,1.14,1.4);
+            d.scentLight=w.reduced?0:sniff*close;
+            d.reachLight=w.reduced?0:a.rise*(.96-.36*sniff)*(1-.44*(d.nuzzle||0));
+            if(!a.sniffed&&age>.32&&!a.cancel&&close>.54){
+                a.sniffed=true;
+                w.audio.play('sniff',.23);
+                d[d.facing>0?'rightAt':'leftAt']=t+.13;
+            }
+            if(a.rise<.005&&(a.cancel||age>back+.46)){
+                this.visit=null;d.reachLight=d.scentLight=0;
+            }
+        }
         tick(dt){
             const w=this.w,d=w.dog,t=w.clock;
-            if(this.sky&&(d.state!=='rest'||this.input.drag||this.nap.letter.phase>=0||w.pendingLayout))this.stop();
+            if(this.visit)this.offer(dt);
+            else if(d.reachLight||d.scentLight){
+                const fade=w.reduced?0:Math.exp(-dt*17);
+                d.reachLight=d.reachLight>.002?d.reachLight*fade:0;
+                d.scentLight=d.scentLight>.002?d.scentLight*fade:0;
+            }
+            if(this.sky&&(this.input.drag||this.nap.letter.phase>=0||w.pendingLayout))this.stop();
             if(this.sky)this.step(min(.067,dt));
             if(this.busy){
                 this.amount=mix(this.amount,this.sky?1:0,1-Math.exp(-dt*(this.sky?6.9:5.3)));
                 if(!this.sky&&this.amount<.006){this.amount=0;this.phase='idle'}
-                d.cloudSleep=this.amount;
+                d.cloudSleep=d.state==='rest'?this.amount:0;
                 const kick=bell(t-this.lastStep,0,.06,.11,.31);
-                d.cloudStep=w.reduced?0:this.amount*max(.72*kick,.88*this.hero.air);
+                d.cloudStep=w.reduced?0:d.cloudSleep*max(.72*kick,.88*this.hero.air);
             }
-            if(d.state!=='rest')this.giftUntil=-1;
+            // While walking, leave the light on the last pillow. Wait
+            // until the paws bear weight again before it follows them.
+            if(t>=this.giftUntil&&!this.sky){
+                this.pillow=this.travelHome=null;
+            }else if(!this.pillow||d.state==='rest'){
+                const a=w.point(d),s=w.ds;
+                const x=a.x+59*Math.sign(d.facing)*s,y=a.y-(6+(d.supportHeight||0))*s;
+                const p=this.pillow;
+                if(p&&!this.travelHome&&hypot(p.x-x,p.y-y)>18*s)this.travelHome={...p,t};
+                if(this.travelHome){
+                    const start=this.travelHome,u=w.reduced?1:ease((t-start.t)/.83);
+                    p.x=mix(start.x,x,u);p.y=mix(start.y,y,u)-32*s*sin(u*PI);
+                    if(u===1)this.travelHome=null;
+                }else this.pillow={x,y};
+            }
         }
         bedside(c,guide){
             const w=this.w,t=w.clock,d=w.dog;
-            if(d.state!=='rest'||this.nap.letter.phase>=0)return;
+            if((d.state!=='rest'&&this.giftUntil<=t)||this.nap.letter.phase>=0)return;
             const a=this.home,s=a.s;
-            const x=a.x+(d.pawOffer||0)*8*s*d.facing,y=a.y+(8-3*(d.pawOffer||0))*s;
+            const offer=d.state==='rest'&&!this.travelHome?d.pawOffer||0:0;
+            const x=a.x+offer*8*s*d.facing,y=a.y+(8-3*offer)*s;
             const still=w.reduced?0:t;
             if(this.giftUntil>t){
                 c.save();c.globalAlpha*=ease((this.giftUntil-t)/2);
                 const at=t-(this.giftUntil-23),rest=w.reduced?0:sin(PI*clip(at/.57));
-                const h=y+4*s-s*rest*7;
-                NookArt.shadow(c,x,y+10*s,17*s,4*s,.49);
-                gift(c,this.giftKind,x,h,(.36+.06*rest)*s,still,.1*sin(still*3));
+                const held=this.paw&&!this.visit&&!w.reduced?ease((t-this.paw.time)/.28):0;
+                let gx=x,gy=y+4*s-s*rest*7-9*s*held;
+                let scale=.36+.06*rest,angle=.1*sin(still*3);
+                const v=this.visit,u=v?.rise||0;
+                NookArt.shadow(c,x,y+10*s,17*s,4*s,.49-.42*u);
+                if(v){
+                    const kind=this.giftKind,f=d.facing;
+                    // Use the live nose position, including pillow compression,
+                    // hand contact, zoom and the direction the puppy faces.
+                    const pose=Shiba.pose(d,w.ds,w.fw,w.fh);
+                    const age=t-v.start;
+                    const lift=w.reduced?0:u;
+                    const arc=4*lift*(1-lift);
+                    const sniff=d.scentLight||0;
+                    const tip=kind===1?14:17;
+                    const tx=a.dx+s*(pose.noseX+f*(tip-2*sniff)+6*v.drift);
+                    const ty=a.dy+s*(pose.noseY+(kind===1?-5:2)+sniff);
+                    gx=mix(gx,tx,lift)+s*arc*(kind===1?17:9)*f;
+                    gy=mix(gy,ty,lift)-s*(arc*(kind===2?16:9)+lift*(kind===1?2.7:1)*sin(5*age));
+                    angle+=lift*(kind===2?.96*f+.51*sin(age*4):.26*v.drift-.12*f);
+                    scale+=u*(.07+.04*sniff);
+                    v.pos={x:gx,y:gy};
+                    glow(c,gx,gy,s*35,tint[kind]+'43');
+                }
+                gift(c,this.giftKind,gx,gy,scale*s,still,angle);
                 c.restore();
             }else if(guide&&!this.busy&&(!this.input.pet||this.paw)&&!this.input.drag&&!this.nap.corner){
                 const pressed=this.paw?ease((t-this.paw.time)/.28):0;
@@ -7409,7 +7556,9 @@ const MoonRun=(()=>{
             for(let i=0;i<=7;i++){
                 const x=mix(left,right,i/7);
                 const squash=load*(1+7*p.land)*max(0,1-abs(x-p.x)/(68*k));
-                cloudBank(c,x,this.floor(x)+k*(squash-3),157*k,(58-squash)*k,.96,i%2?1:-1);
+                const swell=sin(i*1.92);
+                cloudBank(c,x,this.floor(x)+k*(squash-5+4*swell),
+                    (151+29*cos(i*2.27))*k,(53-squash+8*swell)*k,.96,i%2?1:-1);
             }
             for(const a of this.steps){
                 const v=(t-a.t)/1.25;
@@ -7417,7 +7566,7 @@ const MoonRun=(()=>{
                 cloudBank(c,a.x,this.floor(a.x)-v*14*k,(22+38*v)*k,24*k,.72*(1-v));
                 point(c,a.x,this.floor(a.x)-v*13*k,4*(1-v)*k,'#fffdec');
             }
-            c.save();c.globalAlpha*=load*.34;
+            c.save();c.globalAlpha*=load*.23;
             ellipse(c,p.x,this.floor(p.x)+3*k,47*k,4.2*k,'#4a2c66');
             c.restore();
             if(!w.reduced){
@@ -7449,8 +7598,11 @@ const MoonRun=(()=>{
             c.globalAlpha=this.amount;
             const elapsed=t-this.hitAt;
             const got=this.caught?ease(elapsed/.36):0;
-            const h=this.home,scale=mix(k*(1-.48*got),.36*h.s,home);
-            const x=mix(m.x,h.x,home),y=mix(m.y,h.y+12*h.s,home);
+            const h=this.home;
+            const lift=w.reduced?1:ease((t-this.start)/.35);
+            const scale=mix(.33*h.s,k*(1-.48*got),lift*(1-home));
+            const x=mix(lift<1&&this.liftOrigin?this.liftOrigin.x:h.x,m.x,lift*(1-home));
+            const y=mix(lift<1&&this.liftOrigin?this.liftOrigin.y:h.y+12*h.s,m.y,lift*(1-home));
             const change=ease((t-this.swap)/.16);
             const color=tint[this.kind];
             if(this.caught&&!w.reduced&&elapsed<.85){
@@ -7474,7 +7626,7 @@ const MoonRun=(()=>{
         snapshot(){
             const p=this.hero;
             return {phase:this.phase,amount:this.amount,paw:this.home,armed:!!this.paw,
-                variant:this.kind,caught:!!this.caught,gift:this.giftUntil>this.w.clock?this.giftKind:null,
+                visit:this.visit?.rise||0,variant:this.kind,caught:!!this.caught,gift:this.giftUntil>this.w.clock?this.giftKind:null,
                 runner:p&&{x:p.x,y:p.y,run:p.run,turn:p.turn,air:p.air},light:this.moon};
         }
     };
@@ -7823,7 +7975,7 @@ window.NookTouch = class {
         this.contact(dt,hand,zone,press,follow,held);
         d.scritch=pulse(d.scritchAt,1.65);
         d.tailSwish=pulse(d.wagAt,1.78)*Math.sin((t-d.wagAt||0)*8.5);
-        d.noseTest=pulse(d.noseAt,.58);
+        d.noseTest=Math.max(pulse(d.noseAt,.58),d.scentLight||0);
         const holding=!!hand&&zone==='paw' && d.state==='rest' && d.posture<.04;
         const contact=holding && !w.reduced;
         const open=Math.min(1,Math.max(0,(held-.10)/.45));
@@ -7982,6 +8134,7 @@ window.NookInput = class {
                 if(!this.w.canStroke())return;
                 const w=this.w,d=w.dog,r=Shiba.pose(d,w.ds,w.fw,w.fh);
                 const side=d.seekSide||d.facing;
+                if(w.clock<this.moonRun.giftUntil)this.moonRun.invite();
                 this.pet={id:-1,keyboard:true};
                 this.touch.touch(r.hx+side*26,r.hy+6,true,.5);
                 w.petHolding=true;
@@ -10139,6 +10292,21 @@ window.NookNap=(()=>{
             const nose=dy-(30+(d.supportHeight||0))*s;
             c.save();c.lineCap=c.lineJoin='round';
             const pulse=w.reduced ? .6 : d.breath;
+            if(this.on&&this.flying>.92&&reveal<1&&!this.previousSky&&!this.corner){
+                const [tx,ty]=this.quilt.at(tagU,1);
+                const fromX=dx+tx*s*Math.sign(d.facing),fromY=dy+(ty-(d.supportHeight||0))*s;
+                const age=now-this.start-this.duration*.78;
+                const drive=smooth((age-.11+this.assist*.8)/3.42);
+                const lift=w.reduced?0:drive;
+                c.save();c.globalAlpha*=smooth(age/.35)*(1-reveal);
+                const span=sin(PI*lift);
+                const cx=mix(fromX,mx,lift)-span*16*k;
+                const cy=mix(fromY,my,lift)-span*28*k;
+                const scale=mix(.25*s,k*.93,lift);
+                halo(c,fromX,fromY,32*s,'#ffdf757c');
+                moon(c,cx,cy,scale*(1+.055*pulse),true);
+                c.restore();
+            }
             const rest=1-smooth((now-max(this.start+5,this.leap,this.switchAt,this.starAt)-2.2)/6.4);
             c.save();
             for(const p of this.traces){
@@ -10550,7 +10718,7 @@ window.NookNap=(()=>{
         moonRun.tick(dt);
         const expression = !w.reduced && (w.dog.want>.001 || w.dog.nuzzle>.001 || w.dog.seek>.001 || w.dog.scritch>.001 || w.dog.pawOffer>.001 || Math.abs(w.dog.tailSwish)>.002 || w.dog.peek>.02 || w.clock<w.dog.followUntil || w.clock<w.dog.attentionUntil
             || w.dog.dream>.01 || w.dog.toeSlip>.001 || !!w.dog.mouth || w.dog.flickL>.01 || w.dog.flickR>.01);
-        const active = moonRun.busy || nap.busy || letter.active || input.pat || glass.active(w.reduced) || view.moving || expression || input.drag || input.queued || input.pet ||
+        const active = moonRun.busy || moonRun.visit || moonRun.travelHome || nap.busy || letter.active || input.pat || glass.active(w.reduced) || view.moving || expression || input.drag || input.queued || input.pet ||
             w.pending || w.pendingLayout || w.dog.pet > .015 || w.dog.exhale > .01 ||
             w.dog.state !== 'rest' || w.items.some(o => o.lift || o.press || o.shearX ||
                 o.shearY || o.touchFX || o.napMarks?.length || o.dropTime !== undefined);
@@ -10571,7 +10739,7 @@ window.NookNap=(()=>{
         inFrame = false;
         // A still palm should cost no more than quiet breathing once the
         // answering lean and the paw curl have settled. Motion wakes at once.
-        const handRest=input.pet && !moonRun.busy && w.clock-(w.dog.lastStroke??0)>3.1 &&
+        const handRest=input.pet && !moonRun.busy && !moonRun.visit && w.clock-(w.dog.lastStroke??0)>3.1 &&
             !nap.busy&&!letter.active&&!w.dog.mouth&&w.dog.state==='rest';
         if(active&&!handRest)wake();
         else idleTimer=setTimeout(wake,w.reduced?214:42);

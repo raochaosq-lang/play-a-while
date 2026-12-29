@@ -296,7 +296,7 @@ body{background:#191514}
   window.addEventListener('pageshow', sync);
 })();
 </script>
-<script src="../../keepsake.js?v=de2e2392a3d4" data-game="g11" data-hint="揉揉脸，按住举起的小爪" defer></script>
+<script src="../../keepsake.js?v=3b15f381bfbe" data-game="g11" data-hint="揉揉脸，按住举起的小爪" defer></script>
 </head>
 <body>
 <main class="app loading">
@@ -407,12 +407,12 @@ body{background:#191514}
   </button>
   <div class="verse" id="verse" aria-live="polite" aria-atomic="true"></div>
   <button id="skip" hidden>跳过</button>
-  <div class="bottom"><p id="hint" class="hint">轻点左右脸，看它学你</p><p class="keyboard-help">方向键选部位 · 按住空格轻抚 · 松开停下</p></div>
+  <div class="bottom"><p id="hint" class="hint">点点两边脸，等它学你</p><p class="keyboard-help">方向键选部位 · 按住空格轻抚 · 松开停下</p></div>
   <div class="pause-label" aria-hidden="true">已暂停</div>
   <button id="forgetTouch" type="button" hidden aria-describedby="memoryHelp">清除摸法记忆</button>
-  <p id="memoryHelp" class="sr-only">只在这个浏览器记住常摸的地方、节奏、最近一次暗号和小柴的喜好。清除会一起重置小柴的习惯，保留贴纸。</p>
+  <p id="memoryHelp" class="sr-only">只在这个浏览器记住常摸的地方、节奏、最近五组暗号和小柴的喜好。清除会一起重置小柴的习惯，保留贴纸。</p>
   <div id="soundMessage" class="sound-message" aria-hidden="true"></div>
-  <p id="accessibleHelp" class="sr-only">用鼠标或一根手指轻抚头顶、下巴或两侧脸颊。轻点鼻尖松手，小柴会舔鼻子。依次轻点左右脸或额头，等它学完再碰捂眼的小爪，或按空格。也可以轻点耳根、胸口和前爪，或用两根手指轻捧两颊。揉揉脸，碰一下举起的爪子击掌，按住肉垫等它抱住你。键盘可用方向键选择，或按 1 选头顶、2 选下巴、3 选左脸颊、4 选右脸颊，5 选鼻尖，6 或 7 选两耳，8 或 9 选前爪，0 选胸口，再按住空格或回车轻抚，松开停下。Tab 离开互动区。</p>
+  <p id="accessibleHelp" class="sr-only">用鼠标或一根手指轻抚头顶、下巴或两侧脸颊。轻点鼻尖松手，小柴会舔鼻子。依次轻点左右脸或额头，等它学完再碰捂眼的小爪，或按空格。它也会先眨眼或点头，轻点同侧脸颊或额头回应它，换一边也可以。也可以轻点耳根、胸口和前爪，或用两根手指轻捧两颊。揉揉脸，碰一下举起的爪子击掌，按住肉垫等它抱住你。键盘可用方向键选择，或按 1 选头顶、2 选下巴、3 选左脸颊、4 选右脸颊，5 选鼻尖，6 或 7 选两耳，8 或 9 选前爪，0 选胸口，再按住空格或回车轻抚，松开停下。Tab 离开互动区。</p>
   <p id="live" class="sr-only" role="status" aria-live="polite"></p>
 </main>
 <dialog id="gift" aria-label="来自小柴的新年笺">
@@ -3114,6 +3114,13 @@ Momo.familiar=(()=>{
   const zeros=()=>places.map(()=>0);
   const blank=()=>({weight:zeros(),rhythm:zeros(),paw:0,minute:0,puppy:puppy()});
   const minute=()=>Math.floor(Date.now()/60000);
+  // Older books held only one sign. Keep the most recent first, and never
+  // retain touch coordinates, response times or unfinished invitations.
+  const validSign=x=>typeof x==='string'&&/^[LHR]{2,5}$/.test(x);
+  function recent(sign,saved){
+    const rows=Array.isArray(saved)?saved.slice(0,5):[];
+    return [...new Set([sign,...rows].filter(validSign))].slice(0,5);
+  }
   const valid=(a,lo,hi)=>Array.isArray(a)&&a.length===places.length&&
     a.every(x=>Number.isFinite(x)&&x>=lo&&x<=hi);
   // Storage can be unavailable in embedded or private browsing. Do
@@ -3127,10 +3134,10 @@ Momo.familiar=(()=>{
     try{raw=store?.getItem(key);}catch{store=null;}
     if(raw&&raw.length<=1500){
       try{
-        const {weight,rhythm,paw,minute,puppy:saved,sign}=JSON.parse(raw);
+        const {weight,rhythm,paw,minute,puppy:saved,sign,signs,recalled}=JSON.parse(raw);
         if(valid(weight,0,8)&&valid(rhythm,-1,1)&&Number.isFinite(paw)&&Math.abs(paw)<=1&&
            Number.isSafeInteger(minute)&&minute>0)return {weight,rhythm,paw,minute,puppy:puppy(saved),
-             sign:typeof sign==='string'&&/^[LHR]{2,5}$/.test(sign)?sign:''};
+             sign:validSign(sign)?sign:'',signs:recent(sign,signs),recalled:recalled===true};
       }catch{}
     }
     return blank();
@@ -3324,15 +3331,17 @@ Momo.familiar=(()=>{
     live.textContent='已清除这个浏览器里的摸法、暗号和小柴的喜好，贴纸仍然保留。';
   });
   const taste=zone=>book.puppy.taste[places.indexOf(zone)]||0;
-  // Only the last handshake the player actually completed is remembered.
-  // No touch paths or timestamps are needed to recognise the order.
-  function remember(sign){
+  function remember(sign,recalled){
     sync();
-    if(!book.minute)return;
+    if(!book.minute||!validSign(sign))return;
+    book.signs=recent(sign,book.signs);
     book.sign=sign;
+    book.recalled=recalled;
     save();
   }
-  return {sample,arrive,taste,remember,get sign(){return book.sign||'';},get nature(){return book.puppy;},get preference(){return pref;},get pending(){return pending;}};
+  return {sample,arrive,taste,remember,
+    get sign(){return book.sign||'';},get signs(){return book.signs||[];},get recalled(){return book.recalled;},
+    get nature(){return book.puppy;},get preference(){return pref;},get pending(){return pending;}};
 })();
 
 
@@ -4036,7 +4045,12 @@ Momo.behavior=(()=>{
     const interested=clock>=spaceUntil&&tired<.67&&!settling&&(connection>=1||clock>=afterPlay);
     const ready=free&&p.fold<.17&&Momo.mouth.lap.age>1.07&&
       (clock>=beat||interested||tired>=1&&clock>=sleepAfter||clock>=stretchAfter);
-    if(!action&&(ready||s.active&&(clock>=beat||clock>peekDue&&clock-contact>.65)))plan(p);
+    // A free moment between visits. A greeting, a hand, a stretch, and an
+    // invitation already made to this player all have priority.
+    if(!action&&free&&p.fold<.12&&!settling&&tired<.64&&clock>=spaceUntil&&
+       clock<stretchAfter&&Momo.mouth.lap.age>1.07&&Momo.mirror.invite(clock)){
+      resetInterest();afterPlay=Infinity;beat=clock+5;
+    }else if(!action&&(ready||s.active&&(clock>=beat||clock>peekDue&&clock-contact>.65)))plan(p);
     if(clock>=nextBlink&&action?.kind!=='peek'&&p.yawn<.34&&(p.fold<.6||p.stir>.67)){
       blinkAt=clock;blinkRate=random(.82,1.19)*(p.rest>.44?1.7:1);
       nextBlink=clock+random(3.4,7.2);
@@ -4098,6 +4112,7 @@ Momo.behavior=(()=>{
       cancel();sniffAt=-20;
     }
     familiarity=0;lastVisitSide=0;favorite=-1;resetInterest();
+    Momo.mirror.forget();
   }
   return {begin,region,release,suspend,tick,forget,
     get answered(){return answer?.zone||'';},get want(){return request&&clock<request.until?request.zone:'';}};
@@ -4425,12 +4440,128 @@ Momo.mirror=(()=>{
   }
   function reset(){
     hush();stroke=example=owner=null;score=[];enter('idle');
-    side=lead=0;index=-1;
+    side=lead=0;index=-1;turn=null;
   }
   function stop(){
     reset();
     for(const a of arms)a.up=a.press=a.dx=a.dy=0;
   }
+  // Take turns rather than asking for a whole pattern back. The dog can
+  // remember a duet but only a real answer ever advances to the next beat.
+  let turn=null,nextCall=4.2+Math.random()*1.4,previous='';
+  function forget(){
+    previous='';nextCall=clock+5;stop();
+  }
+  function pickPattern(){
+    const {signs,recalled,nature,preference}=Momo.familiar;
+    const pick=a=>a[Math.floor(Math.random()*a.length)];
+    const known=signs.filter(k=>k!==(previous||(recalled?signs[0]:'')));
+    // On the next visit, recognise a pattern taught by the hand first.
+    // After a duet, bring back an older one or invent a neighbouring phrase.
+    if(known.length){
+      if(!previous&&!recalled)return known[0];
+      if(Math.random()<.55+.17*nature.cozy)return pick(known);
+    }
+    const usual=preference.side;
+    const start=usual&&Math.random()<.5+.24*nature.cozy?usual:Math.random()<.5?-1:1;
+    const a=start<0?'L':'R',b=start<0?'R':'L';
+    if(!signs.length&&!previous)return Math.random()<.26+.34*nature.play?a+'H'+b:a+b;
+    const seed=signs[0]||previous;
+    const left=seed[0],right=seed[seed.length-1];
+    const flip=x=>x==='H'?a:x==='R'?'L':'R';
+    const choices=[left+flip(right),left+'H'+flip(left),flip(left)+right,
+      left+right+'H',a+b+a,a+b+'H',a+'H'+b,b+'H'+a,b+a+'H',b+a+b,'H'+a+b,'H'+b+a];
+    const fresh=choices.filter(k=>k!==previous&&!signs.includes(k)&&new Set(k).size>1);
+    return pick(fresh);
+  }
+  function call(){
+    enter('call');
+    turn.shown=false;
+    turn.start=score.length?.085:.45;
+    turn.d='LHR'.indexOf(turn.pattern[score.length])-1;
+    turn.again=3.2+Math.random()*1.2;
+    turn.rest=turn.again+4.7;
+    turn.repeated=false;
+  }
+  function invite(t){
+    if(t<nextCall||busy()||stroke||s.hidden||s.paused)return false;
+    clock=t;
+    const pattern=pickPattern();
+    const known=Momo.familiar.signs.includes(pattern);
+    // Let the first-use hint fade before the first call takes its place.
+    hint.classList.add('gone');
+    turn={pattern,known};
+    previous=pattern;nextCall=clock+61+Math.random()*31;
+    lead=pattern.replaceAll('H','')[0]==='R'?1:-1;
+    familiar=known;
+    call();
+    return true;
+  }
+  function answer(q){
+    const d=q.d;
+    score.push({d,at:q.t,start:0});
+    last=clock;example={at:clock,d};
+    turn.pause=.89+.16*Momo.familiar.nature.cozy;
+    turn.changed=d!==turn.d;
+    enter('answer');
+    Momo.audio.echo(d,false);
+  }
+  function advance(){
+    if(score.length<turn.pattern.length){call();return;}
+    code=encode(score);
+    side=score[score.length-1].d;
+    lead=side||score.find(q=>q.d)?.d||-1;
+    familiar=Momo.familiar.signs.includes(code);
+    example=null;
+    enter('hide');
+  }
+  function converse(h,age){
+    h.kind='mirror';h.blink=0;
+    if(phase==='answer'){
+      // Meet the actual fingertip. An unexpected direction gets a little
+      // double take, then becomes part of the new sign just the same.
+      const d=example.d,bounce=beat(age,.25,.16,.49);
+      wink(h,d,age,false);
+      h.visit=.27+.49*bounce;
+      h.grin+=.47*bounce;
+      h.insist=.38*bounce;
+      h.tip=(d||lead)*beat(age-.14,.128,.07,.35);
+      if(turn.changed){
+        h.cock+=(d||-turn.d)*6.2*beat(age-.08,.27,.15,.39);
+        h.sniff=beat(age-.34,.1,.05,.15);
+      }
+      h.wag+=.66*Math.sin(age*12)*bounce;
+      return;
+    }
+    const {d,known,start,again,rest}=turn;
+    const t=age-start,first=!score.length;
+    const hold=beat(age,first?.59:.29,rest-(first?1.7:1.4),1.11);
+    const beatTime=t<again?t:t-again;
+    if(!turn.shown&&t>=0){
+      turn.shown=announced=true;
+      const where=d?name(d)+'脸':'额头';
+      const line=first?(known?'熟悉的暗号':'小柴先来'):d?'它眨了'+name(d)+'眼':'它点了点头';
+      hint.textContent=line+'，点点'+where;
+      hint.classList.remove('gone');
+      live.textContent='小柴'+(d?'眨了'+name(d)+'眼':'点了点头')+'，可以轻点'+where+'，也可以继续摸它。';
+      Momo.audio.echo(d,true);
+    }
+    // Hold the invitation on that side, even after the eye opens. A
+    // second quieter wink keeps the gesture readable without a deadline.
+    if(t>=again&&!turn.repeated){turn.repeated=true;hush();}
+    if(beatTime<.96)wink(h,d,beatTime*(t<again?.86:1.05),true);
+    h.focus=hold;
+    h.visit=(first?.45:.28)*hold+.18*beat(beatTime,.28,.16,.6);
+    h.grin+=.16*hold;
+    h.browse=d*.35*beat(beatTime+.18,.12,.075,.32);
+    h.cock+=d*(5.4+.54*Math.sin(t*2.7))*hold;
+    h.tip+=(d||lead)*beat(beatTime+.21,.1,.04,.29);
+    h.lean+=d*.83*hold;
+    h.present=d*(.23*hold+.49*beat(beatTime-.14,.34,.18,.55));
+    if(!d)h.droop+=.45*hold;
+    if(known&&first)h.wag+=.5*beat(age,.33,.24,.8)*Math.sin(age*11);
+  }
+
   function symbol(){
     if(s.zone==='left')return -1;
     if(s.zone==='right')return 1;
@@ -4447,11 +4578,11 @@ Momo.mirror=(()=>{
   function repeat(){
     enter('copy');index=-1;example=null;
     code=encode(score);
-    familiar=code===Momo.familiar.sign;
-    end=familiar?.09:.24;
+    familiar=Momo.familiar.signs.includes(code);
+    end=familiar?.14:.24;
     for(let j=0;j<score.length;j++){
       const q=score[j],prev=score[j-1];
-      if(j)end+=clamp(.36+.71*(q.at-prev.at),.69,1.18);
+      if(j)end+=clamp(.41+.71*(q.at-prev.at),.86,1.19);
       q.start=end;
     }
     end+=.83;
@@ -4467,9 +4598,16 @@ Momo.mirror=(()=>{
   function learn(type,reason){
     if(type==='visibility'||type==='pause'){stop();return;}
     if(type==='begin'){
+      nextCall=Math.max(nextCall,clock+4.1);
       const d=symbol();
       if(d===null||Momo.festival?.busy||Momo.highFive.engaged||Momo.pose.fold>.25){reset();return;}
-      if(phase!=='listening'||clock-last>1.26)reset();
+      const answering=phase==='call'&&turn.shown;
+      // Tapping on through the puppy's reply takes the lead. Carry over the
+      // player's last tap so that even a very quick left-right pair works.
+      if(phase==='answer'||phase==='call'&&!answering&&score.length){
+        score=score.slice(-1);turn=null;enter('listening');
+      }else if(!answering&&(phase!=='listening'||clock-last>1.26))reset();
+      hush();
       stroke={d,t:clock,x:s.worldX,y:s.worldY,top:s.worldY,last:s.worldX,reversal:0,span:0};
     }
     const q=stroke;
@@ -4483,8 +4621,10 @@ Momo.mirror=(()=>{
       const duration=(performance.now()-s.startedAt)/1000;
       if(reason!=='release'||q.multi||Momo.highFive.engaged||Momo.festival?.busy){reset();return;}
       if(across()&&q.d*(s.worldX-450)<-64&&s.worldY>360&&s.worldY<490&&q.top<334){
-        score=[];
+        turn=null;score=[];
         note(q.d,q.t);note(0,q.t+duration*.5);note(-q.d,q.t+duration);
+      }else if(phase==='call'&&duration<.73&&q.span<40){
+        answer(q);
       }else if(duration<.53&&q.span<34){
         note(q.d,q.t);
       }else reset();
@@ -4514,7 +4654,9 @@ Momo.mirror=(()=>{
     if(s.hidden||s.paused||Momo.festival?.busy){stop();return;}
     for(const a of arms)a.start=a.up;
     enter('reveal');
-    Momo.familiar.remember(code);
+    Momo.familiar.remember(code,!!turn&&familiar);
+    // Extra room after a duet. An ignored call keeps its long, quiet gap.
+    nextCall=clock+(turn?29+Math.random()*17:7+Math.random()*4);
     Momo.audio.echo(side,true,true);
     live.textContent=side?'小柴从'+name(side)+'爪后探出头，朝你眨了一下眼。':'两只爪子放下来了，小柴探出头来蹭你。';
     window.dispatchEvent(new CustomEvent('arcade:moment',{detail:{variant:side<0?0:side>0?1:2}}));
@@ -4569,8 +4711,8 @@ Momo.mirror=(()=>{
   window.addEventListener('blur',stop);
   window.addEventListener('keydown',e=>{if(e.key==='Escape')stop();});
   function wink(h,d,t,copy){
-    const w=beat(t,.112,copy?.193:.106,copy?.29:.218);
-    const roll=beat(t,.22,copy?.168:.088,copy?.352:.25);
+    const w=beat(t,.112,copy?.331:.106,copy?.32:.218);
+    const roll=beat(t,.22,copy?.251:.088,copy?.36:.25);
     if(d){
       h.cock+=d*(copy?12.3:6.8)*roll;
       h.browse+=d*.56*beat(t,.095,.065,.31);
@@ -4598,23 +4740,49 @@ Momo.mirror=(()=>{
       else reset();
     }
     if(phase==='copy'&&clock-since>end)enter('hide');
-    if(phase==='hide'&&clock-since>6.2)reset();
+    if(phase==='call'&&stroke&&(stroke.span>=40||clock-stroke.t>=.75)){
+      // A stroke supersedes the call. Keep its geometry for the usual arc.
+      turn=null;score=[];example=null;enter('idle');
+    }
+    if(phase==='answer'&&clock-since>=turn.pause)advance();
+    if(phase==='call'&&!stroke&&clock-since>turn.rest)reset();
+    if(phase==='hide'&&clock-since>9.8)reset();
     if(phase==='reveal'&&clock-since>2.25)reset();
     const age=clock-since;
-    const peek=phase==='hide'&&!s.reduced?beat(age-2.05,.52,.49,.67):0;
-    if(phase==='listening'&&example){
-      wink(h,example.d,clock-example.at,false);
+    // The hand can still meet a paw on its way down. Slow the last part
+    // of the descent so the target and the visible wrist stay together.
+    const lower=phase==='hide'?smooth((age-8.97)/1.1):0;
+    const peek=phase==='hide'&&!s.reduced?beat(age-2.05,.52,.49,.67)+.62*beat(age-6.5,.49,.56,.81):0;
+    if(phase==='call'||phase==='answer'){
+      converse(h,age);
+    }else if(phase==='listening'&&example){
+      const t=clock-example.at;
+      wink(h,example.d,t,false);
+      if(!s.active&&score.length>1&&(score.length>2||score[0].d!==score[1].d)){
+        // Before playing back, listening has a recognisable pose of its own:
+        // meet the player's gaze, cock one ear and lean in on the forefeet.
+        const listen=smooth((t-.29)/.55);
+        h.focus=listen;h.blink*=1-listen;
+        h.visit=.51*listen;h.lift=.39*listen;
+        h.tip=(score[0].d||-1)*beat(t-.39,.16,.09,.31);
+        h.cock-=(score[0].d||-1)*4.8*listen;
+      }
     }else if(phase==='copy'){
       h.kind='mirror';h.blink=0;
       if(index+1<score.length&&age>=score[index+1].start){
         const q=score[++index];Momo.audio.echo(q.d,true);
       }
       if(index>=0)wink(h,score[index].d,age-score[index].start,true);
-      h.visit=.19*beat(age,.54,end-.76,.35);
+      // Shift forward and lift the matching wrist just behind each wink.
+      const poised=1-smooth(age/.32);
+      h.visit=(.39+.12*poised)*(1-smooth((age-end+.35)/.35));
+      h.lift+=.39*poised;
+      h.cock-=(score[0].d||-1)*4.8*poised;
+      if(index>=0)h.present=score[index].d*.53*beat(age-score[index].start-.08,.26,.12,.3);
     }else if(phase==='hide'||phase==='touch'||phase==='reveal'){
       h.kind='mirror';h.blink=0;
       const showing=phase==='reveal',held=phase==='touch';
-      const up=showing?1-smooth((age-.04)/.92):held?1:smooth(age/.67);
+      const up=showing?1-smooth((age-.04)/.92):held?1:smooth(age/.67)*(1-lower);
       const happy=showing?beat(age,.34,.52,1.18):0;
       h.focus=1;h.visit=.66*up+happy*.87;
       h.cock=-side*4.3*up+lead*((side?11:7)*happy+4*peek);
@@ -4639,7 +4807,8 @@ Momo.mirror=(()=>{
         h.insist=.65*beat(age-.55,.39,.1,.57);
         if(familiar)h.fond+=lead*1.4*beat(age-1.19,.114,.16,.42);
       }
-      if(phase==='hide'&&age>.84&&!announced){
+      if(lower>.21)hush();
+      else if(phase==='hide'&&age>.74&&!announced){
         announced=true;
         hint.textContent='轻碰捂眼的小爪';hint.classList.remove('gone');
         live.textContent='小柴用'+(side?name(side)+'爪':'两只前爪')+'捂住了眼睛，轻碰爪背或按空格。';
@@ -4650,7 +4819,7 @@ Momo.mirror=(()=>{
       const d=a.d,held=phase==='touch'&&lead===d;
       if(!side||side===d){
         const offset=side||lead===d?0:.14;
-        if(phase==='hide')target=smooth((age-offset)/.66)*(1-(lead===d?.29:0)*peek);
+        if(phase==='hide')target=smooth((age-offset)/.66)*(1-(lead===d?.29:0)*peek)*(1-lower);
         if(phase==='touch')target=held?1-.21*smooth(age/.46):1-.38*smooth(age/.55);
         if(phase==='reveal')target=a.start*(1-smooth((age-offset)/.91));
       }
@@ -4666,7 +4835,9 @@ Momo.mirror=(()=>{
       h.grin*=.69;h.visit*=.6;
     }
   }
-  return {tick,stop,key,arms,across,get busy(){return busy();},get phase(){return phase;},
+  return {tick,stop,key,arms,across,invite,forget,
+    get cue(){return phase==='call'&&turn.shown?turn.pattern[score.length]:'';},
+    get busy(){return busy();},get phase(){return phase;},
     get sequence(){return encode(score);},get index(){return index;},get familiar(){return familiar;},
     get lifting(){return phase==='hide'||phase==='touch'||phase==='reveal';}};
 })();
@@ -5136,7 +5307,7 @@ Momo.highFive=(()=>{
     }else if(type==='end'){
       const release=reason==='release',busy=Momo.festival?.busy;
       if(phase==='idle'){
-        if(Momo.mirror.phase==='listening')forget();
+        if(Momo.mirror.phase==='listening'||Momo.mirror.phase==='answer')forget();
         else if(release&&!busy&&ready())ask();
         else if(release&&!busy&&distance>14&&contact>.12&&cheekSide()){
           carriedSide=cheekSide();carryUntil=time()+.78;
@@ -5177,7 +5348,7 @@ Momo.highFive=(()=>{
         hint.classList.remove('gone');
       }
     }
-    if(promptUntil&&(busy||t>promptUntil))hush();
+    if(promptUntil&&(busy||t>promptUntil)&&Momo.mirror.phase!=='call')hush();
     if(phase==='idle'){
       if(!busy&&!Momo.mirror.across()&&!waitForLift&&face()&&p.drowsy<.3&&p.high<.08){
         contact+=dt*(1-.5*p.rush);

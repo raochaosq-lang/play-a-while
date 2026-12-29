@@ -22,7 +22,7 @@
       button.classList.toggle('seen',seen.has(shots[i].id));
     }
     $('album-note').textContent = !records.length
-      ? '去游戏里试试示范的手势吧。亲手玩出的结果和日期会留在这里。'
+      ? '玩出一个新花样，名字和日期就会留在这里。'
       : records.some(r => r.area === 'sessionStorage')
         ? '有些瞬间只在当前标签页保留。图片取自实玩示范。'
         : '只在此浏览器保存结果和日期。点选一个瞬间，用实玩示范画面做明信片。';
@@ -125,7 +125,7 @@
       ctx.restore();
       ctx.fillStyle = '#d9cdbb';
       ctx.fillRect(56,1301,848,2);
-      write(chosen ? date(chosen.first) + '  ·  初遇' : '随手玩一会儿   /   5.0',57,1366,27,'#696172',550);
+      write(chosen ? date(chosen.first) + '  ·  初遇' : '随手玩一会儿   /   5.1',57,1366,27,'#696172',550);
       ctx.textAlign = 'right';
       write(item.name + '  ·  实玩画面',903,1366,27,'#696172',550);
       ctx.textAlign = 'start';
@@ -183,5 +183,17 @@
   addEventListener('arcade:return', refresh);
   addEventListener('storage', e => { if (!e.key || e.key.startsWith(scope)) refresh(); });
   refresh();
-  if (document.body.dataset.album === 'open') album();
+  function resume() {
+    const action = document.body.dataset.album;
+    delete document.body.dataset.album;
+    if (action === 'card') {
+      const [id,index] = location.hash.slice(1).split('/');
+      const shot = shots.find(s => s.id === id);
+      const entry = shot && moments(id).find(m => m.variant === Number(index));
+      if (entry) return compose(shot,entry);
+    }
+    if (action) album();
+  }
+  window.addEventListener('arcade:album',resume);
+  resume();
 })();

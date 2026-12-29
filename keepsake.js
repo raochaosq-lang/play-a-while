@@ -33,9 +33,36 @@
     }
     return entries.sort((a,b) => b.last - a.last);
   }
+  // A suggestion is an invitation, never an unlock requirement. Prefer a
+  // different, as yet unseen action. No extra progress or timer is stored.
+  const invitations = {
+    doudou: ['藏好饼干，等它伸爪','趁它还在闻，换只手','把饼干递到鼻尖'],
+    g35: ['留一个小小的点','拉出一条长长的线','试着让首尾相接'],
+    g40: ['再牵一条并排的水弦','让两条水弦交叉','让两滴雨落在同一颗石头上'],
+    g07: ['轻碰一下鼻尖','把手贴上它的爪子','在白雾上留一笔'],
+    g08: ['一笔划过半个池塘','沿水面画一弯月牙','让水里的光拐两次弯'],
+    g39: ['把光送往左边','让光停在小猫鼻尖','往右边慢慢挪一挪'],
+    g37: ['试试画一条长弧','把珠轨连成一个圈','从轨道中间岔出去'],
+    g41: ['带小鸟飞到左边','带小鸟停在正中间','拨过铃，再划向右侧湖面'],
+    g44: ['从左边推开沙丘','向左慢慢拉开金沙','把一捧沙往上托'],
+    'g44-2': ['从左向右轻划冰面','从右向左慢划冰面','往上划，指尖停一停'],
+    g51: ['在草地上留条小溪','把小溪引到岛边','让水路绕个圈'],
+    g11: ['从右脸开始打暗号','从左脸开始打暗号','两颊点过，再碰额头'],
+    g13: ['揉出泡泡就甩甩水','把泡泡往正上方提','让泡泡往一旁卷'],
+    g19: ['把球送到远处','在脚边画一座小拱桥','带着球绕两个弯'],
+    g24: ['把叶子放在两耳间','让落叶披在背上','给胸前也添点秋色'],
+    g25: ['把梦牵到左边','带着梦往右飘','把梦送到夜空最高处']
+  };
+  function nextMove(game, entries = moments(game)) {
+    const choices = invitations[game];
+    if (!choices || !entries.length) return '';
+    const other = [1,2].map(n => (entries[0].variant+n)%3);
+    const next = other.find(v => !entries.some(entry => entry.variant === v));
+    return choices[next ?? entries.at(-1).variant];
+  }
   if (!id) {
     window.arcadeStickers = { read, prefix, record };
-    window.arcadeMoments = { moments, scope };
+    window.arcadeMoments = { moments, scope, nextMove };
     return;
   }
   const key = id === 'g44' && location.pathname.includes('/g44-2/') ? 'g44-2' : id;
@@ -173,6 +200,9 @@
             font:600 15px/1.35 -apple-system,"PingFang SC",sans-serif;min-height:46px;cursor:pointer;
             background:#eef2fc;color:#294276;text-decoration:none;touch-action:manipulation}
           button {width:100%;background:#295ce1;color:white;border:none;margin-top:8px}
+          aside {margin:0 0 14px;padding:8px;border-inline:1px solid #f5dfba;background:#fff9ed;
+            border-radius:9px;color:#784c23;font:550 14px/1.5 -apple-system,"PingFang SC",sans-serif}
+          @media(max-height:440px){aside{margin:0 0 8px;padding:4px}}
           .moment {grid-row:2;grid-column:1/-1;background:#fff2d1;color:#754820;font-size:14px}
           small {display:block;margin-top:12px;color:#637492;font-size:12px}
           @media(max-height:440px){img{width:52px;height:52px}article{padding:12px 16px}p{margin-bottom:8px}}
@@ -197,10 +227,22 @@
       const links = [hall, album];
       const moment = document.createElement('a');
       moment.className = 'moment';
-      moment.href = new URL('moments/#' + key, home).href;
-      moment.textContent = lastSaved?.area === 'localStorage' ? '瞬间已收好 · 做一张明信片'
-        : lastSaved?.area === 'sessionStorage' ? '瞬间仅留在此标签页 · 做明信片'
-        : lastSaved ? '无法保存记录 · 看实玩示范' : '看看 5.0 新玩法';
+      const previous = moments(key);
+      const resume = lastSaved || previous[0];
+      const classic = location.pathname.includes('/doudou/classic/');
+      if (resume && !classic) {
+        const entry = {key, variant:resume.variant};
+        const tip = document.createElement('aside');
+        const action = nextMove(key,[entry,...previous.filter(row => row.variant !== entry.variant)]);
+        if (action) {
+          tip.textContent = '再试试 · ' + action;
+          ui.querySelector('nav').before(tip);
+        }
+      }
+      moment.href = new URL('moments/#' + key + (resume ? '/' + resume.variant + (resume.area ? '/card' : '') : ''), home).href;
+      moment.textContent = resume?.area === 'localStorage' ? '瞬间已收好 · 做一张明信片'
+        : resume?.area === 'sessionStorage' ? '瞬间仅留在此标签页 · 做明信片'
+        : lastSaved ? '无法保存记录 · 看实玩示范' : '看看实玩示范';
       hall.after(moment);
       links.push(moment);
       if (window !== window.top) for (const link of links) link.target = '_top';

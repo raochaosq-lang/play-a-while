@@ -216,7 +216,7 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
   window.addEventListener('pageshow', sync);
 })();
 </script>
-<script src="../../keepsake.js?v=de2e2392a3d4" data-game="g19" data-hint="点爪印，前两次回球各点一次雪地" defer></script>
+<script src="../../keepsake.js?v=3b15f381bfbe" data-game="g19" data-hint="点爪印，前两次回球各点一次雪地" defer></script>
 </head>
 <body>
   <main class="app">
@@ -257,7 +257,7 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
       <div class="help-panel" id="helpPanel" role="dialog" aria-label="玩法与恢复" hidden>
         <button id="closeHelp" class="close-help" type="button" aria-label="关闭玩法说明">×</button>
         <h2>陪小柴玩一会儿</h2>
-        <p>从球画弯再松手。浅浅一弯打水漂，往远处画让它飞扑，画个 S 看它变向。球回来还能接着画。</p>
+        <p>从球画弯再松手。浅浅一弯打水漂，往远处画让它飞扑，画个 S 看它变向。试试最后绕回起点，看小柴怎么还你。</p>
         <p>手停在脸颊旁，等它蹭一蹭。小柴趴下时，也可以轻揉耳朵。</p>
         <p>它叼球来时，按住球就能拔河。也可以把球递到嘴边。点球轻弹，拖远了抛。</p>
         <p>点爪印开球。小柴顶回来时，轻点雪地回传，也可以按住球，左右滑动再松手。</p>
@@ -2431,7 +2431,12 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
     d.light=Math.max(Winter.light(game),lights?.warm||0);
     Winter.sky(ctx,game,width,height);window.SnowPlay?.draw(ctx,game,width,height);Winter.ground(ctx,game);window.NewYear?.draw(ctx,width,height);
     const held=b.owner==='mouth';
-    const behind=!game.rally&&!held&&b.y<d.y-16&&b.z<22&&game.state!=='pickup';
+    // A ball in the far bank rolls behind the dog. Its airborne nose
+    // contact, including a low volley, must still be drawn in front.
+    const volley=game.rally;
+    const onSnow=volley?.lane&&(volley.phase==='out'&&volley.time<volley.lane.roll||
+      volley.phase==='back'&&volley.lipCaught);
+    const behind=(!volley||onSnow)&&!held&&b.y<d.y-16&&b.z<22&&game.state!=='pickup';
     const rally=FetchGame.rally;
     if(z>1&&!game.rally){
       ctx.save();ctx.setTransform(canvas.width/width,0,0,canvas.height/height,0,0);
@@ -3921,14 +3926,92 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
       const dist=(a,p)=>hypot((a.x-p.x)*Garden.sx,(a.y-p.y)*Garden.sy);
       const lerp=(a,p,t)=>({x:mix(a.x,p.x,t),y:mix(a.y,p.y,t)});
       const unit=()=>clamp(Garden.scale,.64,1.55);
+      // Is the tip joining an earlier part of the stroke? The first few
+      // centimetres can be a stem. A scribble back along one line has no
+      // enclosed snow, even if it ends right on the ball.
+      function loop(a,s){
+        if(a.length<6)return null;
+        const end=a[a.length-1];
+        let x=0,y=0,twice=0,length=0,minX=0,maxX=0,minY=0,maxY=0;
+        for(let i=a.length-2;i>=0;i--){
+          const u=(a[i].x-end.x)*Garden.sx,v=(a[i].y-end.y)*Garden.sy;
+          twice+=x*v-y*u;length+=hypot(u-x,v-y);
+          minX=min(minX,u);maxX=max(maxX,u);minY=min(minY,v);maxY=max(maxY,v);
+          x=u;y=v;
+          const w=maxX-minX,h=maxY-minY;
+          if(length<178*s||min(w,h)<52*s||abs(twice)<w*h*.67)continue;
+          if(hypot(x,y)>min(39*s,min(w,h)*.24))continue;
+          return {turn:Math.sign(twice),width:w,height:h};
+        }
+        return null;
+      }
+      // Lob the ball onto the outer shoulder of the actual curve. The
+      // warm compressed snow under it traces that curve in reverse.
+      function echo(l){
+        const a=l.points,end=l.goal.ball;
+        let best=Infinity;
+        for(let i=Math.floor(.49*a.length);i<a.length*.89;i++){
+          const q=a[i],score=abs(q.x-end.x)*Garden.sx*.57+q.y*Garden.sy;
+          if(score<best){best=score;l.bankAt=i/(a.length-1)}
+        }
+        l.retrace=clamp(l.length*l.bankAt/371,.72,1.49);
+      }
+      function echoBall(r,u){
+        const l=r.lane,a=r.goal.ball,lap=u*(.82+l.retrace);
+        if(lap<.82){
+          const v=lap/.82,p=lerp(a,at(l,l.bankAt),v),w=4*v*(1-v);
+          const side=r.side,room=side>0?934-p.x:p.x-66;
+          p.x+=side*w*min(room*.82,66*Garden.scale/Garden.sx);
+          p.z=a.z*(1-v)+w*max(0,min(d.reduced?14:59,(screen(a).y-84)/Garden.scale));
+          return p;
+        }
+        const t=clamp((lap-.82)/l.retrace);
+        const p=at(l,l.bankAt*(1-t)*(1-.21*t));
+        const skip=clamp((lap-.82)/.28);
+        p.z=(d.reduced?2:12)*4*skip*(1-skip);
+        return p;
+      }
+      function retrace(c,r,l){
+        const v=(r.phase==='hop'?1:fraction(r))*(.82+l.retrace)-.82;
+        if(v<=0)return;
+        const t=clamp(v/l.retrace);
+        const n=l.points.length-1,i0=Math.round(l.bankAt*n);
+        const i1=Math.round(l.bankAt*n*(1-t)*(1-.21*t));
+        c.save();
+        c.globalAlpha*=smooth(v/.22);
+        c.beginPath();
+        for(let i=i0;i>=i1;i--){
+          const p=l.points[i];c.lineTo(p.x*Garden.sx,p.y*Garden.sy);
+        }
+        const s=Garden.scale;
+        c.lineWidth=s*12;c.strokeStyle='#eca45675';c.stroke();
+        c.lineWidth=s*7;c.strokeStyle='#ffe197a6';c.stroke();
+        c.lineWidth=s*2.8;c.strokeStyle='#fff9ded8';c.stroke();
+        c.restore();
+      }
+      function echoRoll(r,u){
+        const l=r.lane,t=u*(.82+l.retrace)-.82;
+        if(t<0)return;
+        if(!r.lipCaught){
+          r.lipCaught=true;kick(at(l,l.bankAt),.66);
+          r.returnRoll=b.roll;r.returnSpin=b.spin;
+        }
+        const v=clamp(t/l.retrace);
+        b.roll=r.returnRoll+l.bankAt*l.length/15*v*(1.21-.21*v);
+        b.spin=r.returnSpin+l.shape.turn*v*7;
+        if(t>=(r.rushAt||0)){
+          sound('channel',.57-.2*v,b,at(l,l.bankAt*max(0,1-v-.17)));
+          r.rushAt=t+.24;
+        }
+      }
       function trace(hand,p){
         const a=hand.ink??=[hand.from],s=unit();
         if(dist(p,a[a.length-1])<2.8*s)return hand.lane;
         a.push(p);
         if(a.length>108)hand.ink=a.filter((q,i)=>!(i%2));
         const dx=(p.x-hand.from.x)*Garden.sx,dy=(p.y-hand.from.y)*Garden.sy;
-        const chord=hypot(dx,dy);
-        if(chord<40*s)return hand.lane=null;
+        const shape=loop(a,s),chord=max(.1,hypot(dx,dy));
+        if(chord<40*s&&!shape)return hand.lane=null;
         let hi=0,lo=0,travel=0;
         for(let i=1;i<a.length;i++){
           const q=a[i];
@@ -3939,7 +4022,7 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
         // Ignore jitter even on a long, quick throw. Opposite signed lobes
         // are the two bends of an S, even if their signed areas cancel.
         const threshold=max(15*s,min(32*s,.106*chord));
-        if(travel<75*s||max(hi,-lo)<threshold*(hand.lane?.72:1))return hand.lane=null;
+        if(!shape&&(travel<75*s||max(hi,-lo)<threshold*(hand.lane?.72:1)))return hand.lane=null;
         const raw=[home];
         const mx=min(143,26*Garden.scale/Garden.sx);
         for(let i=1;i<a.length;i++){
@@ -3949,10 +4032,10 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
         }
         if(raw.length<3)return hand.lane=null;
         const end=raw[raw.length-1];
-        const variant=min(hi,-lo)>threshold*1.08?2:end.y>544?1:0;
-        const bend=hi+lo>0?-1:1;
+        const variant=(shape||min(hi,-lo)>threshold*1.08)?2:end.y>544?1:0;
+        const bend=shape?shape.turn:hi+lo>0?-1:1;
         const side=abs(end.x-500)*Garden.sx>30*s?Math.sign(end.x-500):bend;
-        const lane={variant,side,bend,raw,energy:clamp((travel/chord-1)*1.5)};
+        const lane={shape,variant,side,bend,raw,energy:clamp((travel/chord-1)*1.5)};
         prepare(lane);
         return hand.lane=lane.length>52?lane:null;
       }
@@ -3980,6 +4063,7 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
         l.roll=clamp(l.length/(342+64*l.energy),.46,1.48);
         l.air=[.89,.98,1.04][l.variant];
         l.goal=goal(l);
+        if(l.shape)echo(l);
         l.cache=null;
         l.span=d.reduced?.24:[.43,.26,.45][l.variant];
       }
@@ -4009,7 +4093,7 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
       function attach(r,l){
         r.lane=l;r.side=l.side;r.goal=l.goal;
         r.out=l.roll+l.air;
-        r.back=[1.44,1.29,1.61][l.variant];
+        r.back=l.shape?beat+.82+l.retrace:[1.44,1.29,1.61][l.variant];
         r.roll0=b.roll||0;
       }
       // Roll through the player's groove, then release off its upturned lip.
@@ -4042,6 +4126,7 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
       // The dog's answer mirrors the width of the hand's curve. An S
       // switches banks once more, and the low cut returns in two skids.
       function back(r,u){
+        if(r.lane.shape)return echoBall(r,u);
         const l=r.lane,k=l.variant,side=r.side,a=r.goal.ball;
         const w=4*u*(1-u),s=Garden.scale/Garden.sx;
         const p=lerp(a,home,u);
@@ -4085,6 +4170,7 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
           }
         }else{
           b.spin=r.spin-r.side*u*(k===2?8.1:5);
+          if(l.shape)echoRoll(r,u);
           if(k===1){
             const v=r.skips ? .83 : .54;
             if(r.skips!==2&&u>=v){
@@ -4130,6 +4216,11 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
           if(back){
             const follow=smooth(time/.68);
             d.yaw=side*mix(1.34,.4,follow);d.look=side*mix(1.27,.05,follow);
+            if(l.shape){
+              const watch=smooth((time-.47)/.32)*(d.reduced?.23:1);
+              const angle=Math.atan2((b.x-d.x)*Garden.sx,max(48,(b.y-d.y)*Garden.sy));
+              d.look=rotate(d.look,clamp(angle,-.93,.93),.8*watch);
+            }
           }
         }
       }
@@ -4219,6 +4310,7 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
           if(q.width){c.lineWidth=q.width;c.strokeStyle=q.color;c.stroke(q.path)}
           else{c.fillStyle=q.color;c.fill(q.path)}
         }
+        if(r&&l.shape&&r.phase!=='out')retrace(c,r,l);
         // A travelling patch of reflected sunlight shows which way the ball
         // will roll even in a recording with no fingertip visible.
         if(editing){
@@ -4291,6 +4383,10 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
     function launch(side,n,curve,pass={}){
       const r=game.rally=shot(side,n,curve,pass);
       if(pass.lane)bank.attach(r,pass.lane);
+      if(n>1){
+        r.pair={at:game.clock,side:r.side};
+        if(!Garden.canvas.dataset.keyboard)caption.classList.add('fade');
+      }
       const {air,star}=r;
       game.cycleTime=0;
       Object.assign(b,r.origin,{owner:'pass',spring:0,loft:0,lean:0,press:.76,contact:0,squash:0});
@@ -4305,7 +4401,6 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
         tappedAt:null,playAt:null,idleEvent:null,justReturned:false,pantUntil:0,juggle:0,
         near:false,yawned:false});
       if(style?.lane){
-        if(!game.seenBank){say('球回来，还能接着画',true);game.fadeAt=game.clock+1.1}
         game.seenBank=true;
       }else if(!game.seenReturn){
         say('球回来时，轻点雪地',true);
@@ -4320,6 +4415,7 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
       if(game.invited)caption.classList.add('fade');
     }
     function finish(walkedHome=false){
+      if(walkedHome)game.pawAt=game.clock;
       clear();friend.restAfterRun();
       if(!walkedHome)Footing.reset(d);
       Object.assign(b,home,{z:0,loft:0,lean:0,spring:0,press:0,squash:0,owner:'ready'});
@@ -4343,6 +4439,11 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
       if(r.lane){
         const progress=clamp(r.time/r.out);
         bank.prepare(r.lane);r.goal=r.lane.goal;r.out=r.lane.roll+r.lane.air;
+        if(r.lane.shape){
+          const duration=beat+.82+r.lane.retrace;
+          if(r.phase==='back')r.time*=duration/r.back;
+          r.back=duration;
+        }
         if(r.phase==='out')r.time=progress*r.out;
       }else r.goal=target(r.side,r.n);
       if(r.phase!=='hop')Object.assign(b,flight(r,r.phase==='back',fraction(r)));
@@ -4489,6 +4590,9 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
       // Eyes lead this lift. Ease into the solved apex and out of it.
       const follow=d.gazeY*(1-leap)*(d.reduced?.25:1);
       d.headLift-=follow*5;
+      if(r.lane?.shape&&r.phase!=='out'&&!d.reduced){
+        d.headLift-=smooth((time-.54)/.49)*10;
+      }
       d.reach=0;d.tilt=r.side*(.065*dip+.16*follow);d.arch=0;
       rotatePose(pose,leap);
       d.air=pose.air*up;
@@ -4584,6 +4688,10 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
       r.phase='back';r.time=0;r.spin=b.spin;
       sound('tip'+(trick(r.n)||!r.lane?1+(r.n-1)%9:[5,1,8][r.lane.variant]),.98,b);
       if(r.lane){
+        if(!game.seenCatch&&!r.pass&&!r.hand){
+          say('点雪地接球，也能再画一弯',true);
+          game.fadeAt=game.clock+r.back+.47;game.seenCatch=true;
+        }
         // A committed, hand-carved route has reached the solved nose contact.
         // No event on preview, cancel, an idle invitation or a regular serve.
         window.dispatchEvent(new CustomEvent('arcade:moment',{detail:{variant:r.lane.variant}}));
@@ -4644,7 +4752,7 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
         finish(true);
         say('小柴回到了身边');
       }
-      if(game.cycleTime>7||![d.x,d.y,d.yaw,d.air,b.x,b.y,b.z].every(Number.isFinite))stop();
+      if(game.cycleTime>(r.lane?.shape?8:7)||![d.x,d.y,d.yaw,d.air,b.x,b.y,b.z].every(Number.isFinite))stop();
     }
     // The two fish appear in the wake of a third contact. Fins and
     // the forked tail move independently, on either side of the dog.
@@ -4741,11 +4849,64 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
       }
       c.putImageData(data,0,0);return a;
     })();
+    // Two hollows stamped into the snow mark an actual return, and lead in
+    // the direction the player chose. Nothing appears on a dropped pass.
+    function paired(c,r){
+      const pair=r.pair;
+      if(!pair)return;
+      const t=game.clock-pair.at,s=size()/32;
+      if(t>1.83)return;
+      const p=Garden.point(home);
+      for(let i=0;i<2;i++){
+        const age=t-.125*i;
+        if(age<0)continue;
+        const weight=d.reduced?1:smooth(age/.16);
+        const x=p.x+pair.side*s*(36+i*31),y=p.y-s*(32+i*24);
+        const lift=d.reduced?0:sin(PI*clamp(age/.33));
+        c.save();c.translate(x,y);
+        c.globalAlpha=weight*(1-smooth((age-1.05)/.64));
+        const scale=s*(.82+.19*lift);
+        c.scale(scale,scale*.77);c.rotate(pair.side*(i?.66:.43));
+        halo(c,0,2,25,'#ffdb93da');
+        paw(c,0,2,1.11,'#fff5dfed');
+        paw(c,0,-.8,1.1,'#815542c9');
+        const fill=c.createLinearGradient(0,-12,1,12);
+        fill.addColorStop(0,'#bc693d');fill.addColorStop(.7,'#eb9b54');fill.addColorStop(1,'#ffe6a4');
+        paw(c,.1,.2,1,fill);c.restore();
+      }
+    }
+    function offerSpot(){
+      const p=Garden.point(home),s=size()/32;
+      return {x:p.x+game.restFace*s*39,y:p.y+4*s,s};
+    }
+    function offered(c){
+      const g=game.gift;
+      if(!g||b.owner!=='mouth')return;
+      const open=smooth((game.clock-g.at-.96)/.46);
+      if(!open)return;
+      const p=offerSpot(),s=p.s;
+      // A pressed patch remains where the ball used to be, even as the
+      // camera follows the dog. It shares its touch area with the forepaws.
+      c.save();c.translate(p.x,p.y);
+      c.globalAlpha=.8*open;
+      c.scale(s,.58*s);
+      halo(c,0,0,38,'#fff0c5');
+      oval(c,0,2,24,22,'#fff6e0d5');
+      oval(c,0,-1,24,22,'#6e524f9d');
+      oval(c,0,.8,22,20,'#fef0dad6');
+      paw(c,0,.8,1.13,'#99533a');
+      c.restore();
+    }
     function serve(c){
       const {x,y}=Garden.point(mark()),r=size(),t=d.reduced?0:game.clock;
       const focus=aimed()||(!game.hold&&hit(game.interest)&&game.interest.until>game.clock);
-      const pulse=focus?1.02:.84+.008*sin(t*2);
-      c.save();c.translate(x,y);c.rotate(-.09);c.scale(pulse,pulse*.78);
+      const age=game.clock-(game.pawAt??-5);
+      const beckon=sin(PI*clamp(age/.86))**2;
+      const pulse=focus?1.02:.84+.008*sin(t*2)+(d.reduced?0:.118*beckon);
+      c.save();c.translate(x,y-(d.reduced?0:5*beckon));c.rotate(-.09);c.scale(pulse,pulse*.78);
+      if(beckon>0){
+        c.globalAlpha=.86*beckon;halo(c,0,2,1.75*r,'#ffde91ee');c.globalAlpha=1;
+      }
       halo(c,r*.33,r*.33,r*1.31,'#301d21d5');
       halo(c,0,4,r*1.18,'#302130d1');
       if(focus)halo(c,0,0,r*1.87,'#fff3c3f6');
@@ -4999,16 +5160,18 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
         if(!game.ready||game.readingLetter||game.drawing||game.petting?.held||game.toss||game.paused)return;
         if(game.lane){bank.show(c,game.lane,.96,true);return}
         if(aimed())guide(c,shot(game.restFace,1,game.preview.curve),false,0);
-        serve(c);return;
+        offered(c);serve(c);return;
       }
       const next=(r.hand||r.pass)?.lane;
       if(r.lane){
-        const fade=r.phase==='hop'?0:r.phase==='back'?1-smooth((r.time-.32)/.87):1;
+        const fade=r.lane.shape?(r.phase==='hop'?1-smooth((r.time-.09)/.88):1)
+          :r.phase==='hop'?0:r.phase==='back'?1-smooth((r.time-.32)/.87):1;
         bank.show(c,r.lane,fade*(next ? .26 : .84),false,r);
       }
       if(next)bank.show(c,next,.92,true);
       flourish(c,w,h,false);
       if(!r.lane||r.phase!=='out')receive(c,r);
+      paired(c,r);
       if(!next)handGuide(c,r);
       const back=r.phase==='back';
       if(back||r.phase==='out'){
@@ -5017,8 +5180,8 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
         // contact. Fade them back only after the ball clears the nose.
         const focus=back?smooth((r.time-.14)/.14):smooth((r.out-r.time-.19)/.16);
         if(focus>0&&(!r.lane||back||r.time>r.lane.roll)){
-          if(!r.hand&&!r.pass&&(!r.lane||back))guide(c,r,back,u,focus*(back?.69:.39));
-          if(!d.reduced&&!(back&&r.hand&&r.time>=r.hand.when))tail(c,r,u,back,focus);
+          if(!r.hand&&!r.pass&&(!r.lane||back&&!r.lane.shape))guide(c,r,back,u,focus*(back?.69:.39));
+          if(!d.reduced&&!(back&&r.hand&&r.time>=r.hand.when)&&!(back&&r.lane?.shape))tail(c,r,u,back,focus);
         }
       }
     }
@@ -5070,7 +5233,7 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
       }else return;
       game.keyBank=(k+1)%3;
     }
-    return {carve,keyCurve,aimed,hit,nearBall,start,stop,clear,play,press,steer,release,abort,resize,step,field,over};
+    return {offerSpot,carve,keyCurve,aimed,hit,nearBall,start,stop,clear,play,press,steer,release,abort,resize,step,field,over};
   })();
 
   function updateBall(dt){
@@ -5190,6 +5353,7 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
     function leave(){
       const a=game.gift;
       if(!a)return;
+      if(a.offerHint)caption.classList.add('fade');
       if(b.owner==='mouth'){
         const scale=Garden.scale;
         const x=(b.x-home.x)*Garden.sx/scale;
@@ -5227,6 +5391,9 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
       const express=d.reduced?.34:1;
       const hold=a.fromRun||t>=.91;
       const offering=hold&&back<1.335;
+      if(offering&&!a.fromRun&&!game.seenOfferSpot&&time>.88){
+        a.offerHint=game.seenOfferSpot=true;say('拉拉球，或从脚边画弯',true);game.fadeAt=game.clock+2.28;
+      }
       const facing=profile(s);
       approach(near,s,dt);
       if(!a.fromRun&&t<1.02){
@@ -6318,7 +6485,7 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
     }
   }
   function reset(){
-    game.tug=game.receive=game.toss=null;
+    game.pawAt=null;game.tug=game.receive=game.toss=null;
     rally.clear();Footing.reset(d);game.tracks=[];
     window.SnowPlay?.reset(game);
     game.volley=null;game.caughtHeight=0;game.playAt=null;game.glance=null;game.tappedAt=null;game.juggle=0;game.bellAt=null;game.calledAt=null;
@@ -6895,6 +7062,14 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
       const target=game.rally&&G.rally.nearBall(start.point)?null:NewYear.hit(start.point);
       if(target){start.target=target;intent='festival';NewYear.press(target)}
     }
+    if(game.gift&&(intent==='lawn'||intent==='back')){
+      const h=Garden.point(game.home),radius=Math.max(33,Garden.scale*32);
+      const spot=G.rally.offerSpot();
+      if(Math.hypot(e.clientX-h.x,e.clientY-h.y+13*Garden.scale)<radius||
+          Math.hypot(e.clientX-spot.x,e.clientY-spot.y)<radius){
+        start.pocket={from:Garden.flat(h.x,h.y-13*Garden.scale)};
+      }
+    }
     if(game.rally&&intent==='free'){
       intent='rally';
       start.receiving=G.rally.press(start.point);
@@ -6939,6 +7114,16 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
     moved ||= length>7;
     if(game.tug){toy.handle(here(e));return}
     if(intent==='receive'){toy.lead(here(e));return}
+    if(start.pocket&&intent!=='ball'&&game.ready&&moved){
+      const lane=G.rally.carve(start.pocket,Garden.flat(e.clientX,e.clientY));
+      if(lane){
+        if(game.drawing){SnowPlay.cancel(game);game.drawing=false}
+        if(intent==='back')G.endPet();
+        game.touchPoint=null;intent='ball';start.pulled=true;
+        canvas.style.cursor='grabbing';G.holdBall();
+        game.caughtLean=0;game.lane=lane;
+      }
+    }
     if(intent==='head'||intent==='back'){stroke(e);return}
     if(intent==='festival'){
       if(moved)NewYear.sweep(here(e));
@@ -6956,12 +7141,13 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
       for(const v of points)snowPoint(v);
       snowPoint(e);return;
     }
-    if(length>=(start.pulled?8:11)){
+    if(length>=(start.pulled?8:11)||game.lane?.shape){
       start.pulled ||= length>=14;const style=pull(e);
       start.from??=start.point;
-      G.rally.carve(start,here(e));
+      if(start.pocket)G.rally.carve(start.pocket,Garden.flat(e.clientX,e.clientY));
+      else G.rally.carve(start,here(e));
       G.aim(here(e),style);
-      if(!game.lane)toy.offer(here(e));else game.offer=null;
+      if(!game.lane&&!start.pocket)toy.offer(here(e));else game.offer=null;
     }else if(game.preview){
       G.cancelAim();G.holdBall();Object.assign(start,{dx:0,dy:0,area:0,power:.5,ink:null,lane:null});
     }
@@ -6977,7 +7163,7 @@ footer{bottom:max(3.25dvh,env(safe-area-inset-bottom));font-size:14px;font-weigh
       else if(game.receive&&inside(point)){toy.lead(point);game.receive.held=false}
       cancel();return;
     }
-    const send=inside(point)&&(ball?dist>=14:intent==='lawn'&&!moved&&dist<10);
+    const send=inside(point)&&(ball?dist>=14||game.lane?.shape:intent==='lawn'&&!moved&&dist<10);
     const pass=(send&&ball&&game.lane)||intent==='carp'||(ball&&start.flying&&!start.pulled&&inside(point))||
       (send&&ball&&G.rally.hit(Garden.flat(e.clientX,e.clientY)));
     const tap=ball&&!start.pulled&&dist<14&&inside(point);

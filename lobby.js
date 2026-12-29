@@ -11,6 +11,11 @@ const terms=items.map(card=>normal([card.dataset.name,card.dataset.tags,card.dat
   card.querySelector('.open').title,card.querySelector('.hint').textContent,card.dataset.group].join(' ')));
 const sandModes = all('#chooser-g44 .version');
 const sandHint = $('#hint-g44').textContent;
+const originalHints = new Map(items.map(card => [card.id, card.querySelector('.hint').textContent]));
+const returnHints = new Map();
+function sandLabel(snow) {
+  return returnHints.get(snow ? 'g44-2' : 'g44') || (snow ? '划开冰河，引鲸换气' : sandHint);
+}
 let group='', saved=new Set(), saveFailed=false, timer;
 function remember(){
  try{saved=new Set(JSON.parse(localStorage.getItem(storage)||'[]'))}catch{saveFailed=true}
@@ -26,7 +31,7 @@ function show(store=true){
  const tokens=input.value.trim().split(/\s+/).map(normal).filter(Boolean);
  const snow=tokens.some(t=>/冰|听雪|雪花|雪景/.test(t));
  $('#g44 .open').href=sandModes[snow?1:0].href;
- $('#hint-g44').textContent=snow?'划开冰河，引鲸换气':sandHint;
+ $('#hint-g44').textContent=sandLabel(snow);
  const filtering=!!group||tokens.length>0;
  let count=0;
  items.forEach((game,i)=>{
@@ -291,23 +296,39 @@ restore();
 // Restore the latest discovery even when Safari resumes a cached lobby.
 (() => {
  const scene = JSON.parse($('#stories').textContent);
- const {moments,scope} = window.arcadeMoments;
+ const {moments,scope,nextMove} = window.arcadeMoments;
  function updateShelf() {
-   const newest = Object.keys(scene).map(id => moments(id)[0]).filter(Boolean).sort((a,b)=>b.last-a.last);
+   const newest = [];
+   returnHints.clear();
+   for (const id of Object.keys(scene)) {
+     const entries = moments(id);
+     if (!entries.length) continue;
+     newest.push(entries[0]);
+     returnHints.set(id,nextMove(id,entries));
+   }
+   newest.sort((a,b) => b.last-a.last);
+   for (const card of items) {
+     const snow = card.id === 'g44' && card.querySelector('.open').href === sandModes[1].href;
+     const hint = card.id === 'g44' ? sandLabel(snow) : returnHints.get(card.id);
+     card.querySelector('.hint').textContent = hint || originalHints.get(card.id);
+   }
    const recent = newest[0];
    const feature = recent?.key || 'g11';
    const {name,variants,url} = scene[feature];
-   $('#lead').textContent = recent ? variants[recent.variant] : '小柴学会了你的暗号';
-   $('#subline').textContent = recent ? name + ' · 查看我的瞬间' : '5.0 新玩法 · 看 16 段实玩示范';
-   $('#featured').href = recent ? 'moments/#mine' : 'moments/#g11';
-   $('#revisit').hidden = !recent;
+   const next = returnHints.get(feature);
+   $('#lead').textContent = recent ? variants[recent.variant] + ' · 我的瞬间' : '小柴会跟你眨眼吗？';
+   $('#subline').textContent = next || '点点两边脸，等它回应';
+   $('#featured').href = recent ? 'moments/#mine' : url;
+   $('#featured').setAttribute('aria-label', recent ? '查看我的瞬间，' + name + variants[recent.variant] : '试试摸摸柴犬');
+   $('#revisit').hidden = false;
+   $('#revisit').textContent = recent ? '再玩一次' : '去试试';
    $('#revisit').href = url;
-   $('#revisit').setAttribute('aria-label','再玩一次' + name);
-   $('.play-example').hidden = !!recent;
+   $('#revisit').setAttribute('aria-label',(recent ? '再玩一次' : '去试试') + name + (next ? '，' + next : ''));
    const ids = [...new Set([feature,...newest.map(m=>m.key),'g44','g51','g11'])].slice(0,3).reverse();
    $('#strips').replaceChildren(...ids.map(id=>{
      const img = new Image();
-     img.src = 'moments/' + scene[id].thumb;
+     const cover = document.getElementById(id)?.querySelector('.art img');
+     img.src = !recent && cover ? cover.src : 'moments/' + scene[id].thumb;
      img.loading = 'lazy';
      img.alt = '';
      return img;

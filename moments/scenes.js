@@ -173,9 +173,9 @@
     const item = shots[at];
     const invited = variation !== null && item.guides?.[variation];
     try { history.replaceState(history.state, '', '#' + item.id + (invited ? '/' + variation : '')) } catch {}
-    document.title = item.name + ' · 随手玩一会儿 5.0';
+    document.title = item.name + ' · 随手玩一会儿 5.1';
     document.documentElement.style.setProperty('--wash', item.color);
-    $('#title').textContent = item.name + (invited ? ' · 朋友的玩法' : '');
+    $('#title').textContent = item.name + (invited ? (showAlbum ? ' · 我的瞬间' : ' · 朋友的玩法') : '');
     $('#headline').textContent = invited ? item.variants[variation] : item.headline;
     $('#gesture').textContent = invited ? item.guides[variation] : item.tip;
     $('#enter').href = item.url;
@@ -202,10 +202,15 @@
     if (user || (!back && !reduce.matches && !navigator.connection?.saveData)) start();
   }
   function fromURL() {
-    const showAlbum = location.hash === '#mine';
-    const [id,which] = location.hash.slice(1).split('/');
+    const [id,which,action] = location.hash.slice(1).split('/');
     const i = shots.findIndex(item => item.id === id);
-    select(i < 0 ? 0 : i, false, showAlbum, i >= 0 && /^[012]$/.test(which) ? Number(which) : null);
+    const variant = i >= 0 && /^[012]$/.test(which) ? Number(which) : null;
+    const card = action === 'card' && variant !== null &&
+      window.arcadeMoments.moments(id).some(row => row.variant === variant);
+    const showAlbum = location.hash === '#mine' || card;
+    select(i < 0 ? 0 : i, false, showAlbum, variant);
+    if (card) document.body.dataset.album = 'card';
+    if (showAlbum) window.dispatchEvent(new Event('arcade:album'));
   }
   function progress(fraction) {
     seek.value = Math.round(1000*fraction);

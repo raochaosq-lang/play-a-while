@@ -703,11 +703,12 @@ const guess=window.whichHand({
       g.paw>.5?'shake':g.lean>.54?'wag':g.look>.44?'right':g.look<-.44?'left':'home';
     if(pose!==key&&photos[key].naturalWidth)show(key,145)
   },
-  project(mouth,nose,pad){
+  project(mouth,nose,pad,lip,side){
     const [x,y]=center();
     const dir=guess.state.look;
     nose.x=x+(mode==='lap'?box.w*.078*dir:0);nose.y=y+box.h*.041*guess.state.lean;
     mouth.x=nose.x;mouth.y=nose.y+box.h*.076;
+    lip.x=mouth.x+side*box.h*.049;lip.y=mouth.y-box.h*.009;
     pad.x=game.clientWidth*.5+guess.state.side*game.clientWidth*.22;
     pad.y=game.clientHeight*.685
   }

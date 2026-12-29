@@ -82,8 +82,8 @@
     update() {
       const free = this.mode === 'free', loop = this.mode === 'loop';
       const messages = {
-        idle: free ? '按住琴石，上滑雨更密' : loop ? '弹一段，停下就会循环' : '按住琴石，拖到另一颗',
-        listening: loop ? '停下后循环' : '停一停，雨会回应',
+        idle: free ? '轻划连奏，按住上滑加快' : loop ? '弹一段，停下就会循环' : '慢拖到另一颗，留住一滴雨',
+        listening: loop ? '停下后循环' : this.draft.length===1 ? '慢拖到另一颗，留住一滴雨' : '停一停，雨会回应',
         answer: '雨在回唱',
         loop: this.layer ? '已叠 ' + this.layer + ' 层' : '跟弹会叠进下一圈',
         paused: '已暂停',
@@ -341,7 +341,16 @@
       const position = this.recording ? now-this.started : this.playing ? Math.max(0,now-this.origin)%this.duration :
         this.phase==='paused' ? this.position : this.duration;
       const duration = this.recording ? Math.max(2000,position+320) : this.duration;
-      const x = t => 10 + (w-20)*t/duration;
+      // Zoom in on a short run, while reserving the right edge for the
+      // rest of the bar. Both voices share the same map and audio times.
+      const notes=this.recording ? this.draft : this.track;
+      const span=Math.max(185,notes.at(-1)?.t || 0);
+      const split=notes.length>1 && span<duration*.62;
+      const x = t => {
+        const fraction=!split ? t/duration : t<=span
+          ? .62*t/span : .62+.38*(t-span)/(duration-span);
+        return 10+(w-20)*Math.min(1,fraction);
+      };
       const active = this.playing || this.recording || this.phase==='paused';
       const duet = this.phase==='loop' || (this.playing && this.companion.length>0);
       c.clearRect(0,0,w,h);

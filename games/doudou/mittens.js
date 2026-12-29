@@ -144,5 +144,30 @@ window.winterHands=function(){
     }
     c.restore()
   }
-  return {draw,biscuit,cookie}
+  // Draw only the part of the biscuit outside the lips. Keep it full
+  // size during the catch; two jaw closures pull it in, end first.
+  function nibble(c,x,y,s,side,u){
+    const first=.61*Math.min(1,u/.38),last=.39*Math.min(1,Math.max(0,(u-.55)/.45));
+    const move=first+last;
+    c.save();c.translate(x,y);c.scale(side*s,s);c.rotate(.17+.11*Math.sin(2*Math.PI*u));
+    c.beginPath();c.rect(-4,-54,126,108);c.clip();
+    biscuit(c,54-118*move,0,1,0);
+    const shade=c.createLinearGradient(-4,0,16,0);
+    shade.addColorStop(0,'#46170770');shade.addColorStop(1,'#46170700');
+    c.fillStyle=shade;c.fillRect(-3,-10,18,21);
+    c.restore()
+  }
+  function crumbs(c,x,y,s,side,remaining){
+    if(remaining<=0)return;
+    c.save();c.translate(x,y);c.scale(side*s,s);c.globalAlpha*=remaining;
+    // Three oat flakes stay attached to the muzzle until the lick.
+    for(const [a,b,r] of [[3,-1.7,3.45],[-2,1.2,2.4],[7,2.9,1.65]]){
+      dot(c,a+.5,b+1.3,r*1.1,r*.89,'#542907bd',-.4);
+      dot(c,a,b,r,r*.79,'#d17b28',-.4);
+      dot(c,a-.1,b-.86,r*.8,r*.57,'#ffd083',-.5);
+      dot(c,a+.72,b-.44,r*.23,r*.27,'#a25418')
+    }
+    c.restore()
+  }
+  return {draw,biscuit,cookie,nibble,crumbs}
 }

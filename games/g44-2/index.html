@@ -607,7 +607,7 @@ body[data-tool-active=frost] footer[data-notice=false] {opacity:1}
   window.addEventListener('pageshow', sync);
 })();
 </script>
-<script src="../../keepsake.js?v=de2e2392a3d4" data-game="g44" data-hint="选冰花，长按拖出一串，松手再点一下" defer></script>
+<script src="../../keepsake.js?v=3b15f381bfbe" data-game="g44" data-hint="选冰花，长按拖出一串，松手再点一下" defer></script>
 <style>/* Leave room for the arcade link on narrow phones. */
 @media (max-width:438px) and (orientation:portrait) { .identity .brand { display:none } }
 @media(max-height:555px) and (orientation:landscape) and (max-width:681px) {
@@ -5662,6 +5662,41 @@ body[data-view] main.app .controls > .rule {display:none}
       }
       return added;
     }
+    // A fitted ice thread follows the hand through the flower centres.
+    // Detect closure geometrically, including after a reload. The older
+    // free-hanging necklaces remain available under the frost tool.
+    filigree(c,live){
+      const {w,h}=this.f,ice=this.p.frost;
+      for(let start=0;start<ice.length;){
+        let end=start+1;
+        while(end<ice.length && ice[end].chain===ice[start].chain)end++;
+        const line=ice.slice(start,end);start=end;
+        const n=line.length;
+        if(n<2)continue;
+        let total=0;
+        for(let i=1;i<n;i++)total+=this.distance(line[i-1],line[i]);
+        const loop=n>=5 && this.distance(line[0],line[n-1])<1.34*total/(n-1);
+        const at=i=>line[loop?(i+n)%n:Math.min(n-1,Math.max(0,i))];
+        c.save();c.lineCap='round';
+        for(let i=1;i<(loop?n+1:n);i++){
+          const a=at(i-1),b=at(i),prev=at(i-2),next=at(i+1);
+          const growth=live?Math.min(this.buds.get(a)??1,this.buds.get(b)??1):1;
+          if(growth<=0)continue;
+          const x=a.u*w,y=a.v*h,X=b.u*w,Y=b.v*h;
+          const x1=x+(b.u-prev.u)*w/6,y1=y+(b.v-prev.v)*h/6;
+          const x2=X-(next.u-a.u)*w/6,y2=Y-(next.v-a.v)*h/6;
+          c.globalAlpha=smooth(growth);
+          c.beginPath();c.moveTo(x,y);c.bezierCurveTo(x1,y1,x2,y2,X,Y);
+          c.strokeStyle='#0a3c53a6';c.lineWidth=2.3;c.stroke();
+          c.strokeStyle=tints[a.pigment]||'#e3fcff';c.lineWidth=1.08;c.stroke();
+          const u=.5+.088*Math.sin(i*1.2),v=1-u;
+          const px=x*v**3+3*x1*v*v*u+3*x2*u*u*v+X*u**3;
+          const py=y*v**3+3*y1*v*v*u+3*y2*u*u*v+Y*u**3;
+          c.drawImage(waterLens(),px-2.5,py-2.5,5,5);
+        }
+        c.restore();
+      }
+    }
     necklace(c,a,b,progress=-1){
       c.save();
       const x=a.u*this.f.w, y=a.v*this.f.h+this.radius*a.size*.62;
@@ -5929,7 +5964,8 @@ body[data-view] main.app .controls > .rule {display:none}
       const f=this.f;
       if(f.tool!=='whale' && this.first && live && f.time<0 && !f.letter)this.invitation(c,f.w,f.h);
       const ice=this.p.frost, targets=live && this.touch?.targets;
-      for(let i=1;i<ice.length;i++)if(ice[i].chain===ice[i-1].chain && (!live || !(this.buds.get(ice[i])<0))){
+      if(f.tool==='whale')this.filigree(c,live);
+      else for(let i=1;i<ice.length;i++)if(ice[i].chain===ice[i-1].chain && (!live || !(this.buds.get(ice[i])<0))){
         this.necklace(c,ice[i-1],ice[i],targets && targets.has(ice[i].chain)?1:-1);
       }
       if(live)for(const m of this.thaws){
@@ -6002,7 +6038,8 @@ body[data-view] main.app .controls > .rule {display:none}
       }
       if(f?.tool==='frost' || f?.tool==='whale'){
         ctx.save();ctx.scale(this.width/f.w,this.height/f.h);
-        f.frost.draw(ctx,!!cursor,background);
+        if(this.whale?.enabled)this.whale.showFrost(ctx,!!cursor,background);
+        else f.frost.draw(ctx,!!cursor,background);
         if(cursor)f.frost.drops(ctx,this.material);
         ctx.restore();
       }
@@ -6013,7 +6050,25 @@ body[data-view] main.app .controls > .rule {display:none}
       const p=this.physics, n=p.stored, drop=cursor.returning;
       const room=cursor.y*sy/scale, x=cursor.x*sx/scale;
       const shift=Math.max(15-x,Math.min(0,this.canvas.width/scale-15-x));
-      ctx.save();ctx.translate(shift,room<54?34:-34);
+      // Lift the glass above a thumb. A short stream made from reservoir
+      // colours connects its mouth to the *actual* point of collection.
+      const sign=room<73?1:-1,dy=sign*53;
+      if(n && cursor.down && !this.festival.reduced.matches){
+        ctx.save();
+        const clock=cursor.flowTime||0;
+        for(let i=0;i<23;i++){
+          const life=(clock*2.8+i*.618)%1,travel=drop?1-life:life;
+          const t=travel*(2-travel);
+          const cell=(p.head-1-Math.floor(i*n/23)+p.capacity)%p.capacity;
+          const x=shift*t+Math.sin(i*4.6+life*2.4)*(9-7*t);
+          const y=sign*(10+28*t);
+          ctx.fillStyle=this.colorStrings[(p.pool[cell]-1)>>4]||'#ffdc9a';
+          ctx.fillRect(x-1,y-1,2.4,3);
+          ctx.fillStyle='#fff5ce';ctx.fillRect(x-1,y-1,1.3,1.2);
+        }
+        ctx.restore();
+      }
+      ctx.save();ctx.translate(shift,dy);
       ctx.rotate((cursor.sway||0)*.17);
       ctx.lineJoin='round';ctx.lineWidth=1.2;
       ctx.shadowColor='#20143266';ctx.shadowBlur=5;
@@ -6379,8 +6434,56 @@ class Passage {
     this.model=null;this.cargo=[];this.route=[];this.mode='rest';this.time=0;
     this.u=.56;this.v=COLD?.378:.577;this.yaw=.12;this.pitch=-.31;
     this.roll=.19;this.zoom=1;this.side=1;this.variant=0;this.age=0;
+    this.memoryKey=edition+'whale-1';
+    let memory;
+    try{memory=JSON.parse(localStorage.getItem(this.memoryKey))}catch(_){}
+    this.latest=[0,1,2].includes(memory?.v)?memory.v:null;
+    this.peek=this.startPeek=0;this.suggest=false;
     this.seed=seeded(COLD?147:609);this.fresh=true;this.timer=0;
     this.vx=this.vy=0;this.jets=[];this.shards=[];this.hole=0;
+  }
+  // Same direction test here and on release. Let a slow stroke call the
+  // calf while the finger is still on the glass, even before the jump.
+  direction(){
+    const dx=(this.pen.u-this.origin.u)*this.w,up=(this.origin.v-this.pen.v)*this.h;
+    const threshold=Math.min(95,this.short*.205);
+    return up>threshold*.8 && up>Math.abs(dx)*.72?2:dx<-threshold*.44?1:0;
+  }
+  feel(dt){
+    let weight=0;
+    if(this.mode==='lead'){
+      const dx=(this.origin.u-this.pen.u)*this.w;
+      const left=this.direction()===1;
+      if(left || dx < -this.short*.1)this.side=left?-1:1;
+      if(left)weight=.86*soft(dx/Math.min(88,this.short*.22));
+    }
+    this.peek+=(weight-this.peek)*(this.reduced?1:1-Math.exp(-14*dt));
+    if(this.peek<.005)this.peek=0;
+  }
+  remember(){
+    this.latest=this.variant;
+    try{
+      const m={v:this.latest};
+      if(!COLD)m.strata=Array.from(this.coat.bands);
+      localStorage.setItem(this.memoryKey,JSON.stringify(m));
+    }catch(_){}
+  }
+  invitation(c,live){
+    if(!live || this.mode!=='rest')return;
+    const again=this.latest!=null;
+    const first=COLD?'划开冰河，松手听鲸':'向左拖，松手双鲸跃起';
+    let line=first;
+    if(again){
+      if(physics.frost.length>=12)line='轻碰一朵，化开整串';
+      else if(this.latest!==1)line='向左慢慢牵，小鲸会跟来';
+      else if(COLD)line=physics.frost.length?'轻碰冰花，融开一串':'绕一圈，留一环冰花';
+      else line=this.coat.chosen?'贴着砂丘，带走一抹颜色':'轻点砂色，给鲸换身花纹';
+    }
+    if(!this.fresh && !this.suggest)return;
+    const k=this.fresh?1:soft((this.age-.2)/.5)*(1-soft((this.age-3.1)/.76));
+    if(k<=0)return;
+    c.save();c.globalAlpha*=this.reduced?1:k;
+    this.cue(c,line,this.h*(COLD?.122:.256));c.restore();
   }
   get enabled(){return cursor.tool==='whale'}
   get reduced(){return festival.reduced.matches}
@@ -6418,7 +6521,20 @@ class Passage {
       for(let i=1;i<=steps;i++){
         this.route.push({u:tail.u+(pt.u-tail.u)*i/steps,v:tail.v+(pt.v-tail.v)*i/steps,time:this.time});
       }
-      if(this.route.length>86)this.route.splice(0,this.route.length-86);
+      // Retain the beginning of a slow loop. Thin the old samples only
+      // where the intervening curve still fits under the ice brush.
+      if(this.route.length>94){
+        const line=this.route;
+        let n=1;
+        for(let j=1;j<line.length-1;j++){
+          const a=line[n-1],b=line[j],d=line[j+1];
+          const direct=this.dist(a,d);
+          if(j%2 && direct<30 && this.dist(a,b)+this.dist(b,d)-direct<1.4)continue;
+          line[n++]=b;
+        }
+        line[n++]=pt;line.length=n;
+        if(n>96)line.splice(0,n-96);
+      }
     }
     if(Math.abs(this.vx)>80 && Math.abs(pt.u-this.u)>.038)this.side=Math.sign(this.vx);
     if(this.age>this.nextTone && Math.abs(pt.u-this.toneX)>.143){
@@ -6435,20 +6551,25 @@ class Passage {
     // stroke can reveal an entry in the shared album.
     const earned=(this.length>threshold && elapsed>.085)||elapsed>.54;
     const vy=this.vy*Math.exp(-Math.max(0,performance.now()-this.pathTime-45)/85);
-    this.variant=up>threshold*.8 && up>Math.abs(dx)*.72?2:dx<-threshold*.44?1:0;
+    this.variant=this.direction();
+    this.startPeek=this.peek;
     this.side=this.variant===1?-1:dx>threshold*.44?1:this.side;
     this.originX=this.u;this.originY=this.v;
     this.press=cap(.26+this.length/this.short*.75+elapsed*.18-vy*.00025);
     this.age=0;this.mode=earned?'breach':'nudge';
     if(!earned)this.variant=0;
     this.detach(earned);
+    if(!earned && this.latest==null)this.fresh=this.before;
     if(earned){
+      this.suggest=this.latest==null || !!this.crowded;
+      this.remember();
       this.call(this.variant);
       window.dispatchEvent(new CustomEvent('arcade:moment',{detail:{variant:this.variant}}));
     }
   }
   reset(revert=false){
     const was=this.mode;this.hole=0;this.target=null;
+    this.peek=this.startPeek=0;this.suggest=false;
     if(this.cargo.length){
       if(revert && was==='lead' && studio.pending){
         const s=studio.pending;
@@ -6468,6 +6589,7 @@ class Passage {
     const now=performance.now();
     if(this.mode==='rest'&&!this.active)dt=this.last?cap((now-this.last)/1000,0,.15):.016;
     this.last=now;dt=cap(dt,0,.084);
+    this.feel(dt);
     this.age+=dt;
     this.time+=dt;
     if(this.mode==='lead'){
@@ -6551,9 +6673,10 @@ class Passage {
     this.model.render(t,this.pitch,this.yaw,this.roll,this.reduced?0:power,renderer.material.busy);
     const w=this.s*this.zoom*400,x=this.u*this.w,y=this.v*this.h;
     c.drawImage(this.model.sheet,x-w*.5,y-w*.5,w,w);
-    if(this.mode==='breach' && this.variant===1){
-      const t1=this.age*(this.reduced?1.89:1);
-      const q=soft(t1/.49)*(1-soft((t1-1.52)/.62));
+    const preview=this.mode==='lead' && this.peek>.005;
+    if(preview || (this.mode==='breach' && this.variant===1)){
+      const t1=preview?0:this.age*(this.reduced?1.89:1);
+      const q=preview?this.peek:(this.startPeek+(1-this.startPeek)*soft(t1/.49))*(1-soft((t1-1.52)/.62));
       if(q>.01){
         // Calf follows a shorter delayed arc. Share the grain field, but
         // not the fluke phase or the forefin pose. Keep the two profiles
@@ -6563,10 +6686,11 @@ class Passage {
           this.calf.tex=this.model.tex;
         }
         const calf=this.calf;
-        const size=w*.464;
+        const size=w*(.386+.078*soft(t1/.42));
         const wide=soft((this.w/this.h-.76)*1.16);
         const xp=x+w*((.067-.528*wide)-.092*sin((t1-.7)*2.65));
-        const yp=y+w*(.392-.219*wide+.039*cos(t1*5.46));
+        const peekLift=(preview?1:1-soft(t1/.52))*.181;
+        const yp=y+w*(.392-.219*wide+.039*cos(t1*5.46)-peekLift);
         calf.render(t+.57,-.388+.128*sin(t1*3.77),Math.PI-.21,.136,.72,true);
         c.save();c.globalAlpha*=q;
         c.drawImage(calf.sheet,xp-size/2,yp-size/2,size,size);c.restore();
@@ -6598,7 +6722,71 @@ class Passage {
 // independently of the articulated body below. The closing seams are
 // seeded with real SandFrost crystals, saved and melted by the old tool.
 class River extends Passage {
+  // Arc-length spacing preserves a curved gesture even when it was drawn
+  // with uneven speed. Reuse the existing sequence of saved frost centres.
+  cutLine(){
+    const path=this.route,distances=[0],radius=frost.radius;
+    let length=0;
+    for(let i=1;i<path.length;i++){
+      length+=this.dist(path[i-1],path[i]);distances.push(length);
+    }
+    const loop=length>radius*3.85 && this.dist(path[0],path.at(-1))<radius*.61;
+    // Reserve space for another drawing. Straight runs need fewer
+    // anchors than a turn; an enclosed curve keeps its distinct profile.
+    const bend=length?cap((1-this.dist(path[0],path.at(-1))/length)*1.38):0;
+    const space=Math.max(radius*(loop?1:1.37-.26*bend),49);
+    const segments=cap(Math.round(length/space),loop?5:0,loop?8:4);
+    const n=loop?segments:segments+1;
+    const fit=length/(Math.max(1,segments)*radius);
+    const result=[];
+    let j=1;
+    for(let i=0;i<n && result.length+physics.frost.length<16;i++){
+      const d=length*(n===1?.5:i/segments);
+      while(j<path.length-1 && distances[j]<d)j++;
+      const from=path[j-1],to=path[j]||from;
+      const m=d?(d-distances[j-1])/(distances[j]-distances[j-1]):0;
+      const centre=from.u+(to.u-from.u)*m,depth=from.v+(to.v-from.v)*m;
+      const size=n===1?.62:cap(fit*.424,.326,.444)*(1-.073*sin(i*4.64));
+      const r=radius*size;
+      const slope=Math.atan2((to.v-from.v)*this.h,(to.u-from.u)*this.w);
+      const a={u:cap(centre,r/this.w,1-r/this.w),v:cap(depth,r/this.h,1-r/this.h),
+        size,angle:.45*sin(slope*3+centre*9),kind:(frost.serial+i)%4,pigment:frost.pigment};
+      const overlap=b=>this.dist(a,b)<(r+radius*b.size)*.88;
+      if(!physics.frost.some(overlap) && !result.some(overlap))result.push(a);
+    }
+    return result;
+  }
+  showSeeds(c){
+    if(this.mode!=='lead' || !this.preview)return;
+    c.save();
+    for(const a of this.preview){
+      const d=this.dist(a,this.pen);
+      if(d<23)continue;
+      c.globalAlpha=.37+.39*soft((d-24)/74);
+      frost.drawIce(c,{...a,size:a.size*.62},-1,false,false);
+    }
+    c.restore();
+  }
+  // Only the actual projected silhouette displaces the reflections.
+  // A bud remains visible and tappable on resting glass. The same saved
+  // crystals outside the whale stay sharp throughout the breach.
+  showFrost(c,live,backdrop){
+    if(!physics.frost.length && !frost.thaws.length)return;
+    const w=this.w,h=this.h,dpr=Math.min(1.8,Math.max(.7,1040/Math.max(w,h)),window.devicePixelRatio||1);
+    const W=Math.ceil(w*dpr),H=Math.ceil(h*dpr);
+    if(!this.reflections || this.reflections.width!==W || this.reflections.height!==H)
+      this.reflections=surface(W,H);
+    const layer=this.reflections.getContext('2d');
+    layer.setTransform(W/w,0,0,H/h,0,0);layer.clearRect(0,0,w,h);
+    frost.draw(layer,live,backdrop);
+    layer.save();layer.globalCompositeOperation='destination-out';
+    layer.globalAlpha=.52+.45*soft(this.hole*1.7);
+    this.animal(layer);
+    layer.restore();
+    c.drawImage(this.reflections,0,0,w,h);
+  }
   enter(pt){
+    this.preview=null;this.previewAt=0;
     this.burst=false;this.breath=0;this.route=[pt];
     this.target=frost.hit(pt);
     if(frost.buds.get(this.target)<0)this.target=null;
@@ -6608,6 +6796,9 @@ class River extends Passage {
   strokeSound(pt){void sound.chime('drop',pt.u)}
   guide(dt){
     const pt=this.pen;
+    if(this.length>this.short*.18 && this.age>=this.previewAt){
+      this.preview=this.cutLine();this.previewAt=this.age+.073;
+    }
     const x=cap(pt.u-.106*this.side,.35,.65);
     this.steer(x,cap(pt.v-.03,.21,.565),6,dt);
     this.zoom=.92+.077*soft(this.age/.49);
@@ -6624,18 +6815,16 @@ class River extends Passage {
       this.target=null;
       return;
     }
-    const line=this.route,chain=1+physics.frost.reduce((n,a)=>Math.max(n,a.chain),0);
-    const count=cap(Math.ceil(this.length/(frost.radius*1.17)),1,4);
+    const available=16-physics.frost.length;
+    const line=this.cutLine(),chain=1+physics.frost.reduce((n,a)=>Math.max(n,a.chain),0);
     let placed=0;
-    for(let i=0;i<count && physics.frost.length<16;i++){
-      const pt=line[Math.round((line.length-1)*(i+.5)/count)];
-      const size=(count===1?.64:.405+.082*sin(i*8)),r=frost.radius*size*1.02;
-      const a={u:cap(pt.u,r/this.w,1-r/this.w),v:cap(pt.v,r/this.h,1-r/this.h),
-        size,angle:.43*sin(pt.u*21+pt.v*6),chain,kind:frost.serial++%4,pigment:frost.pigment};
-      if(physics.frost.some(b=>this.dist(a,b)<r+frost.radius*b.size))continue;
-      physics.frost.push(a);frost.first=false;placed++;
-      if(!this.reduced)frost.buds.set(a,-(1.68+i*.2)/.29);
+    for(const a of line){
+      a.chain=chain;
+      physics.frost.push(a);frost.first=false;frost.serial++;
+      if(!this.reduced)frost.buds.set(a,-(1.55+placed*.78/line.length)/.29);
+      placed++;
     }
+    this.crowded=available>4 && available-placed<=4;
     if(placed){
       physics.revision++;changed();
       this.chimeAt=1.72;
@@ -6837,7 +7026,8 @@ class River extends Passage {
     // shared with the submerged draw, so refraction never doubles an edge.
     if(br>.38){c.save();c.globalAlpha=soft((br-.38)/.58);this.animal(c);c.restore()}
     this.spray(c);
-    if(this.fresh && live)this.cue(c,'划开冰河，松手听鲸',h*.122);
+    if(live)this.showSeeds(c);
+    this.invitation(c,live);
   }
 }
 
@@ -7390,7 +7580,8 @@ return River;
       c.setAttribute('aria-pressed', c === b);
     });
     frost.pigment=cursor.auto?-1:cursor.color;
-    if(cursor.tool==='frost'){
+    if(whale.enabled || cursor.tool==='frost'){
+      if(whale.enabled)void sound.chime('seed',whale.u);
       announce();
       requestFrame();
     }else setTool(cursor.tool === 'spark' ? 'spark' : 'pour');

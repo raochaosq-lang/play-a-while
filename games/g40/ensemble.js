@@ -4,7 +4,7 @@
   'use strict';
   const $ = id => document.getElementById(id);
   const clamp=(x,a,b)=>Math.max(a,Math.min(x,b));
-  const TAU=Math.PI*2, BEAT=210, LIFT=155;
+  const TAU=Math.PI*2, BEAT=210, LIFT=92;
   // Water glass, wooden bell, plucked harp and a mellow low flute.
   const voices=[
     [[1,1,.005,.31],[2,.41,.009,.18],[3,.09,.006,.094],[4,.16,.006,.04]],
@@ -83,11 +83,12 @@
         if(part) this.remove(part);
       });
     }
-    get active() { return !this.suspended && !!(this.parts.length || this.hands.size || this.pulses.length); }
+    get active() { return !this.suspended && !!(this.parts.length || this.hands.size || this.pulses.length || this.run); }
     get still() { return this.visual.reduced.matches; }
     caption() {
       if(!this.parts.length) return;
-      $('hint').textContent=this.parts.length===1 ? '再拖一颗，听雨合奏' : '拖动水珠换音，轻点收起';
+      $('hint').textContent=this.parts.length===1 ? '再慢拖一对，听雨合奏'
+        : this.replied ? '拖动水珠换音，轻点收起' : '轻点相连的琴石，听对面回应';
     }
     update() {
       $('duets').hidden=!this.parts.length;
@@ -99,7 +100,7 @@
       return this.parts[0].slot;
     }
     seed(p,id,e) {
-      if(this.phrase.mode!=='answer' || this.phrase.playing || this.input.pointers.size!==1) return;
+      if(this.phrase.mode!=='answer' || this.input.pointers.size!==1) return;
       const h={p,root:id,start:e.timeStamp,sx:p.x,sy:p.y,slot:this.slot(),pointer:e.pointerId};
       this.hands.add(h); p.grip=h;
     }
@@ -138,11 +139,14 @@
       const dx=e.clientX-h.sx,dy=e.clientY-h.sy;
       if(!h.held) {
         const g=this.input.geometry[h.root];
-        // A sweep that left immediately remains a glissando all the way.
-        if(this.input.pointers.size>1 || (e.timeStamp-h.start<LIFT && Math.hypot(dx,dy)>14)) {
+        // A deliberate slow drag can start without a dwell. Once a finger
+        // sweeps out quickly, never steal it back midway through a run.
+        const age=Math.max(0,e.timeStamp-h.start),distance=Math.hypot(dx,dy);
+        if(this.input.pointers.size>1 || (age<155 && distance>Math.max(14,3+age*.46))) {
           this.abort(p); return false;
         }
-        if(e.timeStamp-h.start<LIFT || Math.hypot(dx/g.rx,dy/g.ry)<.74 ||
+        h.x=e.clientX; h.y=e.clientY;
+        if(age<52 || Math.hypot(dx/g.rx,dy/g.ry)<.74 ||
             Math.hypot((e.clientX-g.x)/g.rx,(e.clientY-g.y)/g.ry)<.91) return false;
         h.held=true;
         for(const stone of p.active) this.input.release(h.pointer,stone);
@@ -158,7 +162,12 @@
     finish(p,e) {
       const h=p.grip;
       if(!h) return false;
-      if(!h.held && !this.move(p,e)) {this.abort(p);return false;}
+      if(!h.held && !this.move(p,e)) {
+        if(p.grip && e.timeStamp-h.start<365 && Math.hypot(e.clientX-h.sx,e.clientY-h.sy)<15)
+          this.pluck(h.root);
+        this.abort(p);
+        return false;
+      }
       this.hands.delete(h);p.grip=null;
       const target=this.nearest(e.clientX,e.clientY);
       const sameSpot=Math.hypot(e.clientX-h.sx,e.clientY-h.sy)<12;
@@ -290,11 +299,116 @@
         window.dispatchEvent(new CustomEvent('arcade:moment',{detail:{variant}}));
       }
     }
-    sound(part,f,delay) {
-      const g={kind:'rain',echo:true,part,sequence:part.sequence,x:f.x,y:f.y,pan:f.pan,
-        level:(.81+.075*Math.cos(part.count*1.47))/Math.sqrt(1+.28*(this.parts.length-1))};
+    // The normal answer and looper already own their notes. In free play
+    // trace the actual sweep. Alongside a band, turn it back once at lift.
+    finger(id,g) {
+      if(!g.sequence || (!this.parts.length && this.phrase.mode!=='free')) return;
+      if(g.kind==='tap') this.run=null;
+      const keys=g.sequence.runKeys??=[];
+      if(keys.at(-1)?.id===id) return;
+      const now=performance.now();
+      // A vertical run stays on the outer shoulder of the stones. Drawing
+      // through the contact centres would bisect their numerals.
+      const edge=this.input.geometry[id].x<this.pond.w*.5 ? -1 : 1;
+      const x=g.kind==='tap' || Math.abs(g.y)>=Math.abs(g.x) ? edge*.61 : g.x*.47;
+      keys.push({id,x,y:-.55,pan:g.pan,at:now});
+      if(keys.length>8) keys.shift();
+      if(keys.length<2) return;
+      this.run={keys,until:now+620};
+      this.dirty=true;
+    }
+    releaseRun(sequence) {
+      const r=this.run;
+      if(!r || r.keys!==sequence.runKeys || !this.parts.length || r.keys.length<3) return;
+      // Follow the player's phrasing, compressed to a short aftersound.
+      const keys=r.keys;
+      r.next=keys.length-2;
+      let t=performance.now()+60;
+      for(let i=r.next;i>=0;i--) {
+        const back=keys[i+1].at-keys[i].at;
+        keys[i].depart=t;
+        keys[i].arrive=t+=clamp(back*.59,110,198);
+      }
+      r.until=t+405;
+    }
+    runStep(now) {
+      const r=this.run;
+      if(now>=r.until) { this.run=null;this.dirty=true;return; }
+      if(!(r.next>=0)) return;
+      const k=r.keys[r.next];
+      if(now<k.arrive) return;
+      r.next--;
+      this.dirty=true;
+      if(now-k.arrive>95) return;
+      const g={kind:'rain',echo:true,afterglow:true,level:.85,x:k.x,y:k.y,pan:k.pan};
+      if(this.audio.state==='on') this.audio.play(k.id,0,g);
+      this.visual.hit(k.id,g);
+      this.pond.ring(k.id,g,true);
+    }
+    drawRun(now) {
+      const c=this.ctx,r=this.run;
+      const fade=this.still ? 1 : clamp((r.until-now)/405,0,1);
+      c.save();c.lineCap='round';
+      let [ax,ay]=this.point(r.keys[0]);
+      for(let i=1;i<r.keys.length;i++) {
+        const [bx,by]=this.point(r.keys[i]);
+        const lift=Math.min(26,Math.hypot(bx-ax,by-ay)*.14);
+        const bend=Math.abs(bx-ax)<Math.abs(by-ay)*.55
+          ? Math.sign(ax-this.pond.w*.5)*lift*.88 : 0;
+        // Each segment subsides just after the returning bead passes it.
+        const passed=r.keys[i-1].arrive;
+        c.globalAlpha=fade*(!passed || this.still ? 1 : clamp(1-(now-passed)/350,.14,1));
+        this.bounds(Math.min(ay,by)-lift-12,Math.max(ay,by)+12);
+        c.beginPath();c.moveTo(ax,ay);c.quadraticCurveTo((ax+bx)*.5+2*bend,(ay+by)*.5-2*lift,bx,by);
+        c.lineWidth=5;c.strokeStyle='rgba(123,238,245,.12)';c.stroke();
+        c.lineWidth=1.4;c.strokeStyle='rgba(193,255,250,.78)';c.stroke();
+        c.fillStyle='#d6fffc';c.beginPath();c.arc(ax,ay,2.6,0,TAU);c.fill();
+        if(i===r.next+1 && !this.still) {
+          const k=r.keys[i-1],p=clamp((now-k.depart)/(k.arrive-k.depart),0,1);
+          this.ball(1,bx+(ax-bx)*p+4*bend*p*(1-p),by+(ay-by)*p-4*lift*p*(1-p),this.radius*.73,ax-bx,ay-by,0,now);
+        }
+        ax=bx;ay=by;
+      }
+      c.beginPath();c.arc(ax,ay,2.6,0,TAU);c.fill();
+      c.restore();
+    }
+    // A short touch sends a small crest down every attached string. The
+    // crossing takes a little longer for each voice, like a broken chord.
+    // Keep at most one crest per string, separate from its regular pulse.
+    pluck(id) {
+      const now=performance.now();
+      let strings=0;
+      for(const d of this.parts) {
+        if(d.inHand || (d.a.id!==id && d.b.id!==id)) continue;
+        const to=d.a.id===id ? d.b : d.a;
+        const span=245+Math.abs(to.id-id)*14+strings++*103;
+        d.reply={to,at:now,end:now+span};
+      }
+      if(!strings) return;
+      this.dirty=true;
+      if(!this.replied) { this.replied=true; this.caption(); }
+    }
+    answer(d,now) {
+      const {end,to}=d.reply;
+      if(now<end) return;
+      d.reply=null;
+      this.dirty=true;
+      if(now-end>95) return;
+      // Merge arrivals already falling on this stone, instead of
+      // retriggering a second attack or changing the loop's phase.
+      for(const p of this.parts) {
+        if(p.inHand) continue;
+        if((p.count%2 ? p.a : p.b).id===to.id && now-p.last<85) return;
+        if((p.count%2 ? p.b : p.a).id===to.id && Math.abs(p.next-now)<85) return;
+      }
+      this.sound(d,to,0,true);
+      this.impact(d,to,now,true);
+    }
+    sound(part,f,delay,reply=false) {
+      const g={kind:'rain',echo:true,part,reply,sequence:part.sequence,x:f.x,y:f.y,pan:f.pan,
+        level:(reply ? .67 : .81+.075*Math.cos(part.count*1.47))/Math.sqrt(1+.28*(this.parts.length-1))};
       if(this.audio.state==='on') this.audio.play(f.id,delay,g);
-      else if(!delay && this.audio.state==='starting') {
+      else if(!reply && !delay && this.audio.state==='starting') {
         const a=this.audio;
         // If a first drag unlocks the audio clock only on release, the
         // still-silent source attack belongs to a stone we already left.
@@ -307,14 +421,16 @@
         } else a.repeatContact(f.id,g);
       }
     }
-    impact(part,f,now) {
-      this.dirty=true;part.last=now;
+    impact(part,f,now,reply=false) {
+      this.dirty=true;
+      if(!reply) part.last=now;
       const g={kind:'rain',echo:true,x:f.x,y:f.y,pan:f.pan};
       this.visual.hit(f.id,g);
       this.pond.ring(f.id,g,true);
       if(!this.still) this.pulses.push({at:now,f,slot:part.slot});
     }
     hush(part) {
+      part.reply=null;
       for(const v of this.audio.voices) if(v.part===part) {
         const now=this.audio.context.currentTime;
         if(v.onset>now) this.audio.dispose(v);
@@ -327,11 +443,13 @@
       this.dirty=true;part.button.remove();
       this.parts.splice(this.parts.indexOf(part),1);
       if(this.parts.length<2) { this.announced=0;this.variant=undefined; }
-      if(!this.parts.length) { this.pulses=[];this.hide(); }
+      if(!this.parts.length) { this.replied=false;this.run=null;this.pulses=[];this.hide(); }
       this.update();
     }
     clear() {
       this.cancelHands();
+      this.run=null;
+      this.replied=false;
       this.pulses=[];this.suspended=0;
       for(const part of this.parts) { this.hush(part);part.button.remove(); }
       this.parts=[];
@@ -340,6 +458,7 @@
     }
     pause() {
       this.cancelHands();
+      this.run=null;
       this.pulses=[];
       if(!this.parts.length) this.hide();
       else if(!this.suspended) this.suspended=performance.now();
@@ -387,8 +506,10 @@
         return;
       }
       for(const d of this.parts) this.step(d,now);
+      for(const d of this.parts) if(d.reply) this.answer(d,now);
+      if(this.run) this.runStep(now);
       const hand=[...this.hands].some(h=>h.held || now-h.start>=LIFT && now-h.start<550);
-      if(!hand && !this.parts.length && !this.pulses.length) return this.hide();
+      if(!hand && !this.parts.length && !this.pulses.length && !this.run) return this.hide();
       if(this.refresh || !this.ctx || this.sky!==this.pond.sky) this.resize();
       if(this.still && !hand && !this.dirty) return;
       this.dirty=false;
@@ -397,6 +518,7 @@
       this.canvas.hidden=false;
       c.clearRect(0,this.top,this.pond.w,this.bottom-this.top);
       this.top=this.pond.h;this.bottom=0;
+      if(this.run) this.drawRun(now);
       for(const d of this.parts) if(!d.inHand) this.route(d,now);
       for(const d of this.parts) if(!d.inHand) this.ball(d.slot,d.x,d.y,d.r,d.vx,d.vy,d.pressure,now);
       for(const h of this.hands) this.drag(h,now);
@@ -474,6 +596,27 @@
         c.beginPath();c.ellipse(x,y,8,4,0,0,TAU);c.stroke();
         c.fillStyle=inks[d.slot];c.beginPath();c.arc(x,y,at===f?3.5:2,0,TAU);c.fill();
       }
+      if(d.reply) {
+        const {at,end,to}=d.reply;
+        const progress=this.still ? 1 : clamp((now-at)/(end-at),0,1);
+        const sense=to===d.a ? -1 : 1;
+        const tip=sense>0 ? progress : 1-progress;
+        // Light follows the moving Bézier, even when the stone tips.
+        let x=ax+dx*tip+4*bow*tip*(1-tip);
+        let y=ay+dy*tip-4*lift*tip*(1-tip);
+        const headX=x,headY=y;
+        for(let j=1;j<=9 && !this.still;j++) {
+          const u=tip-sense*j*.028;
+          if(u<0 || u>1) break;
+          const px=ax+dx*u+4*bow*u*(1-u), py=ay+dy*u-4*lift*u*(1-u);
+          c.beginPath();c.moveTo(x,y);c.lineTo(px,py);
+          c.lineWidth=1+(10-j)*1.35;c.strokeStyle=rgba(d.slot,(10-j)*.058);c.stroke();
+          c.lineWidth=(10-j)*.42;c.strokeStyle='rgba(255,252,221,'+((10-j)*.103)+')';c.stroke();
+          x=px;y=py;
+        }
+        this.ball(d.slot,headX,headY,this.radius*.6,0,0,0,now);
+        c.fillStyle='#fffdea';c.beginPath();c.arc(headX,headY,3,0,TAU);c.fill();
+      }
       if(!this.still) {
         // A moving silver neck breaks into smaller beads in the wake.
         const span=Math.min(.36,110/Math.max(1,Math.hypot(d.vx,d.vy)));
@@ -527,9 +670,9 @@
       if(!h.held && (age<LIFT || age>=550 || this.still))return;
       const c=this.ctx;
       const [ax,ay]=this.point(this.foot(h.root,h.slot));
-      const x=h.held?h.x:h.sx;
-      const y=(h.held?h.y:h.sy)-Math.min(43,this.radius*2.45);
-      const rise=h.held?1:Math.min(1,(age-LIFT)/146,(550-age)/95);
+      const x=h.x??h.sx;
+      const y=(h.y??h.sy)-Math.min(43,this.radius*2.45);
+      const rise=h.held?1:Math.min(1,(age-LIFT)/114,(550-age)/95);
       if(rise<=0)return;
       let tx=ax+(x-ax)*rise,ty=Math.max(this.ceiling,ay+(y-ay)*rise);
       if(h.target>=0 && h.target!==h.root) {
@@ -543,11 +686,19 @@
       c.beginPath();c.moveTo(ax,ay);c.quadraticCurveTo((ax+tx)*.5,(ay+ty)*.5+20,tx,ty);
       c.lineWidth=6;c.strokeStyle=rgba(h.slot,.23*rise);c.stroke();
       c.lineWidth=1.8;c.strokeStyle=rgba(h.slot,.94*rise);c.stroke();
-      if(h.held && h.target>=0 && h.target!==h.root) {
-        const k=this.input.geometry[h.target];
-        this.bounds(k.y-k.ry-10,k.y+k.ry+10);
-        c.strokeStyle=inks[h.slot];c.lineWidth=1.6;
-        c.beginPath();c.ellipse(k.x,k.y,k.rx*.93,k.ry*.82,0,0,TAU);c.stroke();
+      if(h.held) {
+        // Show both endpoints before release. The stone under the thumb
+        // receives its own halo, without covering its engraved numeral.
+        for(const id of [h.root,h.target]) {
+          if(id<0 || (id===h.root && h.target===h.root)) continue;
+          const k=this.input.geometry[id], root=id===h.root;
+          const light=root ? .6 : this.still ? 1 : .56+.44*clamp((now-h.overAt)/90,0,1);
+          this.bounds(k.y-k.ry-10,k.y+k.ry+10);
+          c.beginPath();c.ellipse(k.x,k.y,k.rx*.96,k.ry*.87,0,0,TAU);
+          c.strokeStyle=rgba(h.slot,.18*light);c.lineWidth=7;c.stroke();
+          c.strokeStyle=rgba(h.slot,light);c.lineWidth=1.7;c.stroke();
+          c.fillStyle=rgba(h.slot,.12*light);c.fill();
+        }
       }
       c.restore();
       this.ball(h.slot,tx,ty,this.radius*1.08*rise,0,0,0,now);
