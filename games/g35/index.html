@@ -2064,6 +2064,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
   const finitePoint = point => point && Number.isFinite(point.x) && Number.isFinite(point.y);
   const WAVE_DEPTH = 0.0295;
   const CRISP_DEPTH = 0.043;
+  const CLASSIC_DEPTH_SCALE = 0.5;
 
   // u is distance from blade centre in half-widths. The four deepest
   // points lie at u = ±1/4, ±3/4, just inside the tapered shoulders.
@@ -2419,11 +2420,13 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
 
     _sizeBlade() {
       const next = this.mode;
-      // Classic uses the original blade sizes and per-pass depths. Only
-      // the flower relief needs a broader plane to reveal its design.
+      // Set the gauge from the blade spec on every restore and tool change.
+      // Keep the footprint and spatial sampling independent of cut depth.
+      this.depthScale = this.classic ? CLASSIC_DEPTH_SCALE : 1;
       const wide = !this.classic && this.recipe && this.recipe !== 'new-year';
       this.bladeWidth = next === 'wave' ? (wide ? .465 : .395) : next === 'crisp' ? .235 : wide ? .45 : this._cfg.bladeWidth;
-      this.passDepth = next === 'wave' ? WAVE_DEPTH : next === 'crisp' ? CRISP_DEPTH : wide ? .032 : this._cfg.passDepth;
+      const depth = next === 'wave' ? WAVE_DEPTH : next === 'crisp' ? CRISP_DEPTH : wide ? .032 : this._cfg.passDepth;
+      this.passDepth = depth * this.depthScale;
     }
 
     bladeDepthAt(across) {
@@ -2555,7 +2558,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       const tx = vx / distance;
       const ty = vy / distance;
       const width = clamp(Number.isFinite(options.width) ? options.width : this.bladeWidth, 0.04, 0.47);
-      const limit = this.mode === 'crisp' ? CRISP_DEPTH : this.mode === 'wave' ? WAVE_DEPTH : Math.max(.03,this.passDepth);
+      const limit = this.classic ? this.passDepth : this.mode === 'crisp' ? CRISP_DEPTH : this.mode === 'wave' ? WAVE_DEPTH : Math.max(.03,this.passDepth);
       const passDepth = clamp(Number.isFinite(options.depth) ? options.depth : this.passDepth, 0, limit);
       let cursor = this._stroke.untilNext;
       // Ignore long off-object travel without iterating over an unbounded segment.
@@ -6577,7 +6580,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         this.removedVolume += sample.volume;
         if(this.material.classic){
           const list=this.material.petals,i=list.length;
-          if(i<24&&this.removedVolume>=this.material.initialVolume*(.003+i*.0022+i*i*.00173)){
+          if(i<24&&this.removedVolume>=this.material.initialVolume*(.003*this.material.depthScale+i*.0022+i*i*.00173)){
             const [r,g,b]=sample.color;
             const tool=motion.mode==='crisp'?2:motion.mode==='wave'?1:0;
             const sector=Math.round(Math.atan2(sample.ty,sample.tx)*8/Math.PI)&15;
@@ -6604,20 +6607,27 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         let z = this.material.sample(x, y);
         if (z < .001) { x = sample.x; y = sample.y; z = this.material.sample(x, y); }
         piece.x = x; piece.y = y; piece.z = z + .012;
-        piece.length += sample.length * .97;
+        // A thin pass fills one curl over a longer path. Let the first
+        // lip lift immediately, then feed by volume at the same rolled gauge.
+        const feed = mix(1, this.material.depthScale, ease(clamp(piece.length / .085, 0, 1)));
+        piece.length += sample.length * .97 * feed;
         piece.width = mix(piece.width || sample.width, sample.width, .18);
         piece.volume += sample.volume;
         this.pareEdge(piece,sample);
+        // Retain the whole gradient within the 180-band save budget.
+        const previous = piece.colors[piece.colors.length-1];
+        const full = piece.length >= releaseLength(piece);
+        if (this.material.classic && !full && previous && piece.length - previous.at < MAX_LENGTH / 179) continue;
         const band = { at: piece.length, height: sample.colorHeight };
         // Retain local gauge across a cut through the softer rind and hard
         // die. Old pieces without a gauge use their original mean thickness.
-        if(piece.striped)band.ply=Math.round(10000*sample.thickness);
+        if(piece.striped)band.ply=Math.round(10000*sample.thickness/feed);
         if (sample.color && sample.color.length >= 3) band.rgb = Array.from(sample.color).slice(0, 3);
         piece.colors.push(band);
         if (piece.colors.length > 180) piece.colors.shift();
         // A long gesture keeps one soft scroll for longer. A bounded scroll still
         // releases along the actual cutting path, never at the final event position.
-        if (piece.length >= releaseLength(piece)) { this.detach(); detached = true; }
+        if (full) { this.detach(); detached = true; }
       }
       if (this.active && samples.some(sample => sample.volume > 0)) {
         this.active.x = tool.x;
@@ -13406,7 +13416,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       const follow=material.mould?Math.min(.65,d/(.033+d)):.18;
       motionSpeed+=(clamp(speed,0,6)-motionSpeed)*follow;
       const thin=material.classic?1-clamp(s.colorHeight/material.maxHeight,0,1):0;
-      const gauge=mode==='silk'?.0064:mode==='wave'?.0109:.00888;
+      const gauge=(mode==='silk'?.0064:mode==='wave'?.0109:.00888)*material.depthScale;
       const contactFraction=clamp(result.volume/Math.max(result.distance*gauge,.000001),0,1);
       audio.cut(clamp((.18+.38*Math.sqrt(motionSpeed/2))*contactFraction,.08,.65),{speed:motionSpeed,x:contact.x,width:s.width,mode,thin,distance:result.samples.length*material.step});
       everCut=true;
