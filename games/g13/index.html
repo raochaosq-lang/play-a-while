@@ -1452,13 +1452,21 @@ button:active{transform:translateY(2px) scale(.975)}
 window.makeShiba = function({ sprite, drawSprite, ellipse, path, fillPath, strokePath,
   gradient, linear, clamp, smooth, rand, headPath, bodyPath, tailShape, pawShape }) {
   const sides = [-1, 1];
+  // Light falloff is defined in local coordinates. Scaling the limb can
+  // reuse the same ramp, including its transparent edge, on every frame.
+  const softLights = new Map();
   function glow(c, x, y, w, h, color, angle = 0) {
     c.save();
     c.translate(x, y);
     c.rotate(angle);
     c.scale(w, h);
-    const g = c.createRadialGradient(0, 0, 0, 0, 0, 1);
-    g.addColorStop(0, color); g.addColorStop(1, color.slice(0, 7) + "00");
+    let g = softLights.get(color);
+    if (!g) {
+      g = c.createRadialGradient(0, 0, 0, 0, 0, 1);
+      g.addColorStop(0, color);
+      g.addColorStop(1, color.slice(0, 7) + "00");
+      if (softLights.size < 384) softLights.set(color, g);
+    }
     ellipse(c, 0, 0, 1, 1, g);
     c.restore();
   }
@@ -1881,6 +1889,9 @@ window.makeShiba = function({ sprite, drawSprite, ellipse, path, fillPath, strok
     glow(c, 0, 2, 32, 21, "#8e4f3ba1");
 
   });
+  const claw = path("M-2.3 14Q-.5 12 2 14Q2 18 .4 18.8Z");
+  const clawEdge = path("M-1.2 14Q-.7 15 .3 16");
+  let keratin;
   function toes(c, load, bend, curl, side) {
     // The inner toes carry most of the weight at rest. Open the pads
     // toward the player on a lift; hook them around the ceramic on landing.
@@ -1895,8 +1906,9 @@ window.makeShiba = function({ sprite, drawSprite, ellipse, path, fillPath, strok
       if(bathStudio.ready){
         // A sliver of dark keratin emerges beneath the soft toe pad.
         glow(c,0,14,7,6,"#26170e89");
-        fillPath(c,"M-2.3 14Q-.5 12 2 14Q2 18 .4 18.8Z",linear(c,-2,12,2,18,[[0,"#c6b598"],[.42,"#685144"],[1,"#27201c"]]));
-        strokePath(c,"M-1.2 14Q-.7 15 .3 16","#fffdf68b",.64);
+        keratin ??= linear(c,-2,12,2,18,[[0,"#c6b598"],[.42,"#685144"],[1,"#27201c"]]);
+        fillPath(c,claw,keratin);
+        strokePath(c,clawEdge,"#fffdf68b",.64);
       }
       if(bend>.1){
         c.globalAlpha=smooth((bend-.1)/.56);
@@ -2119,7 +2131,13 @@ window.makeShiba = function({ sprite, drawSprite, ellipse, path, fillPath, strok
         grain[k+128]-=8;
       }
     }
+    // Keep the complete mesh and its 3x depth buffer. Only transfer the
+    // rectangle actually touched by this pose, erasing the previous one.
+    let left = W, top = H, right = 0, bottom = 0;
+    const crease = cs.map(u => Math.exp(-u*u*25));
+    const edgeCurl = cs.map(u => Math.sin(u*5+.48));
     function build(p,tilt) {
+      left = W; top = H; right = bottom = 0;
       const points=p.control;
       for(let i=0;i<=N;i++){
         const t=along[i], h=1-t;
@@ -2150,18 +2168,22 @@ window.makeShiba = function({ sprite, drawSprite, ellipse, path, fillPath, strok
         for(let j=0;j<M;j++){
           const n=(i*M+j)*stride;
           const u=cs[j], wall=sn[j], u2=u*u;
-          const groove=Math.exp(-u2*25)*smooth((t-.1)/.27)*(1-smooth((t-.74)/.17));
+          const groove=crease[j]*smooth((t-.1)/.27)*(1-smooth((t-.74)/.17));
           const cross=u*width;
           const lift=wall*thick+roll*u+round*(3.2*u2-.7)*p.turn
-            -groove*1.33*wall+round*.53*Math.sin(u*5+.48)*u2;
+            -groove*1.33*wall+round*.53*edgeCurl[j]*u2;
           v[n]=(curve[k]+ax*cross+50)*scale;
           v[n+1]=(curve[k+1]+ay*cross+by*lift+58)*scale;
+          left=Math.min(left,v[n]); top=Math.min(top,v[n+1]);
+          right=Math.max(right,v[n]); bottom=Math.max(bottom,v[n+1]);
           v[n+2]=curve[k+2]+az*cross+bz*lift;
           v[n+3]=groove;
           v[n+4]=63+u*57;
           v[n+5]=t*126;
         }
       }
+      left=Math.max(0,Math.floor(left)-1); top=Math.max(0,Math.floor(top)-1);
+      right=Math.min(W,Math.ceil(right)+2); bottom=Math.min(H,Math.ceil(bottom)+2);
       const row=M*stride;
       for(let i=0;i<=N;i++)for(let j=0;j<M;j++){
         const n=i*row+j*stride;
@@ -2211,19 +2233,24 @@ window.makeShiba = function({ sprite, drawSprite, ellipse, path, fillPath, strok
       }
     }
     return (ctx,lip,p,tilt,outer=false)=>{
+      let x0=left, y0=top, x1=right, y1=bottom;
       if(outer){
         // Reuse the resolved front surface, keeping only the part that
         // clears the lips. The inner part is clipped to the oral cavity.
-        for(let k=0;k<depth.length;k++)if(depth[k]<.5)data[4*k+3]=0;
+        for(let y=top;y<bottom;y++)
+          for(let k=y*W+left;k<y*W+right;k++)if(depth[k]<.5)data[4*k+3]=0;
       }else{
         build(p,tilt);
-        data.fill(0); depth.fill(-100);
+        x0=Math.min(x0,left); y0=Math.min(y0,top);
+        x1=Math.max(x1,right); y1=Math.max(y1,bottom);
+        data.fill(0,4*y0*W,4*y1*W);
+        depth.fill(-100,top*W,bottom*W);
         for(let i=0;i<N;i++)for(let j=0;j<M;j++){
           const a=(i*M+j)*stride,b=a+(j===M-1?1-M:1)*stride,d=a+M*stride;
           triangle(a,b,d); triangle(b,b+M*stride,d);
         }
       }
-      c.putImageData(img,0,0);
+      c.putImageData(img,0,0,x0,y0,x1-x0,y1-y0);
       ctx.drawImage(el,lip.x-50,lip.y-58,W/scale,H/scale);
     };
   }
@@ -2828,6 +2855,7 @@ window.makeLather = function ({
     constructor(name) {
       this.name = name;
       this.shedAge = 20;
+      this.needsFlow = false;
       this.step = 5;
       this.x0 = -145;
       this.y0 = -140;
@@ -3045,6 +3073,7 @@ window.makeLather = function ({
       }
     }
     brush(x, y, amount, kind, motion = { x: 0, y: 0 }) {
+      this.needsFlow = true;
       const sponge = kind === "sponge";
       if (!sponge && this.name === "head") feedJaw(x, y, amount);
       const rx = sponge ? 31 : 39,
@@ -3202,6 +3231,7 @@ window.makeLather = function ({
       const relaxLip = Math.exp(-dt * 5.6);
       const compressionEase = 1 - Math.exp(-dt * 18);
       for (let i = 0; i < this.size; i++) {
+        if (!this.ridge[i] && !this.pressure[i] && !this.compression[i]) continue;
         if (this.ridge[i] > 0.002) {
           this.ridge[i] *= relaxLip;
           changed = true;
@@ -3243,6 +3273,9 @@ window.makeLather = function ({
       this.shedAge += dt;
       if (this.name === "head")
         for (const channel of jaw) channel.charge = Math.max(0, channel.charge - dt * .42);
+      // A dry coat can hold still foam indefinitely. Spring recovery
+      // and jaw drips have independent clocks and continue as usual.
+      if (!this.needsFlow) return;
       let changed = false,
         total = 0,
         wetTotal = 0,
@@ -3254,6 +3287,7 @@ window.makeLather = function ({
           const i = y * this.cols + x;
           const m = this.mass[i],
             w = this.wet[i];
+          if (!m && !w && !this.flow[i]) continue;
           // Wet sheen may remain, but the water's momentum settles after release.
           this.flow[i] = this.flow[i] > 0.003 ? this.flow[i] * flowDecay : 0;
           if (w > 0) {
@@ -3300,6 +3334,8 @@ window.makeLather = function ({
           flowTotal += this.flow[i];
         }
       }
+      // A parcel may just have crossed into a row already visited.
+      this.needsFlow = changed || flowTotal > 0;
       this.total = total;
       this.wetTotal = wetTotal;
       this.flowTotal = flowTotal;
@@ -3330,11 +3366,12 @@ window.makeLather = function ({
           this.pressure[i] *= 1 - take;
         }
       }
-      if (absorbed > 0) this.dirty = this.inputDirty = this.settling = true;
+      if (absorbed > 0) this.needsFlow = this.dirty = this.inputDirty = this.settling = true;
       return absorbed;
     }
     shake(strength = 1, drying = false) {
       this.shedAge = 0;
+      this.needsFlow = true;
       if (this.name === "head") jaw.forEach(clearJaw);
       for (let i = 0; i < this.size; i++) {
         // Thin, already waterlogged edges slip off first. Preserve a
@@ -3432,6 +3469,10 @@ window.makeLather = function ({
       // Fixed-size height samples light the dimple and the pushed-up soft lip.
       // The same height model also places the fine bubbles above the coat.
       for (let i = 0; i < this.size; i++) {
+        if (!this.mass[i] && !this.ridge[i]) {
+          this.relief[i] = 0;
+          continue;
+        }
         this.relief[i] = foamHeight(
           this.mass[i],
           this.wet[i],
@@ -3444,46 +3485,51 @@ window.makeLather = function ({
         const d = this.mass[i],
           w = this.wet[i],
           press = this.compression[i];
-        // Gentle relief shading from the coverage gradient gives the foam a soft
-        // overhanging lip, without blurring the entire mobile canvas.
-        const upper = this.mass[Math.max(0, i - this.cols)],
-          lower = this.mass[Math.min(this.size - 1, i + this.cols)];
-        const contactDepth = Math.max(
-          press,
-          this.compression[Math.max(0, i - this.cols)],
-          this.compression[Math.min(this.size - 1, i + this.cols)],
-          this.compression[Math.max(0, i - 1)],
-          this.compression[Math.min(this.size - 1, i + 1)],
-        );
-        const slope =
-          (this.relief[Math.max(0, i - 1)] -
-            this.relief[Math.min(this.size - 1, i + 1)]) *
-            1.9 +
-          (this.relief[Math.max(0, i - this.cols)] -
-            this.relief[Math.min(this.size - 1, i + this.cols)]) *
-            3.2;
-        const shade = clamp(
-          (upper - lower) * 14 +
-            slope * (1.18 + smooth(contactDepth * 3) * 0.66) +
-            press * 44 -
-            this.ridge[i] * 4 +
-            (1 - this.loft[i]) * d * 24 +
-            (this.loft[Math.max(0, i - this.cols)] -
-              this.loft[Math.min(this.size - 1, i + this.cols)]) *
-              d * 30,
-          -11, 49,
-        );
-        // Combine wet undercoat, a short cast shadow and the translucent film
-        // in one low-resolution raster. The head's extended cap has no fur.
-        const film = foamOpacity(d, w, press);
-        const cast = smooth(upper * 2.2) * 0.34;
+        // Clear water has no foam normal. Keep its wet-root shade and
+        // shadows from neighbouring lather, but skip the slope stencil.
+        const upper = this.mass[Math.max(0, i - this.cols)];
+        const film = d ? foamOpacity(d, w, press) : 0;
+        const cast = upper ? smooth(upper * 2.2) * 0.34 : 0;
         const ground=this.coat[i]?(1-film)*(cast+(hasCoat?0:w*(.29+this.restLoft[i]*.11))):0;
         const alpha = film + ground;
-        const f = alpha > 0 ? film / alpha : 0;
-        data[i * 4] = lerp(76, 253 - shade * 1.14 - w * 7, f);
-        data[i * 4 + 1] = lerp(47, 249 - shade * 0.73, f);
-        data[i * 4 + 2] = lerp(35, 246 - shade * 0.41, f);
-        data[i * 4 + 3] = this.mask[i] ? alpha * 255 : 0;
+        const pixel = i * 4;
+        if (film > 0) {
+          const lower = this.mass[Math.min(this.size - 1, i + this.cols)];
+          const contactDepth = Math.max(
+            press,
+            this.compression[Math.max(0, i - this.cols)],
+            this.compression[Math.min(this.size - 1, i + this.cols)],
+            this.compression[Math.max(0, i - 1)],
+            this.compression[Math.min(this.size - 1, i + 1)],
+          );
+          const slope =
+            (this.relief[Math.max(0, i - 1)] -
+              this.relief[Math.min(this.size - 1, i + 1)]) *
+              1.9 +
+            (this.relief[Math.max(0, i - this.cols)] -
+              this.relief[Math.min(this.size - 1, i + this.cols)]) *
+              3.2;
+          const shade = clamp(
+            (upper - lower) * 14 +
+              slope * (1.18 + smooth(contactDepth * 3) * 0.66) +
+              press * 44 -
+              this.ridge[i] * 4 +
+              (1 - this.loft[i]) * d * 24 +
+              (this.loft[Math.max(0, i - this.cols)] -
+                this.loft[Math.min(this.size - 1, i + this.cols)]) *
+                d * 30,
+            -11, 49,
+          );
+          const f = film / alpha;
+          data[pixel] = lerp(76, 253 - shade * 1.14 - w * 7, f);
+          data[pixel + 1] = lerp(47, 249 - shade * 0.73, f);
+          data[pixel + 2] = lerp(35, 246 - shade * 0.41, f);
+        } else if (ground > 0) {
+          data[pixel] = 76;
+          data[pixel + 1] = 47;
+          data[pixel + 2] = 35;
+        }
+        data[pixel + 3] = this.mask[i] ? alpha * 255 : 0;
         if(data[i*4+3] || d>.007)lather=true;
         if(hasCoat){
           const water=this.plume[i];
