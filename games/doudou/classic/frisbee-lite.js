@@ -3,14 +3,26 @@
 window.makePhotoDisc=function(api){
   const {game,dock,show,say,center,reduced,pose}=api;
   const control=window.makeFrisbee(game,dock,{
-    grab(){api.prepare();show('wag',125);say('往上一划，扔给我！',false)},
+    grab(p,shared){
+      if(shared){say('拔河啦！',false);api.sound('sniff');return}
+      api.prepare();show('wag',125);say('往上一划，扔给我！',false)
+    },
+    swing(g){
+      if(g.swings===2){
+        say('回旋飞盘！',false);api.sound('pet');api.spark(...center(.59,.41))
+      }
+    },
     aim(p){
+      if(control.grip)return;
       const x=p.x/innerWidth;
       const key=x<.35?'left':x>.65?'right':'wag';
       if(performance.now()-lastLook>132&&pose()!==key){lastLook=performance.now();show(key,95)}
     },
-    cancel(){api.home('我等着你～')},
-    toss(s){api.prepare();api.launch();fly(s)}
+    cancel(shared){if(shared)say('给你～');else api.home('我等着你～')},
+    toss(s){
+      if(s.shared&&active)deliver(true);
+      api.prepare();api.launch();fly(s)
+    }
   });
   const body=control.button.querySelector('canvas').cloneNode(false);
   body.getContext('2d').drawImage(control.button.firstChild,0,0);
@@ -21,6 +33,11 @@ window.makePhotoDisc=function(api){
   function reset(){
     active=false;cancelAnimationFrame(frame);frame=0;body.remove();
   }
+  function deliver(rethrow=false){
+    reset();control.again();
+    if(!rethrow)api.home('再扔一次嘛～');
+    api.finish();window.dispatchEvent(new CustomEvent('arcade:stamp'))
+  }
   function put(x,y,w,bank){
     const h=w*390/512;
     body.style.width=w+'px';body.style.height=h+'px';
@@ -28,14 +45,18 @@ window.makePhotoDisc=function(api){
   }
   function fly(s){
     reset();active=true;control.visible(false);
-    game.append(body);show('play',140);say('看我的！',false);api.sound('call');
-    const start=performance.now(),W=innerWidth,H=innerHeight;
-    let caught=false,offered=false,home=false;
+    game.append(body);show('play',140);say(s.spinBack?'追回旋盘！':'看我的！',false);api.sound('call');
+    const W=innerWidth,H=innerHeight;
+    let caught=false,offered=false,home=false,t=0,last=performance.now(),lean=0;
     function animate(now){
       if(!active)return;
-      const t=(now-start)*.001;
+      // Keep the same photograph underneath a tug, including a long hold.
+      // When cancelled the rest of the handoff plays at its normal speed.
+      const grip=control.grip,dt=Math.max(0,Math.min(.15,(now-last)*.001));last=now;
+      if(!grip)t+=dt;
+      lean+=((grip?Math.max(-1,Math.min(1,grip.dx/(W*.27))):0)-lean)*(1-Math.exp(-16*dt));
       if(t>=1.26&&!caught){
-        caught=true;show('catch',0);say('接住啦！');api.sound('reward');
+        caught=true;show('catch',0);say('按住飞盘拔河！',false);api.sound('reward');control.visible(true);
         api.spark(...center(.485,.409))
       }
       if(t>=2.22&&!offered){offered=true;say('还给你～');api.sound('lap')}
@@ -49,19 +70,19 @@ window.makePhotoDisc=function(api){
         const side=Math.min(W*.26,H*.22)*s.side;
         const lift=reduced?0:Math.min(H*(.16+.12*s.power),b-68);
         const width=mix(s.d,w,ease((u-.68)/.32))*(1-arc*.39);
-        const px=mix(s.x,mix(a,x,lead),u)+(reduced?0:side*arc);
+        const px=mix(s.x,mix(a,x,lead),u)+(reduced?0:side*arc*(s.spinBack?-Math.sin(2*Math.PI*u):1));
         put(Math.max(width*.55,Math.min(W-width*.55,px)),mix(s.y,mix(b,y,lead),u)-arc*lift,
           width,reduced?0:arc*(s.side*21))
       }else if(t<2.68){
-        put(x,y,w,reduced?0:Math.sin((t-1.26)*6)*3.5)
+        const tilt=lean*(reduced?3:14)+(reduced?0:Math.sin((t-1.26)*6)*3.5+(grip?Math.sin(now*.009)*3:0));
+        const cx=x+lean*w*.048,cy=y-Math.abs(lean)*w*.013;
+        put(cx,cy,w,tilt);control.offer(cx,cy,w)
       }else{
         const u=ease((t-2.68)/.82);
         const [a,b]=center(.497,.601),dest=control.pos;
-        put(mix(a,dest.x,u),mix(b,dest.y,u),mix(w,dest.d,u),-11*u);
-        if(u===1){
-          reset();control.again();api.home('再扔一次嘛～');
-          api.finish();window.dispatchEvent(new CustomEvent('arcade:stamp'));return
-        }
+        const cx=mix(a,dest.x,u),cy=mix(b,dest.y,u),width=mix(w,dest.d,u);
+        put(cx,cy,width,-11*u+lean*12);control.offer(cx,cy,width);
+        if(u===1){deliver();return}
       }
       frame=requestAnimationFrame(animate)
     }
@@ -69,8 +90,11 @@ window.makePhotoDisc=function(api){
   }
   return {
     change(mode){
-      if(mode!=='disc')reset();
+      if(mode!=='disc'){reset();if(control.offered)control.again()}
       control.visible(mode==='home'||mode==='tease');
+    },
+    pet(){
+      say('被夸啦～');api.sound('pet');api.spark(...center(.59,.34))
     },
     stop(){if(active)api.home('想玩飞盘吗？')},
     // Save just the pose's timestamp like the existing album. Recreate

@@ -7,7 +7,7 @@
   <meta name="description" content="指尖落雨，八颗琴石在月下回唱你的旋律。">
   <title>雨滴小琴 · 月下回唱</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%23e9efec'/%3E%3Cpath d='M32 10C27 21 16 30 16 40a16 16 0 0032 0c0-10-11-19-16-30z' fill='%235e8580'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="pond.css?v=b7630ee6f9ce">
+  <link rel="stylesheet" href="pond.css?v=6b296fce7074">
 <style data-arcade-gestures>
   /* Suppress double-tap zoom, keeping each game's more specific touch rules. */
   * { touch-action: manipulation }
@@ -54,7 +54,7 @@
   window.addEventListener('pageshow', sync);
 })();
 </script>
-<script src="../../keepsake.js?v=85a71c659b59" data-game="g40" defer></script>
+<script src="../../keepsake.js?v=3aaa86d8f055" data-game="g40" data-hint="弹三声，停一下，等雨回唱三声" defer></script>
 </head>
 <body data-sound="off" data-phase="idle">
   <div class="page">
@@ -104,7 +104,7 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 2 4 4-4 4m4-4H8q-6 0-6 6v1m7 9-4-4 4-4m-4 4h11q6 0 6-6v-1"/></svg>循环叠奏
         </button>
       </div>
-      <p class="sr-only" id="keyboard-help">数字键 1 到 8 弹奏，8 是高音 Do。也可用方向键选择，回车或空格弹奏。按住连奏，上滑加快。雨滴回唱会记住三声以上的旋律，最多八秒。循环叠奏会把新音加入下一圈，可以逐圈撤回。切到自由弹奏可以停下。</p>
+      <p class="sr-only" id="keyboard-help">数字键 1 到 8 弹奏，8 是高音 Do。也可用方向键选择，回车或空格弹奏。按住连奏，上滑加快。青色是你，金色是雨。弹三声，停一下让雨回唱，最长八秒。回唱时跟弹会开花，原曲不变。当前标签页可再听最近一段。循环叠奏会把新音加入下一圈，可以逐圈撤回。切到自由弹奏可以停下。</p>
       <p class="sr-only" id="notice" role="status"></p>
     </main>
   </div>
@@ -182,6 +182,9 @@
     async start() {
       if (this.state === 'starting' || this.state === 'on') return;
       const generation = ++this.generation;
+      // A first long touch may spend several seconds waiting for the browser's
+      // release gesture. Don't report an audio failure while it is held.
+      const waitForLift = navigator.userActivation?.isActive === false;
       clearTimeout(this.suspendTimer);
       this.setState('starting');
       let timeoutId;
@@ -194,7 +197,7 @@
           this.master.gain.setValueAtTime(0, this.context.currentTime);
         }
         const timeout = new Promise((_, reject) => {
-          timeoutId = setTimeout(() => reject(new Error('Audio did not resume')), 2500);
+          timeoutId = setTimeout(() => reject(new Error('Audio did not resume')), waitForLift ? 12000 : 2500);
           this.startTimer = timeoutId;
         });
         await Promise.race([this.context.resume(), timeout]);
@@ -211,6 +214,13 @@
       } catch (_) {
         if (generation === this.generation) this.stop('error');
       } finally { clearTimeout(timeoutId); }
+    }
+    // Touch browsers can grant audio activation only on release. Resume the
+    // same context inside that event while start() still owns the fade-in.
+    unlock() {
+      if (this.state === 'starting' && this.context?.state === 'suspended') {
+        this.context.resume().catch(() => {});
+      }
     }
     setVolume(value) {
       this.volume = Math.max(0, Math.min(1, Number(value)));
@@ -265,10 +275,10 @@
       const ctx = this.context;
       if (this.state !== 'on' || !ctx || ctx.state !== 'running' || document.hidden) return false;
       const now = ctx.currentTime;
-      let onset = now + Math.max(0, Math.min(gesture.echo ? 0.16 : 0.042, offset));
+      let onset = now + Math.max(0, Math.min(gesture.echo || gesture.initial ? 0.16 : 0.042, offset));
       // Each finger owns its order. Use the audio clock, not event timestamps:
       // a subsequent move cannot overtake notes from the previous move.
-      if (!gesture.echo && gesture.kind === 'glide' && gesture.sequence?.lastOnset != null) {
+      if (!gesture.echo && !gesture.initial && gesture.kind === 'glide' && gesture.sequence?.lastOnset != null) {
         onset = Math.min(now + 0.042, Math.max(onset, gesture.sequence.lastOnset + 0.004));
       }
       if (gesture.sequence) gesture.sequence.lastOnset = onset;
@@ -300,7 +310,9 @@
       // Low stones have a round wooden knock, high stones a longer glass edge.
       // Reflected notes keep the pitch and rhythm with a softer, brighter attack.
       const sparkle = [.55,.7,1.15,.89,1.09,1.18,1.32,1.44][id];
-      const sustain = (.86 + .035 * id) * (gesture.echo ? 1.24 : 1);
+      const bell = gesture.echo;
+      const sustain = (.86 + .035 * id) * (bell ? 1.43 : 1);
+      const attack = bell ? .016 : tone.attack;
       const level = (gesture.echo ? .69 : 1) * tone.voice * articulation * centerCompensation * Math.pow(notes[0].frequency / note.frequency, 0.16);
       for (const [ratio, strength, decay] of tone.partials) {
         const osc = ctx.createOscillator();
@@ -314,12 +326,14 @@
           osc.frequency.setValueAtTime(hz * (gesture.echo ? .68 : .77), onset);
           osc.frequency.exponentialRampToValueAtTime(hz, onset + .047);
         } else osc.frequency.setValueAtTime(hz, onset);
-        const brightness = sparkle * (gesture.echo ? 1.46 : 1) * (rain ? .53 : 1) * (1 - (gesture.y || 0) * .18);
+        const brightness = sparkle * (bell ? 1.65 : 1) * (rain ? .53 : 1) * (1 - (gesture.y || 0) * .18);
         const peak = level * strength * (ratio === 1 ? 1 : brightness);
         envelope.gain.setValueAtTime(0, onset);
-        envelope.gain.linearRampToValueAtTime(peak, onset + tone.attack);
-        envelope.gain.setTargetAtTime(0, onset + tone.attack, decay * pitchScale * sustain);
-        const residual = peak * Math.exp(-(end - onset - tone.attack) / (decay * pitchScale * sustain));
+        // Let the rain's clear upper octave linger behind a player's pluck.
+        const tail = decay * pitchScale * sustain * (bell && ratio === 2 ? 1.52 : 1);
+        envelope.gain.linearRampToValueAtTime(peak, onset + attack);
+        envelope.gain.setTargetAtTime(0, onset + attack, tail);
+        const residual = peak * Math.exp(-(end - onset - attack) / tail);
         envelope.gain.setValueAtTime(residual, end);
         envelope.gain.linearRampToValueAtTime(0, end + 0.035);
         osc.connect(envelope).connect(voice.gate);
@@ -374,7 +388,7 @@
     return [Math.max(0, first), Math.min(1, last)];
   }
   class StoneInput {
-    constructor(stage, buttons, { hit, press, contact = () => {} }) {
+    constructor(stage, buttons, { hit, press, contact = () => {}, cancel = () => {} }) {
       this.stage = stage;
       this.buttons = buttons;
       this.hit = hit;
@@ -396,7 +410,12 @@
         }
         this.end(e.pointerId);
       });
-      for (const type of ['pointercancel', 'lostpointercapture']) bind(stage, type, e => this.end(e.pointerId));
+      bind(stage, 'pointercancel', e => {
+        const p = this.pointers.get(e.pointerId);
+        if (p) cancel(p.sequence);
+        this.end(e.pointerId);
+      });
+      bind(stage, 'lostpointercapture', e => this.end(e.pointerId));
       bind(stage, 'contextmenu', e => e.preventDefault());
       bind(window, 'keydown', e => this.keyDown(e));
       bind(window, 'keyup', e => this.keyUp(e));
@@ -457,7 +476,10 @@
       try { this.stage.setPointerCapture(e.pointerId); } catch (_) {}
       const hits = [];
       this.geometry.forEach((g, id) => {
-        if (interval(p, p, g)) {
+        // Include the rim and a little water on touchscreens. The margin
+        // stays smaller than half the gap even on the narrowest layout.
+        const rim = e.pointerType === 'mouse' ? 2 : Math.min(8, g.ry * .24, g.rx * .18);
+        if (interval(p, p, g, rim)) {
           p.active.add(id); this.acquire(e.pointerId, id, hits, this.gesture(id, 'tap', p, p.sequence));
         }
       });
@@ -466,7 +488,7 @@
     segment(source, p, next, hits) {
       const events = [];
       this.geometry.forEach((g, id) => {
-        const inside = interval(p, next, g);
+        const inside = interval(p, next, g, Math.min(4, g.ry * .11));
         const outside = interval(p, next, g, 10);
         if (p.active.has(id)) {
           if (!outside || outside[1] < 1) events.push({ t: outside?.[1] ?? 0, id, enter: false });
@@ -567,6 +589,8 @@
       this.buttons = buttons;
       this.reduced = matchMedia('(prefers-reduced-motion: reduce)');
       this.animations = new Map();
+      this.cues = new Map();
+      this.flowers = new Map();
     }
     press(id, down) { this.buttons[id].classList.toggle('is-held', down); }
     // Each press has its own tempo and at most one pending drop. Releasing
@@ -597,7 +621,7 @@
         track.timer = setTimeout(() => {
           if (this.rain.get(id) !== track || document.hidden) return;
           const level = (.57 + .065 * Math.cos(track.count++ * 2.2)) / Math.sqrt(1+.33*(this.rain.size-1));
-          const gesture = { kind:'rain', x:track.x, y:track.y, pan:track.pan, level };
+          const gesture = { kind:'rain', x:track.x, y:track.y, pan:track.pan, level, sequence:track.sequence };
           this.hit(id, gesture);
           ring(gesture);
           fall();
@@ -615,18 +639,55 @@
       button.style.setProperty('--ripple-x', `${x * 3}px`);
       button.style.setProperty('--ripple-y', `${y * 3}px`);
     }
+    mark(id, rain) {
+      const name = rain ? 'rain-note' : 'hand-note';
+      const last = this.cues.get(name);
+      if (last) {
+        clearTimeout(last.timer);
+        last.button.classList.remove(name);
+      }
+      const button = this.buttons[id];
+      button.classList.add(name);
+      const timer = setTimeout(() => {
+        button.classList.remove(name);
+        this.cues.delete(name);
+      }, rain ? 460 : 490);
+      this.cues.set(name,{button,timer});
+    }
+    bloom(id) {
+      const flower = this.buttons[id].querySelector('.blossom');
+      const active = this.flowers.get(id);
+      if (active) active.cancel();
+      const frames = this.reduced.matches
+        ? [{opacity:1},{opacity:1,offset:.76},{opacity:0}]
+        : [{opacity:0,transform:'scale(.36,.15)'},
+           {opacity:1,transform:'scale(1.07,.94)',offset:.108},
+           {opacity:1,transform:'scale(1,1)',offset:.2},
+           {opacity:.96,transform:'translateY(-2px) scale(1)',offset:.7},
+           {opacity:0,transform:'translateY(-4px) scale(.85)'}];
+      const animation = flower.animate(frames,{duration:3200,easing:'ease-out'});
+      this.flowers.set(id,animation);
+      animation.onfinish = () => {
+        if (this.flowers.get(id) === animation) this.flowers.delete(id);
+      };
+    }
     hit(id, gesture = {}) {
+      if (document.body.dataset.mode !== 'free') this.mark(id,gesture.echo);
       const button = this.buttons[id];
       if (!gesture.echo || !this.rain.has(id)) this.contact(id, gesture);
       button.classList.toggle('answering', !!gesture.echo);
-      if (!gesture.echo && this.rain.has(id)) this.rain.get(id).pan = gesture.pan || 0;
+      if (!gesture.echo && this.rain.has(id)) {
+        const held = this.rain.get(id);
+        held.pan = gesture.pan || 0;
+        held.sequence = gesture.sequence;
+      }
       this.animations.get(id)?.forEach(a => a.cancel());
       const reduced = this.reduced.matches;
       const glow = button.querySelector('.stone-light');
       const ripple = button.querySelector('.ripple');
       const carrier = button.querySelector('.stone-carrier');
       const gentle = gesture.kind === 'glide' || gesture.kind === 'rain';
-      const animations = [glow.animate([{ opacity: gesture.echo ? .99 : gentle ? .58 : .83 }, { opacity: 0 }], { duration: reduced ? 220 : 820, easing: 'ease-out' })];
+      const animations = [glow.animate([{ opacity: gesture.echo ? .92 : gentle ? .58 : .83 }, { opacity: 0 }], { duration: reduced ? 180 : gesture.kind === 'glide' ? 280 : 530, easing: 'ease-out' })];
       if (!reduced) animations.push(ripple.animate([
         { opacity: gentle ? 0.35 : 0.5, transform: 'translate(var(--ripple-x),var(--ripple-y)) scale(0.96)' },
         { opacity: 0.15, offset: 0.35 },
@@ -665,14 +726,21 @@
       this.buttons.forEach(b => b.classList.remove('is-held','answering'));
       for (const animations of this.animations.values()) animations.forEach(a => a.cancel());
       this.animations.clear();
+      for (const [name, cue] of this.cues) {
+        clearTimeout(cue.timer);
+        cue.button.classList.remove(name);
+      }
+      this.cues.clear();
+      for (const flower of this.flowers.values()) flower.cancel();
+      this.flowers.clear();
     }
   }
   RainPiano.StoneVisual = StoneVisual;
 })();
 
 </script>
-<script src="pond.js?v=cdd3e21ff65e"></script>
-<script src="phrase.js?v=fe808b88c2a0"></script>
+<script src="pond.js?v=03c5649636a5"></script>
+<script src="phrase.js?v=b7a5043f781d"></script>
 <script>
 (() => {
   'use strict';
@@ -682,6 +750,31 @@
   const volume = document.querySelector('#volume');
   const turns = [-5, 4, -3, 5, -4, 3, -3, 5];
   const shapes = ['46% 51% 44% 48% / 42% 43% 53% 55%', '51% 45% 48% 43% / 46% 41% 53% 49%', '45% 47% 48% 51% / 48% 44% 51% 48%'];
+  // The flower opens on the rim, away from both the number and the finger.
+  function blossom(id) {
+    const color = ['#ff9eaa','#ffb380','#ffabb5','#ffa3c3','#99d8ff','#c8a2fd','#ff9eaa','#faba7b'][id];
+    const petals = (count,angle,scale) => Array.from({length:count},(_,i) =>
+      `<path transform="rotate(${(i-(count-1)/2)*angle}) scale(${scale})"
+         d="M0 0C-11-8-8-20 0-31C8-19 11-8 0 0Z"/>`).join('');
+    return `<svg class="blossom" viewBox="0 0 84 58" aria-hidden="true">
+      <defs>
+        <linearGradient id="petal${id}" x1="0%" y1="100%" x2="15%" y2="0%">
+          <stop stop-color="#c13b76"/><stop offset=".53" stop-color="${color}"/><stop offset="1" stop-color="#fff9dc"/>
+        </linearGradient>
+        <radialGradient id="glow${id}"><stop stop-color="#ffcb6a"/><stop offset="1" stop-color="#ffd381" stop-opacity="0"/></radialGradient>
+      </defs>
+      <ellipse cx="42" cy="44" rx="37" ry="7" fill="#082938" opacity=".52"/>
+      <ellipse cx="42" cy="43" rx="38" ry="7.5" stroke="#ffe6aa" stroke-width="1" opacity=".7"/>
+      <path d="M33 49C2 52 2 37 28 39L35 42Q54 33 67 41Q73 48 48 49L39 45Z" fill="#29736b" stroke="#74c7a9" stroke-width=".9"/>
+      <g transform="translate(42 41)" fill="url(#petal${id})" stroke="#fff0c7" stroke-width=".95">
+        ${petals(9,22,1)}${petals(6,33,.78)}
+        <g transform="scale(1.15 .72)">${petals(5,52,.65)}</g>
+      </g>
+      <ellipse cx="42" cy="36" rx="21" ry="15" stroke="none" fill="url(#glow${id})"/>
+      <g fill="#fff6b9" stroke="none"><circle cx="42" cy="34" r="3.4"/><circle cx="37" cy="35" r="2"/><circle cx="47" cy="35" r="2"/>
+      <path d="M17 7Q17 15 23 15Q17 15 17 22Q17 15 11 15Q17 15 17 7M62 2Q62 8 67 8Q62 8 62 14Q62 8 57 8Q62 8 62 2"/></g>
+    </svg>`;
+  }
   RainPiano.notes.forEach((note, i) => {
     const button = document.createElement('button');
     button.type = 'button'; button.className = 'stone-key'; button.tabIndex = i === 0 ? 0 : -1;
@@ -692,6 +785,8 @@
     button.style.setProperty('--turn', `${turns[i]}deg`);
     button.style.setProperty('--shape', shapes[i % shapes.length]);
     button.innerHTML = `<span class="ripple" aria-hidden="true"></span><span class="stone-carrier" aria-hidden="true"><span class="stone"><span class="dew"></span><span class="stone-light"></span><span class="stone-number">${i % 7 + 1}</span></span></span>`;
+    button.insertAdjacentHTML('beforeend', blossom(i) +
+      '<span class="cue hand" aria-hidden="true">你</span><span class="cue rain" aria-hidden="true">雨</span>');
     stage.append(button);
     button.insertAdjacentHTML('beforeend','<span class="rain-drop" aria-hidden="true"></span><span class="splash" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>');
   });
@@ -701,12 +796,19 @@
   const bind = (el, type, fn) => el.addEventListener(type, fn, { signal: controller.signal });
   let input, phrase, pond;
   let pending = [];
+  const soundKey = 'play-a-while/g40/sound';
+  function rememberSound() {
+    try {
+      localStorage.setItem(soundKey,JSON.stringify({level:Number(volume.value), muted:audio.state === 'muted'}));
+    } catch {}
+  }
   const audio = new RainPiano.StoneAudio(state => {
     document.body.dataset.sound = state;
     toggle.disabled = state === 'starting';
     const messages = {
       off: ['声音','轻触琴石发声，点此静音'],
-      starting: ['开启中','正在开启声音'],
+      starting: input?.pointers.size && navigator.userActivation?.isActive === false
+        ? ['松开发声','松开手指后开启声音'] : ['开启中','正在开启声音'],
       on: ['声音','静音'],
       muted: ['已静音','开启声音'],
       interrupted: ['恢复声音','重新开启声音'],
@@ -723,23 +825,37 @@
     if (state === 'on') {
       const now = performance.now();
       // Unlock on the first gesture. Keep its leading notes while the context starts.
-      const recent = pending.filter(e => now - e.at < 400);
-      for (const item of recent) audio.play(item.id,item.offset + (item.at-recent[0].at)/1000,item.g);
+      const recent = pending.filter(e => now - e.at < 430);
+      if (!recent.length && pending.length && now - pending.at(-1).at < 950) recent.push(pending.at(-1));
+      if (recent.length) {
+        const span = Math.max(120, recent.at(-1).at - recent[0].at);
+        for (const item of recent) {
+          const dt = (item.at - recent[0].at) / span * .12;
+          audio.play(item.id, dt + item.offset, {...item.g,initial:true});
+        }
+      }
     }
     if (state !== 'starting') pending = [];
   });
   function strike(id, offset, g) {
-    if (audio.state === 'off') audio.volume ? audio.start() : audio.stop();
+    if (audio.state === 'off' || audio.state === 'interrupted') {
+      if (audio.volume) audio.start();
+      else audio.stop();
+    }
     if (audio.state === 'starting') {
       pending.push({ id,offset,g,at:performance.now() });
       if (pending.length > 12) pending.shift();
     } else audio.play(id,offset,g);
     if (g.kind !== 'rain') visual.hit(id,g);
-    pond.ring(id,g);
+    pond.ring(id,g,phrase.playing);
     phrase.note(id,offset*1000,g);
   }
   input = new RainPiano.StoneInput(stage, buttons, {
     hit: strike,
+    cancel(sequence) {
+      pending = pending.filter(e => e.g.sequence !== sequence);
+      phrase.discardStroke(sequence);
+    },
     press(id, down) {
       visual.press(id, down);
       visual.hold(id, down, g => strike(id,0,g));
@@ -748,6 +864,26 @@
   });
   pond = new RainPiano.Pond(input,visual.reduced);
   phrase = new RainPiano.Phrase(audio,input,visual,pond);
+  try {
+    const pref = JSON.parse(localStorage.getItem(soundKey));
+    if (pref && Number.isInteger(pref.level) && pref.level >= 0 && pref.level <= 100) {
+      volume.value = pref.level;
+      volume.style.setProperty('--volume',pref.level+'%');
+      volume.setAttribute('aria-valuetext',pref.level+'%');
+      audio.setVolume(pref.level/100);
+      if (pref.muted || !pref.level) audio.setState('muted');
+    }
+  } catch {}
+  bind(stage,'pointerup',() => {
+    if (audio.state === 'error' && audio.context?.state === 'suspended' && audio.volume) audio.start();
+    else audio.unlock();
+  });
+  bind(stage,'pointercancel',() => {
+    if (input.pointers.size) return;
+    pending = [];
+    if (audio.state === 'starting') audio.stop('off');
+  });
+  bind(volume,'pointerup',()=>audio.unlock());
   bind(toggle, 'click', () => {
     input.reset();
     if (!Number(volume.value)) {
@@ -757,6 +893,7 @@
     }
     if (audio.state === 'on' || audio.state === 'off') audio.stop();
     else audio.start();
+    rememberSound();
   });
   bind(volume, 'input', () => {
     audio.setVolume(Number(volume.value) / 100);
@@ -771,13 +908,15 @@
       label.textContent = '声音';
       toggle.setAttribute('aria-label','静音');
     }
+    rememberSound();
   });
   for (const button of document.querySelectorAll('.mode')) bind(button,'click',()=>{
     input.reset();
+    if (button.dataset.mode === 'loop' && phrase.track.length && audio.state === 'off' && audio.volume) audio.start();
     phrase.select(button.dataset.mode);
   });
   bind(document.getElementById('listen'),'click',()=>{
-    if (audio.state === 'interrupted' && !phrase.playing && audio.volume) audio.start();
+    if (['off','interrupted'].includes(audio.state) && !phrase.playing && audio.volume) audio.start();
     phrase.toggle();
   });
   bind(document.getElementById('undo'),'click',()=>phrase.undo());

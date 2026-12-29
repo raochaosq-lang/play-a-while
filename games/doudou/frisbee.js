@@ -38,7 +38,7 @@
   window.makeFrisbee=function(parent,dock,events){
     const face=print(),button=document.createElement('button');
     button.id='frisbee';button.type='button';
-    button.setAttribute('aria-label','抛飞盘，轻点或按住向上滑，左右晃逗豆豆');
+    button.setAttribute('aria-label','抛飞盘。轻点可扔，左右来回晃再松手抛回旋盘。叼回来时按住拔河。');
     button.setAttribute('aria-keyshortcuts','9');
     button.innerHTML='<canvas aria-hidden="true" width="512" height="390"></canvas><span class="cast"><svg viewBox="0 0 24 24"><path d="M5 20Q17 16 17 4M10 9l7-6 4 8"/></svg><span>抛飞盘</span></span>';
     parent.insertBefore(button,dock);
@@ -67,40 +67,67 @@
     function reset(){
       const prev=touch;touch=null;
       if(prev&&button.hasPointerCapture(prev.id))button.releasePointerCapture(prev.id);
-      button.classList.remove('grab');moveTo(base.x,base.y);
+      button.classList.remove('grab','charged');
+      if(!offer)moveTo(base.x,base.y);
     }
     function cancel(){
       if(!touch)return;
-      reset();events.cancel();
+      const held=touch.shared;reset();events.cancel(held);
     }
     function begin(e){
       if(!canPlay||touch||e.button!==0)return;
       e.preventDefault();
       button.setPointerCapture(e.pointerId);
-      touch={id:e.pointerId,x:e.clientX,y:e.clientY,t:performance.now(),ox:offer?.x??base.x,oy:offer?.y??base.y};
-      button.classList.remove('offered');
+      const shared=!!offer;
+      touch={id:e.pointerId,x:e.clientX,y:e.clientY,t:performance.now(),ox:offer?.x??base.x,oy:offer?.y??base.y,
+        shared,latched:!!offer?.latched,dx:0,dy:0,extent:0,direction:0,swings:0,history:[]};
+      if(!shared)button.classList.remove('offered');
       button.classList.add('grab');
-      follow(e);events.grab(pos);
+      follow(e);events.grab(pos,shared);
     }
     function follow(e){
-      if(!touch||touch.id!==e.pointerId)return;
+      const g=touch;
+      if(!g||g.id!==e.pointerId)return;
+      g.dx=e.clientX-g.x;g.dy=e.clientY-g.y;
+      // Direction changes count only after a real stroke, not finger jitter.
+      const threshold=Math.min(innerWidth,innerHeight)*.135;
+      const step=g.dx-g.extent;
+      if(g.direction*step>0)g.extent=g.dx;
+      else if(Math.abs(step)>threshold){
+        const old=g.direction;
+        g.direction=Math.sign(step);g.extent=g.dx;
+        if(old)g.swings++;
+        if(g.swings===2)button.classList.add('charged');
+        events.swing?.(g);
+      }
+      const now=performance.now();
+      g.history.push({x:g.dx,y:g.dy,t:now});
+      while(g.history.length>2&&g.history[1].t<now-125)g.history.shift();
+      if(g.shared)return;
       const r=pos.d*.48;
-      moveTo(clamp(touch.ox+e.clientX-touch.x,r,innerWidth-r),clamp(touch.oy+e.clientY-touch.y-r*.63,r,innerHeight-r));
+      moveTo(clamp(g.ox+g.dx,r,innerWidth-r),clamp(g.oy+g.dy-r*.63,r,innerHeight-r));
     }
-    function send(dx=0,dy=0,ms=0){
+    function send(){
       if(!canPlay)return;
-      const unit=Math.min(innerWidth,innerHeight);
-      const side=Math.abs(dx)>unit*.066?Math.sign(dx):turn;
-      const strength=Math.hypot(dx*.44,Math.max(0,-dy));
-      const power=strength<12?.63:clamp(strength/(unit*.59)+strength/Math.max(ms,60)*.14,.18,1);
-      const shot={...pos,side,power,curve:clamp(dx/(unit*.38),-1,1)};
+      const g=touch,unit=Math.min(innerWidth,innerHeight);
+      const now=performance.now(),old=g?.history[0];
+      const dx=g?.dx||0,dy=g?.dy||0;
+      // Use the last flick to aim if the player first waved the toy the other way.
+      const vx=old?(dx-old.x)/Math.max(now-old.t,32):0;
+      const vy=old?(dy-old.y)/Math.max(now-old.t,32):0;
+      const aim=old&&Math.abs(vx)>.32&&Math.abs(dx-old.x)>unit*.095?vx*unit*.31:dx;
+      const side=Math.abs(aim)>unit*.066?Math.sign(aim):turn;
+      const strength=Math.hypot(aim*.44,Math.max(0,-dy));
+      const power=strength<12?.63:clamp(strength/(unit*.59)+Math.hypot(vx*.55,Math.min(vy,0))*.13,.18,1);
+      const shared=!!offer;
+      const shot={...(offer||pos),side,power,curve:clamp(aim/(unit*.38),-1,1),shared,spinBack:g?.swings>=2};
       turn=-side;reset();events.toss(shot);
     }
     button.addEventListener('pointerdown',begin);
     button.addEventListener('pointermove',e=>{if(touch?.id===e.pointerId){follow(e);events.aim(pos)}});
     button.addEventListener('pointerup',e=>{
       if(touch?.id!==e.pointerId)return;
-      follow(e);send(e.clientX-touch.x,e.clientY-touch.y,performance.now()-touch.t);
+      follow(e);send();
     });
     for(const type of ['pointercancel','lostpointercapture'])button.addEventListener(type,e=>{if(touch?.id===e.pointerId)cancel()});
     button.onclick=e=>{if(!e.detail)send()};
@@ -116,12 +143,14 @@
         if(!on){offer=null;button.classList.remove('offered');reset()}
         canPlay=on;button.hidden=!on;
       },
-      offer(x,y,size){
-        offer={x,y};
+      offer(x,y,size,latched=true){
+        offer={x,y,d:size,latched};
         button.classList.add('offered');
         button.style.transform='translate3d('+(x-pos.d*.5)+'px,'+(y-pos.d*.38)+'px,0) scale('+clamp(size/pos.d,1,2.35)+')';
       },
       get offered(){return !!offer},
+      get grip(){return touch?.shared?touch:null},
+      get gesture(){return touch},
       again(){
         offer=null;button.classList.remove('offered');
         if(!touch)moveTo(base.x,base.y);

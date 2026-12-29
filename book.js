@@ -7,7 +7,7 @@
   const gallery = $('#stickers');
   const games = new Map(items.map(card => [card.id, {
     card, name:card.dataset.name, clue:card.dataset.clue || card.querySelector('.hint').textContent,
-    url:card.querySelector('.open').href, art:card.querySelector('.art img').src,
+    url:card.id==='g44' ? sandModes[0].href : card.querySelector('.open').href, art:card.querySelector('.art img').src,
     sticker:'stamps/' + card.id + '.svg'
   }]));
   const greetings = {
@@ -18,6 +18,13 @@
     g19:'新的一年，好运接个不停。', g24:'藏了一份秋天，等你来找。', g25:'今晚，让小柴替你守着好梦。'
   };
   const phrases = ['新的一年，愿你有空玩，有人陪。','愿你一直有做小事的兴致。','好久不见，来一起玩一会儿吧。'];
+  const winter='g44-2';
+  const gameID = id => id===winter?'g44':id;
+  function route(id) {
+    const game=games.get(gameID(id));
+    return id === winter ? {...game, url:sandModes[1].href, name:'指尖彩砂 · 听雪',
+      clue:'选冰花，长按拖出一串，松手再点一下'} : game;
+  }
   let selected, newest, total = 0, phrase = 0, receiving = false;
   const nodes = new Map();
   function puck(game, id) {
@@ -34,16 +41,19 @@
     nodes.set(id, button);
   }
   function select(id) {
-    const game = games.get(id);
+    const game = route(id);
     selected = id;
-    nodes.forEach((btn, key) => btn.setAttribute('aria-pressed', String(key === id)));
+    nodes.forEach((btn, key) => btn.setAttribute('aria-pressed', String(key === gameID(id))));
     $('#sample').src = game.sticker;
     $('#game-name').textContent = game.name;
     $('#clue').textContent = game.clue;
+    $('#swap-sand').hidden = gameID(id) !== 'g44';
+    $('#swap-sand').textContent = id === winter ? '换成聚砂版' : '换成冰花版';
     $('#try-game').textContent = game.time ? '再玩一次' : '去找贴纸';
     $('#try-game').href = game.url;
     $('#write-card').hidden = !game.time;
-    $('#book-foot').textContent = game.time ? '贴纸保存在这个浏览器里' :
+    $('#book-foot').textContent = game.temporary ? '这枚贴纸只在当前标签页保留' :
+      game.time ? '贴纸保存在这个浏览器里' :
       total ? '点亮的贴纸可以做成贺卡送给朋友' : '找到第一张贴纸，就能做贺卡送给朋友';
   }
   function refresh() {
@@ -51,7 +61,9 @@
     total = 0;
     newest = '';
     for (const [id, game] of games) {
-      game.time = stickers.read(id);
+      const {value, area} = stickers.record(id);
+      game.time = value;
+      game.temporary = area === 'sessionStorage';
       const btn = nodes.get(id);
       btn.classList.toggle('found', !!game.time);
       btn.setAttribute('aria-label', game.name + (game.time ? '，已收集' : '，查看线索'));
@@ -68,7 +80,7 @@
           pin.setAttribute('aria-label',pin.title);
           pin.className = 'pin';
           pin.append(image);
-          pin.onclick = () => openBook(id);
+          pin.onclick = () => openBook(id==='g44' && game.card.querySelector('.open').href===sandModes[1].href ? winter : id);
           game.card.append(pin);
         }
       } else if (pin) pin.remove();
@@ -80,17 +92,18 @@
   }
   function openBook(id) {
     refresh();
-    select(id || newest || items[0].id);
+    const recent = newest === 'g44' && history.state?.lastPlayed === winter ? winter : newest;
+    select(id || recent || items[0].id);
     modal(book);
     book.scrollTop = 0;
   }
   function updateWish(id) {
-    $('#wish').textContent = phrase ? phrases[phrase - 1] : greetings[id];
+    $('#wish').textContent = phrase ? phrases[phrase - 1] : greetings[gameID(id)];
     $('#card-url').hidden = true;
     $('#card-info').textContent = '朋友打开贺卡，就能玩你选的游戏。';
   }
   function openPost(id, index, inbound) {
-    const game = games.get(id);
+    const game = route(id);
     selected = id;
     receiving = inbound;
     phrase = index;
@@ -111,8 +124,15 @@
   // A fragment can only select an existing game and one of four built-in wishes.
   // Visiting a friend's card never changes the recipient's own collection.
   function incoming() {
-    const match = /^#gift=([a-z0-9]{2,8})\.([0-3])$/.exec(location.hash);
-    if (!match || !games.has(match[1])) return;
+    const pick = /^#album=([a-z0-9-]{2,8})$/.exec(location.hash);
+    if (pick && games.has(gameID(pick[1]))) {
+      if (post.open) closeBox(post);
+      openBook(pick[1]);
+      try { history.replaceState(history.state, '', location.pathname + location.search) } catch {}
+      return;
+    }
+    const match = /^#gift=([a-z0-9-]{2,8})\.([0-3])$/.exec(location.hash);
+    if (!match || !games.has(gameID(match[1]))) return;
     if (book.open) closeBox(book);
     if (!post.open || receiving) openPost(match[1], Number(match[2]), true);
   }
@@ -136,6 +156,26 @@
     }
   }
   games.forEach(puck);
+  $('#swap-sand').onclick = () => select(selected === winter ? 'g44' : winter);
+  // Consume a received card only on same-tab play. Preserve list scroll and filters.
+  // An album visit instead returns to that exact sticker, including the sand variant.
+  for (const link of [$('#play-gift'),$('#try-game')]) {
+    link.addEventListener('click', e => {
+      if (e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const fromBook = link.id === 'try-game';
+      closeBox(fromBook ? book : post);
+      try {
+        const state = {...history.state, lastPlayed:selected, returnToBook:fromBook ? selected : null};
+        history.replaceState(state, '', location.pathname + location.search);
+      } catch {}
+    });
+  }
+  for (const link of [$('#g44 .open'), ...sandModes]) {
+    link.addEventListener('click', () => {
+      const lastPlayed = link.href === sandModes[1].href ? winter : 'g44';
+      try { history.replaceState({...history.state, lastPlayed},'') } catch {}
+    });
+  }
   album.onclick = e => { e.stopPropagation(); openBook() };
   album.hidden = false;
   $('#write-card').onclick = () => { closeBox(book); openPost(selected, 0, false) };
@@ -150,7 +190,18 @@
     }
   });
   addEventListener('storage', e => { if (!e.key || e.key.startsWith(stickers.prefix)) refresh() });
-  addEventListener('pageshow', refresh);
+  addEventListener('pagehide', () => {
+    if (book.open) {
+      try { history.replaceState({...history.state,returnToBook:selected},'') } catch {}
+    }
+  });
+  addEventListener('pageshow', () => {
+    const id = history.state?.returnToBook;
+    if (id && games.has(gameID(id)) && !post.open) {
+      openBook(id);
+      try { history.replaceState({...history.state,returnToBook:null},'') } catch {}
+    } else refresh();
+  });
   addEventListener('hashchange', incoming);
   refresh();
   incoming();

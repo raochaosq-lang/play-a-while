@@ -538,7 +538,7 @@ button:focus-visible {outline-color:#96452c}
 .sleep-touch:focus-visible {outline:2px dashed #ffeca6; outline-offset:-3px}
 #hem:focus-visible {outline-color:#7e2c22}
 .item[hidden],.sleep-touch[hidden] {display:none}
-.hint {transition:color .65s,opacity .45s; font-weight:500}
+.hint {transition:opacity .45s; font-weight:500}
 .hint.night {
   color:#fff1c8;
   text-shadow:0 1px 2px #231636, 0 0 7px #26132c;
@@ -546,11 +546,13 @@ button:focus-visible {outline-color:#96452c}
 .room:has(.notice.show) .hint {opacity:0}
 body:before{
   content:"";position:fixed;inset:0;background:radial-gradient(ellipse at 34% 15%,#35446a,#212441 70%);
-  opacity:0;transition:opacity 1.6s;pointer-events:none;
+  opacity:var(--dusk,0);pointer-events:none;
 }
 .nook {position:relative}
-header,.wordmark p,.quiet,nav button,#card {transition:color 1s}
-body.dreaming:before {opacity:1}
+header,.wordmark p,.quiet,nav button,#card {transition:background .16s,transform .16s}
+.dreaming header,.dreaming .quiet,.dreaming nav button:not(:first-child) {text-shadow:0 1px 3px #14112f99}
+#hem {cursor:grab}
+#hem:active {cursor:grabbing}
 .dreaming header,.dreaming .quiet,.dreaming nav button:not(:first-child),
 .dreaming .wordmark p,.dreaming #card {color:#ffe7c5}
 .dreaming nav button:not(:first-child):hover {background:#fff1dc20}
@@ -608,7 +610,7 @@ body.dreaming:before {opacity:1}
 })();
 </script>
 <link rel="icon" href="../../stamps/g25.svg" type="image/svg+xml">
-<script src="../../keepsake.js?v=85a71c659b59" data-game="g25" defer></script>
+<script src="../../keepsake.js?v=3aaa86d8f055" data-game="g25" data-hint="点格子毯，陪小柴入梦" defer></script>
 </head>
 <body>
 <main class="nook">
@@ -654,9 +656,9 @@ body.dreaming:before {opacity:1}
 <span class="sr-only" id="story" role="status" aria-live="polite"></span>
 <button class="sleep-touch" id="hem" aria-label="掀开被角，放回格子毯" hidden></button>
 <button class="sleep-touch" id="moon" aria-label="点月亮，换一个梦" hidden></button>
-<button class="sleep-touch" id="whale" aria-label="让小柴在鲸鱼背上跳起来" hidden></button>
+<button class="sleep-touch" id="whale" aria-label="点鲸鱼送一朵刺绣，或拖向月亮换梦" hidden></button>
 <span class="sr-only" id="dream-story" role="status" aria-live="polite"></span>
-<p id="hint" class="hint">点一下格子毯，或拖到小柴背上</p>
+<p id="hint" class="hint">点格子毯，或拖到背上哄小柴入梦</p>
 <div id="notice" class="notice" role="status" aria-live="polite">
 </div>
 </section>
@@ -696,7 +698,7 @@ body.dreaming:before {opacity:1}
 </button>
 </nav>
 </footer>
-<p id="keyboard-help" class="sr-only">聚焦格子毯后按空格盖被，梦里可以碰鲸鱼、点月亮换梦，再按被角掀开。聚焦柴犬后按空格轻抚，Tab 选择物件，方向键挪动，Enter 放下，Escape 取消。柴犬占用时会先让开，选好位置可提前按 Enter 放下。</p>
+<p id="keyboard-help" class="sr-only">聚焦格子毯后按空格盖被，梦里点鲸鱼给被子添刺绣，点月亮换梦，再按被角掀开。聚焦柴犬后按空格轻抚，Tab 选择物件，方向键挪动，Enter 放下，Escape 取消。柴犬占用时会先让开，选好位置可提前按 Enter 放下。</p>
 </main>
 <script>
 /* Local vector illustration. Geometry is shared by every pose; no external assets. */
@@ -4019,6 +4021,10 @@ window.NookWorld = class {
     }
     attend(target, strength=1, windowCue=false) {
         const d=this.dog, now=this.clock;
+        if(d.tucked){
+            d[target.x>d.x?'rightAt':'leftAt']=now+.09;
+            return;
+        }
         const dx=(target.x-d.x)*this.fw/this.ds, dy=((target.y ?? d.y)-d.y)*this.fh/this.ds;
         const eyeX=dx-44*d.facing, eyeY=dy+36;
         const bearing = Math.atan2(eyeX, 69+Math.abs(eyeY)*.23);
@@ -5916,7 +5922,7 @@ window.NookInput = class {
             d.item.name + '，用方向键挪动，Enter 放下');
         if (d.id !== undefined && d.b.hasPointerCapture(d.id)) d.b.releasePointerCapture(d.id);
         if (!cancel && d.item.id==='blanket' && !d.keyboard && !d.yieldStarted) {
-            const tap=!d.engaged&&!d.kneading&&performance.now()-d.startedAt<510;
+            const tap=!d.engaged&&!d.kneading&&performance.now()-d.startedAt<1100;
             if (d.tuck || tap && this.nap.letter.phase<0) {
                 // Tucking is transient. Roll the carried fold back to its own
                 // slot, without spending a furniture history entry.
@@ -6507,7 +6513,7 @@ window.NookNap=(()=>{
         if(light)halo(c,-1,0,28,'#ffcf577f');
         c.setLineDash([]);moon(c,-.5,-1,.264,false);c.restore();
     }
-    function tucked(c,d,r,a,light,preview){
+    function tucked(c,d,r,a,light,preview,nap){
         const side=d.facing<0?-1:1;
         const rise=d.reduced?0:d.breath*4.1;
         const dipX=clamp((d.touchX||0)*side,-78,12);
@@ -6515,7 +6521,8 @@ window.NookNap=(()=>{
         const bend=x=>press*Math.exp(-((x-dipX)**2)/630);
         const shoulder=-68-rise+3*bend(4),hip=-65-rise*.6+3*bend(-47);
         const fall=d.reduced?0:(1-a)*22;
-        c.save();c.scale(side,1);c.translate(0,r.base-fall);
+        c.save();c.scale(side,1);c.translate(0,r.base-fall+nap.pull*32);
+        c.scale(1,1-nap.pull*.34);
         c.globalAlpha*=a*(preview ? .88 : 1);
         c.lineJoin=c.lineCap='round';
         shadow(c,-23,7,77,11,.67);
@@ -6551,6 +6558,7 @@ window.NookNap=(()=>{
         path(c,edge,null,'#80524974',14);
         path(c,edge,null,shade(c,-60,8,'#fffde5','#ecd0ad','#fff8de'),11);
         c.setLineDash([1,2]);path(c,edge,null,'#9c705fa3',.9);c.setLineDash([]);
+        nap.stitches(c,side,rise);
         tab(c,-55,6,1.1,light);
         if(press>.01){
             c.globalAlpha*=press;
@@ -6623,8 +6631,62 @@ window.NookNap=(()=>{
         }
         c.restore();
     }
-    function whale(c,t,kind,age,moving){
-        const ink=dreams[kind],jump=dip(age,1.63),beat=sin(t*2.5);
+    // The same fabric appliqué travels from the spout to the real quilt.
+    const motifs=[
+        {x:-38,y:-38,edge:'#995429',fill:'#ffba3d',thread:'#ffe38a',name:'星星'},
+        {x:-61,y:-19,edge:'#a93d52',fill:'#f58386',thread:'#ffd7b8',name:'花朵'},
+        {x:-15,y:-17,edge:'#26657b',fill:'#4abdb4',thread:'#e0ffed',name:'雪花'}
+    ];
+    function patch(c,kind,x,y,r,angle){
+        const m=motifs[kind];
+        c.save();c.translate(x,y);c.rotate(angle);c.scale(r/12,r/12);
+        c.lineJoin=c.lineCap='round';
+        if(kind===2){
+            ellipse(c,0,0,11.5,11.5,m.edge);
+            ellipse(c,0,0,10.4,10.4,m.fill);
+            for(let j=0;j<6;j++){
+                path(c,'M0 0V-9M-2.6 -6L0 -4L2.6 -6',null,m.thread,1.5);
+                c.rotate(PI/3);
+            }
+            ellipse(c,0,0,2.1,2.1,'#fff9d0');
+        }else{
+            const d=new Path2D();
+            const n=kind?5:10;
+            for(let i=0;i<n;i++){
+                const a=i*2*PI/n-PI/2,rr=kind?7:i%2?6.85:12;
+                if(kind){
+                    const x=cos(a)*rr,y=sin(a)*rr;
+                    d.moveTo(x+5.75,y);d.arc(x,y,5.75,0,2*PI);
+                }else d.lineTo(rr*cos(a),rr*sin(a));
+            }
+            d.closePath();
+            c.strokeStyle=m.edge;c.lineWidth=3;c.stroke(d);
+            c.fillStyle=shade(c,-9,10,m.thread,m.fill);c.fill(d);
+            if(kind){
+                for(let i=0;i<5;i++){path(c,'M0 -5L0 -9',null,'#fff4dd',1);c.rotate(PI*.4)}
+                ellipse(c,0,0,6,6,'#ffde70');
+            }
+            ellipse(c,-2.7,-.7,.91,1.35,'#7c4026');ellipse(c,2.7,-.7,.91,1.35,'#7c4026');
+            path(c,'M-1.4 1.6Q0 3.7 1.4 1.6',null,'#874024',.9);
+        }
+        c.restore();
+    }
+    function palette(kind,u){
+        const target=dreams[kind];
+        if(u===1)return target;
+        const from=dreams[(kind+dreams.length-1)%dreams.length],ink={};
+        for(const key of ['night','mist','sky','wave','fin','gold']){
+            let color='#';
+            for(const i of [1,3,5]){
+                const val=entry=>parseInt(entry[key].slice(i,i+2),16);
+                color+=Math.round(mix(val(from),val(target),u)).toString(16).padStart(2,'0');
+            }
+            ink[key]=color;
+        }
+        return ink;
+    }
+    function whale(c,t,kind,age,moving,ink,liftRoom){
+        const jump=dip(age,1.63)*liftRoom,beat=sin(t*2.5);
         const bob=jump*8+sin(t*1.91)*3;
         c.save();c.translate(0,bob);c.rotate(.026*beat-.097*jump+moving);
         halo(c,0,0,153,ink.mist+'cc');
@@ -6678,27 +6740,26 @@ window.NookNap=(()=>{
     }
     // Everything above the room is measured in the visible camera, so even
     // a saved dog in a corner or close-up can share the frame with its dream.
-    function sky(c,W,H,g,t,kind,alpha){
+    function sky(c,W,H,g,t,kind,alpha,ink,turn){
         if(alpha<=0)return;
-        const ink=dreams[kind];
         c.save();c.globalAlpha*=alpha;
         const bottom=g.y+138*g.k;
         c.fillStyle=shade(c,0,bottom,ink.night+'f8',ink.night+'eb',ink.night+'92',ink.night+'00');
         c.fillRect(0,0,W,bottom);
         halo(c,g.x,g.y,226*g.k,ink.mist+'72');
-        const ribbon=kind===2;
+        const ribbon=kind===2?turn:kind===0?1-turn:0;
         for(let i=0;i<5;i++){
             const v=g.y+(i*6-18)*g.k;
             const p=new Path2D();p.moveTo(0,v);
             p.bezierCurveTo(W*.25,v+109*g.k,W*.48,v-164*g.k,W*.74,v-74*g.k);
             p.quadraticCurveTo(.85*W,v-43*g.k,W,v-91*g.k+sin(t*.65+i*.063)*21*g.k);
             if(ribbon){
-                c.save();c.globalAlpha*=.45;
+                c.save();c.globalAlpha*=.45*ribbon;
                 const q=new Path2D(p);q.lineTo(W,-100);q.lineTo(0,-100);
                 c.fillStyle=shade(c,0,max(1,v),'#54ffd000','#68ffeb64','#7c94ff53');c.fill(q);
                 c.restore();
             }
-            c.strokeStyle=ink.sky+(ribbon?'4c':'25');c.lineWidth=g.k*(i===0?2:.78);c.stroke(p);
+            c.strokeStyle=ink.sky+Math.round(mix(37,76,ribbon)).toString(16);c.lineWidth=g.k*(i===0?2:.78);c.stroke(p);
         }
         for(let i=0;i<90;i++){
             const x=(i*.6180339887%1)*W, v=(i*.831245%1);
@@ -6766,15 +6827,19 @@ window.NookNap=(()=>{
             this.leap=this.switchAt=this.starAt=-100;
             this.grip=null;this.rested=false;
             this.notes=[];this.trail=[];this.wake=wake;
+            this.sewn=new Map();this.parcels=[];this.nextDream=0;
+            this.pull=0;this.corner=null;this.starLink=0;this.flightScale=1;
+            this.traces=[];
             this.fold.setAttribute('aria-label','格子毯，空格盖被，方向键挪动，Enter 放下');
-            this.hem.addEventListener('click',()=>this.on?this.open():this.cover());
+            this.bindHem();
             this.moon.addEventListener('click',()=>this.turn());
             const b=this.whale;
             b.addEventListener('pointerdown',e=>{
                 if(!e.isPrimary||e.button||this.input.drag||this.input.pet||!this.on)return;
                 e.preventDefault();
+                const box=input.canvas.getBoundingClientRect();
                 this.grip={id:e.pointerId,x:e.clientX,y:e.clientY,base:{...this.offset},
-                    scale:w.W/input.canvas.getBoundingClientRect().width};
+                    scale:w.W/box.width,left:box.left,top:box.top,startScale:this.flightScale};
                 b.setPointerCapture(e.pointerId);
                 this.play();
             });
@@ -6782,11 +6847,9 @@ window.NookNap=(()=>{
                 const p=this.grip;
                 if(p?.id!==e.pointerId)return;
                 const g=this.geometry();
-                this.offset.x=clamp(p.base.x+(e.clientX-p.x)*p.scale,121*g.k-g.x,w.W-127*g.k-g.x);
-                this.offset.y=clamp(p.base.y+(e.clientY-p.y)*p.scale,119*g.k-g.y,
-                    min(w.H-75*g.k-g.y,max(54*g.k,g.dy-107*g.s-g.y)));
+                this.steer(e,p,g);
                 if(!w.reduced){
-                    const x=g.x+this.offset.x-93*g.k,y=g.y+this.offset.y+7*g.k;
+                    const x=g.x+this.offset.x-93*g.k*this.flightScale,y=g.y+this.offset.y+7*g.k;
                     const prev=this.trail.at(-1);
                     if(!prev||hypot(x-prev.x,y-prev.y)>9*g.k){
                         this.trail.push({x,y,at:w.clock,kind:this.kind});
@@ -6796,13 +6859,119 @@ window.NookNap=(()=>{
                 this.wake();
             });
             for(const event of ['pointerup','pointercancel','lostpointercapture']){
-                b.addEventListener(event,e=>{if(e.pointerId===this.grip?.id)this.release();});
+                b.addEventListener(event,e=>{
+                    if(e.pointerId!==this.grip?.id)return;
+                    if(event==='pointerup'){
+                        const g=this.geometry();
+                        this.steer(e,this.grip,g);
+                        if(this.grip.atMoon)this.turn();
+                        else this.sendGift();
+                    }
+                    this.release();
+                });
             }
-            b.addEventListener('click',e=>{if(!e.detail)this.play();});
+            b.addEventListener('click',e=>{if(!e.detail){this.play();this.sendGift();}});
             window.addEventListener('blur',()=>this.release());
             document.addEventListener('visibilitychange',()=>{if(document.hidden)this.release();});
         }
+        // An inward stroke starting on the red label belongs to the dog.
+        // Pulling down peels the quilt back and can be reversed before release.
+        bindHem(){
+            const {hem,input,w}=this;
+            hem.addEventListener('click',e=>{
+                if(!e.detail){if(this.on)this.open();else this.cover();}
+            });
+            hem.addEventListener('pointerdown',e=>{
+                if(!e.isPrimary||e.button||input.drag||input.pet||this.grip)return;
+                e.preventDefault();
+                const size=this.geometry().s*input.canvas.getBoundingClientRect().width/w.W;
+                this.corner={id:e.pointerId,x:e.clientX,y:e.clientY,at:e.timeStamp,
+                    covered:this.on,span:clamp(51*size,41,76)};
+                hem.setPointerCapture(e.pointerId);
+                this.wake();
+            });
+            const track=e=>{
+                const h=this.corner;
+                if(h?.id!==e.pointerId)return;
+                const dx=e.clientX-h.x,dy=e.clientY-h.y;
+                if(!h.mode&&hypot(dx,dy)>8){
+                    if(!h.covered)h.mode='away';
+                    else if(dy>abs(dx)*.72)h.mode='pull';
+                    else{
+                        h.mode='pet';
+                        input.pet={id:h.id};
+                        input.strokeAt(e,true);
+                        w.petHolding=true;
+                    }
+                }
+                if(h.mode==='pull')this.pull=clamp((dy-5)/h.span);
+                else if(h.mode==='pet'&&input.pet)input.strokeAt(e);
+            };
+            hem.addEventListener('pointermove',track);
+            hem.addEventListener('pointerup',e=>{
+                if(e.pointerId!==this.corner?.id)return;
+                const h=this.corner;
+                track(e);
+                const lift=h.mode==='pull'&&this.pull>=.58;
+                const tap=!h.mode&&e.timeStamp-h.at<780;
+                this.cancelHem(false);
+                if((tap||lift)&&h.covered===this.on){
+                    if(this.on)this.open();else this.cover();
+                }
+            });
+            for(const type of ['lostpointercapture','pointercancel']){
+                hem.addEventListener(type,e=>{
+                    if(e.pointerId===this.corner?.id)this.cancelHem();
+                });
+            }
+        }
+        cancelHem(cancel=true){
+            const h=this.corner;
+            if(!h)return;
+            this.corner=null;
+            if(h.mode==='pet')this.input.finishPet(cancel);
+            if(this.hem.hasPointerCapture(h.id))this.hem.releasePointerCapture(h.id);
+        }
+        steer(e,p,g){
+            const {W,H}=this.w,k=g.k;
+            const ax=(e.clientX-p.x)*p.scale,ay=(e.clientY-p.y)*p.scale;
+            const gap=hypot((e.clientX-p.left)*p.scale-g.mx,(e.clientY-p.top)*p.scale-g.my);
+            // Follow the actual finger to the moon, even when the whale's
+            // wingspan prevents its centre from reaching that corner.
+            const magnet=max(53*k,30*p.scale);
+            const travel=smooth(hypot(ax,ay)/(38*k));
+            p.moving=travel>.2;
+            this.starLink=travel*smooth((magnet*2.5-gap)/(magnet*1.68));
+            p.atMoon=travel>.85&&gap<magnet*(p.atMoon?1.25:1);
+            const x=g.x+p.base.x+ax,y=g.y+p.base.y+ay;
+            const nearDog=smooth((145*k+112*g.s-abs(x-g.dx))/(105*k));
+            const room=g.dy-102*g.s;
+            const fit=clamp(room/(199*k),.49,1);
+            this.flightScale=mix(p.startScale,min(1-.27*this.starLink,mix(1,fit,nearDog)),travel);
+            const scale=k*this.flightScale;
+            const ceiling=min(g.y,137*scale);
+            const floor=max(ceiling,mix(H-72*scale,room-58*scale,nearDog));
+            this.offset.x=clamp(x,151*scale,W-126*scale)-g.x;
+            this.offset.y=clamp(y,ceiling,floor)-g.y;
+        }
+        handleTouch(dt){
+            const {w}=this,t=w.clock;
+            if(this.corner?.mode!=='pull'){
+                this.pull*=w.reduced?0:Math.exp(-dt*12);
+                if(this.pull<.001)this.pull=0;
+            }
+            const hand=this.input.touch.hand;
+            if(w.petHolding&&hand?.pressure>.12&&!w.reduced){
+                const {x,y}=hand,last=this.traces.at(-1);
+                if(!last||hypot(x-last.x,y-last.y)>10||t-last.at>.26){
+                    this.traces.push({at:t,x,y});
+                    if(this.traces.length>10)this.traces.shift();
+                }
+            }
+            while(this.traces.length&&t-this.traces[0].at>.77)this.traces.shift();
+        }
         release(){
+            this.cancelHem();
             const id=this.grip?.id;this.grip=null;
             if(id!=null&&this.whale.hasPointerCapture(id))this.whale.releasePointerCapture(id);
         }
@@ -6821,8 +6990,9 @@ window.NookNap=(()=>{
         }
         get busy(){
             const t=this.w.clock;
-            if(this.w.reduced)return !!this.grip;
-            if(!this.on)return t-this.end<1.24;
+            if(this.w.reduced)return !!(this.grip||this.corner||t-this.leap<.19||t-this.switchAt<.19);
+            if(!this.on)return t-this.end<2.12;
+            if(this.corner||this.pull>.002||this.parcels.length||this.traces.length)return true;
             // Once the dream settles, share the room's slower idle refresh.
             return this.grip||this.reveal<1||t-this.rise<2.78||t-this.leap<2.58||
                 t-this.switchAt<2.1||t-this.starAt<1.2||this.trail.length>0;
@@ -6836,7 +7006,14 @@ window.NookNap=(()=>{
             d.finger=p;
             if(!this.available()||d.waiting||this.letter.phase>=0)return false;
             const a=(p.x-w.dog.x)*w.fw/w.ds,b=(p.y-w.dog.y)*w.fh/w.ds;
-            const ready=hypot(a/113,(b+29)/74)<1;
+            // A grip on the fringe can be below the paws while the lifted
+            // panel already covers them. Keep the preview through small slips.
+            const foldX=(d.desired.x-w.dog.x)*w.fw/w.ds;
+            const foldY=(d.desired.y-w.dog.y)*w.fh/w.ds-18*w.s/w.ds;
+            const approaching=hypot((d.desired.x-d.origin.x)*w.fw,(d.desired.y-d.origin.y)*w.fh)>41*w.s;
+            const fingertip=hypot(a/113,(b+29)/74);
+            const overlap=hypot(foldX/115,(foldY+26)/70);
+            const ready=min(fingertip,approaching?overlap:Infinity)<(d.tuck?1.14:1);
             if(ready&&!d.tuck)d.tuckAt=w.clock;
             return ready;
         }
@@ -6854,13 +7031,16 @@ window.NookNap=(()=>{
             d.attentionUntil=d.followUntil=w.clock;
             d.rightAt=w.clock;d.leftAt=w.clock+.17;
             d.snugAt=w.clock+.75;
-            d.peekAt=d.seekAt=-20;
+            d.peekAt=d.seekAt=d.offerAt=-20;
             this.on=true;d.tucked=true;w.hasPlayed=true;
             this.start=w.clock;this.end=-100;this.assist=0;
+            this.pull=0;this.flightScale=1;this.offset={x:0,y:0};this.starLink=0;
             this.source=from||this.blanket;this.fromHand=!!from;
             this.duration=w.reduced ? .16 : from ? .33 : .77;
-            this.rested=false;this.reveal=0;
-            this.kind=this.trip%dreams.length;
+            this.rested=false;this.previousSky=this.reveal;
+            this.previousNight=this.night;
+            if(!this.previousSky)this.kind=this.nextDream;
+            this.sewn.clear();this.parcels.length=0;this.traces.length=0;this.lastGift=null;
             this.notes.length=0;
             this.starAt=this.switchAt=this.leap=-100;
             w.audio.play('land',.72,'blanket');
@@ -6875,21 +7055,91 @@ window.NookNap=(()=>{
             const {w}=this;
             this.release();this.returnFold=clamp(this.flying);this.on=w.dog.tucked=false;
             this.end=w.clock;this.dim=this.night;this.fading=this.reveal;this.trail.length=0;
+            this.parcels.length=0;this.traces.length=0;
+            this.returnPull=this.pull;
+            // One ear, a paw stretch, then a sleepy glance. A fresh tuck
+            // cancels the gesture before the next nap.
+            if(this.rested&&w.dog.state==='rest'&&this.letter.phase<0){
+                w.dog.offerAt=w.clock+.62;w.dog.offerExtent=.73;
+                w.dog.peekAt=w.clock+.76;w.dog.peekGain=.82;
+                w.dog.exhaleAt=w.clock;
+            }
             this.notes.length=0;
             w.dog.leftAt=w.clock+.28;w.nextIdle=w.clock+31;
             w.audio.play('land',.54,'blanket');
             this.story.textContent='格子毯放回去了。';
             const keyboard=[this.hem,this.moon,this.whale].some(b=>b.matches(':focus-visible'));
-            this.offset={x:0,y:0};
             this.sync();w.onChange();
             if(keyboard)this.fold.focus({preventScroll:true});
         }
         tune(notes){
             this.notes=notes.map((n,i)=>({at:this.w.clock+i*.285,n}));
         }
+        sendGift(){
+            const {w,kind}=this,t=w.clock;
+            if(!this.on||!this.rested||(this.lastGift?.kind===kind&&t-this.lastGift.at<1.28))return;
+            this.lastGift={kind,at:t};
+            // A tap and a long flight both leave from the whale's last pose.
+            const g=this.geometry();
+            this.parcels.push({at:t,x:(g.x+this.offset.x+52*g.k*this.flightScale)/w.W,
+                y:(g.y+this.offset.y-38*g.k*this.flightScale)/w.H,kind});
+            this.wake();
+        }
+        deliver(t){
+            const {w,parcels}=this;
+            while(parcels.length&&(w.reduced||t-parcels[0].at>=1.94)){
+                const {kind}=parcels.shift();
+                this.sewn.set(kind,t);
+                w.dog.dreamAt=t;w.dog.snugAt=t-.14;
+                w.audio.holiday('bell',dreams[kind].note,.34,-.15);
+                this.story.textContent=motifs[kind].name+'落在小柴的格子毯上了。';
+            }
+        }
+        stitches(c,side,rise){
+            for(const [kind,at] of this.sewn){
+                const m=motifs[kind],age=this.w.clock-at;
+                const k=this.w.reduced?1:1+.32*dip(age,.89);
+                const y=m.y-rise*(-m.y/69);
+                c.save();c.translate(m.x,y);c.scale(side,1);
+                halo(c,0,0,17,'#fff8b997');
+                if(k>1)halo(c,0,0,30*k,m.thread+'c8');
+                patch(c,kind,0,0,11.4*k,kind===1 ? .36 : -.11);
+                c.restore();
+            }
+        }
+        flight(c,g,parcel){
+            const {w}=this,{W,H,dog}=w,{kind,at}=parcel;
+            const u=clamp((w.clock-at)/1.94),m=motifs[kind],k=g.k;
+            const startX=parcel.x*W,startY=parcel.y*H;
+            const endX=g.dx+Math.sign(dog.facing)*g.s*m.x;
+            const endY=g.dy+g.s*(m.y-(dog.supportHeight||0)+this.pull*32);
+            // The fountain first rises, then curls out around the rider and
+            // drifts down to the shoulder, drawing a thread in its wake.
+            const bend=startX<endX?1:-1;
+            const point=v=>{
+                const a=smooth(v);
+                const x=mix(startX,endX,a)+sin(v*PI)*bend*65*k+sin(v*PI*2)*21*k;
+                const y=mix(startY,endY,a)-sin(v*PI*1.6)*min(65*k,startY-26*k)*(1-v);
+                return [x,y];
+            };
+            c.save();c.lineCap='round';
+            c.globalAlpha*=smooth(u*9);
+            const thread=new Path2D();
+            for(let i=0;i<=21;i++){
+                const v=max(0,u-i*.014),[x,y]=point(v);
+                thread.lineTo(x,y);
+                if(i%3===0)star(c,x,y,k*(3.6-i*.134),'#fffada');
+            }
+            c.setLineDash([4*k,4*k]);c.lineWidth=1.5*k;c.strokeStyle=m.thread;c.stroke(thread);
+            const [x,y]=point(u);
+            const scale=mix(9*k,11.4*g.s,u)+12*k*sin(PI*u);
+            halo(c,x,y,scale*2.86,m.thread+'ae');
+            patch(c,kind,x,y,scale,.36*sin(u*PI*2)-.11);
+            c.restore();
+        }
         play(){
             const {w}=this,t=w.clock;
-            if(!this.on||t-this.leap<.46)return;
+            if(!this.on||t-this.leap<1.28)return;
             this.leap=t;
             w.dog.dreamAt=t+.16;w.dog.offerAt=t+.37;w.dog.offerExtent=.74;
             w.dog.wagAt=t+.04;
@@ -6901,6 +7151,7 @@ window.NookNap=(()=>{
             const {w}=this,t=w.clock;
             if(!this.on||t-this.switchAt<.84)return;
             this.switchAt=t;this.kind=(this.kind+1)%dreams.length;
+            this.nextDream=(this.kind+1)%dreams.length;
             w.dog.rightAt=t+.92;w.dog.leftAt=t+1.01;w.dog.snugAt=t+.56;
             this.tune([7,dreams[this.kind].note,1]);
             this.story.textContent='小柴梦见了'+dreams[this.kind].name+'。';
@@ -6922,7 +7173,13 @@ window.NookNap=(()=>{
             if(this.on){
                 const hand=w.petHolding&&d.pet>.12;
                 if(hand)this.assist=min(1.55,this.assist+dt*.82);
-                this.night=smooth((age-.24)/3.65);
+                this.night=mix(this.previousNight,1,smooth((age-.24)/3.65));
+                if(this.previousSky){
+                    this.reveal=this.previousSky*(1-smooth(age/.5));
+                    if(!this.reveal){this.previousSky=0;this.kind=this.nextDream;}
+                }
+                this.handleTouch(dt);
+                this.deliver(t);
                 if(!this.rested&&age+this.assist>=4.46){
                     this.rested=true;this.trip++;this.rise=t;
                     d.dreamAt=t+.42;d.snugAt=t;d.exhaleAt=t;
@@ -6931,6 +7188,7 @@ window.NookNap=(()=>{
                 }
                 if(this.rested){
                     this.reveal=smooth((t-this.rise)/(w.reduced ? .35 : 1.29));
+                    if(this.reveal>=.64)this.nextDream=(this.kind+1)%dreams.length;
                     if(this.reveal>=.64&&!this.stamped){
                         this.stamped=true;
                         window.dispatchEvent(new CustomEvent('arcade:stamp'));
@@ -6941,22 +7199,33 @@ window.NookNap=(()=>{
                     w.audio.holiday('pluck',n,.53,.12);
                 }
                 while(this.trail.length&&t-this.trail[0].at>1.5)this.trail.shift();
-                if(!this.grip){
-                    this.offset.x*=Math.exp(-dt*2.7);this.offset.y*=Math.exp(-dt*2.7);
-                }
             }else{
-                const left=1-smooth((t-this.end)/(w.reduced ? .16 : 1.16));
-                this.reveal=left*(this.fading||0);this.night=left*(this.dim||0);
+                const elapsed=t-this.end;
+                const left=1-smooth(elapsed/(w.reduced ? .16 : 1.93));
+                this.reveal=(1-smooth(elapsed/(w.reduced ? .16 : 1.19)))*(this.fading||0);
+                this.night=left*(this.dim||0);
+                this.pull=(this.returnPull||0)*clamp(1-elapsed/.92);
+            }
+            if(!this.grip){
+                const settle=w.reduced?0:Math.exp(-dt*2.72);
+                this.offset.x*=settle;this.offset.y*=settle;
+                this.flightScale=mix(1,this.flightScale,settle);
+                this.starLink*=settle;
             }
             this.sync();
         }
         sync(){
             const {w,on,carried}=this,read=this.letter.phase>=0;
-            const active=on&&this.reveal>.45;
+            const active=on&&this.rested&&this.reveal>.45;
             const occupied=w.dog.occupied==='blanket'&&this.available();
             if(this.fold.hidden!==on)this.fold.hidden=on;
-            // Hidden window controls must not set off fireworks behind a dream.
-            for(const b of this.background)if(b.disabled!==active)b.disabled=active;
+            // Keep the empty slot from catching a second tap during the fold.
+            const folding=!on&&this.flying>.16;
+            if(folding!==this.folding){
+                this.folding=folding;this.fold.style.pointerEvents=folding?'none':'';
+            }
+            const obscured=this.reveal>.28;
+            for(const b of this.background)if(b.disabled!==obscured)b.disabled=obscured;
             const g=this.geometry(),{k,dx,dy,s}=g;
             const hemX=dx-Math.sign(w.dog.facing)*55*s;
             const place=(b,show,x,y,width,height)=>{
@@ -6966,25 +7235,36 @@ window.NookNap=(()=>{
                 style.left=x/w.W*100+'%';style.top=y/w.H*100+'%';
                 style.width=width/w.W*100+'%';style.height=height/w.H*100+'%';
             };
-            place(this.hem,on||occupied,hemX,dy+(on?6-(w.dog.supportHeight||0):23)*s,32*s,33*s);
+            place(this.hem,on||occupied&&!folding,hemX,dy+(on?6+this.pull*32-(w.dog.supportHeight||0):23)*s,32*s,33*s);
             place(this.whale,active,g.x+this.offset.x,g.y+this.offset.y-14*k,k*243,k*139);
             place(this.moon,active,g.mx,g.my,86*k,86*k);
             const label=on?'掀开被角，放回格子毯':'把格子毯盖在小柴身上';
             if(this.hem.getAttribute('aria-label')!==label)this.hem.setAttribute('aria-label',label);
-            const hint=on?active?'拖动鲸鱼，点月亮换梦，点被角掀被':'轻抚小柴，陪它慢慢入梦':
+            const gift=motifs[this.kind].name;
+            const dreaming=this.grip?.atMoon?'松手，去下一个梦':
+                this.grip?.moving?'拖向月亮换梦，松手送'+gift:
+                this.sewn.has(this.kind)?'拖鲸鱼到月亮换梦，点被角醒来':
+                '点鲸鱼绣'+gift+' · 点月亮换梦 · 点被角醒来';
+            const hint=this.corner?.mode==='pull'?(this.pull>=.58?'松手掀被，往回推继续睡':'再往下拉一点就能掀开'):
+                on?(active?dreaming:'轻抚小柴，陪它慢慢入梦'):
+                this.fading>.45&&w.clock-this.end<1.8&&!carried?'睡醒了，伸个懒腰':
                 carried?.tuck?'松开手，给小柴盖好被子':carried?'把格子毯拖到小柴背上':
                 occupied?'点小柴身边的月亮被角，给它盖被':
                 this.view.close?'揉揉小柴，回到全屋给它盖被':
-                !this.available()?'等小柴趴好，点格子毯给它盖被':'点一下格子毯，或拖到小柴背上';
+                !this.available()?'等小柴趴好，点格子毯给它盖被':'点格子毯，或拖到背上哄小柴入梦';
             if(this.hint.textContent!==hint)this.hint.textContent=hint;
             this.hint.classList.toggle('hide',read||!!(this.input.drag&&!carried)||!!this.input.queued);
             this.hint.classList.toggle('night',this.night>.48);
-            document.body.classList.toggle('dreaming',this.night>.45);
+            const dusk=this.night.toFixed(2);
+            if(this.dusk!==dusk){
+                this.dusk=dusk;document.body.style.setProperty('--dusk',dusk);
+                document.body.classList.toggle('dreaming',this.night>.54);
+            }
         }
         get flying(){
             if(this.w.reduced)return this.on?1:0;
             if(this.on)return mix(this.fromHand ? .8 : 0,1,clamp((this.w.clock-this.start)/this.duration));
-            return (this.returnFold||0)*clamp(1-(this.w.clock-this.end)/.65);
+            return (this.returnFold||0)*clamp(1-(this.w.clock-this.end)/.92);
         }
         get preview(){
             if(!this.carried?.tuck)return 0;
@@ -6992,8 +7272,8 @@ window.NookNap=(()=>{
         }
         cloth(c,d,r){
             const preview=this.preview;
-            const a=preview ? .9*preview : smooth((this.flying-.21)/.79);
-            if(a>0)tucked(c,d,r,a,this.night,preview);
+            const a=preview ? .9*preview : smooth((this.flying-.38)/.37);
+            if(a>0)tucked(c,d,r,a,this.night,preview,this);
         }
         // A moving fold floats above the floor and can cross other cushions.
         // A drop outside the dog still uses the normal footprint solver.
@@ -7018,11 +7298,11 @@ window.NookNap=(()=>{
             const {w,carried,blanket}=this;
             if(!carried&&(!this.flying||this.flying>=.78))return;
             const q=w.point(w.dog),s=w.ds;
-            const f=carried?0:clamp(this.flying),u=smooth(f);
-            const from=w.point(carried?.finger||(this.on?this.source:blanket));
+            const f=carried?0:clamp(this.flying),u=smooth(f/.68);
+            const from=w.point(carried?.desired||(this.on?this.source:blanket));
             const x=mix(from.x,q.x-w.dog.facing*27*s,u);
-            const y=mix(from.y,q.y-31*s,u)-sin(f*PI)*(w.reduced?0:34*s);
-            c.save();c.globalAlpha*=carried ? 1-this.preview : 1-smooth((f-.27)/.48);
+            const y=mix(from.y,q.y-(14-25*this.pull)*s,u)-sin(u*PI)*(w.reduced?0:21*s);
+            c.save();c.globalAlpha*=carried ? 1-this.preview : 1-smooth((f-.38)/.37);
             if(c.globalAlpha>.001){
                 c.translate(x,y);c.rotate(w.reduced?0:.12*sin(PI*f));
                 const k=w.s*(1+.18*sin(PI*f));
@@ -7047,21 +7327,29 @@ window.NookNap=(()=>{
             if(!reveal)return;
             const g=this.geometry(card),t=w.reduced?0:w.clock-this.start;
             const turn=smooth((w.clock-this.switchAt)/.83);
-            if(turn<1)sky(c,w.W,w.H,g,t,(kind+dreams.length-1)%dreams.length,reveal);
-            sky(c,w.W,w.H,g,t,kind,reveal*turn);
+            sky(c,w.W,w.H,g,t,kind,reveal,palette(kind,turn),turn);
         }
         draw(c,card){
             const {w,night,reveal,kind}=this;
-            if(!night&&!reveal)return;
+            if(!night&&!reveal&&!this.traces.length)return;
             const g=this.geometry(card),{k,s,dx,dy,mx,my}=g;
             const {W,H,dog:d}=w,now=w.clock,t=w.reduced?0:now-this.start;
-            const ink=dreams[kind];
             const age=now-this.switchAt;
+            const ink=palette(kind,smooth(age/.83));
             const x=g.x+this.offset.x,y=g.y+this.offset.y;
             const pawX=dx+57*d.facing*s,pawY=dy-(16+(d.supportHeight||0))*s;
             const nose=dy-(30+(d.supportHeight||0))*s;
             c.save();c.lineCap=c.lineJoin='round';
             const pulse=w.reduced ? .6 : d.breath;
+            c.save();
+            for(const p of this.traces){
+                const u=clamp((now-p.at)/.77);
+                const px=dx+s*p.x,py=dy+s*(p.y-11-21*u);
+                c.globalAlpha=.8*sin(PI*u);
+                halo(c,px,py,11*s,'#ffc6719f');
+                flurry(c,px,py,s*(4-2*u),kind,'#fff8c9');
+            }
+            c.restore();
             c.save();c.globalAlpha*=night;
             for(let i=0;i<11;i++){
                 const a=i*.789+t*.32;
@@ -7114,8 +7402,10 @@ window.NookNap=(()=>{
                         flurry(c,p.x,y,4.5*r,p.kind,'#fff6bb');
                     }
                 }
+                const scale=k*this.flightScale;
+                const liftRoom=clamp((y/scale-94)/39,.32,1);
                 c.save();c.translate(x,y+(w.reduced?0:40*k*(1-reveal)));
-                c.scale(k,k);
+                c.scale(scale,scale);
                 const leap=now-this.leap;
                 const lean=w.reduced?0:.057*sin(t*.95)+clamp(this.offset.y/840,-.14,.14);
                 if(!w.reduced){
@@ -7126,20 +7416,31 @@ window.NookNap=(()=>{
                         c.strokeStyle=ink.gold+'87';c.lineWidth=.86;c.stroke();
                     }
                 }
-                whale(c,t,kind,w.reduced?99:leap,lean);
+                whale(c,t,kind,w.reduced?99:leap,lean,ink,liftRoom);
                 if(!w.reduced)fountain(c,53,-40,1,leap,kind,ink);
                 else if(leap<2){
                     c.globalAlpha*=smooth((2-leap)*2);
                     for(let i=0;i<7;i++)flurry(c,51+i*9,-50-31*sin(i*.5),6,kind,ink.gold);
                 }
-                c.restore();c.restore();
+                c.restore();
+                if(this.starLink>.015){
+                    c.save();c.globalAlpha*=this.starLink;
+                    const reach=k*(w.reduced?1:1+.045*cos(t*3));
+                    c.beginPath();c.arc(mx,my,48*reach,0,2*PI);
+                    c.setLineDash([1*k,6*k]);c.strokeStyle='#fff0ac';c.lineWidth=2.45*k;c.stroke();
+                    halo(c,mx,my,68*k,'#ffc55263');
+                    moon(c,mx,my,1.11*reach,true);c.restore();
+                }
+                if(!w.reduced)for(const parcel of this.parcels)this.flight(c,g,parcel);
+                c.restore();
             }
             c.restore();
         }
         snapshot(){
             return {covered:this.on,ready:!!this.carried?.tuck,night:this.night,
                 reveal:this.reveal,dream:this.reveal?dreams[this.kind].name:null,
-                trips:this.trip,leap:this.w.clock-this.leap<1.7,dragging:!!this.grip};
+                trips:this.trip,leap:this.w.clock-this.leap<1.7,dragging:!!this.grip,
+                pull:this.pull,atMoon:!!this.grip?.atMoon,stitches:[...this.sewn.keys()].map(i=>motifs[i].name)};
         }
     };
 })();
@@ -7211,6 +7512,7 @@ window.NookNap=(()=>{
     window.addEventListener('keydown', e=>{
         if(e.key!=='Escape'||e.defaultPrevented)return;
         if(letter.phase>=0)letter.finish();
+        else if(nap.corner||nap.grip)nap.release();
         else if(view.close)focusDog(false);
         else if(nap.on)nap.open();
     });
@@ -7257,7 +7559,7 @@ window.NookNap=(()=>{
         }
     };
     room.addEventListener('pointermove',e=>{
-        if (e.pointerType!=='mouse' || e.buttons || w.dog.state!=='rest' || w.dog.sleep>.6) return;
+        if (e.pointerType!=='mouse' || e.buttons || w.dog.tucked || w.dog.state!=='rest' || w.dog.sleep>.6) return;
         const q=input.position(e),d=w.dog;
         if (w.metric(q,d,w.rx*1.6,w.ry*3.4)>1.22) return;
         d.followUntil=w.clock+.88;
@@ -7269,7 +7571,7 @@ window.NookNap=(()=>{
         glass.cancel();
         nap.release();
         nap.trail.length=0;
-        nap.offset={x:0,y:0};
+        nap.offset={x:0,y:0};nap.flightScale=1;nap.starLink=0;
         input.finish(true);
         const r = canvas.getBoundingClientRect(), W = r.width < 640 ? 540 : 1000, H = W * r.height / r.width;
         w.resize(W, H, r.height < 360 && r.width > 640);
@@ -7331,7 +7633,7 @@ window.NookNap=(()=>{
         nap.foldOver(ctx);
         front.forEach(paint);
         if(!w.reduced)glass.reflection(ctx,windowBox,w.W,w.H);
-        if(nap.night>0){
+        if(nap.night>0||nap.traces.length){
             ctx.save();ctx.setTransform(sx,0,0,sy,0,0);
             nap.draw(ctx,postcard);ctx.restore();
         }

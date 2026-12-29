@@ -768,6 +768,45 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
   border:1px solid #ffbb6473}
 .ascend:before{content:"";position:absolute;inset:0 19%;border-radius:50%/21%;border-inline:1px solid #ffdb945e}
 .ascend:after{content:"";position:absolute;inset:86% 14% -6%;border-radius:50%;background:#fff3bc;border:1px solid #c44e2d;box-shadow:0 0 5px #ffcf63}
+/* Put the recipe switch beside the thumb in portrait. Keep the whole
+   work surface between the fixed instruction line and the same switch. */
+@media(max-width:760px) and (orientation:portrait){
+  .app[data-heart] .play-area{margin-top:clamp(56px,10.1vh,94px)}
+  .app[data-heart] .soaps{order:1;top:0;margin:0 0 clamp(10px,2.2vh,22px)}
+  .app[data-heart] footer{order:2;row-gap:0}
+  .app[data-heart] .instructions{position:absolute;top:calc(env(safe-area-inset-top) + clamp(109px,9vh + 59px,151px));left:50%;transform:translateX(-50%);max-width:calc(100% - 116px)}
+  .app[data-heart] .instructions .guide:before,.app[data-heart] .instructions .guide:after{display:none}
+  .app[data-heart] .instructions .guide,.app[data-heart] .keyboard-help{font-size:clamp(12px,3.65vw,16px);font-weight:700;text-shadow:0 1px 2px #fff6da,0 0 8px #fff7eb,0 0 17px #ffefda}
+  .app[data-heart] .soaps button{height:43px}
+  .app[data-heart] #replace{min-width:100px}
+  .app[data-heart] .soaps{padding:3px;gap:2px}
+  .app[data-heart] .soaps .palette{gap:5px;padding-inline:9px}
+}
+@media(max-width:365px) and (orientation:portrait){
+  .app[data-heart] .instructions{max-width:calc(100% - 106px)}
+  .app[data-heart] .soaps{max-width:calc(100% - 70px)}
+  .app[data-heart] .soaps .palette{padding-inline:6px}
+  .app[data-heart] #replace{min-width:85px;padding-inline:8px}
+}
+
+#replace .sample{display:none;pointer-events:none}
+@media(min-width:1024px),(max-width:760px) and (orientation:portrait){
+  #replace:has(.sample):not(.refilling) svg{display:none}
+  #replace:not(.refilling) .sample{
+    display:block;width:31px;height:18px;flex:none;transform:rotate(-11deg);
+    border-radius:5px;box-shadow:inset 0 2px 3px #fff7,0 2px var(--upper),0 4px var(--lower),0 6px 4px #82333e4a;
+    margin:-3px 2px 1px 0
+  }
+}
+@media(max-width:420px) and (orientation:portrait){
+  .app[data-heart] #hare{right:max(3px,calc((100vw - 365px)*.38))!important}
+  .app[data-heart] .soaps{translate:-4px 0}
+}
+@media(max-width:350px) and (orientation:portrait){
+  .app[data-heart] .soaps{translate:-11px 0}
+  #replace:not(.refilling) .sample{width:24px;height:15px}
+  .app[data-heart] .soaps .palette{gap:4px}
+}
 /* Use the existing line above the tools. A word never moves the tray. */
 #cut-word{
   position:absolute;pointer-events:none;white-space:nowrap;opacity:0;
@@ -839,7 +878,10 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
   window.addEventListener('pageshow', sync);
 })();
 </script>
-<script src="../../keepsake.js?v=85a71c659b59" data-game="g35" defer></script>
+<script src="../../keepsake.js?v=3aaa86d8f055" data-game="g35" data-hint="选春日花酥，在花芯来回长划后松手" defer></script>
+<style>/* Leave room for the arcade link on narrow phones. */
+@media (max-width:390px) and (orientation:portrait) { .wordmark svg { display:none } }
+</style>
 </head>
 <body>
   <div class="app">
@@ -1066,7 +1108,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     </main>
     <footer>
       <div class="instructions">
-        <div class="guide" id="guide" aria-live="polite">在皂上来回划，削开花芯</div>
+        <div class="guide" id="guide" aria-live="polite">来回长划，看看花芯里藏着谁</div>
         <span id="cut-word" aria-hidden="true"></span>
         <div id="little-wish" aria-live="polite"></div>
         <div class="keyboard-help" id="keyboard-help">方向键移动 · 按住空格操作</div>
@@ -1367,6 +1409,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       path('M0 -1.38 Q.17 -.14 1 0 Q.15 .15 0 1.38 Q-.19 .19 -1 0 Q-.18 -.17 0 -1.38',ink);
     });
     const shadow=(shade,dy,blur)=>{
+      if(layer==='die')return;
       c.shadowColor=shade;c.shadowOffsetY=dy*q;c.shadowBlur=blur*q;
     };
     const leaf=(x,y,r,a)=>group(x,y,r,a,()=>{
@@ -1481,7 +1524,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     // The cameo lives below the coloured bands. Its resting and smiling
     // impressions occupy adjacent atlas tiles, so a tap needs no new upload.
     c.fillStyle=grad(-208,193,...(sea?['#5559b4','#708ceb','#8adde7']:fruit?['#8bd8bd','#bdf2ca','#65c8b2']:['#ffaeb3','#ffe4ab','#ffa274']));
-    if(layer!=='bubble'){
+    if(layer!=='bubble'&&layer!=='die'){
       c.fillRect(-330,-230,660,460);
       coat();
     }
@@ -1548,7 +1591,39 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     }
     return canvas;
   }
-  root.SoapCarvings={kind,isNew,paint,names};
+  // Sample a silhouette in material coordinates, not screen pixels. Spread
+  // the edge by a few cells so light runs along a bevel, not a vertical wall.
+  const dies=new Map();
+  function die(design,nx,ny){
+    const key=kind(design)+'-'+nx+'-'+ny;
+    if(dies.has(key))return dies.get(key);
+    const art=paint(design,2*nx,'die');
+    const {width,height}=art;
+    const rgba=art.getContext('2d').getImageData(0,0,width,height).data;
+    let field=new Float32Array(nx*ny),temp=new Float32Array(field.length);
+    for(let j=0;j<ny;j++){
+      const row=Math.round((1-j/(ny-1))*(height-1));
+      for(let i=0;i<nx;i++){
+        const col=Math.round(i*(width-1)/(nx-1));
+        field[j*nx+i]=rgba[(row*width+col)*4+3]/255;
+      }
+    }
+    for(let pass=0;pass<5;pass++){
+      for(let j=1;j<ny-1;j++)for(let i=1;i<nx-1;i++){
+        const k=j*nx+i;
+        temp[k]=.25*field[k]+.125*(field[k-1]+field[k+1]+field[k-nx]+field[k+nx])+
+          .0625*(field[k-nx-1]+field[k-nx+1]+field[k+nx-1]+field[k+nx+1]);
+      }
+      [field,temp]=[temp,field];
+    }
+    for(let i=0;i<field.length;i++){
+      const t=Math.min(1,field[i]*1.32);
+      field[i]=t*t*(3-2*t);
+    }
+    dies.set(key,field);
+    return field;
+  }
+  root.SoapCarvings={kind,isNew,paint,names,die};
 })(window);
 
 </script>
@@ -2000,6 +2075,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       this.recipe = this._recipeData.id;
       this._sizeBlade();
       this.opened = false;
+      this.relief = 0;this.die = null;
       for (let j = 0; j < this.ny; j++) {
         for (let i = 0; i < this.nx; i++) {
           this._warps[j * this.nx + i] = Palette.warpAt(-this.width / 2 + i * this.dx, -this.depth / 2 + j * this.dy, this._recipeData);
@@ -2146,7 +2222,8 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
           const crossWeight = profile(this.mode, u);
           const longitudinalWeight = 1 - v;
           // The dense core slows a continuous cut until the rind opens.
-          const bite = soft ? 1 : clamp((before - .446) * 13, .015, 1);
+          const resistance = this.die ? this.die[index] : 0;
+          const bite = soft ? 1-.93*resistance : clamp((before - .446) * 13, .015, 1);
           const depth = amount * crossWeight * longitudinalWeight * bite;
           if (depth < 1e-8) continue;
           const next = Math.max(0, before - depth);
@@ -2200,9 +2277,22 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     // survives. Only the final field is persisted, even during the animation.
     expose() {
       this.opened = true;
+      this.die = root.SoapCarvings.die(this._recipeData.design,this.nx,this.ny);
+      return this._pare();
+    }
+
+    // Continue paring the wax surrounding the denser inlay. This never
+    // fills a groove or increases the mass, even on an old, well-used bar.
+    sculpt(distance) {
+      this.relief = Math.min(1,this.relief+distance/5.8);
+      return this._pare();
+    }
+
+    _pare() {
       let removed=0;
       for(let i=0;i<this.heights.length;i++){
-        const cap=Math.max(0,this.initial[i]-.084);
+        const recess=.246*this.relief*(1-this.die[i]);
+        const cap=Math.max(0,this.initial[i]-.084-recess);
         if(this.heights[i]>cap){
           const before=this.heights[i];
           this.heights[i]=cap;
@@ -2242,7 +2332,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       return {
         nx: this.nx,
         ny: this.ny,
-        recipe: this.recipe, opened: this.opened,
+        recipe: this.recipe, opened: this.opened, relief: this.relief,
         heights: new Float32Array(this.heights),
         directionsX: new Float32Array(this.directionsX),
         directionsY: new Float32Array(this.directionsY)
@@ -2284,6 +2374,10 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       // Snapshots predating recipes used the original cream/peach/lilac/mint soap.
       this._setRecipe(snapshot.recipe);
       this.opened = this.recipe !== 'new-year' && snapshot.opened === true;
+      if(this.opened){
+        this.die=root.SoapCarvings.die(this._recipeData.design,this.nx,this.ny);
+        this.relief=Number.isFinite(snapshot.relief)?clamp(snapshot.relief,0,1):0;
+      }
       this.endStroke();
       this.version++;
       return this;
@@ -3934,7 +4028,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       gl_Position=vec4(dot(p,uRight)*uScale.x+uOffset.x,dot(p,uUp)*uScale.y+uOffset.y,-dot(p,uView)/12.0,1.0);}`;
   const fragmentSource=`
     precision highp float;
-    varying vec3 vPos,vNormal,vColor;varying float vWear;uniform float uSoap,uShadow;uniform vec3 uColors[4],uThresholds;uniform float uWish,uFestival;uniform vec2 uOrigin;uniform vec4 uFold,uLip;uniform float uMoment;uniform sampler2D uPrint;uniform vec4 uCore;uniform vec4 uWarp;uniform vec2 uLayerBlend;
+    varying vec3 vPos,vNormal,vColor;varying float vWear;uniform float uSoap,uShadow;uniform vec3 uColors[4],uThresholds;uniform float uWish,uFestival;uniform vec2 uOrigin;uniform vec4 uFold,uLip;uniform float uMoment;uniform sampler2D uPrint;uniform vec4 uCore;uniform vec4 uCarve;uniform vec4 uWarp;uniform vec2 uLayerBlend;
     float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
     vec3 litPrint(vec3 base,vec4 art){
       float sweep=(uMoment-.89)*4.35-1.67;
@@ -3992,7 +4086,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       float wear=vWear;
       if(uSoap>.5&&uWish<0.&&uCore.w>.5){
         float lifted=smoothstep(.0,.095,uCore.x-abs(vPos.x));
-        wear=max(0.,wear-.084*lifted);
+        wear=max(0.,wear-.084*lifted-.246*uCarve.w*(1.-vColor.z));
       }
       if(uSoap>.5&&uWish>.5)wear*=1.-smoothstep(.35,.68,uMoment);
       float cut=smoothstep(.002,.018,wear);
@@ -4022,11 +4116,29 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
             vec4 stripe=texture2D(uPrint,uv+vec2(0.,.5));
             float centre=1.-smoothstep(.56,.579,centreDepth);
             float base=smoothstep(.305,.366,centreDepth);
-            float seam=smoothstep(.396,.444,centreDepth);
+            float cameoMask=smoothstep(.08,.64,vColor.z);
+            float seam=max(smoothstep(.396,.444,centreDepth),cameoMask*smoothstep(.06,.20,vPos.z));
             c=mix(c,stripe.rgb,stripe.a*under*(1.-centre*seam)*base);
             if(centre>.001 && seam>.001){
               vec4 cameo=texture2D(uPrint,uv+vec2(.5,.5*uCore.y));
               c=mix(c,cameo.rgb,under*centre*seam);
+            }
+            // The cut walls show two lighter pours and their dark contact
+            // seam. The base picks up the recipe's pearlescent colour.
+            if(uCarve.w>.001){
+              float t=uCarve.w;
+              float h=clamp(vColor.z,0.,1.);
+              float edgeBee=1.-smoothstep(.01,.17,abs(h-.39));
+              vec3 bed=mix(uCarve.rgb,vec3(1.,.98,.90),.22+.10*vPos.y);
+              float pools=sin(length(vPos.xy*vec2(.79,1.))*32.+sin(vPos.y*9.)*.7);
+              bed+=.032*pools+.06*pow(max(0.,pools),6.);
+              bed*=1.-.28*smoothstep(.01,.24,h);
+              bed=mix(bed,vec3(1.,.86,.57),smoothstep(.17,.55,h));
+              bed=mix(bed,vec3(1.,.985,.90),.91*edgeBee);
+              float washed=smoothstep(.0,.42,t)*(1.-smoothstep(.53,.83,h));
+              float lower=smoothstep(.07,.24,vPos.z);
+              c=mix(c,bed,washed*under*lower);
+              c=mix(c,vec3(1.,.96,.75),.45*t*(1.-smoothstep(.0,.12,abs(h-.77))));
             }
             // A bright line follows the rolled lip, then a glint passes
             // over the newly exposed cameo, never across the whole screen.
@@ -4170,7 +4282,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       this.printTexture=gl.createTexture();
       this.program=gl.createProgram();gl.attachShader(this.program,shader(gl.VERTEX_SHADER,vertexSource));gl.attachShader(this.program,shader(gl.FRAGMENT_SHADER,fragmentSource));gl.linkProgram(this.program);if(!gl.getProgramParameter(this.program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(this.program));
       gl.useProgram(this.program);this.loc={};
-      for(const name of ['uCore','uRight','uUp','uView','uScale','uOffset','uPress','uRing[0]','uSoap','uShadow','uWish','uFestival','uOrigin','uFold','uLip','uMoment','uColors[0]','uThresholds','uWarp','uLayerBlend'])this.loc[name]=gl.getUniformLocation(this.program,name);
+      for(const name of ['uCarve','uCore','uRight','uUp','uView','uScale','uOffset','uPress','uRing[0]','uSoap','uShadow','uWish','uFestival','uOrigin','uFold','uLip','uMoment','uColors[0]','uThresholds','uWarp','uLayerBlend'])this.loc[name]=gl.getUniformLocation(this.program,name);
       this.attrs=['aPosition','aNormal','aColor','aWear'].map(n=>gl.getAttribLocation(this.program,n));
       const yaw=-.23,elev=.84;this.right=[Math.cos(yaw),Math.sin(yaw),0];this.up=[-Math.sin(yaw)*Math.sin(elev),Math.cos(yaw)*Math.sin(elev),Math.cos(elev)];this.view=[Math.sin(yaw)*Math.cos(elev),-Math.cos(yaw)*Math.cos(elev),Math.sin(elev)];
       this.soapBuffer=gl.createBuffer();this.indexBuffer=gl.createBuffer();this.dynamicBuffer=gl.createBuffer();this.sideBuffer=gl.createBuffer();this.staticBuffer=gl.createBuffer();this.staticRevision=-1;
@@ -4199,14 +4311,14 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
           gx*=soft;gy*=soft;
         }
         const inv=1/Math.sqrt(gx*gx+gy*gy+1);
-        v[o]=x*dx-width/2;v[o+1]=y*dy-depth/2;v[o+2]=z;v[o+3]=-gx*inv;v[o+4]=-gy*inv;v[o+5]=inv;v[o+6]=m.directionsX?.[i]??1;v[o+7]=m.directionsY?.[i]??0;v[o+8]=1;v[o+9]=Math.max(0,initial[i]-(this.welcome?m.heights[i]:z));
+        v[o]=x*dx-width/2;v[o+1]=y*dy-depth/2;v[o+2]=z;v[o+3]=-gx*inv;v[o+4]=-gy*inv;v[o+5]=inv;v[o+6]=m.directionsX?.[i]??1;v[o+7]=m.directionsY?.[i]??0;v[o+8]=m.die?.[i]||0;v[o+9]=Math.max(0,initial[i]-(this.welcome?m.heights[i]:z));
       }
       const gl=this.gl;gl.bindBuffer(gl.ARRAY_BUFFER,this.soapBuffer);gl.bufferData(gl.ARRAY_BUFFER,v,gl.DYNAMIC_DRAW);
       const side=[],boundary=this.boundary ||= this.makeBoundary(width,depth,dx,dy);
       for(let i=0;i<boundary.length;i++){
         const a=boundary[i],b=boundary[(i+1)%boundary.length];
         const ha=this.meshHeight(a[0],a[1],surface),hb=this.meshHeight(b[0],b[1],surface);
-        quad(side,[a[0],a[1],0],[b[0],b[1],0],[b[0],b[1],hb],[a[0],a[1],ha],[1,1,1]);
+        quad(side,[a[0],a[1],0],[b[0],b[1],0],[b[0],b[1],hb],[a[0],a[1],ha],[1,1,0]);
       }
       gl.bindBuffer(gl.ARRAY_BUFFER,this.sideBuffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(side),gl.DYNAMIC_DRAW);this.sideCount=side.length/10;
     }
@@ -4500,9 +4612,30 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       if(m.recipe!=='new-year'&&m.mode!=='crisp'){
         head(half-.012,.012,.008,-.098,[[.139,.95],[.146,1]],[1,.81,.41]);
       }
-      head(.067,.148,.059,-.26,[[.078,.82],[.12,1],[.168,.87]],[1,.93,.78]);
+      if(!tool.thumbGap)head(.067,.148,.059,-.26,[[.078,.82],[.12,1],[.168,.87]],[1,.93,.78]);
       // Subtle inset line on the grip, without a glossy plastic highlight.
-      ellipsoid(out,p(0,-.304,.17),[.038*k,.049*k,.008*k],handle,a+Math.PI/2);
+      if(!tool.thumbGap)ellipsoid(out,p(0,-.304,.17),[.038*k,.049*k,.008*k],handle,a+Math.PI/2);
+      if(tool.thumbGap){
+        // A small pearl grip under the blade. Orthographic projection keeps
+        // its end just above the thumb while the knife follows every turn.
+        const extra=Math.min(.52,tool.thumbGap/this.scale);
+        const ax=-this.right[1],ay=this.right[0];
+        const grip=(u,v,h)=>[x+(ay*u-ax*v)*k,y+(-ax*u-ay*v)*k,z+h*k+lift];
+        const span=extra*1.36;
+        for(let j=0;j<12;j++){
+          const lo=j/12,hi=(j+1)/12;
+          const rail=(i,t)=>{
+            const w=.067+.046*t;
+            return grip(w*Math.sin(i),t*span,.09+.089*t+.048*Math.cos(i));
+          };
+          const ivory=j===2||j===9?[1,.73,.34]:j===0||j>9?handle:[1,.95,.87];
+          for(let i=0;i<10;i++){
+            const a=i*TAU/10,b=(i+1)*TAU/10;
+            quad(out,rail(a,lo),rail(a,hi),rail(b,hi),rail(b,lo),ivory);
+          }
+        }
+        ellipsoid(out,grip(0,span,.18),[.11*k,.112*k,.06*k],handle);
+      }
       const steps=m.mode==='wave'?32:2;
       const lip=q=>p(q,.036,.013+m.passDepth-m.bladeDepthAt(q));
       for(let i=0;i<steps;i++){
@@ -4606,6 +4739,8 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       const welcome=!!this.welcome&&recipe.design==='year';
       const year=recipe.design==='year';
       const bloom=this.bloom;
+      const bed=recipe.colors[recipe.design==='year'?1:[1,0,0][global.SoapCarvings.kind(recipe.design)]];
+      gl.uniform4f(this.loc.uCarve,...bed,bloom?.carving?.amount??this.material.relief);
       gl.uniform4f(this.loc.uCore,bloom?.front??4,bloom?.wink?1:0,bloom?.glint??4,this.material.opened?1:0);
       const press=this.press;
       const waves=this.waveData??=new Float32Array(12);
@@ -5251,7 +5386,9 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       const gather = ease(clamp(tFlight / .72, 0, 1));
       // Release the stored bend first, then let the lip gather back into a coil.
       const spring = piece.striped && !this.reduced ? Math.sin(tFlight * Math.PI * 2.8) * Math.exp(-tFlight * 3.4) * long : 0;
-      const curvature = (1 - .39 * spring) * (touch ? mix(2.15 + .08 * long, gatheredCurvature, gather) : gatheredCurvature) * (1 - soft * .06);
+      const short=piece.striped?1-ease(clamp((length-.20)/.54,0,1)):0;
+      const bendRate=touch?mix(2.15+.08*long,gatheredCurvature,gather):gatheredCurvature;
+      const curvature = (1 - .39 * spring) * (bendRate + short*(touch?4.7:2.7)) * (1 - soft * .06);
       const recoil = piece.recoil || 0;
       const roll = piece.roll || 0;
       // Short chips relax into low, slightly cupped tiles. A touch curl loses
@@ -6509,7 +6646,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
   function encodeMaterial(snapshot) {
     const valid = validatedMaterial(snapshot);
     return {
-      nx: NX, ny: NY, recipe: valid.recipe, opened: valid.opened, encoding: 'f32le-base64',
+      nx: NX, ny: NY, recipe: valid.recipe, opened: valid.opened, relief: valid.relief, encoding: 'f32le-base64',
       heights: encodeFloats(valid.heights),
       directionsX: encodeFloats(valid.directionsX),
       directionsY: encodeFloats(valid.directionsY)
@@ -6519,7 +6656,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
   function decodeMaterial(value) {
     requireValue(isObject(value) && value.nx === NX && value.ny === NY && value.encoding === 'f32le-base64');
     return validatedMaterial({
-      nx: NX, ny: NY, recipe: value.recipe, opened: value.opened === true,
+      nx: NX, ny: NY, recipe: value.recipe, opened: value.opened === true, relief: value.relief,
       heights: decodeFloats(value.heights),
       directionsX: decodeFloats(value.directionsX),
       directionsY: decodeFloats(value.directionsY)
@@ -6598,6 +6735,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       extras.souvenir={wish:souvenir.wish,variant:souvenir.variant};
       if(['orange','tea','plum'].includes(souvenir.parcel))extras.souvenir.parcel=souvenir.parcel;
     }
+    if(value.returnMode==='cubes'||value.returnMode==='foam')extras.returnMode=value.returnMode;
     if(typeof value.fromCubes==='boolean')extras.fromCubes=value.fromCubes;
     if(value.board&&Number.isInteger(value.board.cycle)&&finite(value.board.cycle,0,3)){
       const mask=value.board.mask;
@@ -8967,7 +9105,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
           }
         }
       }
-      if(cut&&!this.year&&!this.renderer.material.opened)return;
+      if(cut&&!this.year&&this.renderer.material.relief<1)return;
       if(cut&&!complete)this.cutWord();
       if(cut&&!complete&&discoveries[this.design]){
         this.strokes++;
@@ -9651,6 +9789,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     }
     clear(){
       clearTimeout(this.tipTimer);
+      this.carving=null;this.travel=0;
       this.before=this.surface=null;
       this.front=this.glint=4;this.wink=false;this.start=this.pet=null;
       this.particles?.remove();this.particles=null;
@@ -9662,29 +9801,54 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       if(!this.enabled)return;
       clearTimeout(this.tipTimer);
       const tips={
-        silk:'在皂上来回划，削开花芯',
+        silk:'来回长划，看看花芯里藏着谁',
         wave:'来回划出波纹，削开花芯',
         crisp:'来回削脆片，看看花芯里有谁'
       };
       let text=tips[this.mode];
-      if(this.material.opened)text=this.name+' · 轻点它，或换一块';
+      if(this.material.opened){
+        if(this.material.relief===1)text=['雪兔','橘猫','小鲸'][this.style]+'浮雕 · 按住吹泡泡';
+        else if(this.material.relief>0)text='再削几下，让'+['雪兔','橘猫','小鲸'][this.style]+'浮起来';
+        else text=this.name+' · 接着划，削出浮雕';
+      }
       else if(ready)text='松手，看花芯绽开';
       else if(this.progress>.72)text='快露出来了，继续划';
+      else if(this.progress>0&&this.progress<.16)text='划长一点，彩卷弹得更远';
       else if(this.progress>0)text='继续来回削，看看里面藏着谁';
       if(text!==this.guide.textContent)this.guide.textContent=text;
       const help=document.querySelector('#keyboard-help');
-      const keys=this.material.opened?'轻点空格摸摸它，长按吹泡泡':'按住空格，方向键来回削';
+      const keys=this.material.relief===1?'轻点空格摸摸它，长按吹泡泡':
+        this.material.opened?'按住空格，方向键削出浮雕':'按住空格，方向键来回削';
       if(help.textContent!==keys)help.textContent=keys;
     }
     // On a quick follow-up stroke the real geometry takes over immediately.
     endRoll(){
-      if(!this.before)return false;
+      this.travel=0;
+      if(!this.before&&!this.carving)return false;
+      this.carving=null;
       this.before=this.surface=null;this.front=4;
       return true;
     }
     release(point,cut,tap,renderer){
       if(!this.enabled)return;
       if(this.material.opened){
+        if(cut&&this.travel>0&&this.material.relief<1){
+          const bar=this.material;
+          if(!this.reduced.matches){
+            this.carving={start:performance.now(),from:bar.relief,amount:bar.relief,
+              surface:bar.heights.slice(),before:bar.heights.slice()};
+          }
+          this.shavings.removedVolume+=bar.sculpt(this.travel);
+          this.travel=0;
+          const done=bar.relief===1;
+          this.audio.spark(done?3:Math.floor(bar.relief*3),{x:0});
+          if(done){
+            this.pet=performance.now();
+            this.spray(renderer,true);
+          }
+          this.tip();
+          return;
+        }
         if(!tap||Math.abs(point.x)>1.32||Math.abs(point.y)>.93)return;
         this.pet=performance.now();
         this.audio.lantern(this.style+2,{x:point.x});
@@ -9711,7 +9875,24 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       window.dispatchEvent(new CustomEvent('arcade:stamp'));
     }
     update(now,renderer){
-      if(this.start===null&&this.pet===null)return false;
+      let sculpting=false;
+      if(this.carving){
+        const c=this.carving,bar=this.material;
+        const u=this.reduced.matches?1:clamp((now-c.start)/520);
+        c.amount=c.from+(bar.relief-c.from)*u*u*(3-2*u);
+        if(u===1){
+          this.carving=null;
+          renderer.updateMaterial();
+        }else{
+          for(let i=0;i<c.before.length;i++){
+            const t=clamp(u*1.7-.7*bar.die[i]);
+            c.surface[i]=c.before[i]+(bar.heights[i]-c.before[i])*t*t*(3-2*t);
+          }
+          renderer.updateMaterial(c.surface);
+        }
+        sculpting=true;
+      }
+      if(this.start===null&&this.pet===null)return sculpting;
       const quiet=this.reduced.matches;
       const t=this.start===null?4:Math.max(0,(now-this.start)/1000);
       if(this.before){
@@ -9808,7 +9989,9 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       const reset=()=>{
         clearTimeout(timer);button.classList.remove('refilling');
         const text=this.recipe==='new-year'?'换花芯皂':'换一块';
-        label.textContent=text;button.title=text;button.setAttribute('aria-label',text);
+        const next=global.SoapPalette.next(this.recipe);
+        label.textContent=text;button.title=text+' · '+next.name;
+        button.setAttribute('aria-label',text+'，下一块是'+next.name);
         hand=null;
       };
       const inside=e=>{
@@ -9852,8 +10035,23 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         this.catalog.append(btn);
       }
     }
+    previewNext(recipe){
+      if(this.shown===recipe)return;
+      this.shown=recipe;
+      const next=global.SoapPalette.next(recipe);
+      const button=document.querySelector('#replace');
+      const chip=global.SoapInlay.paint(next.design,110);
+      const color=i=>'rgb('+next.colors[i].map(v=>Math.round(v*255)).join(',')+')';
+      chip.setAttribute('aria-hidden','true');chip.className='sample';
+      chip.style.backgroundColor=color(3);
+      chip.style.setProperty('--upper',color(2));
+      chip.style.setProperty('--lower',color(1));
+      button.querySelector('.sample')?.remove();
+      button.prepend(chip);
+    }
     update(mode,recipe,welcome,hasCut){
       clearTimeout(this.goodbye);this.recipe=recipe;this.resetRefill();
+      this.previewNext(recipe);
       const app=document.querySelector('.app');
       app.dataset.play=mode;
       app.toggleAttribute('data-heart',recipe!=='new-year');
@@ -10697,7 +10895,26 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
   updateRecipe();gift?.recall(restored?.souvenir);syncActions();
   function wake(redraw=true){if(redraw)dirty=true;if(!raf&&!hidden&&!renderingUnavailable)raf=requestAnimationFrame(frame);}
   function local(e){const r=canvas.getBoundingClientRect();return {x:e.clientX-r.left,y:e.clientY-r.top};}
-  function pointAt(p){const hit=renderer.pick(p.x,p.y,contactSurface||material);if(hit.contact){lastHeight=hit.z;return hit;}if(material.contains(hit.x,hit.y)&&material.sample(hit.x,hit.y)<=.00001){lastHeight=0;return hit;}return {...renderer.atHeight(p.x,p.y,lastHeight),contact:false};}
+  let thumbGap=0,bladeEngaged=false;
+  function engageBlade(from){
+    bladeEngaged=true;
+    if(!touchInput||!bloom.enabled||!contactSurface)return;
+    const start=renderer.pick(from.x,from.y,contactSurface);
+    if(!start.contact&&!start.blockedBySoap)return;
+    // Test clearance against the actual raised edge once. A constant gap on
+    // the return pass prevents digging a vertical gouge just by reversing.
+    const gap=Math.min(37,Math.max(25,renderer.scale*.414));
+    for(let offset=gap;offset>7;offset-=4){
+      if(!renderer.pick(from.x,from.y-offset,contactSurface).contact)continue;
+      thumbGap=offset;
+      last=pointAt(from);
+      material.beginStroke(last);
+      break;
+    }
+  }
+  function pointAt(p){
+    if(thumbGap)p={x:p.x,y:p.y-thumbGap};
+    const hit=renderer.pick(p.x,p.y,contactSurface||material);if(hit.contact){lastHeight=hit.z;return hit;}if(material.contains(hit.x,hit.y)&&material.sample(hit.x,hit.y)<=.00001){lastHeight=0;return hit;}return {...renderer.atHeight(p.x,p.y,lastHeight),contact:false};}
   function refreshContact(screen){
     if(activePointer===null)return;
     contactSurface=Object.create(material);contactSurface.heights=material.heights.slice();
@@ -10769,6 +10986,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         fireworks?.trace(contact,index,!(touchedDigits&bit));touchedDigits|=bit;
       }
       tool={...contact,angle,pressed:true};
+      if(material.opened&&material.relief<1)bloom.travel+=result.samples.length*material.step;
       const released=shavings.feed(result.samples,angle,contact,{speed:motionSpeed,curvature:delta,touch:touchInput,mode});
       if(released)audio.snap(.35,{mode,x:contact.x});
       const time=motion.time??performance.now();
@@ -10797,6 +11015,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       const slack=gift.push.bubble?(touchInput?11:5):(touchInput?5:1.8);
       if(distance<slack)return;
     }
+    if(!bladeEngaged)engageBlade(from);
     gift?.catchAt(screen,from);
     const direction=gift?.push?.bubble?{x:dx,y:dy}:null;
     const elapsed=Math.max(.004,(time-lastInputTime)/1000);
@@ -10836,6 +11055,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     if(blade)gift?.release(cancel,hasRemoved,tool,complete,shavings.pieces.length);
     setArmed(false);special()?.end(cancel);finishNudge(cancel);pending=null;
     const id=activePointer;activePointer=null;delivered=null;last=null;lastScreen=null;screenCarry=0;contactSurface=null;lastContactScreen=null;hasRemoved=false;hasHeading=false;turnTrail=[];keys.clear();space=false;toolAngle=angle;
+    thumbGap=0;bladeEngaged=false;
     material.endStroke();detach();audio.stop();
     if(blade&&bloom.enabled){
       if(cancel)bloom.tip();
@@ -10957,6 +11177,10 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     const previous=snapshot('replace');
     if(board)previous.board=board.snapshot();
     previous.fromCubes=mode==='cubes';previous.day=gift?.rememberDay();
+    if(material.recipe==='new-year'&&window.SoapPalette.get(recipe).id!=='new-year'&&(mode==='cubes'||mode==='foam')){
+      previous.returnMode=mode;
+      mode=material.mode;
+    }
     // The outline lives in tab history only, like the unpopped worry bubbles.
     if(welcomed){previous.sketch=fireworks?.sketch;previous.brush=fireworks?.brush;}
     remember(previous);
@@ -11020,6 +11244,10 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     material.restore(back.material);shavings.restore(back.shavings);everCut=back.everCut;
     welcomed=material.recipe==='new-year'&&(back.welcomed??wornDigits(true));
     if(fireworks){fireworks.sketch=welcomed?back.sketch||null:null;fireworks.brush=back.brush;}
+    if(back.action==='replace'&&back.returnMode){
+      mode=back.returnMode;
+      if(mode==='cubes'&&!board)board=new window.SoapCubes(renderer,audio,reduced.matches);
+    }
     if(welcomed&&back.fromCubes!==undefined){
       // Returning from another recipe must not put intact cubes over 2027.
       if(back.fromCubes&&back.board&&back.board.mask.every(v=>v===1)){
@@ -11096,7 +11324,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     if(oldLight!==renderer.festivalLight)dirty=true;
     syncActions();
     if(refill)refillFrame(now);
-    if(!refill&&!bloom.before&&material.version!==renderedVersion){
+    if(!refill&&!bloom.before&&!bloom.carving&&material.version!==renderedVersion){
       renderer.updateMaterial();renderedVersion=material.version;dirty=true;
     }
     if(tool&&!tool.pressed&&activePointer===null&&!space){
@@ -11106,6 +11334,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     }
     if(dirty||motion||Math.abs(da)>.01){
       const marker=keyboard&&!welcomed?{...keyPoint,z:heldPiece?heldPiece.z+.25:material.sample(keyPoint.x,keyPoint.y)}:null;
+      if(tool?.pressed)tool.thumbGap=thumbGap;
       renderer.draw(shavings,tool,marker,mode==='cubes'?board:null);
       if(!frameTimes.length&&!everCut&&!restored)gift?.intro();
       dirty=false;
@@ -11115,7 +11344,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
   }
   // Read-only diagnostics aid repeatable local acceptance without adding any product UI.
   Object.defineProperty(window,'soapDebug',{value:Object.freeze({
-    stats:()=>({...material.stats(),mode,heart:material.opened?bloom.name:null,progress:bloom.enabled?bloom.progress:0,rolling:!!bloom.before,smiling:bloom.wink,year:welcomed?2027:2026,armed,sketch:!!fireworks?.sketch,celebrating:fireworks?.started!=null,shells:fireworks?.shells.length||0,foam:foam?.count||0,cubes:board?.remaining,cycle:board?.cycle,undo:history.length,activePointer,space,gestureMode,activeRibbon:!!shavings.active,activeLength:shavings.active?.length||0,cutAngle:angle,toolAngle:tool?.angle??null,pieces:shavings.pieces.length,moving:shavings.movingCount,removedVolume:shavings.removedVolume,version:material.version,recipe:material.recipe,saveAvailable:!!saveStore,sound:audio.enabled,renderMs:frameTimes.length?frameTimes.reduce((a,b)=>a+b,0)/frameTimes.length:0}),
+    stats:()=>({...material.stats(),mode,heart:material.opened?bloom.name:null,relief:material.relief,progress:bloom.enabled?bloom.progress:0,rolling:!!bloom.before,smiling:bloom.wink,year:welcomed?2027:2026,armed,sketch:!!fireworks?.sketch,celebrating:fireworks?.started!=null,shells:fireworks?.shells.length||0,foam:foam?.count||0,cubes:board?.remaining,cycle:board?.cycle,undo:history.length,activePointer,space,gestureMode,activeRibbon:!!shavings.active,activeLength:shavings.active?.length||0,cutAngle:angle,toolAngle:tool?.angle??null,thumbGap,pieces:shavings.pieces.length,moving:shavings.movingCount,removedVolume:shavings.removedVolume,version:material.version,recipe:material.recipe,saveAvailable:!!saveStore,sound:audio.enabled,renderMs:frameTimes.length?frameTimes.reduce((a,b)=>a+b,0)/frameTimes.length:0}),
     pieces:()=>shavings.pieces.map(p=>({x:p.x,y:p.y,z:p.z,angle:p.angle,roll:p.roll,length:p.length,fade:p.fade})),
     shavingAt:(x,y)=>shavings.pieces.indexOf(renderer.pickShaving(shavings,x,y,5)),
     operationPoint:()=>keyboard?{...keyPoint}:null,

@@ -267,11 +267,43 @@
       }));
       this.paint(performance.now());
     }
-    ring(id,gesture) {
+    ring(id,gesture,playing=false) {
       if(this.motion.matches) return;
-      const g=this.stage.geometry[id];
-      if(this.waves.length>=28) this.waves.shift();
-      this.waves.push({x:g.x,y:g.y,r:g.rx,at:performance.now(),color:gesture.echo?'#ffda8c':RainPiano.notes[id].color,echo:gesture.echo});
+      const g=this.stage.geometry[id], at=performance.now();
+      const rain=!!gesture.echo;
+      const color=rain?'#ffda8c':'#82f3f2';
+      // Show the path under the fingers, then trace the same path in gold.
+      // A tap in the duet joins the most recent rain note to the blossom.
+      let previous;
+      for(let i=this.waves.length-1;i>=0;i--) {
+        if(this.waves[i].echo===(playing || rain)) { previous=this.waves[i]; break; }
+      }
+      const from=previous && previous.id!==id && at-previous.at<920
+        ? {x:previous.x,y:previous.y,color:previous.color} : null;
+      if(this.waves.length>=24) this.waves.shift();
+      this.waves.push({id,x:g.x,y:g.y,r:g.rx,at,color,echo:rain,from});
+    }
+    thread(c,v,age) {
+      const a=v.from, dx=v.x-a.x, dy=v.y-a.y;
+      const d=Math.hypot(dx,dy);
+      if (d<1 || age>820) return;
+      const curve=Math.min(v.r*1.1,d*.36);
+      const cx=a.x+dx*.5+curve*dy/d,cy=a.y+dy*.5-curve*dx/d;
+      const fade=(1-age/820)**1.4;
+      const blend=c.createLinearGradient(a.x,a.y,v.x,v.y);
+      blend.addColorStop(0,a.color);
+      blend.addColorStop(.52,'#fffee8');
+      blend.addColorStop(1,v.color);
+      c.strokeStyle=blend;
+      c.beginPath(); c.moveTo(a.x,a.y); c.quadraticCurveTo(cx,cy,v.x,v.y);
+      c.lineWidth=5; c.globalAlpha=fade*.23; c.stroke();
+      c.lineWidth=1.55; c.globalAlpha=fade; c.stroke();
+      for(let n=0;n<5;n++) {
+        const t=(n+age/310)%5/5, u=1-t;
+        const x=a.x*u*u+2*cx*u*t+v.x*t*t;
+        const y=a.y*u*u+2*cy*u*t+v.y*t*t;
+        glint(c,x,y,n===2?6:3,'#fafff8');
+      }
     }
     light(now) {
       if (now-this.lastShow<7000) return;
@@ -340,10 +372,11 @@
       }
       this.waves=this.waves.filter(v=>now-v.at<1370);
       for(const v of this.waves) {
+        if(v.from) this.thread(c,v,Math.max(0,now-v.at));
         const p=clamp((now-v.at)/1370), size=v.r*(1+1.25*Math.sqrt(p));
-        c.globalAlpha=(1-p)**2;
+        c.globalAlpha=(1-p)**2.6;
         glow(c,v.x,v.y,size*1.35,v.color+'85',.75);
-        c.strokeStyle=v.color; c.lineWidth=1.45;
+        c.strokeStyle=v.color; c.lineWidth=1.55;
         c.beginPath(); c.ellipse(v.x,v.y+6,size,size*.69,0,0,tau); c.stroke();
         for(let j=0;j<(v.echo?14:7);j++) {
           const a=j*2.4+v.x;

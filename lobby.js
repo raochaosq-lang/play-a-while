@@ -7,7 +7,10 @@ const input=$('#q');
 const likes=$('#likes');
 const storage='play-a-while/hearts/v1';
 const normal=s=>s.normalize('NFKC').toLowerCase().replace(/[\s·，。]/g,'');
-const terms=items.map(card=>normal([card.dataset.name,card.dataset.tags,card.dataset.clue,card.querySelector(".hint").textContent,card.dataset.group].join(' ')));
+const terms=items.map(card=>normal([card.dataset.name,card.dataset.tags,card.dataset.clue,
+  card.querySelector('.open').title,card.querySelector('.hint').textContent,card.dataset.group].join(' ')));
+const sandModes = all('#chooser-g44 .version');
+const sandHint = $('#hint-g44').textContent;
 let group='', saved=new Set(), saveFailed=false, timer;
 function remember(){
  try{saved=new Set(JSON.parse(localStorage.getItem(storage)||'[]'))}catch{saveFailed=true}
@@ -21,6 +24,9 @@ function show(store=true){
  const fav=group==='favorites';
  likes.setAttribute('aria-pressed',String(fav));
  const tokens=input.value.trim().split(/\s+/).map(normal).filter(Boolean);
+ const snow=tokens.some(t=>/冰|听雪|雪花|雪景/.test(t));
+ $('#g44 .open').href=sandModes[snow?1:0].href;
+ $('#hint-g44').textContent=snow?'长按结冰花，点它融砂':sandHint;
  const filtering=!!group||tokens.length>0;
  let count=0;
  items.forEach((game,i)=>{
@@ -47,7 +53,7 @@ function show(store=true){
  if(store)try{
   const url=new URL(location.href);
   url.searchParams.delete('view');
-  history.replaceState({group,q:input.value},'',url);
+  history.replaceState({...history.state,group,q:input.value},'',url);
  }catch{}
 }
 function filter(key){group=key;input.value='';show()}
@@ -68,6 +74,9 @@ all('.version').forEach(el=>el.onclick=()=>closeBox(el.closest('dialog')));
 all('.cat').forEach(el=>el.onclick=()=>filter(el.dataset.key));
 likes.onclick=()=>filter(group==='favorites'?'':'favorites');
 input.oninput=()=>show();
+input.addEventListener('keydown',ev=>{
+ if(ev.key==='Enter' && !ev.isComposing)input.blur();
+});
 $('#clear').onclick=()=>{input.value='';input.focus();show()};
 $('#reset').onclick=$('#restore').onclick=e=>{
  filter('');

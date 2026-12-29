@@ -227,7 +227,7 @@ noscript{position:absolute;top:50%;width:100%;text-align:center}
   window.addEventListener('pageshow', sync);
 })();
 </script>
-<script src="../../keepsake.js?v=85a71c659b59" data-game="g11" defer></script>
+<script src="../../keepsake.js?v=3aaa86d8f055" data-game="g11" data-hint="揉揉脸，按住举起的小爪" defer></script>
 </head>
 <body>
 <main class="app loading">
@@ -777,10 +777,10 @@ noscript{position:absolute;top:50%;width:100%;text-align:center}
   </button>
   <div class="verse" id="verse" aria-live="polite" aria-atomic="true"></div>
   <button id="skip" hidden>跳过</button>
-  <div class="bottom"><p id="hint" class="hint">揉揉脸，停一停，再碰它举起的小爪</p><p class="keyboard-help">方向键选部位 · 按住空格轻抚 · 松开停下</p></div>
+  <div class="bottom"><p id="hint" class="hint">揉揉脸，再碰一下举起的小爪</p><p class="keyboard-help">方向键选部位 · 按住空格轻抚 · 松开停下</p></div>
   <div class="pause-label" aria-hidden="true">已暂停</div>
   <div id="soundMessage" class="sound-message" aria-hidden="true"></div>
-  <p id="accessibleHelp" class="sr-only">用鼠标或一根手指轻抚头顶、下巴或两侧脸颊。也可以轻点鼻尖、耳根、胸口和前爪，或用两根手指轻捧两颊。揉揉脸，停下或松手，看它举起哪只前爪，碰一下肉垫击掌。键盘可用方向键选择，或按 1 选头顶、2 选下巴、3 选左脸颊、4 选右脸颊，5 选鼻尖，6 或 7 选两耳，8 或 9 选前爪，0 选胸口，再按住空格或回车轻抚，松开停下。Tab 离开互动区。</p>
+  <p id="accessibleHelp" class="sr-only">用鼠标或一根手指轻抚头顶、下巴或两侧脸颊。也可以轻点鼻尖、耳根、胸口和前爪，或用两根手指轻捧两颊。揉揉脸，碰一下举起的爪子击掌，按住肉垫等它抱住你。键盘可用方向键选择，或按 1 选头顶、2 选下巴、3 选左脸颊、4 选右脸颊，5 选鼻尖，6 或 7 选两耳，8 或 9 选前爪，0 选胸口，再按住空格或回车轻抚，松开停下。Tab 离开互动区。</p>
   <p id="live" class="sr-only" role="status" aria-live="polite"></p>
 </main>
 <dialog id="gift" aria-label="来自小柴的新年笺">
@@ -1169,18 +1169,31 @@ Momo.anatomy = (() => {
     Momo.paint.oval(c,-4,-10,2.3,1.3,'#ffe1c48a',-.39);
   }
   // The same moving centre drives drawing, keyboard focus and hit testing.
-  function pawCenter(p){
-    const side=p.fiveSide;
-    return {x:(side<0?337:557)+side*18*p.high+p.padX,
-      y:(side<0?635:624)-p.high*86+p.padY+6*p.squeezePaw};
+  // Both wrists follow the same motion as their pads. The second paw
+  // joins later and the paws turn inwards as they close around the hand.
+  function raised(p,side){
+    return Math.max(side===p.fiveSide?p.high:0,p.clasp);
   }
-  function showPalm(c,p){
-    if(p.high<.22)return;
-    const {x,y}=pawCenter(p),u=clamp((p.high-.22)/.78,0,1);
+  function pawCenter(p,side=p.fiveSide){
+    const high=raised(p,side),lead=side===p.fiveSide;
+    // Rotate around the wrist first. Draw the paws together only when
+    // they have cleared the cushion, then land directly over the toes.
+    const u=clamp((p.clasp-.32)/.68,0,1),join=u*u*(3-2*u);
+    const x=(side<0?337:557)+side*18*high+(lead?p.padX:0);
+    const y=(side<0?635:624)-high*86+(lead?p.padY:0)+20*Math.sin(high*Math.PI);
+    const gap=121-54*p.gather;
+    return {x:x+(450+side*gap+p.holdX-x)*join,
+      y:y+(523+19*p.gather+p.holdY+side*p.tilt*1.38-y)*join+6*p.squeezePaw};
+  }
+  function showPalm(c,p,side){
+    const high=raised(p,side);
+    if(high<.22)return;
+    const {x,y}=pawCenter(p,side),u=clamp((high-.22)/.78,0,1);
     const bend=p.squeezePaw;
     c.save();
-    c.translate(x,y);c.rotate(p.fiveSide*(.21-u*.11+p.wave*.14)-p.padX*.004);
-    c.globalAlpha=clamp(u*8,0,1);
+    c.translate(x,y);
+    c.rotate(side*(.21-u*.11+p.wave*.14-p.clasp*(.2+.39*p.gather))-p.padX*.004);
+    c.globalAlpha=clamp(u*10,0,1);
     soft(c,1,18,79,62,'#56290e9f',0,.27);
     c.scale(.92+.18*u+.053*bend,.29+.83*u-.12*bend);
     stamp(c,'sole');
@@ -1195,16 +1208,18 @@ Momo.anatomy = (() => {
     }
     c.restore();
   }
-
-
+  function showPaws(c,p){
+    showPalm(c,p,-p.fiveSide);
+    showPalm(c,p,p.fiveSide);
+  }
   function front(c,p,side,weight,close,tuck) {
     const right=side>0,fold=p.fold||0,peer=p.peer||0;
     const caught=right?p.catchR:p.catchL;
     const paw=(right?p.pawR:p.pawL)*(1-caught),offer=right?p.offerR:p.offerL;
     const curl=p.grip*caught;
-    const high=p.fiveSide===side?p.high:0;
-    const palm=high?pawCenter(p):null;
-    const backOfPaw=1-clamp((high-.25)*7,0,1);
+    const high=raised(p,side);
+    const palm=high>.01?pawCenter(p,side):null;
+    const backOfPaw=1-clamp((high-.22)*10.5,0,1);
     // The carpus rises before the paw swings inward. The tips uncurl
     // near the end of the arc and flatten again when they meet a hand.
     const free=offer*(1-paw*(1-caught)),arc=Math.sin(Math.PI*free);
@@ -1315,7 +1330,7 @@ Momo.anatomy = (() => {
     const fold=p.fold||0,peer=p.peer||0;
     // Transfer weight before the raised paw clears the cushion.
     const brace=v=>1-(1-v)*(1-v);
-    const support=-p.fiveSide*p.high*.74+(brace(p.offerL||0)-brace(p.offerR||0))*.83+
+    const support=-p.fiveSide*p.high*.74*(1-p.clasp)+(brace(p.offerL||0)-brace(p.offerR||0))*.83+
       ((p.pawL||0)-(p.pawR||0))*.22+peer*.23;
     const weight=clamp(p.x/31+p.turn*.14+p.tilt*.014+support,-1,1);
     const lift=p.pitch, roll=p.tilt*Math.PI/180;
@@ -1352,7 +1367,7 @@ Momo.anatomy = (() => {
     soft(c,458+p.x+p.turn*12,505+p.y-lift*3,180,70+lift*6,'#51241172',roll*.93,.22);
     soft(c,451+p.x+p.turn*10,519+p.y,122,36,'#44211970',roll,.35);
   }
-  return {init,pose,pawCenter,showPalm};
+  return {init,pose,pawCenter,showPaws};
 })();
 
 // Warm light enters from the upper left. The brow, bridge, lip pads, ears
@@ -1809,7 +1824,7 @@ Momo.display=(()=>{
     Momo.groom.draw(c,g);
     Momo.portrait.expression(c,p,h,g);
     c.restore();
-    Momo.anatomy.showPalm(c,p);
+    Momo.anatomy.showPaws(c,p);
     Momo.highFive.draw(c,p,h);
   }
   size(); Momo.anatomy.init();Momo.portrait.init();
@@ -2761,6 +2776,15 @@ Momo.highFive=(()=>{
   const {state:s,clamp}=Momo;
   const hint=document.getElementById('hint'),keys=document.querySelector('.keyboard-help');
   const live=document.getElementById('live');
+  // The shared script is the sole writer. This read only changes the
+  // opening suggestion for players who have already met the paw.
+  function returning(){
+    for(const area of ['localStorage','sessionStorage']){
+      try{if(Number(window[area].getItem('play-a-while/stickers/v2/g11'))>0)return true;}catch{}
+    }
+    return false;
+  }
+  if(returning())hint.textContent='揉揉脸，按住举起的小爪等它抱你';
   const first=hint.textContent,keyHelp=keys.textContent;
   const sat=n=>clamp(n,0,1);
   const smooth=x=>sat(x)**2*(3-2*sat(x));
@@ -2792,60 +2816,114 @@ Momo.highFive=(()=>{
     if(keyboard!==keys.textContent)keys.textContent=keyboard;
     hint.classList.toggle('gone',!words);
   }
-  function reset(){
-    phase='idle';contact=distance=0;gesture='';
-    anchor=null;waitForLift=s.active;
-    nextHint=time()+4;
-    caption(again?'挠挠下巴，或点亮 2027 一起跨年':first);
+  // Contact may span several small thumb strokes. Only carry a stroked
+  // cheek across a short lift. Taps, misses and cancelled touches do not add up.
+  let carryUntil=-1,carriedSide=0,turnTime=0,swapTo=0;
+  let missedAt=-5,missX=0,missY=0,cradleAt=-5,heldFor=0,claspAt=-5;
+  let joined=false,round=0;
+  const cheekSide=()=>s.zone==='left'||s.zone==='earL'?-1:s.zone==='right'||s.zone==='earR'?1:0;
+  const pawName=()=>side<0?'pawL':'pawR';
+  const hand=()=>({x:s.worldX,y:s.worldY});
+  function forget(){
+    contact=distance=0;gesture='';carryUntil=-1;
   }
-  function ask(){
+  function reset(){
+    phase='idle';forget();
+    anchor=null;waitForLift=s.active;joined=false;
+    heldFor=turnTime=0;missedAt=-5;
+    nextHint=time()+4;
+    caption(again?(round%2?'换边揉一揉，试试按住小爪':'挠挠下巴，或点亮 2027 一起跨年'):first);
+  }
+  function offerHint(words='轻碰击掌，按住小爪抱一抱'){
+    const key=side<0?'8':'9';
+    caption(words,'按 '+key+' 选小爪，轻按空格击掌，按住抱一抱');
+  }
+  function ask(wanted=0){
     const p=Momo.pose;
-    side=s.zone==='left'||s.zone==='earL'?-1:s.zone==='right'||s.zone==='earR'?1:
-      Math.abs(s.worldX-450)>38?Math.sign(s.worldX-450):nextSide;
+    side=wanted||cheekSide()||(Math.abs(s.worldX-450)>38?Math.sign(s.worldX-450):nextSide);
     nextSide=-side;
     p.fiveSide=side;
-    phase='ask';since=time();
+    phase='ask';since=time();turnTime=0;missedAt=-5;
     spin=gesture==='circle'?Math.sign(p.twist)||side:side;
-    anchor=s.active?{x:s.worldX,y:s.worldY}:null;
-    contact=distance=0;
+    anchor=s.active?hand():null;
+    contact=distance=0;carryUntil=-1;
+    offerHint();
     const key=side<0?'8':'9';
-    caption('碰一下肉垫，和小柴击掌','按 '+key+' 选中举起的爪爪，再按空格击掌');
-    live.textContent='小柴抬起了'+(side<0?'左':'右')+'前爪。按 '+key+'，再按空格击掌。';
+    live.textContent='小柴抬起了'+(side<0?'左':'右')+'前爪。按 '+key+'，再按空格击掌，按住可以抱一抱。';
   }
-  function answer(){
-    if(anchor&&Math.hypot(s.worldX-anchor.x,s.worldY-anchor.y)<32)return;
-    if(phase!=='ask'||Momo.pose.high<.24||s.zone!==(side<0?'pawL':'pawR')||Momo.festival?.busy)return;
-    if(s.source!=='keyboard'&&!pawAt({x:s.worldX,y:s.worldY},Momo.pose))return;
+  // Let one wrist settle before raising the other. Never move a held
+  // contact from one paw to the other to manufacture a high five.
+  function changeSide(d){
+    phase='switch';swapTo=d;turnTime=0;anchor=null;
+    caption('小柴把另一只爪也递过来了');
+  }
+  function meet(){
+    if(phase!=='ask'||s.second||Momo.pose.high<.32||Momo.festival?.busy)return;
     phase='hug';since=time();tilt=side;fire=false;again=true;
-    caption('击掌啦！顺着小爪摸摸脸颊','击掌啦！按 3 或 4 选脸颊，再按住空格');
-    live.textContent='击掌啦！小柴把脸贴过来，甩着尾巴蹭了蹭你。';
+    joined=false;heldFor=0;round++;
+    caption('击掌啦！按住小爪试试','击掌啦！按住空格抱一抱');
+    live.textContent='击掌啦！小柴摇着尾巴蹭了蹭你。按住肉垫，它会抱住你的手。';
     window.dispatchEvent(new CustomEvent('arcade:stamp'));
     Momo.audio.festival('star',side*.51,.64);
   }
   function ready(){
-    return contact>=(distance>=24?.85:1.32);
+    return contact>=(distance>=24?.74:1.27);
+  }
+  function miss(w){
+    const p=Momo.pose;
+    if(phase!=='ask'||p.high<.24||!w||time()-missedAt<.21)return;
+    const a=Momo.anatomy.pawCenter(p);
+    const dx=w.x-a.x,dy=w.y-a.y;
+    const other=Math.sign(w.x-450)!==side;
+    if(w.y<490||w.y>685||(!other&&Math.hypot(dx,dy)>124))return;
+    if(other&&Math.abs(w.x-450)<61)return;
+    missedAt=time();missX=clamp(dx,-32,32);missY=clamp(dy,-16,30);
+    offerHint(other?'试试举起来的那只小爪':'小爪凑过来了，再碰一下');
+    since=Math.max(since,time()-4.5);
   }
   Momo.on((type,reason)=>{
     if(type==='begin'||type==='region'){
-      if(type==='begin'){anchor=null;waitForLift=false;}
       prevX=s.worldX;prevY=s.worldY;lastMove=time();
-      if(phase==='ask')answer();
+      if(type==='begin'){
+        if(phase==='hug'&&time()-since>2.65&&face())reset();
+        waitForLift=false;
+        if(phase==='idle'&&(!face()||time()>carryUntil||carriedSide!==cheekSide()))forget();
+        carryUntil=-1;
+        if(phase==='ask'){
+          anchor=hand();
+          if(s.zone===pawName()&&(s.source==='keyboard'||pawAt(anchor,Momo.pose)))meet();
+          else if(!face())miss(anchor);
+        }
+      }
     }else if(type==='move'){
       const step=Math.hypot(s.worldX-prevX,s.worldY-prevY);
       if(step>4){
-        if(face())distance+=Math.min(step,46);
+        if(phase==='idle'&&face()){
+          waitForLift=false;
+          distance+=Math.min(step,46);
+        }
         prevX=s.worldX;prevY=s.worldY;lastMove=time();
       }
     }else if(type==='end'){
-      if(reason==='release'&&phase==='idle'&&ready()&&!Momo.festival?.busy)ask();
+      const release=reason==='release',busy=Momo.festival?.busy;
       if(phase==='idle'){
-        contact=distance=0;gesture='';
-        if(!again)caption(first);
-        else if(!waitForLift){caption('再揉揉脸，等它把小爪递给你');nextHint=time()+3.8;}
-      }
-      if(['cancel','drift','hidden','pause','resize'].includes(reason)&&phase==='ask')reset();
+        if(release&&!busy&&ready())ask();
+        else if(release&&!busy&&distance>14&&contact>.12&&cheekSide()){
+          carriedSide=cheekSide();carryUntil=time()+.78;
+          caption('再揉两下，小柴想跟你击掌');
+        }else{
+          forget();
+          if(!again)caption(first);
+          else if(!waitForLift){caption('再揉揉脸，等它把小爪递给你');nextHint=time()+3.8;}
+        }
+      }else if(release&&phase==='cup'){
+        if(time()-cradleAt>.45)changeSide(cheekSide()||nextSide);
+        else reset();
+      }else if(!release&&reason!=='switch'&&phase!=='hug')reset();
+      if(phase==='hug'&&!release&&reason!=='drift'){heldFor=0;joined=false;}
     }else if(type==='pause'||type==='visibility'){
-      reset();Object.assign(Momo.pose,{high:0,padX:0,padY:0,ask:0,snug:0,smile:0,squeezePaw:0});
+      reset();Object.assign(Momo.pose,{high:0,padX:0,padY:0,ask:0,snug:0,smile:0,squeezePaw:0,
+        clasp:0,gather:0,holdX:0,holdY:0,wave:0,lowerEyes:0,nod:0,pleased:0});
     }
   });
   function tick(dt,h,p,motion){
@@ -2853,48 +2931,83 @@ Momo.highFive=(()=>{
     const ease=(k,v,tau)=>p[k]+=(v-p[k])*(1-Math.exp(-dt/tau));
     const busy=Momo.festival?.busy;
     if(busy&&phase!=='idle')reset();
+    if(!busy&&s.second&&phase!=='cup'&&phase!=='hug'){
+      forget();phase='cup';cradleAt=t;
+    }
+    if(phase==='cup'){
+      if(!s.second){
+        // One thumb can remain on the cheek as the second lifts.
+        if(t-cradleAt>.45)changeSide(cheekSide()||nextSide);
+        else reset();
+      }else if(t-cradleAt>.48)caption(t-cradleAt<4.2?'你捧着它的脸，它也抱住了你':'松开手，看看小柴会伸哪只爪');
+    }
+    if(phase==='switch'&&p.high<.075&&p.clasp<.18)ask(swapTo);
+    if(phase==='ask'){
+      const opposite=face()&&cheekSide()===-side;
+      turnTime=opposite?turnTime+dt:0;
+      if(turnTime>.38)changeSide(-side);
+      else if(t-missedAt>1.65&&t-missedAt<=1.65+dt)offerHint();
+    }
     if(phase==='idle'){
       if(!busy&&!waitForLift&&face()&&p.drowsy<.3&&p.high<.08){
-        // Keep the warmth of the stroke across changes of speed.
         contact+=dt*(1-.5*p.rush);
         if(p.circle>.38)gesture='circle';
         else if(p.scratch>.36&&gesture!=='circle')gesture='scratch';
         else if(!gesture)gesture=s.zone;
         if(ready()){
-          if(t-lastMove>.33)ask();
-          else caption('停一停，看小柴会把哪只爪子递给你');
+          // The paw can come up under a moving thumb. Only deliberate
+          // travel towards the raised pad can complete the exchange.
+          if(t-lastMove>.26||contact>=1.23)ask();
+          else caption('等小柴抬爪，往下滑就能击掌');
         }
-      }else{
-        if(contact>.3)caption(first);
-        contact=distance=0;gesture='';
+      }else if(carryUntil<0||t>carryUntil){
+        if(contact>.3||carryUntil>0)caption(first);
+        forget();
         if(again&&!s.active&&t>nextHint){caption('');nextHint=Infinity;}
       }
     }
     const age=t-since;
-    if((phase==='ask'&&(age>8.2||p.drowsy>.09||p.cup>.3))||(phase==='hug'&&age>4.45))reset();
-    const askNow=phase==='ask',hug=phase==='hug';
-    const lift=askNow?smooth((age-.16)/.52):hug?1-smooth((age-1.13)/1.02):0;
-    const swing=askNow?bell(age-.57,.22,.33,.38)+bell(age-3.14,.19,.29,.4):0;
+    if((phase==='ask'&&(age>8.2||p.drowsy>.09))||(phase==='hug'&&age>4.45))reset();
+    const askNow=phase==='ask',hug=phase==='hug',cupped=phase==='cup'&&!!s.second;
+    const held=s.active&&s.zone===pawName();
+    if(hug&&!joined){
+      heldFor=held||face()||s.second?heldFor+dt:0;
+      if(heldFor>.39&&age<2.76){
+        joined=true;claspAt=t;
+        live.textContent='小柴伸出两只爪，轻轻抱住了你的手。';
+      }
+    }
+    const cradle=cupped?smooth((t-cradleAt-.29)/.58)*(1-smooth((t-cradleAt-3.8)/1.1)):0;
+    const hugBoth=hug&&joined?bell(t-claspAt,.56,1.61,.92)*(1-smooth((age-3.44)/.86)):0;
+    const embrace=Math.max(cradle,hugBoth);
+    const reach=askNow?bell(t-missedAt,.23,.37,.85):0;
+    const lift=askNow?smooth((age-.1)/.46):hug?1-smooth((age-1.13)/1.02):0;
+    const swing=askNow?bell(age-.57,.22,.33,.38)+bell(age-3.14,.19,.29,.4)+.8*reach:0;
     const dip=hug?bell(age,.105,.057,.25)+.55*bell(age-.47,.13,.035,.29):0;
-    const gaze=askNow?bell(age,.24,.24,.44)+.65*bell(age-3.06,.23,.23,.52):0;
-    const happy=hug?bell(age,.22,2.47,1.28):0;
-    const lingering=askNow&&face()?bell(age-1.18,.58,.55,.78)+.88*bell(age-4.2,.6,.85,1.12):0;
+    const gaze=askNow?Math.max(reach,bell(age,.24,.24,.44)+.65*bell(age-3.06,.23,.23,.52)):0;
+    const happy=hug?bell(age,.22,2.47,1.28):.76*cradle;
+    const lingering=askNow&&face()?bell(age-.86,.58,.55,.78)+.88*bell(age-4.2,.6,.85,1.12):0;
     const lean=hug?bell(age-.24,.42,.38,.62)+.95*bell(age-1.4,.55,.79,1.14):0;
-    const held=s.active&&s.zone===(side<0?'pawL':'pawR');
     if(hug&&face()&&Math.abs(s.worldX-450)>56)tilt=Math.sign(s.worldX-450);
-    // A smaller arc preserves a large, stationary target in reduced motion.
+    const centerX=cupped?(s.worldX+s.second.x)*.5:s.worldX;
+    const centerY=cupped?(s.worldY+s.second.y)*.5:s.worldY;
+    const squeeze=cupped?p.squeeze:s.active?1:.67;
+    ease('clasp',embrace*(s.reduced?.74:1),embrace>p.clasp?.126:.22);
+    ease('gather',embrace*(.52+.36*squeeze+.12*motion*Math.sin((t-claspAt)*5.9)),.143);
+    ease('holdX',s.active?clamp((centerX-450)*.35,-48,48)*motion:0,.15);
+    ease('holdY',s.active?clamp((centerY-488)*.31,-23,17)*motion:0,.19);
     ease('high',lift*(s.reduced?.52:1),s.reduced?.18:.095);
     ease('wave',swing*Math.sin(age*11)*motion,.07);
-    ease('padX',hug&&held?clamp(s.gestureX*.55,-24,24)*motion:0,.093);
-    ease('padY',hug&&held?clamp(s.gestureY*.51,-23,19)*motion:0,.11);
-    ease('squeezePaw',dip*motion,.04);
+    ease('padX',(hug&&held?clamp(s.gestureX*.55,-24,24):missX*reach)*motion,.093);
+    ease('padY',(hug&&held?clamp(s.gestureY*.51,-23,19):missY*reach)*motion,.11);
+    ease('squeezePaw',(dip+.64*p.gather)*motion,.06);
     ease('ask',askNow?1-.84*lingering:0,askNow?.22:.14);
     ease('lowerEyes',gaze,.09);
     ease('smile',happy,.13);
-    ease('snug',tilt*lean+side*.56*lingering,.14);
+    ease('snug',tilt*lean*(1-.68*embrace)+side*.56*lingering,.14);
     ease('hello',s.touched||busy||s.reduced?0:bell(t-.51,.71,.69,1.21),.18);
     ease('nod',dip,.054);
-    ease('pleased',!busy&&face()?sat(contact/.8):0,.14);
+    ease('pleased',!busy&&(face()||t<carryUntil)?sat(contact/.8):0,.14);
     ease('tickle',face()?(1-p.circle)*p.scratch:0,.12);
     if(p.hello>.01){
       h.tip-=bell(t-1,.09,.07,.49)*p.hello;
@@ -2909,7 +3022,8 @@ Momo.highFive=(()=>{
         if(gesture==='scratch')h.wag+=.42*happy*Math.sin(age*18)*motion;
         if(gesture==='chin')h.lick=bell(age-3.4,.13,.05,.28)*motion;
         h.sigh=Math.max(h.sigh,bell(age-1.26,.34,.23,.91));
-        if(age>1.55)caption('原来，它也想摸摸你。');
+        if(joined)caption(age<2.85?'两只小爪，把你的手抱紧了':'点开新年笺，留住这个抱抱');
+        else if(age>1.55)caption(round%2?'原来，它也想摸摸你。':'下次按住小爪，等它伸出另一只');
         if(!fire&&age>.37){
           fire=true;
           heart();
@@ -2918,11 +3032,18 @@ Momo.highFive=(()=>{
     }
   }
   function pawAt(w,p){
-    if(!w||p.high<.21)return null;
+    if(!w)return null;
+    if(p.clasp>.38){
+      for(const d of [-1,1]){
+        const a=Momo.anatomy.pawCenter(p,d);
+        if(w.y>a.y-38&&Math.hypot(w.x-a.x,w.y-a.y)<62)return d<0?'pawL':'pawR';
+      }
+    }
+    if(p.high<.21)return null;
     const a=Momo.anatomy.pawCenter(p);
     // Keep the whole pad easy to meet. Once held, let an upward
     // stroke roll straight onto the cheek instead of dragging the hit area.
-    const top=phase==='hug'&&s.active&&w.y<a.y?51:72;
+    const top=w.y>=a.y?76:phase==='ask'&&face()?40:phase==='hug'&&s.active?51:68;
     if(((w.x-a.x)/74)**2+((w.y-a.y)/top)**2<1)return p.fiveSide<0?'pawL':'pawR';
     return null;
   }
@@ -2982,6 +3103,15 @@ Momo.highFive=(()=>{
       light(c,-77,-26,.74,a);
       c.restore();
     }
+    if(p.clasp>.28){
+      const warmth=smooth((p.clasp-.28)/.45);
+      for(const d of [-1,1]){
+        const pad=Momo.anatomy.pawCenter(p,d);
+        const pulse=s.reduced?1:1+.13*Math.sin(t*6.8);
+        light(c,pad.x+d*66,pad.y-29,pulse,warmth);
+        light(c,pad.x+d*72,pad.y-6,.65,warmth);
+      }
+    }
     if(phase!=='hug')return;
     // A pair of rising arcs starts at the hand, passing around, never
     // through the eyes. A still pair of hearts replaces it in quiet mode.
@@ -3008,12 +3138,16 @@ Momo.highFive=(()=>{
   }
 
   function slideToPaw(w,p){
-    if(phase!=='ask'||!anchor||Math.hypot(w.x-anchor.x,w.y-anchor.y)<32)return null;
+    // Only actual pointer samples may meet the pad, never a delayed
+    // retarget caused by a moving paw or a cheek resting under it.
+    if(phase!=='ask'||!anchor||s.second||p.high<.38)return null;
     const a=Momo.anatomy.pawCenter(p);
-    if(Math.hypot(w.x-a.x,w.y-a.y)<53)return pawAt(w,p);
-    return null;
+    if(w.y<a.y-37||Math.hypot(w.x-a.x,w.y-a.y)>60)return null;
+    const progress=Math.hypot(anchor.x-a.x,anchor.y-a.y)-Math.hypot(w.x-a.x,w.y-a.y);
+    if(progress<24||anchor.y<a.y-60&&w.y-anchor.y<48)return null;
+    meet();return pawName();
   }
-  return {tick,draw,pawAt,slideToPaw,get phase(){return phase;},get age(){return time()-since;},
+  return {tick,draw,pawAt,slideToPaw,miss,get phase(){return phase;},get age(){return time()-since;},
     get gesture(){return gesture;},get side(){return side;},get engaged(){return phase!=='idle';}};
 })();
 
@@ -3026,7 +3160,7 @@ Momo.highFive=(()=>{
     calm:0,scratch:0,rush:0,rest:0,watch:0,followX:0,followY:0,gazeX:0,gazeY:0,
     caution:0,retreat:0,turnWatch:0,tongue:0,
     fold:0,nestSide:0,peer:0,palmRoll:0,pawLook:0,listen:0,skyLook:0,drowsy:0,cradleRoll:0,cradleLift:0,squeeze:0,circle:0,twist:0,still:0,cup:0,load:0,pressL:0,pressR:0,skinX:0,skinY:0,chest:0,
-    high:0,wave:0,fiveSide:-1,padX:0,padY:0,squeezePaw:0,ask:0,lowerEyes:0,
+    clasp:0,gather:0,holdX:0,holdY:0,high:0,wave:0,fiveSide:-1,padX:0,padY:0,squeezePaw:0,ask:0,lowerEyes:0,
     snug:0,nod:0,smile:0,pleased:0,tickle:0,hello:0,
     catchL:0,catchR:0,palmX:0,palmY:0,grip:0,scritch:0,rubSide:0,
     pawL:0,pawR:0,offerL:0,offerR:0,invite:0,trust:0,tuck:0,reach:0,lick:0,breath:0,bob:0,mouth:0,wag:0,doze:0,lean:0,pressure:0};
@@ -3150,9 +3284,9 @@ Momo.highFive=(()=>{
     const nod=p.nod*17+nest*16-p.smile*13;
     const sink=p.head*p.pleased*7-p.tickle*4.7;
     const compact=innerWidth<=600&&innerHeight>innerWidth;
-    const nudge=asking*(p.lowerEyes*9-7)+p.snug*(compact?32:41)-p.hello*8;
+    const nudge=asking*(p.lowerEyes*9-7)+p.snug*(compact?32:41)-p.hello*8+p.clasp*p.holdX*.53;
     ease('x',clamp(tx*pulling+nudge,-54,54)*motion,p.touch>.55?.123:.19);
-    ease('y',(ty*pulling+nod+sink-p.ask*10+p.lowerEyes*12)*motion,p.nod>.12?.08:.177);
+    ease('y',(ty*pulling+nod+sink+p.clasp*(p.holdY*.34-10)-p.ask*10+p.lowerEyes*12)*motion,p.nod>.12?.08:.177);
     ease('tilt',clamp((tilt+roll)*pulling+asking*(-10+14*p.lowerEyes)+p.snug*(compact?9:13)-p.hello*5.6,compact?-13:-18,compact?13:18)*motion,.16);
     ease('pitch',(p.chin*(.7+.24*relax)-p.head*.29-p.fold*.59-.39*Math.abs(feet)+.48*Math.abs(carried)+p.scritch*(.14+.17*p.chin)+p.chest*.32+.25*p.cup+.32*p.cradleLift-.16*p.drowsy+.20*Math.abs(p.skyLook)-.24*Math.abs(p.pawLook)-.49*p.watch*p.gazeY+.19*p.caution
       +.42*p.ask-.78*p.lowerEyes+.35*p.smile-.52*p.nod+.16*p.tickle)*motion,.17);
@@ -3160,7 +3294,7 @@ Momo.highFive=(()=>{
     ease('turn',(glance*(.98-.53*Math.abs(p.peer))-cheek*.43-p.rubSide*.21+p.pawLook*.18+p.nestSide*.29-p.palmRoll*.27+feet*.37-carried*.47-invited*.21+p.head*side*.25-p.earSide*.38+p.nuzzle*side*.4+p.retreat*.48)*pulling*motion+
       (p.fiveSide*p.lowerEyes*.41-p.snug*.44)*motion,.18);
     const closer=(p.nuzzle*.054+Math.abs(p.peer)*.042+p.rest*.021+p.cup*.029+.033*p.scritch+.018*Math.abs(invited)+h.hello*.017+h.sniff*.009-p.caution*.046)*pulling*motion+
-      (.046*p.ask+.064*p.smile+(compact?.064:.083)*nest+.026*p.hello)*motion;
+      (.046*p.ask+.084*p.clasp+.064*p.smile+(compact?.064:.083)*nest+.026*p.hello)*motion;
     ease('sx',1+closer,.17);ease('sy',1+closer-Math.abs(p.pitch)*.032,.17);
     ease('reach',motion*(h.shift+p.lean*.09+p.doze*.66+invited*.84),.3);
     ease('breath',s.reduced?0:h.breath*(1+.24*p.fold)-.22*h.sigh,.13);
@@ -3255,6 +3389,7 @@ Momo.highFive=(()=>{
     Momo.winter.frame(dt,p,h);
     Momo.groom.tick(dt,p);
     Momo.display.draw(p,h);
+    Momo.letter.frame(p,h);
     Momo.audio.frame(dt,p,h);
     raf=requestAnimationFrame(frame);
   }
@@ -3442,6 +3577,7 @@ Momo.highFive=(()=>{
     const reentry=departed===event.pointerId;
     if(pointer!==null || key || (!event.isPrimary&&!reentry) || (event.pointerType==='mouse' && (reentry?!(event.buttons&1):event.button!==0)) || s.paused || s.hidden) return;
     const p=point(event), world=point(event,svg), zone=zoneAt(p,world);
+    if(!zone&&world)Momo.highFive.miss(world);
     if(!zone || !p || !world || !Momo.begin(zone,p.x,p.y,'pointer',world.x,world.y)) return;
     departed=null;primaryTouch=event.pointerType==='touch';
     s.force=force(event);event.preventDefault(); pointer=event.pointerId; lastClient={clientX:event.clientX,clientY:event.clientY}; lastPoint=world; lastTime=event.timeStamp;
@@ -4178,6 +4314,25 @@ Momo.letter=(()=>{
     ['#16313f','#356576','#fad9a5','#375364','#52838c']
   ];
   let choice=Math.floor(Math.random()*3),wish=null,seed=1,snapshot=null;
+  // Keep one frame in memory for the walk from the raised paw to the
+  // envelope. A new pet or a new greeting can pose for the card instead.
+  let embrace=null,capturedAt=-10;
+  function picture(limit=Infinity){
+    const dog=$('dog'),copy=document.createElement('canvas');
+    const scale=Math.min(1,limit/dog.width);
+    copy.width=Math.round(dog.width*scale);copy.height=Math.round(dog.height*scale);
+    copy.getContext('2d').drawImage(dog,0,0,copy.width,copy.height);
+    return copy;
+  }
+  function frame(p,h){
+    if(embrace&&(h.time-capturedAt>8||Momo.festival.busy))embrace=null;
+    if(!embrace&&Momo.highFive.phase==='hug'&&Momo.highFive.age>=1.46&&p.clasp>.67){
+      embrace=picture(1000);capturedAt=h.time;
+    }
+  }
+  Momo.on(type=>{
+    if(type==='begin'&&Momo.highFive.phase!=='hug')embrace=null;
+  });
   const card=document.createElement('canvas'),c=card.getContext('2d');
   card.width=1200;card.height=1500;
   function oval(x,y,w,h,tone){
@@ -4290,8 +4445,7 @@ Momo.letter=(()=>{
     if(Momo.state.paused||Momo.state.hidden||dialog.open)return;
     Momo.input.release('cancel');Momo.clearLook();
     $('letter').classList.remove('incoming');
-    const dog=$('dog');snapshot=document.createElement('canvas');
-    snapshot.width=dog.width;snapshot.height=dog.height;snapshot.getContext('2d').drawImage(dog,0,0);
+    snapshot=embrace||picture();
     if(!wish)fresh();else render();
     Momo.audio.festival('paper',.2,.86);dialog.showModal();
   }
@@ -4310,7 +4464,7 @@ Momo.letter=(()=>{
   dialog.onclick=e=>{if(e.target===dialog)dialog.close();};
   $('together').onclick=()=>{dialog.close();Momo.festival.begin();};
   $('letter').onclick=()=>{if(!Momo.festival.busy)open();};
-  return {gift(words){wish=words;seed=Math.floor(Math.random()*2**31);$('letter').classList.add('incoming');}};
+  return {frame,gift(words){wish=words;seed=Math.floor(Math.random()*2**31);$('letter').classList.add('incoming');}};
 })();
 
 Momo.festival=(()=>{

@@ -327,7 +327,7 @@ nav [data-tool]:active svg{transform:translateY(-3px)}
   window.addEventListener('pageshow', sync);
 })();
 </script>
-<script src="../../keepsake.js?v=85a71c659b59" data-game="g51" defer></script>
+<script src="../../keepsake.js?v=3aaa86d8f055" data-game="g51" data-hint="长按蓝羽毛种树，等青鸟落巢" defer></script>
 </head>
 <body>
 <svg aria-hidden="true" class="symbols" xmlns="http://www.w3.org/2000/svg">
@@ -403,7 +403,7 @@ nav [data-tool]:active svg{transform:translateY(-3px)}
 </header>
 <div id="lift" aria-hidden="true"><svg><use href="#i-wind"/></svg></div>
 <div id="panel">
-  <div id="hint" role="status" aria-live="polite">长按蓝羽毛，种树引青鸟</div>
+  <div id="hint" role="status" aria-live="polite">按住蓝羽毛，长出小树再松手</div>
   <nav aria-label="造物工具">
     <button data-tool="grow" aria-pressed="true"><svg><use href="#i-grow"/></svg>生长</button>
     <button data-tool="water" aria-pressed="false"><svg><use href="#i-water"/></svg>小溪</button>
@@ -463,12 +463,12 @@ nav [data-tool]:active svg{transform:translateY(-3px)}
 <dialog id="guide">
   <h2>怎么玩</h2>
   <div class="guide-grid">
-  <p class="row"><svg><use href="#i-grow"/></svg><span><b>让青鸟住下来</b>长按溪边种树，或给树引水。轻点开花，快扫花海，慢划长草。鸟儿衔回三朵花，雏鸟就破壳。</span></p>
+  <p class="row"><svg><use href="#i-grow"/></svg><span><b>让青鸟住下来</b>长按种树，拖到溪边或给树引水。点一下开花，快扫花海，慢划长草。衔回三朵花，雏鸟就破壳。</span></p>
   <p class="row"><svg><use href="#i-water"/></svg><span><b>画一条小溪</b>小溪画到岛前沿变瀑布。用「生长」点水放莲灯，点窗取信。</span></p>
-  <p class="row"><svg><use href="#i-wind"/></svg><span><b>送来一阵风</b>点鸟屋唤彩虹。微风划过草地带鸟飞，按住聚花瓣，画圈卷花瓣。天空画烟花，点年份迎新年。</span></p>
-  <p class="row"><svg><use id="help-season" href="#i-season0"/></svg><span><b>搬树和换工具</b>左右拉树梢，长按自己种的树再拖动可移栽。拖工具上岛只用一笔，拖回可取消。</span></p>
+  <p class="row"><svg><use href="#i-wind"/></svg><span><b>送来一阵风</b>点鸟屋唤彩虹。微风从草地划上天，鸟儿沿路开花。按住聚花瓣，画圈卷花瓣。点年份迎新年。</span></p>
+  <p class="row"><svg><use id="help-season" href="#i-season0"/></svg><span><b>搬树和换工具</b>左右拉树梢，长按树冠可移栽。拖工具上岛只用一笔，拖回可取消。</span></p>
   </div>
-  <p id="save-state">小岛自动保存在当前浏览器</p>
+  <p id="save-state">本机自动续存，刷新后也能撤销</p>
   <p class="keys">键盘可用 1 / 2 / 3 切换工具，方向键移动光点，空格落笔，Z 撤销。</p>
   <div class="hand" role="group" aria-labelledby="hand-label">
     <b id="hand-label">工具位置</b>
@@ -4394,7 +4394,7 @@ const discovery=(()=>{
   function select(name,borrowed=false){
     quiet();
     if(name==='wind'&&aviary.ready()&&!reduced.matches){
-      invite('fly','划过草地再松手，带鸟儿沿着风飞',4);
+      invite('fly','从草地划向天空，带小鸟画一条花路',4.6);
     }else if(name==='wind'&&!learned.has('spin')){
       if(!shown.has('spin')&&!reduced.matches)preview=t;
       invite('spin',reduced.matches?'轻划草地，送来微风':borrowed?'带着微风，在草地上停一停':'按住花瓣，或轻轻画个圈');
@@ -4402,6 +4402,7 @@ const discovery=(()=>{
     else if(name==='grow')invite('grow',aviary.intro(),4.5);
   }
   function suggest(){
+    if(aviary.ready())return;
     if(shown.has('drag')||learned.has('drag'))return;
     timer=setTimeout(()=>{
       if(active||loan||stopped||document.querySelector('dialog[open]'))return;
@@ -4422,6 +4423,7 @@ const discovery=(()=>{
     if(a.borrowed&&!a.reached&&!a.changed&&a.mode!=='water'){
       invite('land','拖到草地上，就能落笔');return;
     }
+    if(a.mode==='wind'&&a.birdPath?.length>1)return;
     if(a.mode==='lift'){
       if(a.changed)learned.add('move');
       else if(!a.moved)invite('carryTree','等树浮起来，就能拖着它走');
@@ -6198,7 +6200,6 @@ function curlWind(a,cur){
   const path=a.arc??=[a.origin];
   const prev=path.at(-1);
   if(hypot(cur.x-prev.x,(cur.y-prev.y)*stretch)*unit<5)return;
-  aviary.trace(a,cur);
   path.push(cur);
   if(path.length>56)path.shift();
   let len=0,twiceArea=0,x0=cur.x,x1=x0,y0=cur.y,y1=y0;
@@ -6355,7 +6356,7 @@ function windCurls(c){
 // ball. Preview a copy only. Moving, cancellation and invalid drops cannot
 // alter the original or any of the shallow undo snapshots.
 const planting=(()=>{
-  const hold=535;
+  const hold=470;
   let returning=null;
   function hidden(o){
     return active?.mode==='lift'&&o===active.sapling||
@@ -6375,15 +6376,20 @@ const planting=(()=>{
     invalidate();
   }
   function move(a,X,Y,dist,stamp){
+    // A newly grown sapling can travel before the same finger lifts.
+    // Short sideways pulls still rustle its branches.
+    if(a.mode==='tree'&&stamp-a.stamp>=HOLD&&dist>=(a.touch?23:17)){
+      a.fresh=true;lift(a);
+    }
     if(a.mode!=='lift'&&a.mode!=='canopy')return false;
     const delta=stamp-a.stamp;
-    if(a.mode==='lift'&&delta>=0&&delta<hold&&!a.moved){
+    if(a.mode==='lift'&&!a.fresh&&delta>=0&&delta<hold&&!a.moved){
       a.mode='canopy';a.ghost=null;
     }
     if(a.mode==='canopy'){
       if(a.sapling.planted&&!a.shook&&delta>=hold)lift(a);
       else{
-        if(dist>10){clearTimeout(a.timer);a.shook=true}
+        if(dist>(a.touch?15:9)){clearTimeout(a.timer);a.shook=true}
         return false;
       }
     }
@@ -6439,6 +6445,11 @@ const planting=(()=>{
     c.restore();
   }
   function settle(a){
+    if(a.fresh&&a.moved&&!a.drop){
+      world=a.before;a.changed=false;focusPoint=null;
+      hint('这里放不下，这棵小树没有种下',2.5);
+      return;
+    }
     if(!a.drop||!a.moved||hypot(a.sapling.x-a.drop.x,a.sapling.y-a.drop.y)<24){
       if(a.moved&&!a.drop){
         if(!reduced.matches)returning={start:t,origin:a.ghost,tree:a.sapling};
@@ -6447,7 +6458,7 @@ const planting=(()=>{
       return;
     }
     const i=world.trees.indexOf(a.sapling);if(i<0)return;
-    a.before=snapshot();
+    if(!a.fresh)a.before=snapshot();
     const {x,y}=a.drop;
     world.trees[i]={...a.sapling,x,y,born:t-.55,sway:null};
     a.changed=true;
@@ -6505,22 +6516,87 @@ const garden=(()=>{
     }
     return w;
   }
+  // Each completed gesture changes only part of a bed. Store a backwards
+  // splice, sharing untouched prefixes and suffixes with the newer state.
+  // The live arrays are shallow snapshots; animation properties are ignored.
+  const kinds=['trees','flowers','grass','streams'];
+  const validTypes=['pending','stroke','tree','lift','water','reset'];
+  function change(entry,newer){
+    if(entry.patch)return entry.patch;
+    const ranges=[],cut=emptyWorld();
+    for(const kind of kinds){
+      const old=entry.state[kind],now=newer[kind];
+      let start=0,end=0,n=min(old.length,now.length);
+      while(start<n&&old[start]===now[start])start++;
+      while(start+end<n&&old[old.length-1-end]===now[now.length-1-end])end++;
+      ranges.push([start,now.length-start-end]);
+      cut[kind]=old.slice(start,old.length-end);
+    }
+    const patch=[entry.type,ranges,pack(cut)];
+    entry.bytes=JSON.stringify(patch).length;
+    return entry.patch=patch;
+  }
+  function journal(){
+    const recent=[];
+    let remaining=440000,newer=world;
+    for(let i=history.length-1;i>=0;i--){
+      const entry=history[i],patch=change(entry,newer);
+      remaining-=entry.bytes;
+      if(remaining<0)break;
+      recent.push(patch);
+      newer=entry.state;
+    }
+    return recent;
+  }
+  function restore(data,island){
+    if(!Array.isArray(data.recent)||!data.recent.length){
+      if(data.beforeReset)remember(unpack(data.beforeReset),'reset');
+      return;
+    }
+    let newer=island;
+    const entries=[];
+    for(const patch of data.recent.slice(0,32)){
+      const [type,ranges,cut]=patch;
+      if(!validTypes.includes(type))break;
+      const state=unpack(cut);
+      for(let i=0;i<kinds.length;i++){
+        const kind=kinds[i],a=newer[kind],[start,count]=ranges[i];
+        if(!index(start,a.length+1)||!index(count,a.length-start+1))throw new Error('Invalid undo');
+        state[kind]=a.slice(0,start).concat(state[kind],a.slice(start+count));
+      }
+      const nests=state.trees.filter(o=>o.nest);
+      if(state.trees.length>360||state.flowers.length>7500||state.grass.length>7500||
+        state.streams.length>=1800||state.streams.some((s,i)=>i&&s.original)||
+        nests.length!==new Set(nests.map(o=>o.nest.color)).size)break;
+      entries.push({type,state,patch,bytes:JSON.stringify(patch).length});
+      newer=state;
+    }
+    history.push(...entries.reverse());
+    $('undo').disabled=!history.length;
+  }
   function load(){
     try{
       const raw=localStorage.getItem(key);
       if(!raw)return false;
       const data=JSON.parse(raw),saved=unpack(data.island);
       if(!index(data.season,4))return false;
-      if(data.beforeReset)remember(unpack(data.beforeReset),'reset');
+      // A broken history must never invalidate a readable island.
+      try{restore(data,saved)}catch{}
       world=saved;season=data.season;
       return true;
     }catch{failed=true;return false}
   }
   function save(){
     try{
+      const island=pack(world),recent=journal();
       const previous=history.at(-1);
-      const beforeReset=previous?.type==='reset'?pack(previous.state):undefined;
-      localStorage.setItem(key,JSON.stringify({season,island:pack(world),beforeReset}));
+      const beforeReset=!recent.length&&previous?.type==='reset'?pack(previous.state):undefined;
+      try{
+        localStorage.setItem(key,JSON.stringify({season,island,recent,beforeReset}));
+      }catch{
+        localStorage.setItem(key,JSON.stringify({season,island}));
+        if(!warned){warned=true;hint('小岛已保存，刷新后撤销记录会清空',4)}
+      }
       failed=false;
     }catch{
       failed=true;
@@ -6528,7 +6604,7 @@ const garden=(()=>{
     }
   }
   function status(){
-    return failed?'这次无法续存，离开前可用相机留念':'小岛自动保存在当前浏览器';
+    return failed?'这次无法续存，离开前可用相机留念':'本机自动续存，刷新后也能撤销';
   }
   return {load,save,status};
 })();
@@ -6590,10 +6666,14 @@ const aviary=(()=>{
     cue=nextBank();
   }
   function intro(){
-    if(family.size)return [...family.values()].some(b=>b.tree.nest.petals.length<3)?
-      '点草地开花，鸟儿会衔花回家':reduced.matches?'长按鸟屋，拖动整棵树':'轻点鸟屋，再看一次飞虹';
+    if(family.size){
+      const b=[...family.values()].find(b=>b.tree.nest.petals.length<3);
+      if(!b)return reduced.matches?'长按鸟屋，拖动整棵树':'点鸟屋看飞虹 · 划微风带小鸟飞';
+      const left=['三','两','一'][b.tree.nest.petals.length];
+      return '在'+names[b.tree.nest.color]+'附近再种'+left+'朵花，等小鸟破壳';
+    }
     if(!world.streams.length)return '用「小溪」画一道水，再长按岸边种树';
-    return cue?'长按蓝羽毛，种树引青鸟':'长按溪边种树，引青鸟安家';
+    return cue?'按住蓝羽毛，长出小树再松手':'长按溪边种树，引青鸟安家';
   }
   function lightSky(dir){
     const visible=rainbow&&t-rainbow.start<7;
@@ -6601,7 +6681,7 @@ const aviary=(()=>{
   }
   function arc(b,arriving,delay=0){
     const dir=b.tree.x<0?1:-1;
-    b.trip=b.route=null;
+    b.trip=b.route=b.garland=null;
     b.flight={start:t+delay,dir,arriving};
     b.next=t+10+delay;
     if(!delay)lightSky(dir);
@@ -6655,12 +6735,12 @@ const aviary=(()=>{
     sync();
     if(fresh.length){
       fresh.forEach((color,i)=>arc(family.get(color),true,.41*i));
-      const tip=tool==='grow'?'点草地开花，送它一朵':'切回「生长」点草地开花';
-      hint(names[fresh[0]]+'来安家了！'+tip,6);
+      const tip=tool==='grow'?'点草地种三朵花，等小鸟破壳':'切回「生长」种三朵花';
+      hint(names[fresh[0]]+'来了！'+tip,7);
     }else if(submerged){
       hint('树下的水太深了，点「撤销」可以找回树',5);
     }else if(!family.size){
-      if(dry)hint('用「小溪」把水引到树下，青鸟就会来',5);
+      if(dry)hint('画小溪到树下，或长按树冠搬到岸边',5);
       else if(a.mode==='water')hint(tool==='grow'?intro():'切回「生长」，长按溪边种树引青鸟',5);
     }else if(a.mode==='tree'&&used.size<plumage.length){
       hint('沿溪隔开一段再种树，还会有别的鸟儿来',4);
@@ -6685,21 +6765,32 @@ const aviary=(()=>{
     const o=b.tree,n=o.nest,petals=n.petals.concat(flowers.slice(-3).map(v=>v.v)).slice(-3);
     const next={...o,nest:{color:n.color,petals}};
     world.trees[world.trees.indexOf(o)]=b.tree=next;
-    // Group rapid taps into one beakful. Never delay a landing already in progress.
-    b.waiting={x:f.x,y:f.y,v:f.v,lily:f.lily,z:f.z,petals};
+    // A quick series of taps travels as a bouquet. Keep the current dive
+    // continuous, letting later flowers fly home without another round trip.
+    const trip=b.trip?.petals?b.trip:null;
+    if(trip)trip.petals=petals;
+    else b.waiting={x:f.x,y:f.y,v:f.v,lily:f.lily,z:f.z,petals};
+    if(!reduced.matches){
+      const bouquet=flowers.slice(-3);
+      b.mail??=[];
+      bouquet.forEach((flower,j)=>b.mail.push({x:flower.x,y:flower.y,v:flower.v,
+        slot:petals.length-bouquet.length+j,when:t+.08*j}));
+      if(b.mail.length>7)b.mail.splice(0,b.mail.length-7);
+    }
     if(n.petals.length<3)hint(petals.length===3?'花巢满了，小鸟要破壳啦！':
       '再种'+(petals.length===1?'两':'一')+'朵花，就能看见小鸟破壳',4);
-    if(reduced.matches)deliver(b,b.waiting);
+    if(reduced.matches)deliver(b,trip||b.waiting);
   }
   function deliver(b,q){
     const hatch=b.shown.length<3&&q.petals.length===3;
     b.shown=q.petals;b.trip=null;
     if(q===b.waiting)b.waiting=null;
     if(hatch){
-      b.hatch=t;lightSky(b.tree.x<0?1:-1);
+      b.hatch=t;b.next=t+8;lightSky(b.tree.x<0?1:-1);
       celebrate(b);
       if((!active||reduced.matches)&&!document.querySelector('dialog[open]'))
-        hint(reduced.matches?'小鸟探出头了，试试再种一棵树':'小鸟探出头了 · 轻点鸟屋，一起飞',5);
+        hint(reduced.matches?'小鸟探出头了，试试再种一棵树':
+          b.draft?'小鸟破壳了，一起沿着花路飞':'小鸟破壳了！点鸟屋，或从大鸟身上划出去',5.4);
     }else audio.play('star',.31,season,b.tree.x);
   }
   function finish(a){
@@ -6707,16 +6798,20 @@ const aviary=(()=>{
       if(a.mode==='tree'||a.mode==='water'||a.mode==='lift')build(a);
       else if(a.mode==='stroke'||a.mode==='pending')give(a);
     }else if(a.mode==='wind'&&a.birdPath?.length>1){
-      guide(a.birdPath);
+      guide(a.birdPath,a.leader);
     }else{
       const target=a.mode==='canopy'&&!a.pulled?a.sapling:
         a.mode==='wind'&&!a.borrowed&&a.travel<8&&!a.vortex?hit(a.pos):null;
       if(!target?.nest)return;
       const b=resident(target);
       if(b&&!b.flight){
-        if(b.trip?.petals&&!b.waiting)b.waiting=b.trip;
+        if(b.waiting||b.trip?.petals){
+          const q=b.waiting||b.trip;
+          deliver(b,q);
+          if(q.petals.length===3&&t-b.hatch<1)return;
+        }
         arc(b,false);
-        hint(b.shown.length===3?(reduced.matches?'鸟儿回家了':'用「微风」在岛上划，带小鸟飞'):'点草地种花，鸟儿会把花衔回巢',3.6);
+        hint(b.shown.length===3?(reduced.matches?'鸟儿回家了':'用「微风」从岛上划向天空，沿路开花'):intro(),3.6);
       }
     }
   }
@@ -6750,13 +6845,23 @@ const aviary=(()=>{
     curve(c,-2,8,-2,-12,1,-24,2.1,'#fff9c3');
     line(c,0,-12,6,-18,1.4,'#fff2b6');
   }
+  function perched(tree,q){
+    const b=resident(tree);
+    if(!b||b.flight||b.route||b.trip)return;
+    const {x,y,k}=perch(tree);
+    const dx=x+16*k*(tree.x>0?1:-1)-q.x,dy=(y-q.y)*stretch-65*k;
+    if(hypot(dx,dy)*unit<clamp(32*unit,13,28))return b;
+  }
+  function nearFeather(q){
+    return !!cue&&hypot((cue.x-q.x)*unit+5,(cue.y-q.y)*unit*stretch-9)<23;
+  }
   function marker(c){
     if(!cue||tool!=='grow'||active||loan||eve.phase()>=0)return;
-    const {x,y}=cue,beat=sin(motionT*2.95),k=clamp(22/unit,38,72)/54;
+    const {x,y}=cue,beat=sin(motionT*2.95),k=clamp(26/unit,42,86)/54;
     c.save();c.translate(x,y);c.scale(k,k/stretch);
     disk(c,0,0,32,9,'#254b5952');
     blurDot(c,0,-11,58,44,'#fff68bd9');
-    const r=29+beat*3;
+    const r=33+beat*3;
     c.beginPath();c.ellipse(0,0,r,r*.35,-.09,0,TAU);
     c.lineWidth=3.5;c.strokeStyle='#fff9b3';c.stroke();
     c.save();c.rotate(.47+.09*beat);c.translate(2,-7+beat*4);
@@ -7057,46 +7162,144 @@ const aviary=(()=>{
     return {x,y,d:u<.58?d:-d,size,fly:dip<.86,peck:dip,tilt:(go?1:-1)*(s-.5)*arc*1.2,
       bloom:u>=.51&&q.petals?q.v:null};
   }
-  // Keep the whole wind gesture while the vortex recognizer uses only its tip.
+  // A wind stroke can leave the grass and climb into the sky. Keep the
+  // original firework gesture for strokes wholly in the sky.
   function trace(a,q){
-    if(!family.size||reduced.matches)return;
-    const path=a.birdPath??=[a.origin];
-    path.push(q);
+    if(!family.size||reduced.matches||a.brush!=='wind')return;
+    if(!a.birdPath&&!inside(a.origin.x,a.origin.y)&&!inside(q.x,q.y))return;
+    const path=a.birdPath??=[a.origin],last=path.at(-1);
+    if(hypot(q.x-last.x,(q.y-last.y)*stretch)*unit<4)return;
+    const top=(documentTop+17-islandY())/(stretch*unit);
+    path.push({x:clamp(q.x,-W*.46/unit,W*.46/unit),y:clamp(q.y,top,265)});
     if(path.length>160)a.birdPath=path.filter((_,i)=>i%2===0);
   }
-  // Follow arc length so a quick flick and a carefully drawn curl both fly.
-  function guide(points){
+  function guide(points,chosen){
     if(reduced.matches)return;
-    let length=0,prior;
-    const path=points.map(q=>{
-      if(prior)length+=hypot(q.x-prior.x,(q.y-prior.y)*stretch);
-      prior=q;
-      return {x:q.x,y:q.y,d:length};
-    });
-    if(length*unit<39)return;
-    const birds=[...family.values()].filter(b=>!b.flight&&!b.route&&!b.trip?.petals&&!b.waiting);
-    const dist=b=>hypot(b.tree.x-path[0].x,(b.tree.y-path[0].y)*stretch);
-    const b=birds.sort((a,z)=>dist(a)-dist(z))[0];
+    const path=[];
+    let length=0;
+    function append(x,y){
+      const prev=path.at(-1);
+      if(prev){
+        const d=hypot(x-prev.x,(y-prev.y)*stretch);
+        if(d<.1)return;
+        length+=d;
+      }
+      path.push({x,y,d:length});
+    }
+    // Round sharp corners with two short bevels, retaining both endpoints.
+    append(points[0].x,points[0].y);
+    for(let i=1;i<points.length-1;i++){
+      const q=points[i];
+      for(const j of [-1,1]){
+        const r=points[i+j];
+        append(lerp(q.x,r.x,.17),lerp(q.y,r.y,.17));
+      }
+    }
+    append(points.at(-1).x,points.at(-1).y);
+    if(length*unit<24)return;
+    const birds=[...family.values()];
+    const distance=b=>hypot(b.tree.x-path[0].x,(b.tree.y-path[0].y)*stretch);
+    const b=chosen||birds.sort((a,z)=>distance(a)-distance(z))[0];
     if(!b)return;
-    b.route={path,length,start:t,duration:clamp(length/490,.9,3.4)};
-    b.trip=null;b.next=t+10;
+    // One pending stroke per family. A newer one replaces a queued drawing,
+    // but cannot cut short the first landing, pollination, or a hatch.
+    b.draft={path,length,duration:clamp(length/490,.92,3.66)};
+    if(b.flight||b.trip||b.waiting||b.route||t-b.hatch<1.32){
+      const later=b.trip?.petals||b.waiting?'衔花回来':b.trip?'喝完水':b.flight?'落巢后':'等一下';
+      hint('花路画好了，'+later+'就跟你飞',2.8);
+    }else{
+      takeOff(b);
+    }
+  }
+  function takeOff(b){
+    b.route=b.draft;b.draft=null;b.garland=null;
+    b.route.start=t;b.next=t+10;
     audio.play('bird',.45,season,b.tree.x);
   }
+  function along(route,u){
+    const {length,path}=route,distance=length*clamp(u);
+    let lo=0,hi=path.length-1;
+    while(hi-lo>1){
+      const mid=(hi+lo)>>1;
+      if(path[mid].d<distance)lo=mid;else hi=mid;
+    }
+    const a=path[lo],z=path[hi],f=(distance-a.d)/max(.001,z.d-a.d);
+    return {x:lerp(a.x,z.x,f),y:lerp(a.y,z.y,f)*stretch-18};
+  }
+  function thread(c,path,color,preview=false){
+    const first=path[0];
+    c.beginPath();c.moveTo(first.x,first.y*stretch-18);
+    for(let i=1;i<path.length;i++)c.lineTo(path[i].x,path[i].y*stretch-18);
+    c.strokeStyle='#fff1aa91';c.lineWidth=preview?12:14;c.stroke();
+    c.strokeStyle=preview?color:'#32775c';c.lineWidth=preview?6.5:6;c.stroke();
+    c.strokeStyle='#fff3ae';c.lineWidth=preview?3:1.85;c.stroke();
+  }
+  // Leave buds in front of the bird. As its beak passes, each bud opens in
+  // the colours of the actual nest and releases two petals on the breeze.
+  function garland(c,b,route){
+    if(!route||reduced.matches)return;
+    const age=route.start==null?-1:t-route.start;
+    const u=(age-.68)/route.duration;
+    const fade=1-smooth(clamp((age-route.duration-1.12)/1.57));
+    if(fade<=0){if(b.garland===route)b.garland=null;return}
+    const h=plumage[b.tree.nest.color];
+    const count=clamp(round(route.length/48),4,low?26:47);
+    const colors=b.tree.nest.petals;
+    c.save();c.globalAlpha=fade*(age<0?.54:.72);
+    thread(c,route.path,h[1]);
+    const drift=sin(motionT*4);
+    for(let i=0;i<=count;i++){
+      const q=i/count,pos=along(route,q);
+      const dt=(u-q)*route.duration;
+      const bloom=growCurve((dt+.08)/.29),leaf=i%2?1:-1;
+      const angle=motionT*3+i*1.32;
+      const v=colors.length?colors[i%colors.length]:[0,1,2,5][i%4];
+      const a=clamp(dt/1.32);
+      c.globalAlpha=fade;
+      c.save();c.translate(pos.x,pos.y+bloom*3*sin(angle));
+      if(dt>0&&dt<1.32){
+        const k=sin(pi*a);
+        for(let d of [-1,1]){
+          petal(c,d*a*43+9*sin(angle),-k*31-a*21,9*k,angle+d*a*6,cache.flowers[v].colors[1]);
+        }
+      }
+      const open=bloom*(1-.21*a);
+      const scale=clamp(.45/unit,.85,1.28);
+      c.scale(scale,scale);
+      c.rotate(leaf*.36+.22*sin(angle));
+      if(open>.02){
+        const size=(i%3?41:52)*open*(1+.16*sproutBounce(dt/.73));
+        disk(c,-11*open,7,14*open,5*open,'#247264',.5);
+        disk(c,12*open,6,11*open,5*open,'#a2d960',-.53);
+        if(!low&&a<.7)blurDot(c,0,0,32,32,'#ffdf78e2');
+        stamp(c,cache.flowers[v],-size*.5,-size*.5,size,size);
+      }
+      if(open<.6){
+        const k=1-open;
+        disk(c,-5*k,2,9*k,4*k,'#478657',.6);
+        disk(c,6*k,2,9*k,4*k,'#99ce59',-.5);
+        disk(c,0,-2,6.7*k,8.4*k,'#db7737');
+        disk(c,1,-4,5.5*k,7.3*k,'#ffe98b');
+        flare(c,0,-5,(9+sin(angle)*3)*k,'#fffbd8');
+      }
+      if(i%3===0)flare(c,leaf*17,-21,6+3*cos(angle),'#fffdda');
+      c.restore();
+    }
+    if(age<.68){
+      const q=along(route,0);
+      c.save();c.translate(q.x,q.y-8+drift*4);c.rotate(.44);c.scale(.83,.83);
+      feather(c,h);c.restore();
+    }
+    c.restore();
+  }
   function followWind(c,b,roof){
-    const {start,path,length,duration}=b.route;
+    const {start,duration}=b.route;
     const age=t-start;
-    if(age>duration+1.53){b.route=null;return roof}
-    const along=u=>{
-      const distance=length*clamp(u);
-      let j=1;
-      while(j<path.length-1&&path[j].d<distance)j++;
-      const a=path[j-1],z=path[j],f=(distance-a.d)/max(.001,z.d-a.d);
-      return {x:lerp(a.x,z.x,f),y:lerp(a.y,z.y,f)*stretch-18};
-    };
+    if(age>duration+1.53){b.garland=b.route;b.route=null;return roof}
     const pos=s=>{
       const u=(s-.68)/duration;
-      if(u>=0&&u<=1)return along(u);
-      const end=along(u);
+      if(u>=0&&u<=1)return along(b.route,u);
+      const end=along(b.route,u);
       const f=smooth(clamp(u<0?s/.68:1-(s-duration-.68)/.85));
       return {x:lerp(roof.x,end.x,f),y:lerp(roof.y,end.y,f)-sin(pi*f)*102};
     };
@@ -7126,10 +7329,13 @@ const aviary=(()=>{
     if(reduced.matches){
       if(b.flight)land(b);
       if(b.waiting||b.trip?.petals)deliver(b,b.waiting||b.trip);
-      b.trip=b.route=null;
-    }else if(!b.flight&&!b.trip&&!b.route){
-      if(b.waiting){
-        b.trip={...b.waiting,start:t,duration:2.22};b.waiting=null;
+      b.trip=b.route=b.draft=b.garland=b.mail=null;
+    }else if(!b.flight&&!b.trip&&!b.route&&!(t-b.hatch<1.32)){
+      if(b.draft&&(!b.waiting||b.shown.length===3)){
+        takeOff(b);
+      }else if(b.waiting){
+        const d=hypot(b.waiting.x-roof.x,b.waiting.y*stretch-roof.y);
+        b.trip={...b.waiting,start:t,duration:clamp(.98+d/760,1.18,2.15)};b.waiting=null;
       }else if(t>b.next&&!active){
         b.next=t+9+id*.79;
         if(b.water)b.trip={...b.water,water:true,start:t,duration:3.21};
@@ -7148,7 +7354,10 @@ const aviary=(()=>{
       blurDot(c,v.x,v.y,93,93,'#fff49fb3');
       if(b.shown.length===3){
         const {chase,away}=v;
-        c.save();c.translate(lerp(x,chase.x,away),lerp(y*stretch,chase.y-45+7*beat,away));c.scale(.78*v.d,.78);
+        // Give the chick a higher lane on steep climbs, clear of the adult's wings.
+        const clearance=max(0,57*v.size+20-abs(chase.x-v.x)*.32);
+        const chickY=min(chase.y-45,v.y-clearance)+7*beat;
+        c.save();c.translate(lerp(x,chase.x,away),lerp(y*stretch,chickY,away));c.scale(.78*v.d,.78);
         bird(c,id,true,-beat,0,false,null,true);c.restore();
       }
     }
@@ -7164,17 +7373,80 @@ const aviary=(()=>{
     }
     c.restore();
   }
+  // Gesture feedback stays attached to the ground or to the hand. It is not
+  // part of the saved island, its undo history, or the sticker condition.
+  function cues(c,a){
+    if(!a||loan?.cancel)return;
+    if(a.birdPath?.length>1&&!reduced.matches){
+      c.save();c.scale(1,1/stretch);c.globalAlpha=.76;
+      thread(c,a.birdPath,'#217889',true);
+      const q=a.birdPath.at(-1);
+      c.translate(q.x,q.y*stretch-18);flare(c,0,0,17,'#ffef9d');
+      c.translate(8,-12);c.rotate(.52);feather(c,plumage[0]);c.restore();
+    }
+    if(a.mode!=='water'&&a.mode!=='lift'&&a.mode!=='tree')return;
+    if(family.size>=plumage.length)return;
+    const watering=a.mode==='water';
+    const roots=watering?world.trees:[a.ghost||a.sapling];
+    for(const o of roots){
+      if(!o?.planted||o.nest||(!watering&&a.mode==='lift'&&!a.drop))continue;
+      if(world.trees.some(s=>s.nest&&hypot(o.x-s.x,o.y-s.y)<143))continue;
+      const q=watering?a.pos:spring(o.x,o.y);
+      if(!q||hypot(q.x-o.x,q.y-o.y)>164)continue;
+      c.save();c.translate(o.x,o.y);c.scale(1,1/stretch);
+      const dx=q.x-o.x,dy=(q.y-o.y)*stretch;
+      const k=clamp(.46/unit,.86,1.45);
+      const pulse=reduced.matches?1:.85+.15*sin(9*motionT);
+      c.globalAlpha=pulse;
+      c.strokeStyle='#0d696f';c.lineWidth=8*k;
+      c.beginPath();c.ellipse(0,0,34*k,13*k,0,0,TAU);c.stroke();
+      c.strokeStyle='#baffed';c.lineWidth=4*k;c.stroke();
+      if(!reduced.matches)for(let i=0;i<4;i++){
+        const u=fract(motionT*1.7+i*.25);
+        const X=dx*(1-u)+9*sin(pi*u),Y=dy*(1-u)-sin(pi*u)*46*k;
+        disk(c,X,Y,6*k,7*k,'#217e9e');
+        disk(c,X,Y-1,4*k,5*k,'#92f4ff');
+        flare(c,X+2,Y-4,5*k,'white');
+      }
+      c.translate(o.x<0?-63*k:63*k,-48*k);
+      c.scale(k*1.25,k*1.25);c.rotate(o.x<0?-.36:.36);feather(c,plumage[0]);
+      c.restore();
+      if(!watering)break;
+    }
+  }
+  function blossomMail(c,b){
+    if(!b.mail?.length||reduced.matches)return;
+    const {x,y,k}=perch(b.tree);
+    for(let j=b.mail.length-1;j>=0;j--){
+      const f=b.mail[j],age=t-f.when;
+      const u=clamp(age/.92);
+      if(u===1){b.mail.splice(j,1);continue}
+      if(!u)continue;
+      const arc=sin(pi*u),s=smooth(u);
+      const X=lerp(f.x,x+(f.slot-1)*22*k,s)+sin(u*TAU)*15;
+      const Y=lerp(f.y*stretch-21,y*stretch+28*k,s)-(108+f.slot*22)*arc;
+      c.save();c.translate(X,Y);c.rotate(arc*1.8);
+      if(!low)blurDot(c,0,0,41,41,'#ffebb0e0');
+      const width=27+29*arc;
+      stamp(c,cache.flowers[f.v],-width/2,-width/2,width,width);
+      flare(c,18,-8,14*arc,'#fffedb');
+      c.restore();
+    }
+  }
   function paint(c){
-    marker(c);
+    marker(c);cues(c,active);
     if(!family.size)return;
     c.save();c.scale(1,1/stretch);
     for(const b of family.values()){
       if(planting.hidden(b.tree))continue;
+      garland(c,b,b.route||b.garland);
+      garland(c,b,b.draft);
+      blossomMail(c,b);
       fly(c,b);
     }
     c.restore();
   }
-  return {sync,finish,home,paint,skyBow,hit,intro,trace,ready:()=>family.size>0};
+  return {sync,finish,home,paint,skyBow,hit,intro,trace,nearFeather,perched,ready:()=>family.size>0};
 })();
 
 // play.js
@@ -7430,6 +7702,10 @@ function plantTree(a){
     a.mode='wet';hint('这里有点挤，换块空地试试',2);return;
   }
   a.mode='tree';a.sprout=t;
+  if(a.id!=='key'&&!a.releaseAge)a.timer=setTimeout(()=>{
+    if(active!==a||a.mode!=='tree'||a.pulled||loan?.cancel)return;
+    a.plantTip=true;hint('按着就能拖动，松手种下',2.2);
+  },210);
 
   const {x,y}=q;
   const v=floor(random()*5);
@@ -7589,6 +7865,7 @@ function begin(id,X,Y,pointerType,stamp,pressure=.5,borrowed){
   if(mode==='water'){a.points.push(origin);ring(origin.x,origin.y,true);audio.play('water',.25,season,origin.x)}
   if(tree&&!surprise){
     a.sapling=tree;planting.arm(a);
+    if(tree.nest&&!reduced.matches)a.leader=aviary.perched(tree,raw);
     // Only a crown overlapping the meadow can hand off to a paint stroke.
     if(offset<42)a.covered=true;
     ring(raw.x,raw.y,false,.79);audio.play('touch',.36,season,tree.x);
@@ -7598,7 +7875,10 @@ function begin(id,X,Y,pointerType,stamp,pressure=.5,borrowed){
     if(Y<cy-unit*stretch*160&&Y<H*.45)a.sky=[{x:X,y:Y}];
     ring(raw.x,raw.y,false,.83);
   }
-  if(mode==='pending')audio.play('touch',a.pressure,season,origin.x);
+  if(mode==='pending'){
+    a.feather=touch&&aviary.nearFeather(origin);
+    audio.play('touch',a.pressure,season,origin.x);
+  }
   if(mode==='pending')a.timer=setTimeout(()=>{if(active===a)plantTree(a)},HOLD);
 }
 // Use a short window in CSS pixels and milliseconds, independent of touch sample density.
@@ -7635,10 +7915,10 @@ function laySegment(a,prev,cur){
 function resolveHold(a,stamp,dist,released,X,Y){
   const elapsed=stamp-a.stamp;
   const age=elapsed>=0?elapsed:performance.now()-a.start;
-  const tolerance=a.touch?7.5+5*clamp((age-135)/180):4.5;
+  const tolerance=a.touch?(a.feather?18:7.5+5*clamp((age-135)/180)):4.5;
   // A sequence of small, aligned movements is deliberate even if input
   // delivery was stalled until after the long press timer.
-  if((a.mode==='pending'||a.mode==='tree'||a.mode==='wet')&&a.touch&&age<HOLD){
+  if((a.mode==='pending'||a.mode==='tree'||a.mode==='wet')&&a.touch&&!a.feather&&age<HOLD){
     const s=a.slip;
     if(!s&&dist>2)a.slip={x:X-a.baseX,y:Y-a.baseY,d:dist};
     // A slow, aligned start on a narrow bend should skim the water before
@@ -7672,6 +7952,16 @@ function drag(X,Y,stamp,released=false){
   }
   a.endStamp=stamp;
   const tolerance=resolveHold(a,stamp,dist,released,X,Y);
+  // Use hardware time when a busy frame batches the end of a long hold.
+  if(a.mode==='pending'&&stamp-a.stamp>=HOLD&&dist>=17){
+    clearTimeout(a.timer);plantTree(a);
+  }
+  // A quick sweep from a perched bird is also a wind stroke. A patient
+  // hold still picks up the tree. Keep taps, sways and planting separate.
+  if(a.mode==='canopy'&&a.leader&&dist>(a.touch?19:14)&&stamp-a.stamp<335){
+    clearTimeout(a.timer);
+    a.brush=a.mode='wind';a.sapling=null;a.birdPath=[a.pos];
+  }
   if(planting.move(a,X,Y,dist,stamp))return;
   if(a.mode==='canopy'&&a.covered){
     // A continuous sweep beyond a branch should paint the meadow. Anchor
@@ -7735,6 +8025,7 @@ function drag(X,Y,stamp,released=false){
       if(!inside(cur.x,cur.y))return;
       a.reached=true;prev=waterEdge(cur,prev);a.origin=prev;a.travel=unit*hypot(cur.x-prev.x,(cur.y-prev.y)*stretch);
     }
+    aviary.trace(a,cur);
     if(inside(cur.x,cur.y))curlWind(a,cur);
     if(a.sky)echo.traceSky(a,X,Y);
     echo.move(a,prev,cur,dx,dy,stamp);
@@ -7768,6 +8059,7 @@ function drag(X,Y,stamp,released=false){
 }
 function finish(cancel=false){
   const a=active;if(!a)return;clearTimeout(a.timer);invalidate();
+  if(a.plantTip)$('hint').classList.add('quiet');
   if(cancel){
     if(a.before)world=a.before;
     echo.cancel(a);
@@ -7791,7 +8083,7 @@ function finish(cancel=false){
     if(a.mode==='home')knock();
     if(a.mode==='canopy'||(a.mode==='tree'&&(a.pulled||abs(a.sapling?.sway?.angle||0)>.053)))rustle(a);
     if(a.vortex)audio.play('bloom',.26,season,a.pos.x);
-    if(a.mode==='wind'&&!a.vortex&&!a.borrowed&&a.baseY<cy-unit*stretch*160&&a.baseY<H*.45){
+    if(a.mode==='wind'&&!a.leader&&!a.vortex&&!a.borrowed&&a.baseY<cy-unit*stretch*160&&a.baseY<H*.45){
       echo.finishSky(a);eve.onSky(a);
     }
     if(a.mode==='wind'&&!a.vortex&&!a.lastGust&&(!a.borrowed||a.reached))breeze(a.pos.x,a.pos.y,1,-.21,1.5,true);
@@ -7810,7 +8102,7 @@ function finish(cancel=false){
       if(a.mode==='stroke')afterStroke={born:t,trail:a.trail,fast:a.fast};
       remember(a.before,a.mode);
       if(a.mode==='stroke'||a.mode==='pending'||a.mode==='tree')$('hint').classList.add('quiet');
-      if(a.mode==='tree'||a.mode==='stroke'||a.mode==='pending')inviteVisitor(a);
+      if(a.mode==='tree'||a.mode==='stroke'||a.mode==='pending'||a.fresh)inviteVisitor(a);
     }
     echo.release(a);discovery.finish(a);eve.remember(a);aviary.finish(a);
     if(a.changed)garden.save();

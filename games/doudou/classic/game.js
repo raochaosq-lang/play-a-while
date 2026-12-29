@@ -654,7 +654,7 @@ if(photoDisc.photo){
   const previous=window.pic;
   window.pic=key=>key==='disc'?photoDisc.photo(photos.catch)||previous('catch'):previous(key)
 }
-const dogActs={pet:()=>{pet()},lap:cuddle,bed:kennel,feed,play};
+const dogActs={pet:()=>{if(mode==='disc')photoDisc.pet();else pet()},lap:cuddle,bed:kennel,feed,play};
 const grabs=new Map();
 function cancelAll(){
   clearTimeout(glanceTimer);
@@ -668,7 +668,7 @@ function routeDown(e){
   const preview=$('memoryPreview');
   if(preview&&!preview.hidden)preview.hidden=true;
   const id=e.pointerId,x=e.clientX,y=e.clientY,btn=e.target.closest('button');
-  if(!btn&&mode==='disc'){sofa();return}
+  if(!btn&&mode==='disc'){photoDisc.pet();return}
   if(!btn&&mode==='tease')return;
   if(btn&&!btn.dataset.toy&&!btn.matches('#dock button[data-act=feed],#dock button[data-act=play]'))return;
   idleTime=Date.now();
