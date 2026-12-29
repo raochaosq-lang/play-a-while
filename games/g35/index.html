@@ -1345,13 +1345,13 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     make('spring-roll','春日花酥','camellia',['8b463e','7d9275','efd3ac','da827f'],.38),
     make('sunny-orange','橘子晴天','mandarin',['965239','d29355','eace9b','b8be83'],1.14),
     make('eagle','雕牌黄皂','citrus',['bd7421','dc9129','f6c255','eca637'],.43),
+    make('sulfur','上海牌硫磺皂','mandarin',['d7a42c','eed04c','fff3a8','f5dc59'],-.96),
     make('luna-bay','月光浅湾','lagoon',['435f75','77b2ac','d8c8b2','799bb2'],-.85),
     make('cream-garden','奶油花园','daisy',['916b55','879480','eed6b1','d7bb93'],.35),
     make('apricot-sunset','杏桃晚霞','citrus',['8f4231','d2774c','f4d8b6','df9a54'],1.1),
     make('sea-salt-sky','海盐晴空','ocean',['426478','639894','f8e3cc','80b8b5'],-.7),
     make('melon-fizz','西瓜汽水','melon',['3b6853','93b381','eddab0','cf6458'],2.4),
     make('jasmine','茉莉香皂','daisy',['89a293','bbcec3','f3eed7','f0e7cd'],.47),
-    make('sulfur','硫磺皂','mandarin',['ce962f','ecd159','fff3a8','f4d560'],-.96),
     make('star-milk','星夜牛奶','star',['46506c','88a9ac','e7bcb8','8d84ae'],1.74),
     make('peach-blossom','白桃樱花','sakura',['789271','dda174','cb7c75','ecb9ae'],-1.8)
   ]);
@@ -2127,7 +2127,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
   const shapeFor=recipe=>shapes[Palette.get(recipe).id]||'bar';
   const labels={heart:'爱心',round:'圆形',cloud:'云朵',daisy:'花朵',oval:'椭圆',bar:'长方形',
     melon:'西瓜片',star:'星星',blossom:'樱花',laundry:'洗衣皂',pearl:'鹅卵石',lozenge:'八角形'};
-  const seals={laundry:'雕牌',pearl:'茉莉',lozenge:'硫磺皂'};
+  const seals={laundry:'雕牌',pearl:'茉莉',lozenge:'上海硫磺皂'};
   const contours=new Map(),shells=new Map();
   function outline(shape){
     if(contours.has(shape))return contours.get(shape);
@@ -2224,17 +2224,33 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     return shell;
   }
 
+  // Draw the same two-level seal on the miniature and the cutting die.
+  // All measurements are in the original 181 × 129 stock grid.
+  function drawSeal(c,shape){
+    const text=seals[shape];
+    c.textAlign='center';c.textBaseline='middle';
+    const line=(name,size,spacing,y)=>{
+      c.font='bold '+size+'px "Songti SC","STSong","PingFang SC",serif';
+      for(let i=0;i<name.length;i++)c.fillText(name[i],(i-(name.length-1)*.5)*spacing,y);
+    };
+    if(shape!=='lozenge'){line(text,39,47,2);return;}
+    line(text.slice(0,2),30,36,-16);
+    line(text.slice(2),29,39,19);
+    for(const side of [-1,1]){
+      c.fillRect(39*side,-20,18*side,2.4);
+      c.fillRect(39*side,-15,12*side,1.8);
+    }
+  }
+
   // A stamped letter is a depression in the surface, so the first passes
   // plane its shoulders down before the last of the mark disappears.
   function letterpress(m,field){
     const name=seals[m.shape];
     if(!name||typeof document==='undefined')return;
     const tile=document.createElement('canvas');tile.width=m.nx;tile.height=m.ny;
-    const c=tile.getContext('2d'),size=m.shape==='lozenge'?32:39;
-    c.translate(m.nx*.5,m.ny*.5);c.scale(1,-1);
-    c.font='bold '+size+'px "Songti SC","STSong","PingFang SC",serif';
-    c.textAlign='center';c.textBaseline='middle';
-    for(let i=0;i<name.length;i++)c.fillText(name[i],(i-(name.length-1)*.5)*(size+8),2);
+    const c=tile.getContext('2d');
+    c.translate(m.nx*.5,m.ny*.5);c.scale(m.nx/181,-m.ny/129);
+    drawSeal(c,m.shape);
     const ink=c.getImageData(0,0,m.nx,m.ny).data;
     for(let i=0;i<field.length;i++){
       const d=m.shell.field[i],x=i%m.nx*m.dx-m.width*.5,y=(i/m.nx|0)*m.dy-m.depth*.5;
@@ -2263,8 +2279,8 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     f.addColorStop(0,rgb(tints[6],1.23));f.addColorStop(1,rgb(tints[6],.95));
     c.fillStyle=f;c.fill();c.strokeStyle='#fff5d994';c.lineWidth=.038;c.stroke();
     if(seals[shape]){
-      c.scale(1,-1);c.font='bold .57px "Songti SC","STSong",serif';
-      c.fillStyle='#783e22a1';c.textAlign='center';c.fillText(seals[shape],0,.18);
+      const size=shape==='lozenge'?.018:.014;
+      c.scale(size,-size);c.fillStyle='#783e22a1';drawSeal(c,shape);
     }
     return tile;
   }
