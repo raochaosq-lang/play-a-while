@@ -731,7 +731,7 @@ dialog p,#mix-panel p{color:#e7dfde}
       <button class="close-dialog" data-close aria-label="关闭玩法">×</button><h2 id="guide-title">怎么玩</h2>
       <div class="guide-body" tabindex="0" role="region" aria-label="玩法与快捷键"><dl>
         <dt>摇雪</dt><dd>轻划玻璃，停一停，雪会慢下来。</dd>
-        <dt>冰晶</dt><dd>轻点连星，按住让冰花长大。<span data-rich>轻划冰花变雪蝶，松手送给狐狸。</span></dd>
+        <dt>冰晶</dt><dd>轻点连星，按住让冰花长大。<span data-rich>轻划冰花变雪蝶。带到爪边或耳边停一停，再轻轻向上挑。点落下的雪蝶，它会换个地方。</span></dd>
         <dt data-rich>狐狸</dt><dd>顺着耳朵摸到尾巴。往上提或按住拿雪球，松手抛出。<span class="star-guide">在天上画圈会有惊喜。</span></dd>
         <dt data-rich>金星</dt><dd>拖到左、中、右松手，分别遇见鲸鱼、狐狸、雪兔。再点金星合影。</dd>
         <dt data-rich>看雪</dt><dd>点月亮藏起按钮，点箭头<span class="esc-note">或按 Escape</span> 回来。</dd>
@@ -741,7 +741,7 @@ dialog p,#mix-panel p{color:#e7dfde}
         <dt data-rich>更多</dt><dd>画烟花、调窗灯或去跨年。松手跨年后，点年份放灯，点相机留影。</dd>
         <dt>听雪</dt><dd>扬声器开关声音，滑杆调音量。下次触碰时恢复。</dd>
       </dl>
-      <p class="key-guide">聚焦雪景球后，按 Enter 扬雪，长按空格慢看，<span class="fox-key">按住空格后用方向键引雪蝶，S 送星星，B 收信，F 逗狐狸，T 抛球，</span>按左右键换景。<span data-rich>按 G 拆礼物，按 L 在 2027 放灯。聚焦「换装」后按退格键可重堆。</span></p>
+      <p class="key-guide">聚焦雪景球后，按 Enter 扬雪，长按空格慢看，<span class="fox-key">按住空格后用方向键引雪蝶，停落后按 ↑ 换落点，S 送星星，B 收信，F 逗狐狸，T 抛球，</span>按左右键换景。<span data-rich>按 G 拆礼物，按 L 在 2027 放灯。聚焦「换装」后按退格键可重堆。</span></p>
       </div>
       <button class="primary" data-close>回去看雪</button>
     </dialog>
@@ -2074,9 +2074,24 @@ dialog p,#mix-panel p{color:#e7dfde}
     wings.set(id,tile);return tile;
   }
   function drawWings(c,b){
-    const [tone,pearl,gold,edge]=mineral[b.kind],rest=b.perch,beat=b.beat;
-    const bank=b.bank,turn=.67*bank+.08*sin(beat*.41)-(b.reduced?1.22:.74)*rest;
-    const lift=.58+.54*sin(beat),hush=b.hush||0;
+    const [tone,pearl,gold,edge]=mineral[b.kind],rest=b.reduced?b.perch:b.flex,beat=b.beat;
+    const bank=b.bank,angle=b.site==='ear'?.58:b.site==='paw'?-.94:-.89;
+    const turn=(.67*bank+.08*sin(beat*.41))*(1-rest)+(b.reduced&&b.site==='nose'?-1.22:angle)*rest;
+    const lift=.58+.54*sin(beat),hush=(b.hush||0)*(1-rest);
+    if(b.perch>.25&&!b.reduced){
+      // Three pairs of fine feet plant on the fur before the wings fold.
+      const [x,y]=b.site==='ear'?[-5.6,8.6]:b.site==='paw'?[8.1,6.5]:[9.6,7.3];
+      c.save();c.globalAlpha*=ease((b.perch-.25)/.75);
+      c.beginPath();
+      for(let pair=0;pair<3;pair++){
+        const t=(pair-1)*2.8;
+        c.moveTo(t-sin(turn)*pair,cos(turn)*pair);
+        c.quadraticCurveTo(.7*x/b.scale+2*t,.28*y/b.scale+t*.62,x/b.scale+t,y/b.scale-.46*t);
+      }
+      c.strokeStyle='#54362c';c.lineWidth=1.23;c.stroke();
+      c.translate(x/b.scale,y/b.scale);
+      P.glow(c,0,0,16,pearl,.21);c.restore();
+    }
     c.save();c.rotate(turn);
     P.glow(c,0,-2,55,pearl,.23+.11*rest,.84);
     if(b.ring>.01)P.glow(c,0,0,64,gold,.49*b.ring,.9);
@@ -2086,7 +2101,8 @@ dialog p,#mix-panel p{color:#e7dfde}
         const lag=layer*.48;
         const fold=.1+(.53+.49*sin(beat-lag))*(.91-.49*rest-.35*hush)
           +(.56+.19*side)*rest+.15*hush+.21*side*bank;
-        const span=Math.max(.16,cos(fold)),depth=sin(fold);
+        const tuck=mix(fold,.93+.16*side+.13*cos(2*PI*(b.breath||0)-lag),b.resting||0);
+        const span=Math.max(.16,cos(tuck)),depth=sin(tuck);
         c.save();c.translate(side*.96,layer?2:-1);
         c.transform(side*span,-depth*.34+side*.074*bank,side*depth*.061,.97-.09*depth,0,0);
         c.rotate((layer?.13:-.04)+.075*sin(beat-lag+.71));
@@ -2123,10 +2139,12 @@ dialog p,#mix-panel p{color:#e7dfde}
       this.seed=ice.seed;this.size=p.r||36;this.angle=p.a??this.seed*.37;
       this.growth=p.growth??(1-(1-unit(ice.age/1.55))**2);
       this.iceOpacity=ice.r?.94:1-Math.exp(-ice.age*4);
-      this.trail=[];this.scale=1;this.opacity=1;this.guide(p);
+      this.site='nose';this.seated=0;this.resting=0;this.near=0;this.flightTime=1.74;this.trail=[];this.scale=1;this.opacity=1;this.guide(p);
       if(reduced){this.age=1;this.beat=-1.27;this.opacity=0;}
     }
     guide(p){
+      this.grip=null;this.probe=null;this.seated=0;
+      this.low=null;this.invite=null;this.breeze=null;this.flex=0;
       this.phase='hand';this.time=this.beatDistance=this.distance=this.perch=0;
       this.px=this.py=null;this.lastPin=0;
       this.track=[{x:this.x,y:this.y,s:0}];this.pin(p);
@@ -2140,8 +2158,21 @@ dialog p,#mix-panel p{color:#e7dfde}
         const movement=Math.hypot(x-this.px,y-this.py);
         if(movement>.37){this.lastPin=this.time;this.beatDistance+=movement;}
       }
+      // Detect an upward scoop in input space so even a one-frame
+      // flick followed by pointer-up gets the same response.
+      if(!this.reduced&&this.phase==='hand'){
+        const low=this.low;
+        if(low&&this.time-low.t<.47&&low.y-y>54&&y<330&&Math.abs(x-low.x)<119){
+          this.invite={force:unit(.44+(low.y-y)/256-.47*(this.time-low.t)),dir:P.clamp((x-344)/97,-1,.6)};
+          this.low=null;
+        }else if(x>218&&x<438&&(y>368||this.grip)){
+          if(!low||this.time-low.t>.47||y>=low.y)this.low={x,y,t:this.time};
+        }
+      }
       this.px=x;this.py=y;
       if(this.reduced){
+        if(this.grip&&Math.hypot(x-this.grip.x,y-this.grip.y)<13)return;
+        this.grip=null;this.perch=0;this.seated=0;
         const rx=x-300,ry=y-269-this.altitude,k=Math.min(1,166/Math.max(1,Math.hypot(rx,ry)));
         this.x=300+rx*k;this.y=269+ry*k;
       }
@@ -2167,7 +2198,22 @@ dialog p,#mix-panel p{color:#e7dfde}
     }
     get altitude(){return 19+Math.min(23,Math.max(0,this.py-120)*.24);}
     release(){
-      if(this.reduced){this.begin('fade');return;}
+      if(this.grip?.again&&this.time<.58&&Math.hypot(this.px-this.grip.x,this.py-this.grip.y)<13){
+        this.pass();return;
+      }
+      if(this.reduced){
+        this.destination=this.grip?this.site:this.invitation()||'nose';
+        this.grip=null;this.begin('fade');return;
+      }
+      if(this.grip&&Math.hypot(this.px-this.grip.x,this.py-this.grip.y)<=28){
+        this.begin(this.perch>.98?'rest':'dock');
+        this.grip=null;return;
+      }
+      this.grip=null;this.perch=0;this.seated=0;
+      const place=this.invitation();
+      if(place&&this.near>.41&&this.time-this.lastPin>.045&&!this.invite&&this.canOffer){
+        this.site=place;this.begin('dock');return;
+      }
       // Pointer-up may arrive before the first painted frame. Finish
       // rising out of the ice and carry the stroke past the last sample.
       const x=this.px-this.x,y=this.py-this.altitude-this.y;
@@ -2181,6 +2227,10 @@ dialog p,#mix-panel p{color:#e7dfde}
     returnFlight(){
       this.record();
       this.span=Math.min(392,this.distance-this.track[0].s);
+      // Free flights remember where the hand let go. High arcs approach
+      // the ears, low strokes the offered paw; the middle is nose-high.
+      this.site=this.route||(this.py<204||this.px>363?'ear':this.py>252?'paw':'nose');
+      this.flightTime=1.51+unit(this.span/411)*.29;
       this.reverse=this.track.length-1;this.note=this.chimes.length-1;
       this.begin(this.span>114?'echo':'glide');
       this.duration=.48+this.span/271;
@@ -2200,22 +2250,127 @@ dialog p,#mix-panel p{color:#e7dfde}
       this.steer(mix(a.x,b.x,t)+8*arch*sin(6*u),mix(a.y,b.y,t)-12*arch,21,dt);
       if(this.time>=this.duration)this.begin('glide');
     }
+    // A tap on the settled guest continues the same visit. On a drag
+    // release the feet instead, handing control back to the fingertip.
+    catchRest(p){
+      const age=this.seated,x=this.x,y=this.y;
+      this.guide(p);
+      this.x=x;this.y=y;
+      this.seated=age;this.flex=this.perch=1;this.ring=this.reduced?0:.46;
+      this.grip={x:this.px,y:this.py,age:.86+age,again:true};
+      this.low={x:this.px,y:this.py,t:0};
+    }
+    pass(){
+      this.destination=this.site==='paw'?'nose':this.site==='nose'?'ear':'paw';
+      this.flightTime=this.site==='ear'?1.52:this.site==='paw'?.96:1.21;
+      this.grip=null;
+      if(this.reduced){this.begin('fade');return;}
+      this.begin('hop');
+    }
+    hop(dt,state){
+      const u=unit(this.time/this.flightTime);
+      const span=ease(u),v=1-span;
+      const tip=P.landing(state.fox.visiblePose||state.fox.pose,this.destination);
+      // These arcs skirt the head instead of crossing the eyes. Their
+      // last point stays attached as the ears turn and the paw rises.
+      const paw=this.destination==='paw',ear=this.destination==='ear';
+      const x1=paw?343:ear?257:this.fromX-36, y1=paw?254:ear?281:this.fromY-31;
+      const x2=paw?217:ear?364:tip.x-33, y2=paw?312:ear?254:tip.y-29;
+      const a=3*v*v*span,b=3*v*span*span;
+      this.steer(v**3*this.fromX+a*x1+b*x2+span**3*tip.x,
+        v**3*this.fromY+a*y1+b*y2+span**3*tip.y,27,dt);
+      this.perch=1-ease(u/.17)+ease((u-.63)/.37);
+      if(u>.18){this.site=this.destination;this.seated=0;}
+      if(u>=1)this.begin('rest');
+    }
+    // Use the finger's position here, before the vertical lift which
+    // keeps the butterfly visible above a thumb. Broad, overlapping
+    // reaches are easier to hold than a moving five-pixel ear.
+    invitation(){
+      const x=this.px,y=this.py;
+      if(y<310||x<228||x>432||Math.hypot(x-336,y-377)>110)return '';
+      if(y>404||(x<321&&y>374))return 'paw';
+      if(x>347||(y<352&&x>310))return 'ear';
+      return x>269&&y>332?'nose':'';
+    }
+    // A visit starts where the little feet touch. A small amount of
+    // play in the grip lets a thumb rest without constantly taking off.
+    closeIn(dt,state,sound){
+      const f=state.fox;
+      const can=!f.nesting&&!f.curl&&!f.fetch&&!f.playing&&!f.petting&&!f.chase&&!state.press;
+      this.canOffer=can&&!f.bound;
+      if(this.grip){
+        const d=Math.hypot(this.px-this.grip.x,this.py-this.grip.y);
+        if(!can||d>(this.grip.again?14:28)){
+          this.grip=null;this.probe=null;this.still=0;this.dwell=0;
+          this.beatDistance=0;this.perch=0;this.seated=0;this.low??={x:this.px,y:this.py,t:this.time};
+        }
+      }
+      const site=this.canOffer&&this.invitation();
+      if(!this.grip&&site&&this.age>.25){
+        const dx=this.px-(this.probeX??this.px),dy=this.py-(this.probeY??this.py);
+        if(site!==this.probe||dx*dx+dy*dy>14*14){
+          this.probe=site;this.probeX=this.px;this.probeY=this.py;this.dwell=0;
+        }
+        this.dwell+=dt;
+        if(this.dwell>.214){
+          this.grip={x:this.px,y:this.py,age:0};this.site=site;
+          this.beatDistance=0;this.seated=0;
+        }
+      }else this.probe=null;
+      if(!this.grip)return false;
+      if(Math.hypot(this.px-this.grip.x,this.py-this.grip.y)<11){
+        this.low??={};
+        this.low.x=this.px;this.low.y=this.py;this.low.t=this.time;
+      }
+      this.grip.age+=dt;
+      const t=this.grip.age;
+      this.perch=ease(t/.56);
+      this.still=t;
+      this.hush=ease((t-.37)/.68);
+      this.arrive(dt,f,sound);
+      return true;
+    }
+    arrive(dt,fox,sound){
+      const point=P.landing(fox.visiblePose||fox.pose,this.site);
+      const arc=sin(PI*this.perch);
+      this.steer(point.x-9*arc,point.y-13*arc,20+26*this.perch,dt);
+      if(this.perch>=.97&&Math.hypot(point.x-this.x,point.y-this.y)<3){
+        if(!this.seated){
+          sound.wing(this.site==='nose'?'meet':this.site,this.x,this.y);
+          this.ring=.47;
+        }
+        this.seated+=dt;
+      }
+    }
     home(dt,state,sound){
-      const fox=state.fox,tip=P.snout(fox.visiblePose||fox.pose);
-      const x=tip.x-10.4,y=tip.y-8.3;
-      if(fox.playing||fox.fetch||fox.chase||fox.petting||state.press){
+      const fox=state.fox;
+      if(fox.playing||fox.fetch||fox.chase||fox.petting||state.press||(fox.nesting&&this.site!=='nose'&&this.phase==='rest')){
         this.begin('lift');return;
       }
       if(this.phase==='glide'){
-        const t=unit(this.time/1.61),u=ease(t),rise=sin(PI*t);
+        if(fox.curl||fox.nesting)this.site='nose';
+        const tip=P.landing(fox.visiblePose||fox.pose,this.site);
+        const t=unit(this.time/this.flightTime),u=ease(t),rise=sin(PI*t);
         const dir=this.fromX<320?-1:1;
-        this.steer(mix(this.fromX,x,u)+rise*(21*dir+this.left*31+15*sin(PI*2*t)),
-          mix(this.fromY,y,u)-rise*(39+16*sin(PI*2*t)),18,dt);
-        this.perch=ease((t-.49)/.46);
-        if(this.time>=1.77){this.begin('rest');sound.wing('meet',this.x,this.y);}
+        const arc=this.site==='paw'?-38:this.site==='ear'?31:dir*21;
+        this.steer(mix(this.fromX,tip.x,u)+rise*(arc+this.left*20+12*sin(PI*2*t)),
+          mix(this.fromY,tip.y,u)-rise*(34+14*sin(PI*2*t)),18,dt);
+        this.perch=ease((t-.46)/.53);
+        if(t===1)this.begin('rest');
       }else{
-        this.steer(x,y,41,dt);this.perch=1;
-        if(this.time>1.36){this.begin('lift');sound.wing('breath',this.x,this.y);}
+        this.perch=1;
+        this.arrive(dt,fox,sound);
+        const stay=this.site==='paw'?2.12:this.site==='ear'?2.45:2.32;
+        if(this.time>stay){
+          if(this.site==='paw'){
+            // A paw gently offers the guest to the nose. Lift clear of
+            // the wrist first, without flying back through the cheek.
+            this.pass();
+          }else{
+            this.begin('lift');sound.wing(this.site==='ear'?'flick':'breath',this.x,this.y);
+          }
+        }
       }
     }
     // Reduced motion retains the gift, without any automatic flight,
@@ -2229,9 +2384,12 @@ dialog p,#mix-panel p{color:#e7dfde}
       if(this.phase==='fade'){
         this.opacity=Math.max(0,this.opacity-dt*5.2);
         if(!this.opacity){
-          const tip=P.snout(state.fox.visiblePose||state.fox.pose);
-          this.x=tip.x-13;this.y=tip.y-2.2;this.perch=1;this.scale=.43;
-          this.begin('rest');sound.wing('meet',this.x,this.y);
+          this.site=state.fox.nesting?'nose':this.destination;
+          const pose=state.fox.visiblePose||state.fox.pose;
+          const tip=P.landing(pose,this.site);
+          this.x=tip.x;this.y=tip.y;this.perch=1;this.seated=1;this.scale=.43;
+          if(this.site==='nose'){this.x-=6.6;this.y+=5.1;}
+          this.begin('rest');sound.wing(this.site==='nose'?'meet':this.site,this.x,this.y);
         }
         return true;
       }
@@ -2242,33 +2400,70 @@ dialog p,#mix-panel p{color:#e7dfde}
       if(this.reduced)return this.stepStill(dt,state,sound);
       const ox=this.x,oy=this.y;
       this.age+=dt;this.time+=dt;this.ring*=Math.exp(-dt*5);
-      if(this.phase==='hand'){
-        const float=ease(this.time/.38);
-        const offset=this.altitude;
-        const y=this.py-offset*float;
-        const settled=Math.hypot(this.x-this.px,this.y-y)<12;
-        this.still=settled?this.still+dt:0;
-        this.hush+=(Number(this.still>.47)-this.hush)*(1-Math.exp(-dt*(settled?3.2:10)));
-        this.steer(this.px+float*5*sin(4*this.age),y-3.3*float*sin(this.beat),24,dt);
-        this.opacity=Math.min(1,this.opacity+dt*2.8);
-        // Pitch follows height. Remember the distance, not the input
-        // sample count, so the reverse phrase stays aligned to the path.
-        if(this.time-this.lastPin<.31&&this.beatDistance>76&&this.time>.31&&this.age-this.noteTime>.52){
-          this.beatDistance=0;this.ring=1;this.noteTime=this.age;
-          this.chimes.push({x:this.x,y:this.y,s:this.distance});
-          if(this.chimes.length>6)this.chimes.shift();
-          sound.wing('sweep',this.x,this.y);
-        }
+      if((this.phase==='dock'||this.phase==='hop')&&(state.press||state.fox.touch||state.fox.playing||state.fox.nesting)){
+        this.begin('lift');
+      }
+      const hand=this.phase==='hand';
+      const close=1-ease((Math.hypot(this.px-339,this.py-375)-49)/112);
+      const quiet=hand&&this.grip?ease((this.seated-1.08)/1.74):0;
+      this.resting+=(quiet-this.resting)*(1-Math.exp(-dt*5.8));
+      this.breath=state.fox.respiration;
+      this.near+=(Number(hand)*close-this.near)*(1-Math.exp(-dt*8));
+      if(hand){
+        if(!this.closeIn(dt,state,sound))this.followHand(dt,sound);
+      }else if(this.phase==='dock'){
+        this.perch=mix(this.touchdown,1,ease(this.time/.46));
+        this.arrive(dt,state.fox,sound);
+        if(this.time>=.46)this.begin('rest');
+      }else if(this.phase==='hop'){
+        this.hop(dt,state);
       }else if(this.phase==='coast'){
         this.steer(this.endX,this.endY,17,dt);
       }else if(this.phase==='echo')this.follow(dt,sound);
       else if(this.phase==='lift'){
         const u=unit(this.time/2.42),up=ease(u);
-        this.perch=this.touchdown*(1-ease(u/.36));
-        this.steer(this.fromX-89*up+47*sin(u*PI*2.26)*sin(u*PI),this.fromY-191*up-41*sin(u*PI),14,dt);
+        this.perch=this.touchdown*(1-ease(u/.25));
+        const ear=this.site==='ear',swoop=sin(u*PI),sign=ear?1:-1;
+        const arc=(ear?38:49)*sin(u*PI*2.26)*swoop;
+        const puff=1-Math.exp(-this.time*5);
+        this.steer(this.fromX+sign*((ear?27:57)*up+23*puff+arc),
+          this.fromY-(ear?148:167)*up-23*puff-32*swoop,18,dt);
         this.opacity=1-ease((u-.65)/.35);
         if(u===1)return false;
       }else this.home(dt,state,sound);
+      // Keep the wing joints in the globe as they change depth.
+      this.advance(dt,snow,ox,oy);
+      return true;
+    }
+    followHand(dt,sound){
+      const float=ease(this.time/.38);
+      const offset=this.altitude;
+      const y=this.py-offset*float;
+      const settled=Math.hypot(this.x-this.px,this.y-y)<12;
+      this.still=settled?this.still+dt:0;
+      this.hush+=(Number(this.still>.47)-this.hush)*(1-Math.exp(-dt*(settled?3.2:10)));
+      // A near miss lifts the insect on the fox's warm updraft.
+      const air=this.breeze;
+      let drift=0,rise=0;
+      if(air){
+        air.age+=dt;
+        const u=unit(air.age/.71);
+        rise=air.power*(ease(u/.24)-ease((u-.26)/.74));
+        drift=air.side*air.power*sin(PI*u)*sin(PI*u*1.33);
+        if(u===1)this.breeze=null;
+      }
+      this.steer(this.px+float*5*sin(4*this.age)+27*drift,y-3.3*float*sin(this.beat)-36*rise,24,dt);
+      this.opacity=Math.min(1,this.opacity+dt*2.8);
+      // Pitch follows height. Remember the distance, not the input
+      // sample count, so the reverse phrase stays aligned to the path.
+      if(this.time-this.lastPin<.31&&this.beatDistance>76&&this.time>.31&&this.age-this.noteTime>.52){
+        this.beatDistance=0;this.ring=1;this.noteTime=this.age;
+        this.chimes.push({x:this.x,y:this.y,s:this.distance});
+        if(this.chimes.length>6)this.chimes.shift();
+        sound.wing('sweep',this.x,this.y);
+      }
+    }
+    advance(dt,snow,ox,oy){
       // Bound the projected wingtips on the inside of the spherical wall.
       const x=this.x-300,y=this.y-269,r=Math.hypot(x,y);
       const max=168+14*this.perch+21*(1-ease(this.age/.35));
@@ -2276,34 +2471,45 @@ dialog p,#mix-panel p{color:#e7dfde}
         const impact=Math.max(0,(x*this.vx+y*this.vy)/(r*r));
         this.x=300+x*max/r;this.y=269+y*max/r;this.vx-=impact*x;this.vy-=impact*y;
       }
-      if(this.phase==='coast'||(this.phase==='hand'&&this.time-this.lastPin<.39))this.record();
+      if(this.phase==='coast'||(this.phase==='hand'&&!this.grip&&this.time-this.lastPin<.39))this.record();
       if(this.phase==='coast'&&this.time>=this.duration)this.returnFlight();
       const v=Math.hypot(this.x-ox,this.y-oy),speed=unit(v/(dt*335));
       this.bank+=(Math.tanh(this.vx/216)-this.bank)*(1-Math.exp(-dt*10));
       if(this.phase!=='hand')this.hush*=Math.exp(-dt*6.6);
-      this.beat+=dt*(12.6+6*speed-7.44*this.perch-7.31*this.hush+1.52*sin(this.age*3.32));
-      let depth=1;
-      if(this.phase==='echo')depth=.93;
-      else if(this.phase==='glide')depth=1-.51*ease(this.time/1.78);
-      else if(this.phase==='rest')depth=.49;
-      else if(this.phase==='lift')depth=.49+.37*sin(PI*unit(this.time/2.42));
+      // The legs lift first; the wings untwist a fraction later.
+      this.flex=Math.max(this.perch,this.flex*Math.exp(-dt*12));
+      const flutter=Math.max(this.perch,this.hush);
+      this.beat+=dt*(1-.94*this.resting)*(12.6+6*speed-8.8*flutter+1.52*sin(this.age*3.32));
+      let depth=1-.42*this.near;
+      if(this.phase==='echo')depth=.93-.28*ease((this.y-275)/82);
+      else if(this.phase==='glide')depth=mix(.93,.47,ease(this.time/this.flightTime));
+      else if(this.phase==='hop')depth=.45+.13*sin(PI*unit(this.time/this.flightTime));
+      else if(this.phase==='lift')depth=.47+.39*sin(PI*unit(this.time/2.42));
+      depth=mix(depth,this.site==='nose'?.47:.425,this.perch);
       this.scale+=(depth-this.scale)*(1-Math.exp(-dt*8));
-      if(v>1.25&&this.perch<.55&&this.opacity>.42)snow.brush(this.x,this.y,(this.x-ox)*.57,(this.y-oy)*.57,.22,dt);
+      if(v>1.25&&this.perch<.55&&this.opacity>.42)
+        snow.brush(this.x,this.y,(this.x-ox)*.57,(this.y-oy)*.57,.22*this.scale,dt);
       const end=this.trail.at(-1);
       if(!end||Math.hypot(this.x-end.x,this.y-end.y)>5){
         this.trail.push({x:this.x,y:this.y,t:this.age,spark:++this.mark%3===0});
         if(this.trail.length>42)this.trail.shift();
       }
       while(this.trail[0]?.t<this.age-.86)this.trail.shift();
-      return true;
     }
-    draw(c){
+    draw(c,fox){
       const [tone,pearl,gold]=mineral[this.kind];
       c.save();c.beginPath();c.arc(300,269,204,0,2*PI);c.clip();
       c.lineCap='round';
+      // The trail lives behind the animal. Mask it around the moving
+      // head and fade below the eaves before it can cross a whisker.
+      const body=fox.visiblePose||fox.pose;
+      const headX=body.x-16,headY=body.y-body.lift-42;
       for(let j=1;j<this.trail.length;j++){
         const p=this.trail[j],q=this.trail[j-1],t=unit((this.age-p.t)/.86);
-        c.globalAlpha=this.opacity*(1-t)**2*.73;
+        const d2=(p.x-headX)**2+(p.y-headY)**2;
+        const clear=unit((d2-49*49)/4392)*(1-ease((p.y-259)/97));
+        if(clear<.01)continue;
+        c.globalAlpha=this.opacity*(1-t)**2*.73*clear;
         c.beginPath();c.moveTo(q.x,q.y);c.lineTo(p.x,p.y);
         c.strokeStyle=tone+'69';c.lineWidth=5.3*(1-t)+.2;c.stroke();
         c.strokeStyle=pearl;c.lineWidth=.97;c.stroke();
@@ -2319,7 +2525,13 @@ dialog p,#mix-panel p{color:#e7dfde}
         P.glow(c,note.x,note.y,14,gold,.7);
         P.star(c,note.x,note.y,3.8,gold);
       }
-      c.translate(this.x,this.y);
+      // The body was posed after the flight step. Correct sub-frame
+      // lag at contact, without moving the trajectory during a render.
+      if(!this.reduced&&this.perch>.86&&fox.visiblePose){
+        const point=P.landing(fox.visiblePose,this.site);
+        const fixed=ease((this.perch-.86)/.14);
+        c.translate(mix(this.x,point.x,fixed),mix(this.y,point.y,fixed));
+      }else c.translate(this.x,this.y);
       const unfold=ease(this.age/.43);
       if(unfold<1){
         c.globalAlpha=(1-unfold)*mix(this.iceOpacity,1,unfold);
@@ -3359,6 +3571,14 @@ dialog p,#mix-panel p{color:#e7dfde}
         this._play(this._foley('powder'),.69,.014,0,pan,.79,0,true);
         this._note(2,.013,.12,pan,true);
         this._note(4,.011,.37,pan-.15,true);
+      }else if(action==='reply'){
+        this._play(this._foley('rub'),1.18,.011,0,pan);
+        this._note(2,.013,.066,pan,true);
+        this._note(4,.009,.23,pan+.05,true);
+      }else if(action==='paw'||action==='ear'||action==='flick'){
+        const paw=action==='paw',flick=action==='flick';
+        this._play(this._foley(paw?'step':'rub'),paw?.86:flick?1.25:.98,paw?.012:.009,0,pan);
+        this._note(paw?1:flick?4:3,flick?.009:.012,.07,pan,true);
       }else if(action==='meet'){
         this._play(this._foley('rub'),.84,.013,0,pan);
         this._note(0,.016,.05,pan,true);
@@ -6340,16 +6560,21 @@ dialog p,#mix-panel p{color:#e7dfde}
     g.putImageData(img,0,0);shells[index]=tile;return tile;
   }
   let earFur;
-  function pinna(c,f,side,p){
+  // The pinna is a sheared cone. Reuse the same projected local axes
+  // to locate its live tip, including the recoil of the ear cartilage.
+  function earFrame(f,side,p){
     const turn=p.sniff||0,fold=(p.earLoad||0)+.31*(p.happy||0)+.63*(p.curl||0);
     const [x,y]=facialPoint(f,side*4.98,-4.34,-2.48);
-    c.save();c.translate(x,y);
-    const close=side===1;
-    c.scale(side*(close?1-.15*turn:1-.47*turn),.971-(close?.17:.22)*turn);
-    const swivel=(close?p.listenR:p.listenL)||0;
-    c.rotate(.064+fold+(close?.39:-.37)*turn-side*.67*p.flick+swivel);
-    c.scale(1-.34*Math.abs(swivel),1-.12*Math.abs(swivel));
-    c.transform(1,0,-.42*fold,1-.12*Math.abs(fold),0,0);
+    const close=side===1,swivel=(close?p.listenR:p.listenL)||0;
+    const angle=.064+fold+(close?.39:-.37)*turn-side*.67*p.flick+swivel;
+    const u=side*(close?1-.15*turn:1-.47*turn),v=.971-(close?.17:.22)*turn;
+    const h=cos(angle),k=sin(angle),sx=1-.34*Math.abs(swivel);
+    const sy=(1-.12*Math.abs(swivel))*(1-.12*Math.abs(fold));
+    return {x,y,a:u*h*sx,b:v*k*sx,c:u*(-h*sx*.42*fold-k*sy),d:v*(-k*sx*.42*fold+h*sy)};
+  }
+  function pinna(c,f,side,p){
+    const {x,y,a,b,c:skew,d}=earFrame(f,side,p);
+    c.save();c.transform(a,b,skew,d,x,y);
     if(!earFur){
       earFur=document.createElement('canvas');
       earFur.width=72;earFur.height=108;
@@ -6437,6 +6662,10 @@ dialog p,#mix-panel p{color:#e7dfde}
       const glintX=dx*.59-side*.5,glintY=dy*.62-.41;
       oval(c,glintX,glintY,.32,.265,light>.5?'#fff9e7':'#cfeaff',-.28*side);
       oval(c,glintX-side*.52,glintY+.16,.119,.13,'#ffefc4');
+      if(p.shimmer>.01){
+        // The moving lower reflection breaks up with the wingbeats.
+        oval(c,dx+.54*side*(p.gazeX||0),dy+.42,.43*p.shimmer,.33*p.shimmer,'#baf3ff');
+      }
       if(star>.02){
         c.globalAlpha*=star;oval(c,dx+side*.71,dy+.41,.32,.24,'#fff2a5');
       }
@@ -6459,12 +6688,28 @@ dialog p,#mix-panel p{color:#e7dfde}
   // by both the luminous contact point and the pose that touches it.
   const neckX=p=>-5.4+p.look-3.72*(p.flight||0)-2.35*(p.gait||0);
   const neckY=p=>-22.59+p.nod+.26*(p.flight||0);
-  P.snout=p=>{
-    const [x,y]=nose(p),h=cos(p.tilt),v=sin(p.tilt);
-    const nx=neckX(p)+(x*h-y*v)*(1-.14*p.squash);
-    const ny=neckY(p)+(x*v+y*h)*(1+.27*p.squash);
-    const u=nx*(1+.44*p.squash)*(p.reverse?-1:1),w=ny*(1-p.squash),k=sizeOf(p);
+  function onBody(p,x,y){
+    const u=x*(1+.44*p.squash)*(p.reverse?-1:1),w=y*(1-p.squash),k=sizeOf(p);
     return {x:p.x+k*(u*cos(p.lean)-w*sin(p.lean)),y:p.y-p.lift+k*(u*sin(p.lean)+w*cos(p.lean))};
+  }
+  function onHead(p,x,y){
+    const h=cos(p.tilt),v=sin(p.tilt);
+    return onBody(p,neckX(p)+(x*h-y*v)*(1-.14*p.squash),neckY(p)+(x*v+y*h)*(1+.27*p.squash));
+  }
+  P.snout=p=>onHead(p,...nose(p));
+  P.landing=(p,site)=>{
+    if(site==='ear'){
+      const e=earFrame(frameAt(p.sniff||0),1,p);
+      const q=onHead(p,e.x+3.6*e.a-12.3*e.c,e.y+3.6*e.b-12.3*e.d);
+      return {x:q.x+5.6,y:q.y-8.6};
+    }
+    if(site==='paw'){
+      const toe=forePoint(p,-6.6,1,p.wave||0);
+      const q=onBody(p,toe.tx-1.3,toe.ty-1.25);
+      return {x:q.x-8.1,y:q.y-6.5};
+    }
+    const q=P.snout(p);
+    return {x:q.x-9.6,y:q.y-7.3};
   };
   function vibrissae(c,f,p){
     const turn=p.sniff||0,[x,y]=nose(p),open=Math.max((p.happy||0)*.68,p.yawn||0);
@@ -6613,7 +6858,7 @@ dialog p,#mix-panel p{color:#e7dfde}
       // The hind toes stay at the take-off point until the hock
       // straightens. The nearer leg gathers under the belly first.
       const footX=6.4+s*2.6-2.33*stepTo(p,!far)+leap*(24.28+.61*s)+drive*2.1-tuck*4.26+running*(6.62+sin(phase)*6.18);
-      const footY=-1.04+stance(p,footX,phase)+9*stepTo(p,!far)/sizeOf(p)-.77*stepLift(p,!far)+leap*(3.6-2.63*s)-tuck*4.2;
+      const footY=-1.04+stance(p,footX,phase)+9*stepTo(p,!far)/sizeOf(p)-.77*stepLift(p,!far)+leap*(3.6-2.63*s)-tuck*4.2+(p.spring||0)*(far?1.96:4.1);
       const hockX=footX+3.32-8.02*leap-1.16*running,hockY=footY-3.14-2.19*leap-1.81*running;
       const kneeX=hipX-2.28-2.71*load+leap*3.05;
       const kneeY=hipY+3.29+1.98*leap;
@@ -6623,7 +6868,7 @@ dialog p,#mix-panel p{color:#e7dfde}
       toes(c,footX,footY,.95*leap-.21*rise,far);
     }
   }
-  function forepaw(c,p,x,side,wave){
+  function forePoint(p,x,side,wave){
     const near=side===1,air=p.flight||0,run=p.gait||0;
     const h=air*(1-.71*(p.tuck||0)),lift=Math.max(h,wave);
     const phase=.5*(p.beat||0)+(near?0:PI);
@@ -6631,7 +6876,12 @@ dialog p,#mix-panel p{color:#e7dfde}
     const heel=p.gait===undefined?(p.reach||0)*side:0;
     const step=stepTo(p,!near);
     const tx=x-.72-(near?6.56:5.46)*step-(near?21.5:19.2)*h-9.1*wave+6.18*swing-7.7*heel-1.49*run;
-    const ty=-1.14+9*step/sizeOf(p)-stepLift(p,!near)-(near?11.15:6.51)*h-10.72*wave+stance(p,tx,phase)-4.4*Math.abs(heel);
+    const ty=-1.14+9*step/sizeOf(p)+(!near?2.45*(p.spring||0)-3.6*(p.sweep||0):0)-stepLift(p,!near)-(near?11.15:6.51)*h-10.72*wave+stance(p,tx,phase)-4.4*Math.abs(heel);
+    return {tx:tx-(near?3.27*(p.offer||0):0),ty,h,heel,lift};
+  }
+  function forepaw(c,p,x,side,wave){
+    const near=side===1,air=p.flight||0;
+    const {tx,ty,h,heel,lift}=forePoint(p,x,side,wave);
     const bx=x-.66-1.67*air,by=-12.18-2.26*air;
     const wristX=tx+1.24+1.92*h,wristY=ty-2.01-.33*h;
     const dx=wristX-bx,dy=wristY-by,length=Math.max(.01,Math.hypot(dx,dy));
@@ -6712,7 +6962,7 @@ dialog p,#mix-panel p{color:#e7dfde}
       const step=stepTo(p,i===1),toe=i===0?-7.32:i===1?-.82:9;
       const reach=i===2?0:(p.reach||0)*(i===0?1:-1);
       const wave=i===0?p.wave||0:0;
-      const x=(toe-(i===0?6.56:i===1?5.46:2.33)*step-7.7*reach-9.1*wave)*stride;
+      const x=(toe-(i===0?6.56:i===1?5.46:2.33)*step-7.7*reach-9.1*wave-(i===0?3.27*(p.offer||0):0))*stride;
       const y=step*9+.91;
       const raised=(stepLift(p,i===1)+4.4*Math.abs(reach)+10.72*wave)*scale;
       c.globalAlpha=weight*(ridge?unit(1-raised/1.57):1-.83*unit(raised/9));
@@ -6800,6 +7050,64 @@ dialog p,#mix-panel p{color:#e7dfde}
     return p;
   }
 
+  function visitingPose(p,r,j,b){
+    const {paw,ear,nose,near,watch}=r;
+    const t=b?.seated||0,focus=unit(near-paw-ear-nose);
+    const dx=P.clamp(((b?.x??345)-345)/101,-1,1),dy=P.clamp((358-(b?.y??358))/92,-1,1);
+    const leg=paw*(.92+.049*(p.throat||0)-.13*pulse(t,.03,.4));
+    const hold=paw+ear+nose;
+    const sniff=pulse(t,.03,.44)+.68*pulse(t,.43,.91);
+    const release=b?.phase==='lift'?pulse(b.time,0,.51):0;
+    const cheek=lid(t,.34,.84);
+    const recoil=.48*pulse(t,.06,.33)-.29*pulse(t,.27,.56)+.24*pulse(t,.83,1.13);
+    const reach=ease(r.step);
+    p.approach=reach;p.x-=10*reach;p.y+=9*reach;
+    p.shimmer=watch*(.54+.31*near+.14*sin(b?.beat||0));
+    p.wave=leg;p.offer=paw;
+    p.look+=focus*2.26*dx-1.28*nose+1.32*ear-.24*paw;
+    p.nod+=-1.57*watch*dy-1.1*nose-1.65*paw+.84*ear-.75*sniff*nose-1.09*release*nose;
+    p.tilt+=.16*watch*dy+.069*focus*dx+.15*nose+.12*release*nose-.14*paw+.086*ear;
+    p.sniff=mix(p.sniff+.28*focus*Math.max(0,-dx),.7*nose+.39*paw+.11*ear,unit(hold));
+    p.sample=mix(p.sample,sniff,unit(nose+paw));
+    p.listenR+=ear*(.085+.65*recoil-.37*release)-.18*nose+.16*sniff*nose+.16*dx*focus;
+    p.listenL-=ear*.18+.14*dx*focus;
+    p.blink=Math.max(p.blink,cheek*(.96*nose+.39*paw+.76*ear),.82*ear*pulse(t,0,.32));
+    p.gazeY=mix(p.gazeY,-1.07*nose-.9*ear+.89*paw,unit(hold));
+    p.gazeX=mix(p.gazeX,-.92*(nose+paw)+.93*ear,unit(hold));
+    p.tail-=.19*focus+.13*paw+.12*ear*sniff;
+    p.squash+=.019*focus+.036*ear-.024*paw;
+    const settle=(b?.resting||0)*hold;
+    if(settle>.001){
+      // With the fingers still, lower the wrist, breathe together and
+      // let the eyelids soften. No timeout or repeated audio cue.
+      p.wave*=1-.52*settle;
+      p.squash+=.105*settle;
+      p.look-=1.03*settle;p.nod+=settle*(3.2+2.37*paw-.84*p.throat);
+      p.tilt-=settle*(.12+.09*paw);p.earLoad=.21*settle;
+      p.blink=Math.max(p.blink,.98*settle);
+      p.tail+=.26*settle;p.inhale*=1+.23*settle;
+    }
+    if(!j)return p;
+    // Compression, impulse, free flight, then absorption through the
+    // forelegs. Flight height varies, but both feet meet the same snow.
+    const age=j.t,u=unit((age-.16)/.49),arc=4*u*(1-u);
+    const spring=pulse(age,0,.18),land=pulse(age,.644,.96);
+    const rise=pulse(age,.1,.43),gather=pulse(age,.28,.67);
+    p.x+=arc*21*j.dir;
+    p.lift+=(23+21*j.force)*arc;
+    p.load=spring+.76*land;p.squash+=.144*spring-.065*arc+.13*land;
+    p.lean+=.18*rise-.056*gather;
+    p.nod+=1.88*spring-2.4*rise+1.6*land;
+    p.tilt+=.21*rise+.18*arc-.16*land;
+    p.sniff+=.27*arc;p.look-=1.12*arc;
+    p.wave=Math.max(leg,.78*rise+.48*gather);
+    p.flight=.28*arc;p.tuck=.33*gather;
+    p.spring=arc;p.sweep=gather;
+    p.earLoad=.28*spring+.18*rise+.37*land;
+    p.blink=Math.max(p.blink,.68*pulse(age,.57,.78));
+    p.tail+=.12*spring-.12*arc+.12*land;
+    return p;
+  }
   function stretch(p,time) {
     // Draw-time only. An occasional yawn never wakes the globe by itself.
     const t = time % 37.1;
@@ -7509,6 +7817,7 @@ dialog p,#mix-panel p{color:#e7dfde}
       this.age = 0;
       this.playing = false;
       this.pose = poseAt(0, 0, true);
+      this.reply=this.bound=null;
       this.fetch = null;
       this.parked = null;
       this.parkedFind = null;
@@ -7524,9 +7833,64 @@ dialog p,#mix-panel p{color:#e7dfde}
     get moving() {
       if (this.fetch) return this.fetch.phase !== 'aim' || this.fetch.age < .45 || !!this.fetch.hop?.moving;
       const petMoving=this.petting&&(!this.touch.held||this.touch.quiet<3.4);
-      return this.playing || !!this.dusting || petMoving || this.curl !== Number(this.nesting);
+      return !!this.bound || !!(this.reply?.step&&!this.reply.forward) || this.playing || !!this.dusting || petMoving || this.curl !== Number(this.nesting);
     }
     get petting() { return !!this.touch; }
+    // Eyes acquire the moving guest first; the shoulders and brush
+    // follow at their own rates. Only a deliberate upward sweep while
+    // close to the fox invites a bound, never a quiet visit or a timer.
+    visit(b,dt,state,sound,snow){
+      const r=this.reply;
+      if(state.reduced||this.nesting||this.curl||this.fetch||this.playing||this.chase||this.touch||state.press){
+        this.bound=null;
+        this.reply=null;
+        return;
+      }
+      if(!r){
+        if(b)this.reply={near:0,ear:0,paw:0,nose:0,watch:0,step:0,forward:false,skip:0};
+        return;
+      }
+      r.quiet=b?.resting||0;
+      r.skip=Math.max(0,r.skip-dt);
+      if(b?.invite){
+        if(!this.bound&&!r.skip){
+          this.bound={t:0,...b.invite};
+          r.skip=1.42;
+        }
+        b.invite=null;
+      }
+      if(this.bound){
+        const jump=this.bound,last=jump.t;
+        jump.t+=dt;
+        if(last<.16&&jump.t>=.16&&b)sound.snowStep(.61,.47);
+        if(b?.phase==='hand'&&jump.t>.21&&jump.t<.47&&!jump.answered){
+          const tip=P.snout(this.visiblePose||this.pose);
+          const d=Math.hypot(b.x-tip.x,b.y-tip.y);
+          if(d<97){
+            jump.answered=true;
+            b.breeze={age:0,power:1-.69*ease(d/97),side:b.x>tip.x?1:-1};
+            b.ring=.66;sound.wing('reply',tip.x,tip.y);
+          }
+        }
+        if(last<.65&&jump.t>=.65&&b){
+          sound.snowStep(.58,.72);
+          snow.indent(this.pose.x-7*r.step,412+8*r.step,.28,jump.dir);
+        }
+        if(jump.t>1.26)this.bound=null;
+      }
+      const near=b?(1-ease((Math.hypot(b.x-341,b.y-364)-36)/162)):0;
+      const interest=b&&!this.bound?b.perch:0;
+      const easeIn=1-Math.exp(-dt*9.5);
+      if(near>.41)r.forward=true;
+      else if(near<.09&&!this.bound)r.forward=false;
+      if(!this.bound)r.step=P.clamp(r.step+(r.forward?dt/.67:-dt/.86),0,1);
+      r.near+=(near-r.near)*(1-Math.exp(-dt*5));
+      r.watch+=(Number(!!b)-r.watch)*easeIn;
+      r.paw+=((b?.site==='paw'?interest:0)-r.paw)*easeIn;
+      r.nose+=((b?.site==='nose'?interest:0)-r.nose)*easeIn;
+      r.ear+=((b?.site==='ear'?interest:0)-r.ear)*easeIn;
+      if(!b&&!this.bound&&!r.step&&r.near+r.ear+r.paw+r.nose+r.watch<.005)this.reply=null;
+    }
     lookAt(point,dt){
       const g=this.gaze;
       if(point){
@@ -7571,7 +7935,7 @@ dialog p,#mix-panel p{color:#e7dfde}
         const distance=Math.hypot(x-start.x,y-start.y);
         this.touch = {age:0,quiet:0,reduced,x,y,travel:distance,follow:start.x,press:unit((start.y-382)/25),
           contact:contact&&!reduced&&!this.intro?this.lastContact:null,
-          near:s?.near||0,soft:s?.soft||0,
+          near:s?.near??(contact?this.lastContact?.approach||0:0),soft:s?.soft||0,
           held:!!contact,rest:s?.rest||0,tuck:s?.tuck||0,releasing:false,out:0,
           beat:0,phase:s?.phase||0,speed:0,distance,stride:distance,lag:s?.lag||0,fur:s?.fur||0};
       } else {
@@ -7718,7 +8082,7 @@ dialog p,#mix-panel p{color:#e7dfde}
       this.pose=poseAt(0,0,true);
     }
     get position() {
-      const p = this.chase || this.pose;
+      const p = this.chase || (this.reply&&this.visiblePose) || this.pose;
       const mid=16*sizeOf(p);
       return {x:p.x + mid*sin(p.lean), y:p.y - p.lift - mid*(1-p.squash)*cos(p.lean)};
     }
@@ -7737,7 +8101,7 @@ dialog p,#mix-panel p{color:#e7dfde}
     }
     hit(x, y, pad = 0) {
       const p = this.position;
-      const k=sizeOf(this.chase||this.pose);
+      const k=sizeOf(this.chase||(this.reply&&this.visiblePose)||this.pose);
       if(this.faceAt(x,y,pad))return true;
       const head = ((x - p.x + 2*k) / (20*k+pad)) ** 2 + ((y - p.y + 2*k) / (21*k+pad)) ** 2 <= 1;
       const tail = ((x - p.x - (this.chase?.reverse?-19:19)*k) / (14*k+pad)) ** 2 + ((y - p.y - 5*k) / (15*k+pad)) ** 2 <= 1;
@@ -7779,7 +8143,7 @@ dialog p,#mix-panel p{color:#e7dfde}
     }
     step(dt,elapsed=dt) {
       if (!Number.isFinite(dt) || dt<=0) return;
-      const calm=Math.max(this.curl,this.touch?.rest||0);
+      const calm=Math.max(this.curl,this.touch?.rest||0,this.reply?.quiet||0);
       const period=3.48+1.68*calm+.24*sin(this.respiration*2*PI)-.45*(this.touch?.speed||0);
       this.respiration=(this.respiration+elapsed/period)%1;
       const active = this.playing || this.fetch;
@@ -7872,20 +8236,14 @@ dialog p,#mix-panel p{color:#e7dfde}
         p = nestPose(p, this.curl, clock ? companion.time : 0);
       }
       const guest=companion?.butterfly;
-      if(guest?.perch&&!guest.reduced&&!this.playing&&!this.fetch&&!this.touch&&!this.chase){
-        const k=guest.perch,awake=1-(p.curl||0);
-        const sniff=guest.phase==='rest'?pulse(guest.time,.04,.49)+.71*pulse(guest.time,.48,.92):0;
-        const close=guest.phase==='rest'?lid(guest.time,.39,.86):0;
-        const puff=guest.phase==='lift'?pulse(guest.time,0,.51):0;
-        p={...p,look:p.look-1.93*k*awake,nod:p.nod-(1.62+.84*sniff+1.24*puff)*k*awake,
-          sniff:.69*k*awake+(p.sniff||0)*(1-k),sample:sniff*awake,
-          tilt:p.tilt+(.164+.08*puff)*k*awake,listenR:(p.listenR||0)-.18*k+.21*sniff,
-          blink:Math.max(p.blink,.96*close*k),gazeY:-1.14*k,gazeX:-.91*k};
+      if(this.reply&&!companion?.reduced&&!this.playing&&!this.fetch&&!this.touch&&!this.chase&&!this.curl){
+        p=visitingPose({...p},this.reply,this.bound,guest);
       }
       if (this.dusting) p = shakeOff(p, this.dusting);
       if (this.touch) p = this.cuddle(p);
       if(companion?.press){
-        p=pressPose(p,companion.press,companion.reduced);
+        const press=companion.press;
+        p=handoff(press.from,pressPose(p,press,companion.reduced),press.age/.28);
         this.lastContact=p;
       }
       if (this.chase) p=this.chase;
@@ -7947,6 +8305,10 @@ dialog p,#mix-panel p{color:#e7dfde}
       if(!this.playing&&!this.fetch){
         ctx.save();ctx.translate(p.x,p.y);footfall(ctx,p,true);ctx.restore();
       }
+      if(this.bound&&!companion?.reduced){
+        powder(ctx,this.bound.t-.16,p.x+9,p.y+1,13);
+        powder(ctx,this.bound.t-.65,p.x-6,p.y+1,15);
+      }
       if (this.dusting && !this.dusting.reduced) {
         const y = p.y - 27 + p.nod;
         powder(ctx,this.dusting.age - .34,p.x - 4,y,25);
@@ -7962,7 +8324,9 @@ dialog p,#mix-panel p{color:#e7dfde}
       }
       if(companion?.press&&!companion.reduced)gathering(ctx,companion.press);
       if (!companion?.reduced && !this.chase && !this.playing && !this.fetch){
-        if(guest?.phase==='lift'&&guest.time<1.23&&!this.touch)
+        if(this.bound?.answered&&this.bound.t<1.24)
+          breath(ctx,p,{age:this.bound.t,reduced:false});
+        else if(guest?.phase==='lift'&&guest.site==='nose'&&guest.time<1.23&&!this.touch)
           breath(ctx,p,{age:.23+guest.time,reduced:false});
         else breath(ctx,p,this.touch);
       }
@@ -10534,7 +10898,7 @@ dialog p,#mix-panel p{color:#e7dfde}
         state.star.draw(ctx,state,background);
       state.quiet?.draw(ctx,state);
       state.frost?.draw(ctx,state);
-      state.butterfly?.draw(ctx);
+      state.butterfly?.draw(ctx,state.fox);
       // A restrained trace on the glass makes the quiet hold discoverable.
       // It follows the finger, not the snow, and never covers the miniature.
       if(state.contact&&state.calm>.001){
@@ -11218,6 +11582,7 @@ dialog p,#mix-panel p{color:#e7dfde}
   function openWings(p,ice,from){
     const kind=(state.world+wingIndex++)%4;
     state.butterfly=new P.SnowButterfly(from,ice,kind,state.reduced);
+    state.butterfly.route=wingIndex===1?'nose':null;
     state.butterfly.pin(p);
     state.frost.hold=state.frost.touch=null;
     if(ice.r)state.frost.blooms=state.frost.blooms.filter(b=>b!==ice);
@@ -11225,7 +11590,10 @@ dialog p,#mix-panel p{color:#e7dfde}
     sound.wing('open',from.x,from.y);
     visitor.leave(false);bank.roll=null;
     target={x:0,y:0,angle:0};gentleRecovery=true;
-    if(!sheltered)hint('');
+    if(!sheltered){
+      if(state.reduced)hint('');
+      else introduce('perch','带到狐狸身边，停一停');
+    }
   }
   function freeWings(release){
     if(state.butterfly?.phase!=='hand')return;
@@ -11429,6 +11797,16 @@ dialog p,#mix-panel p{color:#e7dfde}
     const p=local(e.clientX,e.clientY),op=objectLocal(p);if(!onObject(op))return;
     tools(false);attend();interaction.classList.add('direct-input');
     const flutter=state.butterfly;
+    const arrived=flutter&&(flutter.phase==='rest'||(!flutter.reduced&&flutter.perch>.89&&
+      (flutter.phase==='glide'||flutter.phase==='dock'||flutter.phase==='hop'&&flutter.time>.4||flutter.phase==='lift')));
+    if(arrived&&!sheltered&&canFlutter()&&
+      Math.hypot(op.x-flutter.x,op.y-flutter.y)<(e.pointerType==='touch'?25:17)&&
+      !state.fox.faceAt(op.x,op.y)&&!state.fox.ballHit(op)){
+      active={mode:'wing',id:e.pointerId,startX:e.clientX,startY:e.clientY,maxDistance:0,point:op};
+      flutter.catchRest(op);hint('');
+      interaction.setPointerCapture(e.pointerId);interaction.classList.add('dragging');
+      pulseTime=0;wake();return;
+    }
     const onWing=flutter&&!flutter.reduced&&flutter.opacity>.52&&flutter.perch<=.6&&
       Math.hypot(op.x-flutter.x,op.y-flutter.y)<20*flutter.scale&&Math.hypot(op.x-star.pos.x,op.y-star.pos.y)>17;
     if(!onWing&&starAt(op,e.pointerType==='touch')&&!visitor.hit(op)&&takeStar(op)){
@@ -11466,7 +11844,8 @@ dialog p,#mix-panel p{color:#e7dfde}
         active.fox=state.fox.hit(op.x,op.y,5);
       if(active.fox){
         party.stroke=[];
-        state.fox.lastContact=null;state.press={x:op.x,y:op.y,age:0};
+        const from=state.fox.reply?state.fox.visiblePose:null;
+        state.fox.lastContact=from;state.press={x:op.x,y:op.y,age:0,from};
       }
     }
     if(party.mode==='snow'&&visitor.letter&&!active.door&&!active.paper)visitor.hide();
@@ -11720,6 +12099,10 @@ dialog p,#mix-panel p{color:#e7dfde}
         }else undo();
       }
       return;
+    }
+    if(e.code==='ArrowUp'&&!keyHold&&!active&&state.butterfly?.phase==='rest'&&
+      !sheltered&&canFlutter()){
+      e.preventDefault();if(!e.repeat){state.butterfly.pass();wake();}return;
     }
     if(keyHold&&e.code.startsWith('Arrow')&&canFlutter()){
       e.preventDefault();
@@ -12125,7 +12508,15 @@ dialog p,#mix-panel p{color:#e7dfde}
     const lit=star.step(elapsed,sound);
     if(wasNight&&star.phase==='idle'&&call.isConnected&&!sheltered)starHint();
     const b=state.butterfly;
+    if(active?.mode==='wing'&&state.fox.bound&&!sheltered&&$('hint').textContent)hint('');
     if(b&&(!canFlutter()||!b.step(Math.max(.001,Math.min(.05,elapsed)),state,sound,snow)))state.butterfly=null;
+    state.fox.visit(state.butterfly,Math.min(.05,elapsed),state,sound,snow);
+    if(active?.mode==='wing'&&state.butterfly?.seated>.28&&!discoveries.has('bound')&&!sheltered&&!state.reduced)
+      introduce('bound','轻轻向上挑，狐狸会跟着跳');
+    if(!sheltered&&!active&&star.phase==='idle'&&b){
+      if(b.phase==='rest'&&!discoveries.has('another'))introduce('another','轻点雪蝶，换个落脚处');
+      if((b.phase==='lift'||!state.butterfly)&&!call.isConnected&&$('hint').textContent==='轻点雪蝶，换个落脚处')starHint();
+    }
     const subject=state.butterfly&&(!active||active.mode==='wing')?state.butterfly:state.finger;
     state.fox.lookAt(state.reduced?null:subject||(star.signal?star.pos:null),dt);
     paintNorthern();
@@ -12184,7 +12575,9 @@ dialog p,#mix-panel p{color:#e7dfde}
   Object.defineProperty(window,'snowglobe',{value:Object.freeze({snapshot:()=>Object.freeze({...snow.snapshot(),mode:party.mode,
     star:{phase:star.phase,round:star.round,friends:star.friends.slice(),x:star.pos.x,y:star.pos.y,night:star.night,animal:star.palette.name},
     butterfly:state.butterfly?{x:state.butterfly.x,y:state.butterfly.y,phase:state.butterfly.phase,
-      path:state.butterfly.track.length,kind:state.butterfly.kind}:null,
+      path:state.butterfly.track.length,kind:state.butterfly.kind,
+      perch:state.butterfly.seated>0&&state.butterfly.perch>.95?state.butterfly.site:null,
+      leap:!!state.fox.bound,quiet:(state.butterfly.resting||0)>.77}:null,
     spark:party.spark,lanterns:party.lights.flights.length,lit:party.lights.sent,drifting:!!mist.flight,sheltered,asleep:state.fox.curl,warmth:quiet.warmth,gust:!!quiet.gust,remember,day:visitor.info.key,bird:visitor.info.index,birdPos:visitor.pos.slice(),invited:visitor.invited,noteText:visitor.info.text,notePeriod:visitor.info.period,letter:visitor.letter,fetch:state.fox.fetchPhase,loop:!!state.fox.fetch?.ribbon,echo:bank.echo.moving,rolling:bank.roll?.amount||0,imprints:bank.marks.length,power:state.fox.fetch?.power??0,impact:state.fox.fetch?.impactX??null,ball:state.fox.ball,parked:state.fox.parked,brush:mist.brush,strokes:mist.history.length,yearPhase:party.phase,yearTime:party.time,charging:party.charge,showPaused,signature:!!party.signature,includeInk:party.includeInk,parcel:state.showGift&&state.gift.landed,opened:state.gift.opened,edition:party.edition,showing:party.showing,shells:party.shells.moving||party.ink.moving,style:party.style,ink:party.stroke.length,stage:state.man.stage,outfit:state.man.outfit,man:state.man.position,world:state.world,blend:state.blend,audio:sound.enabled,fox:state.fox.position,foxMoving:state.fox.moving,foxAction:state.fox.action,petting:state.fox.petting,tucked:state.fox.touch?.tuck||0,keepsake:state.fox.keepsake,meteor:!!state.meteor,links:state.frost.links,flurry:state.frost.flurry.length,blooms:state.frost.blooms.length,crystalAge:state.frost.hold?.age??0,lamp:state.lamp,light:state.light,pace:state.pace,gentleRecovery,watching:experience.classList.contains('watching'),calm:state.butterfly?.phase!=='hand'&&(Boolean(active?.calm)||(party.mode==='snow'&&keyHold&&keyHeldTime>=.48)),x:state.x,y:state.y,angle:state.angle,activePointer:active?.id??null,reducedMotion:state.reduced,renderMode:renderer.mode,hidden,frameCount,canvasWidth:canvas.width,canvasHeight:canvas.height,windows:P.windows.map(w=>({...w}))})}),writable:false});
   // Use the existing geometric diorama for slow or unsupported WebP.
   // A late decode must never restart the play session or change the pose.
