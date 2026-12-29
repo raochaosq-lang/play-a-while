@@ -38,12 +38,23 @@ let toastTimer, lastReward=-Infinity, idleTime=Date.now();
 const later = (delay,fn) => timers.push(setTimeout(fn,delay));
 const pause = () => {timers.forEach(clearTimeout);timers=[]};
 const center = (u=scenes[pose][0],v=scenes[pose][1]) => [box.x+box.w*u,box.y+box.h*v];
+// Do not delay the first close-up. Once it is visible, give the two
+// petting reactions a head start before the player returns to the sofa.
+const sofaPets=['rub','pet'];
+if(directLap&&!navigator.connection?.saveData){
+  window.addEventListener('load',()=>{
+    for(const key of sofaPets)if(!photos[key].src){
+      photos[key].fetchPriority='low';
+      photos[key].src=pic(key);
+    }
+  },{once:true});
+}
 let originalScenesReady=!directLap;
 function loadOriginalScenes(){
   if(originalScenesReady)return;
   originalScenesReady=true;
   for(const key of Object.keys(photos))if(!photos[key].src){
-    photos[key].fetchPriority='low';photos[key].src=pic(key)
+    photos[key].fetchPriority=sofaPets.includes(key)?'high':'low';photos[key].src=pic(key)
   }
 }
 if(directLap)audible=getMainSound();
@@ -132,6 +143,7 @@ function say(text,heart=true){
 }
 function show(key,ms=255){
   if(pose===key)return;
+  img.onload=img.onerror=null;
   stage.querySelector(':scope > img')?.remove();
   pose=key;
   $('still').replaceChildren();
@@ -139,12 +151,20 @@ function show(key,ms=255){
   before.removeAttribute('id');
   before.alt='';
   // Let the outgoing photograph fade over the new frame.
-  if(!reduced && ms>0){
+  if(!reduced && ms>0 && img.naturalWidth){
     const r=frame.getBoundingClientRect();
     Object.assign(before.style,{width:r.width+'px',height:r.height+'px',position:'absolute',left:r.x+'px',top:r.y+'px',zIndex:2});
     stage.append(before);
-    const transition=before.animate([{opacity:1},{opacity:0}],{duration:ms,easing:'ease-in-out'});
-    transition.onfinish=()=>before.remove();
+    const fade=()=>{
+      img.onload=img.onerror=null;
+      const transition=before.animate([{opacity:1},{opacity:0}],{duration:ms,easing:'ease-in-out'});
+      transition.onfinish=()=>before.remove();
+    };
+    if(photos[key]&&!photos[key].naturalWidth){
+      // Keep the last clear pose until the next image actually arrives.
+      img.onload=fade;
+      img.onerror=()=>{img.onload=img.onerror=null;img.src=before.src;before.remove()};
+    }else fade();
   }
   img.alt=scenes[key][2];
   img.src=pic(key);
