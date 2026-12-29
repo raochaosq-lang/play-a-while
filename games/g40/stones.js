@@ -838,6 +838,102 @@
         this.active=true;
       });
     }
+    // One lens crosses the gap above the stones. Project both contacts
+    // through the same deforming crown used for the rain drops and numbers.
+    pointOn(id,x,y) {
+      const key=this.shapes[id];
+      const [u,v]=project(this.bodies[id],crown(id,x,y));
+      return [key.x+u*key.rx,key.y+v*key.ry];
+    }
+    beginArc(id,track,to) {
+      const hitX=(id<to ? -.31 : .31),hitY=-.14;
+      const shape=this.shapes[to];
+      const [x,y]=this.pointOn(id,track.x,track.y);
+      const [tx,ty]=this.pointOn(to,hitX,hitY);
+      // Even a vertical interval curves out to the shoulder of the keys.
+      const height=Math.min(99,Math.max(38,shape.ry*1.65+Math.abs(ty-y)*.16));
+      const bend=Math.abs(tx-x)<shape.rx ? (x<innerWidth*.5 ? 1 : -1)*Math.min(72,shape.rx*1.23) : 0;
+      return {id,to,x,y,bend,height,hitX,hitY,pan:this.stage.gesture(to,'rain').pan};
+    }
+    fly(a,t) {
+      if(!this.ribbon) {
+        const c=this.ribbon=document.createElement('canvas');
+        c.style.cssText='position:absolute;pointer-events:none;z-index:4;opacity:0';
+        c.setAttribute('aria-hidden','true');
+        this.instrument.append(c);
+        this.brush=c.getContext('2d');
+      }
+      const screen=this.ribbon,c=this.brush;
+      if(!c) return;
+      const [x,y]=this.pointOn(a.to,a.hitX,a.hitY);
+      const dx=x-a.x,dy=y-a.y;
+      if(a!==this.arc) {
+        this.fade?.cancel();
+        this.arc=a;
+        const box=this.instrument.getBoundingClientRect();
+        const l=Math.floor(Math.min(a.x,x)+Math.min(0,a.bend)-25);
+        const r=Math.ceil(Math.max(a.x,x)+Math.max(0,a.bend)+25);
+        const top=Math.floor(Math.min(a.y,y)-a.height-24);
+        const bottom=Math.ceil(Math.max(a.y,y)+26);
+        const scale=Math.min(devicePixelRatio||1,2);
+        screen.width=Math.ceil((r-l)*scale); screen.height=Math.ceil((bottom-top)*scale);
+        screen.style.width=(r-l)+'px'; screen.style.height=(bottom-top)+'px';
+        screen.style.left=(l-box.x)+'px'; screen.style.top=(top-box.y)+'px';
+        screen.style.opacity=1;
+        c.setTransform(scale,0,0,scale,(a.x-l)*scale,(a.y-top)*scale);
+      }
+      c.save(); c.resetTransform(); c.clearRect(0,0,screen.width,screen.height); c.restore();
+      const q=4*t*(1-t);
+      const px=dx*t+a.bend*q,py=dy*t-a.height*q;
+      const vx=dx+4*a.bend*(1-2*t), vy=dy-4*a.height*(1-2*t);
+      const v=Math.hypot(vx,vy);
+      const r=clamp(this.shapes[a.id].rx*.165,7,10.2)*(1+q*.18)*Math.min(1,.15+t*9);
+      const lens=this.water.lenses[0];
+      // The thinnest part of the neck breaks up as the drop stretches.
+      c.lineCap='round';
+      const trail=Math.min(.54,136/Math.max(1,v));
+      // A thin caustic follows the trajectory and fades behind the jet.
+      const start=Math.max(0,t-.74);
+      const u0=4*start*(1-start);
+      const x0=dx*start+a.bend*u0,y0=dy*start-a.height*u0;
+      const shine=c.createLinearGradient(x0,y0,px,py);
+      shine.addColorStop(0,'rgba(103,208,234,0)');
+      shine.addColorStop(.67,'rgba(164,246,249,.19)');
+      shine.addColorStop(1,'rgba(253,255,235,.72)');
+      c.beginPath();c.moveTo(x0,y0);
+      c.quadraticCurveTo(px-vx*(t-start)*.5,py-vy*(t-start)*.5,px,py);
+      c.strokeStyle=shine;c.lineWidth=1.12;c.stroke();
+      c.globalAlpha=.19;c.lineWidth=4.7;c.stroke();c.globalAlpha=1;
+      c.beginPath();
+      for(let j=0;j<=18;j++) {
+        const u=Math.max(0,t-trail*j/18),w=u*4*(1-u);
+        const bx=dx*u+a.bend*w,by=dy*u-a.height*w;
+        if(j) {
+          c.strokeStyle='rgba(172,237,255,'+(.53*(1-j/18))+')';
+          c.lineWidth=.55+2.4*(1-j/18)**3;
+          c.lineTo(bx,by); c.stroke();c.beginPath();
+        }
+        c.moveTo(bx,by);
+        if((j===6 || j===12) && u>0) {
+          const s=r*(j===6 ? .37 : .21);
+          c.drawImage(lens,bx-s,by-s,s*2,s*2);
+        }
+      }
+      c.save(); c.translate(px,py);
+      c.rotate(Math.atan2(vy,vx));
+      const stretch=1+Math.min(.32,v*.00039);
+      c.scale(stretch,1/Math.sqrt(stretch));
+      c.shadowColor='#84d9f4'; c.shadowBlur=10;
+      c.drawImage(lens,-r,-r,r*2,r*2);
+      c.restore();
+    }
+    endArc(a,abort=false) {
+      if(!this.arc || this.arc!==a) return;
+      this.arc=null;
+      if(abort && !this.motion.matches && !document.hidden)
+        this.fade=this.ribbon.animate([{opacity:1},{opacity:0}],{duration:105});
+      this.ribbon.style.opacity=0;
+    }
     anchor(id,el,x,y) {
       const b=this.bodies[id], point=crown(id,x,y);
       b.pins.set(el,point);

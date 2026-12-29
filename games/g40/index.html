@@ -138,15 +138,15 @@
   // WebKit can accept media.play() from a real touch while its Web Audio
   // clock is still interrupted. Render the same wood partials locally. Bake
   // in the gain since the volume of an iOS media element may be read-only.
-  function contactWave(id,g,gain) {
+  function contactWave(id,g,gain,string = false) {
     const rate = 24000;
-    const count = Math.floor(rate*1.28);
+    const count = Math.floor(rate*(string ? 1.92 : 1.28));
     const mix = new Float32Array(count);
     const edge = Math.min(1,Math.hypot(g.x || 0,g.y || 0));
     const colour = 1-edge*.16;
     const level = tone.voice*gain*(1-id*.015)*.94*Math.sqrt(g.weight || 1);
     for (const [ratio,strength,attack,decay] of tone.wood) {
-      const tau = decay*(1-id*.01286)*.84*(ratio === 1 ? 1 : 1-.21*edge);
+      const tau = decay*(string ? 1.09 : (1-id*.01286)*.84)*(ratio === 1 ? 1 : 1-.21*edge);
       const omega = 2*Math.PI*ratio*notes[id].frequency/rate;
       const damp = Math.exp(-1/(rate*tau));
       const limit = Math.min(count,Math.ceil(rate*(attack+tau*10)));
@@ -327,57 +327,124 @@
       this.lead = null;
       for (const voice of this.voices) this.dispose(voice);
     }
-    // A real touch may be allowed to play a media element before the audio
-    // clock can run. Keep the armed attack until playback actually starts.
+    // Load a single unplayed string. The player's clock stays at zero until
+    // a touch. Transpose from C4 over exactly one octave.
+    prepareString() {
+      if (this.sample || this.clips.size || this.state !== 'off' || !this.context || !this.volume ||
+          document.hidden || navigator.userActivation?.hasBeenActive || !window.Audio ||
+          window.frameElement?.rainContext || this.context?.state === 'running') return;
+      try {
+        const player = new Audio();
+        if ('disableRemotePlayback' in player) player.disableRemotePlayback = true;
+        if (!('preservesPitch' in player)) return;
+        player.preservesPitch = false;
+        if (player.preservesPitch) return;
+        const gain = this.outputGain, base = 0;
+        const url = URL.createObjectURL(contactWave(base,{},gain,true));
+        const sample = this.sample = {player,url,gain,base};
+        player.onerror = () => { if (this.sample === sample) this.dropString(); };
+        player.preload = 'auto';
+        player.src = url;
+        player.load();
+      } catch { this.dropString(); }
+    }
+    dropString() {
+      if (!this.sample) return;
+      this.disposePlayer(this.sample);
+      this.sample = null;
+    }
+    tune(clip,id) {
+      const player = clip.player;
+      if (clip.base == null) return clip.id === id;
+      const rate = notes[id].frequency / notes[clip.base].frequency;
+      if (player.playbackRate === rate && !player.preservesPitch) return true;
+      try {
+        player.defaultPlaybackRate = rate;
+        player.playbackRate = rate;
+        return !player.preservesPitch && Math.abs(player.playbackRate-rate) < .0001;
+      } catch { return false; }
+    }
+    // On some touch stacks a media element can already play while the
+    // AudioContext is still interrupted. The first clock to start owns the note.
     contact(id,g) {
       if (!g?.sequence || g !== this.lead || g.kind !== 'tap' || this.state !== 'starting' ||
           this.context?.state === 'running' || document.hidden || !this.volume ||
           navigator.userActivation?.hasBeenActive || window.frameElement?.rainContext ||
           !window.Audio || this.clips.size >= 3) return;
       for (const other of this.clips) if (other.g === g) return;
-      const clip = {id,g,gain:this.outputGain,started:false};
+      if (this.sample && (this.sample.gain !== this.outputGain || !this.tune(this.sample,id))) {
+        this.dropString();
+      }
+      const clip = this.sample || {gain:this.outputGain};
+      this.sample = null;
+      Object.assign(clip,{id,g,started:false});
       this.clips.add(clip);
       const discard = () => this.clearClip(clip);
-      // Invoke play on the actual touch stack. A deferred play can lose
-      // the touch permission on mobile Safari.
       try {
-        const player = clip.player = new Audio();
-        clip.url = URL.createObjectURL(contactWave(id,g,clip.gain));
+        // Very early taps and older players get an exact-pitch wave instead.
+        const player = clip.player ??= new Audio();
+        if (!clip.url) {
+          if ('disableRemotePlayback' in player) player.disableRemotePlayback = true;
+          if ('preservesPitch' in player) {
+            player.preservesPitch = false;
+            if (!player.preservesPitch) clip.base = id;
+          }
+          clip.url = URL.createObjectURL(contactWave(id,g,clip.gain,clip.base != null));
+          player.src = clip.url;
+        }
         player.onerror = player.onended = player.onpause = discard;
         player.onplaying = () => {
           if (clip.started || !this.clips.has(clip)) return;
           if (document.hidden || this.state !== 'starting' || this.context.state === 'running' ||
               this.lead !== g) return discard();
           clip.started = true;
+          clip.since = performance.now();
           this.cancelLead(g.sequence);
           this.playCount++;
           clearTimeout(clip.timer);
-          clip.timer = setTimeout(discard,1850);
+          clip.timer = setTimeout(discard,2300);
         };
-        if ('disableRemotePlayback' in player) player.disableRemotePlayback = true;
-        player.src = clip.url;
+        // Stay on the trusted event stack, even with an already loaded sample.
         player.play()?.catch(discard);
         clip.timer = setTimeout(discard,300);
       } catch { discard(); }
     }
     repeatContact(id,g) {
       for (const clip of this.clips) {
-        if (!clip.started || id !== clip.id || g.sequence !== clip.g.sequence) continue;
+        if (!clip.started || g.sequence !== clip.g.sequence) continue;
         const player = clip.player;
         if (document.hidden || player.paused || player.currentTime < .15) return;
-        // Reuse only the already playing key, without opening another player.
+        if (!this.tune(clip,id)) return;
         try { player.volume = Math.min(1,g.level*this.outputGain/clip.gain); } catch {}
         try {
           player.currentTime = 0;
           this.playCount++;
           clearTimeout(clip.timer);
-          clip.timer = setTimeout(() => this.clearClip(clip),1850);
+          clip.timer = setTimeout(() => this.clearClip(clip),2300);
         } catch {}
+      }
+    }
+    finishTouch(id) {
+      for (const clip of this.clips) {
+        if (clip.id !== id) continue;
+        if (!clip.started) this.clearClip(clip);
+        // Some players send 'playing' before their clock moves. If a short
+        // tap has already unlocked Web Audio, hand the untouched attack back
+        // to that clock. Never replace a note that has actually progressed.
+        else if (this.state === 'starting' && navigator.userActivation?.isActive &&
+                 performance.now()-clip.since < 105 && clip.player.currentTime === 0 &&
+                 this.arm(id,clip.g)) {
+          this.playCount--;
+          this.clearClip(clip);
+        }
       }
     }
     clearClip(clip) {
       if (!this.clips.delete(clip)) return;
       clearTimeout(clip.timer);
+      this.disposePlayer(clip);
+    }
+    disposePlayer(clip) {
       if (clip.player) {
         clip.player.onerror = clip.player.onplaying = clip.player.onended = clip.player.onpause = null;
         clip.player.pause();
@@ -385,9 +452,9 @@
       }
       if (clip.url) URL.revokeObjectURL(clip.url);
     }
-    clearPending(id) {
+    clearPending() {
       for (const clip of this.clips) {
-        if (!clip.started && (id === undefined || clip.id === id)) this.clearClip(clip);
+        if (!clip.started) this.clearClip(clip);
       }
     }
     async start(stillHeld) {
@@ -441,6 +508,7 @@
         if (this.context.state !== 'running' || document.hidden) throw new Error('Audio interrupted');
         const now = this.context.currentTime;
         this.master.gain.cancelScheduledValues(now);
+        this.dropString();
         this.clearPending();
         if (this.lead) {
           this.playCount++;
@@ -494,6 +562,7 @@
       ++this.generation;
       this.wake?.();
       this.wake = null;
+      this.dropString();
       for (const clip of this.clips) this.clearClip(clip);
       this.lead = null;
       clearTimeout(this.startTimer);
@@ -915,6 +984,10 @@
 <script>
 (() => {
   'use strict';
+  // A held key sends alternate drops through a diatonic chord. A thumb
+  // leaning left or right selects the lower or upper interval deliberately.
+  const steps = [[4,2,7,2],[5,3,6,3],[6,4,0,4],[7,5,0,5],
+                 [0,6,2,6],[1,7,3,7],[2,4,1,4],[3,5,0,5]];
   class StoneVisual {
     constructor(buttons) {
       this.buttons = buttons;
@@ -938,6 +1011,7 @@
       if (!down) {
         if (active) {
           active.bead.style.opacity = '0';
+          this.bed.endArc(active.arc,true);
           this.bed.unpin(id,active.bead);
           this.rain.delete(id);
         }
@@ -956,16 +1030,39 @@
         const target = count ? 655 + 236*y + 36*pulse : 610;
         track.period += (target-track.period)*(1-Math.exp(-dt/125));
         track.phase += dt/track.period;
+        const single=this.rain.size===1 && document.body.dataset.mode!=='free'
+          && !track.sequence?.duet;
+        if (track.arc && !single) {
+          this.bed.endArc(track.arc,true);
+          track.arc=null;
+        }
+        // Choose the landing at takeoff. Rolling the finger mid-flight
+        // steers the next drop without teleporting this one.
+        const lift=Math.max(.13,1-480/track.period);
+        if (single && count%2 && track.phase>=lift && !track.arc) {
+          const chord=steps[id];
+          const to=track.x<-.38 ? Math.min(...chord) : track.x>.38 ? Math.max(...chord)
+            : chord[(count>>1)%4];
+          track.arc=this.bed.beginArc(id,track,to);
+          track.launch=lift;
+        }
         if (track.phase >= 1) {
           // One contact drives the acoustic attack, dent and wave together.
           bead.style.opacity = '0';
           track.phase -= 1;
           const level = (.53+.058*Math.cos(count*2.2)+.029*pulse)
             / Math.sqrt(1+.42*(this.rain.size-1)+.19*Math.min(1,count/7));
-          const g = {kind:'rain',x:track.x,y,pan:track.pan,level,sequence:track.sequence};
+          const a=track.arc, key=a ? a.to : id;
+          const g = {kind:'rain',x:a ? a.hitX : track.x,y:a ? a.hitY : y,
+            pan:a ? a.pan : track.pan,level,sequence:track.sequence};
           track.count++;
-          this.hit(id,g);
-          track.ring(g);
+          if (a) { this.bed.endArc(a); track.arc=null; }
+          this.hit(key,g);
+          track.ring(key,g);
+          if (a && document.body.dataset.phase!=='loop') this.bloom(key);
+        } else if (track.arc && !this.reduced.matches) {
+          bead.style.opacity='0';
+          this.bed.fly(track.arc,(track.phase-track.launch)/(1-track.launch));
         } else if (!this.reduced.matches) {
           const p = Math.max(0,1-(1-track.phase)*track.period/344);
           if (!p && bead.style.opacity==='0') continue;
@@ -1150,7 +1247,7 @@
 
 </script>
 <script src="water.js?v=26db01b3e983"></script>
-<script src="stones.js?v=1c4286b2559a"></script>
+<script src="stones.js?v=65ede7fb5585"></script>
 <script src="pond.js?v=565951fc3544"></script>
 <script src="phrase.js?v=7fb2252cc543"></script>
 <script>
@@ -1248,9 +1345,9 @@
       if (input.pointers.size === 1 && !pending.length && !audio.lead && audio.state === 'starting') audio.stop('off');
     },
     press(id, down) {
-      if (!down) audio.clearPending(id);
+      if (!down) audio.finishTouch(id);
       visual.press(id, down);
-      visual.hold(id, down, g => strike(id,0,g));
+      visual.hold(id, down, (key,g) => strike(key,0,g));
     },
     contact(id, g) { visual.contact(id,g); },
   });
@@ -1267,7 +1364,10 @@
       if (pref.muted || !pref.level) audio.setState('muted');
     }
   } catch {}
-  const prepare = () => audio.prepare();
+  const prepare = () => {
+    audio.prepare();
+    audio.prepareString();
+  };
   // Give layout and the first view priority on browsers without asynchronous
   // device selection. A very early tap still initializes in the gesture.
   let warmFrame = requestAnimationFrame(() => {
@@ -1352,6 +1452,7 @@
   bind(document.getElementById('undo'),'click',()=>phrase.undo());
   const pause = () => {
     input.reset(true); visual.reset(); phrase.pause();
+    audio.dropString();
     audio.park();
     if (audio.state === 'on' || audio.state === 'starting') audio.stop('interrupted');
   };
