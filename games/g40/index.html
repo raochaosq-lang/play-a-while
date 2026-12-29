@@ -1052,7 +1052,7 @@
   const buttons = [...stage.querySelectorAll('button')];
   const visual = new RainPiano.StoneVisual(buttons);
   const controller = new AbortController();
-  const bind = (el, type, fn) => el.addEventListener(type, fn, { signal: controller.signal });
+  const bind = (el, type, fn, options = {}) => el.addEventListener(type, fn, { ...options, signal: controller.signal });
   let input, phrase, pond;
   let pending = [];
   const soundKey = 'play-a-while/g40/sound';
@@ -1152,6 +1152,16 @@
     else if (audio.state === 'off' && !e.composedPath().includes(toggle)) audio.prime();
   }
   for (const type of ['touchend','click','keydown']) bind(document,type,activation,{passive:true,capture:true});
+  // A long touch or swipe can end without activating Web Audio. If a
+  // different gesture arrives first, don't play the abandoned attack with
+  // it. Active fingers, chords and a granted device still starting up keep
+  // their original timing.
+  bind(document,'pointerdown',() => {
+    if (audio.state !== 'starting' || input.pointers.size || input.keys.size ||
+        audio.context?.state === 'running' || navigator.userActivation?.hasBeenActive !== false) return;
+    if (audio.lead) audio.cancelLead(audio.lead.sequence);
+    pending = [];
+  },{passive:true,capture:true});
   bind(stage,'touchstart',()=>audio.unlock(),{passive:true});
   bind(stage,'pointerup',() => {
     if (audio.state === 'error' && audio.context && audio.context.state !== 'running' && audio.volume) audio.start();
