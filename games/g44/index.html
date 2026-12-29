@@ -343,7 +343,7 @@ body[data-view=festival] { --paper:#11162c; --wash:#1b2a46; --sand:#362436; --pa
 #pair svg { width:16px; height:16px }
 #pair[aria-pressed=true] { color:var(--paper); background:var(--accent) }
 body[data-tool-active=pour]:not(.is-focused) footer[data-notice=false] #pair { display:inline-flex }
-body:not([data-tool-active=spark]) #year-action { display:none!important }
+body:not([data-tool-active=spark],[data-tool-active=gather]) #year-action { display:none!important }
 body[data-view=festival]:not(.is-focused) footer[data-notice=true] #year-action { display:none }
 #year-action { font-weight:600 }
 .dialog-options button,.views button:first-child { grid-column:auto; flex-direction:column; gap:7px; padding:5px 5px 9px; justify-content:center }
@@ -757,6 +757,8 @@ body[data-view=festival] #year-action {
   color:#ffe3aa;box-shadow:inset 0 0 0 1px #e9b0704a;background:#c98b5c13;border-radius:18px
 }
 body[data-view=festival] #hint {color:#d3d6e8}
+body[data-tool-active=gather].is-playing footer[data-notice=false] {opacity:1}
+body[data-tool-active=gather] #hint {font-size:clamp(11px,3.35vw,14px)}
 body[data-view=festival] .color.selected:after {filter:drop-shadow(0 1px 2px #241329)}
 body[data-view=festival] #letter textarea {background:#141b3396;border-color:#e3c9b039}
 body[data-view=festival] #letter textarea:focus {outline-width:1px}
@@ -923,6 +925,7 @@ body[data-view=festival] .views [aria-pressed=true] {background:#ffcb7a19;border
   window.addEventListener('pageshow', sync);
 })();
 </script>
+<script src="../../keepsake.js?v=85a71c659b59" data-game="g44" defer></script>
 </head>
 <body data-view="festival" data-tool-active="spark">
 <svg class="svg-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs>
@@ -983,8 +986,9 @@ body[data-view=festival] .views [aria-pressed=true] {background:#ffcb7a19;border
   </g>
 </symbol>
 <symbol id="art-gather" viewBox="0 0 32 32">
-  <path d="M16 27C-7 13 9 1 16 10 24 1 38 13 16 27Z" stroke="#ffc6bb" fill="#df7882" stroke-width="1.55"/>
-  <path d="M9 13q0-3 3-3" stroke="#ffe3cd" stroke-width="2.2"/>
+  <path d="M15 17Q-2 16 3 4Q12 5 15 17Q19 5 28 5Q30 16 15 17Z" fill="#89dbef" stroke="#fff0ba" stroke-width="1.55"/>
+  <path d="M15 17Q-1 16 10 27Q14 26 15 17Q19 32 24 24Q28 15 15 17Z" fill="#ee86ae" stroke="#ffcf87" stroke-width="1.55"/>
+  <path d="M15 23V13L12 9M15 13L18 9" stroke="#ffe3cd" stroke-width="1.7"/>
   <path d="M22 1q1 6 7 7-6 1-7 7-1-6-7-7 6-1 7-7Z" fill="#ffdb83" stroke="none"/>
 </symbol>
 </defs></svg>
@@ -1042,7 +1046,7 @@ body[data-view=festival] .views [aria-pressed=true] {background:#ffcb7a19;border
       <button class="tool" data-tool="rake" aria-pressed="false" title="在砂堆上拖动"><svg aria-hidden="true"><use href="#i-rake"/></svg>拨砂</button>
       <button class="tool" data-tool="wind" aria-pressed="false" title="按住扬砂，左右拖动"><svg aria-hidden="true"><use href="#i-wind"/></svg>吹砂</button>
       <button class="tool" data-tool="drain" aria-pressed="false" title="按住砂堆，让砂从指尖漏走"><svg aria-hidden="true"><use href="#i-drain"/></svg><span>放灯</span></button>
-      <button class="tool" data-tool="gather" aria-pressed="false" title="按住聚成心，绕圈变星，甩手撒开"><svg aria-hidden="true"><use href="#i-gather"/></svg>聚砂</button>
+      <button class="tool" data-tool="gather" aria-pressed="false" title="按住聚砂，绕圈换图，松手放飞，轻点吹散"><svg aria-hidden="true"><use href="#i-gather"/></svg>聚砂</button>
     </div>
     <span class="rule" aria-hidden="true"></span>
     <div class="colors" role="group" aria-label="选择烟花或砂色">
@@ -1068,7 +1072,7 @@ body[data-view=festival] .views [aria-pressed=true] {background:#ffcb7a19;border
     <span id="hint">轻扫数字，送别这一年。</span>
     <span id="status" role="status" aria-live="polite"></span>
     <span id="wish-live" role="status" aria-live="polite"></span>
-    <span id="keyboard-help">方向键移动 · 按住空格使用工具 · 1 至 6 切换工具 · S 慢放 · M 镜像倒砂 · Enter 接星星 · L 拆信</span>
+    <span id="keyboard-help">方向键移动 · 按住空格聚砂，松开放飞，再按吹散 · 1 至 6 切换工具 · S 慢放 · M 镜像倒砂 · Enter 接星星 · L 拆信</span>
   </footer>
 </main>
 <dialog id="mixer" aria-labelledby="mix-title">
@@ -1649,6 +1653,144 @@ body[data-view=festival] .views [aria-pressed=true] {background:#ffcb7a19;border
     return distance < edge ? radius + .25 * radius * Math.exp(4 * (distance - edge) / radius) : distance;
   }
 
+  // The points are sampled from the centre lines of the ornament. Pigment IDs
+  // always belong to the bed. Only the reflected light changes in flight.
+  const names = ['彩蝶','小鲸','月兔','春花','爱心','星星'];
+  const inks = ['#fff6c0','#ffad63','#ff7480','#f9aafa','#80fcff','#68adff','#ffffff'];
+  const designs = [];
+  function design(index) {
+    if (designs[index]) return designs[index];
+    let seed=531+index, total=0;
+    const rand=()=> (seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296;
+    const lines=[];
+    function stroke(color, weight, width, fn) {
+      let [px,py]=fn(0);
+      for(let i=1;i<=48;i++){
+        const [x,y]=fn(i/48);
+        total+=Math.hypot(x-px,y-py)*weight;
+        lines.push({x,y,px,py,width,color,end:total});
+        px=x;py=y;
+      }
+    }
+    const arc=(c,w,r,x,y,a,b)=>stroke(c,w,r,t=>[x+a*Math.cos(t*TAU),y+b*Math.sin(t*TAU)]);
+    const curve=(c,w,r,x,y,a,b,d,e,u,v)=>stroke(c,w,r,t=>{
+      const s=1-t;
+      return [s*s*s*x+3*s*t*(s*a+t*d)+t*t*t*u,s*s*s*y+3*s*t*(s*b+t*e)+t*t*t*v];
+    });
+    switch(index){
+      case 0:
+        for(const s of [-1,1]){
+          const wing=(c,w,r,x,y,a,b,d,e,u,v)=>curve(c,w,r,x*s,y,a*s,b,d*s,e,u*s,v);
+          wing(0,1.35,1.35,1,-4,10,-30,41,-39,48,-36);
+          wing(0,1.2,1.1,48,-36,48,-11,40,1,5,4);
+          wing(4,1.6,2.1,3,0,16,-18,21,-23,42,-31);
+          wing(5,1.5,2,5,2,22,-5,31,-10,43,-27);
+          wing(3,1.1,1,4,-3,14,-23,26,-28,38,-30);
+          wing(4,1,1,7,1,24,0,35,-7,37,-13);
+          wing(0,1.2,1,3,4,26,-3,43,6,30,25);
+          wing(0,1.25,1,30,25,21,41,14,33,3,4);
+          wing(2,2,2.6,5,5,28,4,36,14,22,26);
+          wing(3,2,2,5,5,14,22,18,32,22,26);
+          wing(1,1.4,1.6,4,6,18,8,25,13,20,20);
+          wing(4,.75,.8,28,28,26,34,25,40,32,42);
+          for(const [x,y,r] of [[40,-14,1.9],[33,-7,1.4],[23,-2,1],[21,19,3.1],[29,15,1.2],[14,-24,1.1]])
+            arc(6,1.6,.82,s*x,y,r,r);
+          wing(0,.85,.55,.3,-8,1,-15,5,-19,8,-21);
+          arc(6,1.8,.8,s*8,-21,1,1);
+        }
+        arc(1,2,1.2,0,3,1.64,14);
+        arc(0,2,1,0,-10,2,2);
+        break;
+      case 1:
+        curve(4,2,1.5,-48,5,-43,-26,-12,-24,12,-9);
+        curve(4,2,1.4,12,-9,28,1,36,-6,32,-19);
+        curve(0,2,1.1,32,-19,19,-17,21,-28,13,-33);
+        curve(4,2,1.5,13,-33,23,-35,31,-31,34,-25);
+        curve(4,2,1.3,34,-25,36,-36,44,-31,51,-38);
+        curve(0,2,1.4,51,-38,51,-22,37,-21,36,-18);
+        curve(6,1.9,1.3,36,-18,43,33,-45,34,-48,5);
+        curve(0,1.3,1,-47,4,-37,12,-25,13,-15,7);
+        for(let i=0;i<4;i++)curve(i===3?4:5,1.38,1.6,-41,-2-i,-19,-23+i*4,9,4+i*4,30,-4+i);
+        for(let i=0;i<3;i++)curve(4,.8,.7,-43,10+i,-21,22+i*1.8,12,10+i*6,30,2);
+        curve(0,1.5,1,-12,5,2,5,4,23,16,25);
+        curve(4,1.8,1.2,-12,5,-11,25,4,32,16,25);
+        arc(6,2.4,.83,-31,0,2.3,2.3);arc(2,3,1.3,-25,4,2.3,.9);
+        for(let i=0;i<3;i++)curve(4,.8,.65,-18,-19,-17,-27,-29+i*12,-43,-32+i*13,-33);
+        for(const [x,y,r] of [[-33,-32,2],[-20,-41,2.5],[-6,-32,1.7],[6,-24,1.6],[15,-15,1.8]])
+          arc(6,1.25,.8,x,y,r,r);
+        for(const s of [-1,1])curve(4,.81,.76,2*s,33,21*s,28,32*s,41,44*s,30);
+        break;
+      case 2:
+        stroke(0,1.8,1.4,t=>[47*Math.cos(-2+t*2.94),46*Math.sin(-2+t*2.94)]);
+        curve(1,1.8,1.2,-19,-42,27,-46,50,5,27,37);
+        curve(0,1.65,1.2,28,37,9,52,-30,45,-43,18);
+        curve(1,1.5,1.3,-43,18,-36,29,-5,44,28,37);
+        for(let j=0;j<3;j++)curve(j===1?1:0,.93,1.4,6,-40,30+j*5,-36,49,3,30,30);
+        for(const s of [-1,1]){
+          const k=(c,w,r,x,y,a,b,d,e,u,v)=>curve(c,w,r,-8+s*x,y,-8+s*a,b,-8+s*d,e,-8+s*u,v);
+          k(6,2,1.25,0,-8,2,-8,2,-8,3,-8);
+          k(6,2,1.4,3,-8,0,-39,21,-48,12,-6);
+          k(2,1.45,1.1,7,-10,7,-26,15,-37,10,-12);
+          k(6,2.1,1.5,12,-6,34,16,5,27,0,27);
+          k(3,1.8,1.25,13,16,11,24,7,25,0,24);
+          arc(0,3,.87,-8+s*8,5,1.3,2);
+          arc(2,3.4,1.5,-8+s*12,10,2.1,1.1);
+          arc(6,1.8,1,-8+s*12,29,5,3);
+          k(1,2,1,0,9,0,12,3,12,3,10);
+        }
+        arc(2,2,1,-8,9,1.6,.85);
+        break;
+      case 3:
+        for(let j=0;j<5;j++){
+          const a=TAU*j/5;
+          for(const side of [-1,1]){
+            for(let i=0;i<3;i++){
+              stroke([0,2,3][i],1.3,1.45,t=>{
+                const v=t*(43-i*6)+3-5*Math.pow(t,12);
+                const u=side*Math.sin(Math.PI*t)*(18-i*4)*(.55+t);
+                return [u*Math.cos(a)+v*Math.sin(a),u*Math.sin(a)-v*Math.cos(a)];
+              });
+            }
+            const angle=a+side*.21;
+            curve(1,1.3,.64,0,0,0,0,8*Math.sin(a),-8*Math.cos(a),16*Math.sin(angle),-16*Math.cos(angle));
+            arc(6,2.2,.86,16*Math.sin(angle),-16*Math.cos(angle),1.45,1.45);
+          }
+        }
+        arc(1,3,1.8,0,0,6,6);arc(6,2,2,0,0,3,3);
+        break;
+      case 4:
+      case 5:
+        for(let j=0;j<4;j++){
+          const k=1-j*.106;
+          stroke((index===4?[0,2,3,1]:[6,0,1,4])[j],1.4-j*.19,1.45,t=>{
+            const a=t*TAU, b=a-.09*Math.sin(5*a), r=(34+13*Math.cos(5*a))*k;
+            return index===4?[46*Math.sin(a)**3*k,-(13*Math.cos(a)-5*Math.cos(a*2)-2*Math.cos(a*3)-Math.cos(a*4)+2.5)*2.82*k]:
+              [r*Math.sin(b),-r*Math.cos(b)+3];
+          });
+        }
+        break;
+    }
+    const dots=[];
+    let i=0;
+    for(let j=0;j<2450;j++){
+      const value=(j+rand())*total/2450;
+      while(i<lines.length-1 && lines[i].end<value)i++;
+      const l=lines[i], t=(l.end-value)/(l.end-(i?lines[i-1].end:0)||1);
+      const jitter=()=>(rand()+rand()+rand()-1.5)*l.width*1.45;
+      dots.push({x:l.x+t*(l.px-l.x)+jitter(),y:l.y+t*(l.py-l.y)+jitter(),ink:l.color});
+    }
+    for(let j=dots.length-1;j>0;j--){
+      const k=Math.floor(rand()*(j+1));
+      [dots[k],dots[j]]=[dots[j],dots[k]];
+    }
+    return designs[index]=dots;
+  }
+  function gleam(c,x,y,r){
+    c.beginPath();c.moveTo(x,y-r*1.5);
+    for(const [a,b] of [[1,0],[0,1.5],[-1,0],[0,-1.5]])c.quadraticCurveTo(x,y,x+a*r,y+b*r);
+    c.fill();
+  }
+
   class SandGather {
     constructor(physics) {
       this.p = physics;
@@ -1656,10 +1798,112 @@ body[data-view=festival] .views [aria-pressed=true] {background:#ffcb7a19;border
       this.ribbon = [];
       this.bloom = 0;
       this.limit = 2450;
+      this.next = this.flight = 0;
+      this.first = true;
+      this.colors=inks;
       this.releasing = false;
       this.time = this.x = this.y = this.spin = 0;
     }
     get count() { return this.grains.length; }
+
+    get title() { return names[this.shape]; }
+    get nextTitle() { return names[this.next]; }
+    advance() { this.next=(this.shape+1)%names.length; }
+    get ready() { return this.form>.995 && this.shift===1 && this.count>=150; }
+    get airborne() { return this.flight>0 && this.releasing; }
+    turnPage() {
+      this.from=this.dots;
+      this.shape=(this.shape+1)%names.length;
+      this.dots=design(this.shape);
+      this.shift=0;
+    }
+    launch() {
+      this.flight=this.reduced?3.6:4.5;
+      this.startX=this.x; this.startY=this.y;
+      this.age=0;
+      this.landingX=this.p.width*.5+(this.x-this.p.width*.5)*.27;
+      this.landingY=Math.max(57*this.ry+this.p.top,this.p.height*.31);
+      this.bloom=0;
+      this.throw=this.pitch=0;
+    }
+    disperse(x) {
+      this.flight=0;
+      this.bloom=this.reduced?0:1;
+      this.throw=clamp((this.x-x)/this.rx/60,-.85,.85);
+      this.pitch=-.45;
+      this.duration=this.reduced?.21:.8;
+      for(const g of this.grains){
+        const a=Math.atan2((g.y-this.y)/this.ry,(g.x-this.x)/this.rx)+.42*g.drift;
+        const amplitude=15+g.radius*(.58+g.sparkle*.38);
+        g.fanX=amplitude*Math.cos(a)+this.throw*25;
+        g.fanY=amplitude*Math.sin(a)-9;
+        g.delay=this.duration*(.4+.4*g.sparkle+.2*g.radius/55);
+      }
+    }
+    // A printed sample follows the same drawing as the grains. This never
+    // takes material from the grid and is excluded from prints and cards.
+    preview(c,w,h) {
+      const radius=Math.min(w*.179,h*.155);
+      if(radius<29)return;
+      const cy=h*.302;
+      c.save();c.translate(w/2,cy);c.scale(radius/50,radius/50);
+      const wash=c.createRadialGradient(0,0,6,0,0,88);
+      wash.addColorStop(0,'#1a2244b0');wash.addColorStop(.47,'#24255490');wash.addColorStop(1,'#26174700');
+      c.fillStyle=wash;c.fillRect(-89,-89,178,178);
+      c.rotate(-.126);
+      for(const [i,d] of design(0).entries()){
+        if(i%4===1)continue;
+        c.fillStyle=inks[d.ink];c.globalAlpha=.65+i%6*.07;
+        c.fillRect(d.x-.74,d.y-.74,1.51,1.51);
+      }
+      for(const sign of [-1,1]){
+        for(let i=0;i<92;i++){
+          const t=i/92, x=sign*(28+65*t+7*Math.sin(t*7)+Math.sin(34*i)*5), y=-3-29*Math.sin(t*3)+t*25+Math.cos(52*i)*4;
+          c.fillStyle=inks[i%7];c.globalAlpha=.94-.69*t;
+          if(i%31===3)gleam(c,x,y,2.4);else c.fillRect(x,y,1.15,1.15);
+        }
+      }
+      c.restore();
+      const y=cy+radius*.97+10;
+      c.save(); c.textAlign='center';c.textBaseline='middle';
+      c.font='600 '+clamp(w*.042,12,18)+'px "Songti SC",STSong,serif';
+      c.shadowColor='#130c2d';c.shadowBlur=5;c.shadowOffsetY=1;
+      c.lineWidth=2.3;c.strokeStyle='#30163057';c.fillStyle='#ffefcc';
+      const label='按住聚彩蝶，松手放飞';
+      c.strokeText(label,w/2,y);c.fillText(label,w/2,y);
+      const width=c.measureText(label).width/2+12;
+      for(const s of [-1,1])gleam(c,w/2+s*width,y,3);
+      c.restore();
+    }
+    shine(c) {
+      const age=this.age;
+      if(!this.airborne || this.reduced)return;
+      // Six short arcs of warm dust open around the flying figure.
+      if(age<1.6){
+        c.save();
+        for(let i=0;i<192;i++){
+          const t=clamp((age-i%32*.017)/.96,0,1);
+          if(!t || t===1)continue;
+          const a=(i>>5)*Math.PI/3+t*.61;
+          const r=44+t*(36+i%9*3);
+          c.globalAlpha=Math.sin(Math.PI*t)*.8;
+          c.fillStyle=inks[i%7];
+          const x=r*Math.cos(a),y=r*Math.sin(a)*.82+t*t*13;
+          if(i%12===0)gleam(c,x,y,2.2);else c.fillRect(x,y,1.24,1.24);
+        }
+        c.restore();
+      }
+      c.save();
+      for(let i=0;i<66;i++){
+        const t=(age*.58+i*.23)%1, a=i*2.4+age*.32;
+        const r=33+t*44;
+        c.globalAlpha=Math.sin(t*Math.PI)*Math.min(1,age*4);
+        c.fillStyle=inks[i%7];
+        const x=r*Math.cos(a),y=r*.81*Math.sin(a)+12*t*t;
+        if(i%7===0)gleam(c,x,y,1.6+.86*Math.cos(i));else c.fillRect(x,y,1.18,1.18);
+      }
+      c.restore();
+    }
 
     // The top of a continuous column, excluding particles still falling into it.
     bed(x) {
@@ -1689,10 +1933,13 @@ body[data-view=festival] .views [aria-pressed=true] {background:#ffcb7a19;border
       this.time = this.spin = this.credit = 0;
       this.bloom = 0;
       this.reduced = reduced;
-      this.heart = this.star = this.nextStar = this.throw = this.pitch = 0;
+      this.form = this.throw = this.pitch = this.flight = 0;
+      this.shift = 1;
+      this.shape=this.next;
+      this.dots=this.from=design(this.shape);
       this.reenter(x, y);
       // Orbit in screen space. On a portrait display the physical cells are tall.
-      this.rx = clamp(1 / Math.sqrt(aspect), .72, 1.35);
+      this.rx = Math.min(1.78, 1.42 / aspect);
       this.ry = this.rx * aspect;
       this.aim(x, y, 1);
       return this.take(x, 155);
@@ -1711,7 +1958,9 @@ body[data-view=festival] .views [aria-pressed=true] {background:#ffcb7a19;border
       this.lastX = x; this.lastY = y;
       // Integrate signed turns at fingertip scale, ignoring jitter and
       // backtracking. One deliberate loop can trade a heart for a star.
-      if (this.time < .62 || this.count < 40) return;
+      if (this.time < 1 || this.count < 100 || this.shift<1) {
+        this.penX=x;this.penY=y;return;
+      }
       const dx = (x - this.penX) / this.rx, dy = (y - this.penY) / this.ry;
       const length = Math.hypot(dx, dy);
       if (length < 7) return;
@@ -1722,13 +1971,13 @@ body[data-view=festival] .views [aria-pressed=true] {background:#ffcb7a19;border
       this.penX = x; this.penY = y; this.dx = dx; this.dy = dy;
       if (Math.abs(this.turn) > TAU * .7 && this.path > 112) {
         this.turn = this.path = 0;
-        this.nextStar = 1 - this.nextStar;
+        this.turnPage();
       }
     }
     take(x, budget) {
       const p = this.p, before = this.count;
       const wanted = Math.min(budget, p.count, this.limit - before);
-      const spread = (34 + Math.min(1, this.time * 1.8) * 13) * this.rx;
+      const spread = (43 + Math.min(1, this.time * 1.8) * 22) * Math.max(1,this.rx);
       for (let i = 0; i < wanted * 3 && this.count < before + wanted; i++) {
         const sx = Math.floor(x + (p.random() + p.random() - 1) * spread);
         if (sx < 0 || sx >= p.width) continue;
@@ -1739,16 +1988,7 @@ body[data-view=festival] .views [aria-pressed=true] {background:#ffcb7a19;border
         p.count--; p.wake(sx,sy);
         const t = Math.sqrt(p.random()), side = sx < x ? -1 : 1;
         const radius = 5 + t * 37 + (p.random() ** 8) * 11;
-        // Assign each grain one point on a nested heart. The point stays
-        // attached to the grain even as the pointer moves or the heart melts.
-        const angle = p.random() * TAU;
-        const ring = (p.random() < .34 ? .38 + .56 * t : .88 + p.random() * .13);
-        const hx = 46 * Math.sin(angle) ** 3 * ring;
-        const hy = -(13*Math.cos(angle) - 5*Math.cos(2*angle) - 2*Math.cos(3*angle)
-          - Math.cos(4*angle) + 2.5) * 2.82 * ring;
-        const point = angle - .09 * Math.sin(5 * angle);
-        const ray = (34 + 12 * Math.cos(5 * angle)) * ring;
-        this.grains.push({ hx, hy, starX: ray * Math.sin(point), starY: -ray * Math.cos(point),
+        this.grains.push({ slot:this.count,
           id, ox: sx, oy: sy, x: sx, y: sy, born: this.time, side, radius,
           flight: .19 + Math.abs(this.y-sy) * .00084 + p.random() * .15,
           phase: (side > 0 ? 0 : Math.PI) - t * 5.4 + (p.random() + p.random() - 1) * 1.15,
@@ -1763,7 +2003,7 @@ body[data-view=festival] .views [aria-pressed=true] {background:#ffcb7a19;border
       dt = Math.min(.1,dt);
       this.trace(x, y, dt);
       this.aim(x, y, 1 - Math.exp(-30 * dt));
-      this.credit += dt * (1400 + 540 * Math.min(1, this.time * 2));
+      this.credit += dt * (2140 + 860 * Math.min(1, this.time * 2));
       const budget = Math.floor(this.credit);
       this.credit -= budget;
       const taken = this.take(x, budget);
@@ -1817,7 +2057,14 @@ body[data-view=festival] .views [aria-pressed=true] {background:#ffcb7a19;border
       dt = Math.min(.1,dt);
       this.time += dt;
       const p = this.p;
-      if (this.releasing) {
+      if (this.airborne) {
+        this.age+=dt;
+        this.flight=Math.max(0,this.flight-dt);
+        const t=this.reduced ? 1 : ease(Math.min(1,this.age/1.32));
+        const sway=this.reduced ? 0 : Math.sin(this.age*2.35)*t;
+        this.x=this.startX+(this.landingX-this.startX)*t+this.rx*sway*13;
+        this.y=this.startY+(this.landingY-this.startY)*t-this.ry*sway*4;
+      } else if (this.releasing) {
         this.elapsed += dt;
         const drift = dt * 190 * Math.exp(-this.elapsed * 4);
         const margin = 55 * this.rx;
@@ -1836,14 +2083,15 @@ body[data-view=festival] .views [aria-pressed=true] {background:#ffcb7a19;border
           if (trail.length>32) trail.shift();
         }
       }
-      // Keep the first complete heart long enough to take the postcard.
-      // After that, only a loop changes the shape, never a timer.
       if (!this.releasing) {
-        if (this.time > 1.56) this.star += clamp(this.nextStar - this.star, -dt * 2.55, dt * 2.55);
-        this.heart = ease(clamp((this.time - .58) / .63, 0, 1)) * (1 - ease(this.star));
+        this.shift=Math.min(1,this.shift+dt*2);
+        this.form=ease(clamp((this.time-.38)/.9,0,1));
       }
-      const star = ease(this.star);
-      const beat = this.reduced ? 1 : 1 + .035 * Math.sin(this.time * 5);
+      const morph=ease(this.shift), dissolve=this.releasing ? Math.min(1,this.elapsed/this.duration) : 0;
+      const beat=this.reduced?1:1+.024*Math.cos(this.time*4);
+      const flap=this.reduced?0:Math.pow(.5+.5*Math.sin(this.time*6.5),2)*.32;
+      const swim=this.reduced?0:Math.sin(this.time*4);
+      this.ink=this.form*(1-dissolve);
       let kept = 0;
       for (const g of this.grains) {
         const drop = this.releasing ? Math.min(1, this.elapsed / g.delay) : 0;
@@ -1857,8 +2105,21 @@ body[data-view=festival] .views [aria-pressed=true] {background:#ffcb7a19;border
         const open = ease(drop);
         const contraction = 1 - open * (this.quick ? .12 : .51);
         const ox = Math.cos(a) * radius, oy = Math.sin(a) * radius - ox * .12;
-        const dx = (ox + (g.hx * beat - ox) * this.heart + (g.starX * beat - ox) * star) * contraction + g.drift * (4 + open * 42);
-        const dy = (oy + (g.hy * beat - oy) * this.heart + (g.starY * beat - oy) * star) * contraction;
+        const source=this.from[g.slot], target=this.dots[g.slot];
+        let u=source.x+(target.x-source.x)*morph, v=source.y+(target.y-source.y)*morph;
+        // The butterfly folds about its thorax. The whale's flukes lag
+        // behind its nose, while the rabbit only twitches its long ears.
+        if(this.shape===0){
+          v-=Math.abs(u)*flap*.32*morph;
+          u*=1-flap*morph;
+        }else if(this.shape===1){
+          v+=swim*morph*(u>12?(u-12)*.17:u*.045);
+        }else if(this.shape===2 && u<9 && v<-11 && target.ink!==0 && target.ink!==1){
+          u+=swim*morph*(v+11)*.104;
+        }
+        g.ink=(morph>g.sparkle?target:source).ink;
+        const dx = (ox+(u*beat-ox)*this.form)*contraction + g.drift*(1.25+open*42);
+        const dy = (oy+(v*beat-oy)*this.form)*contraction;
         const fan = this.bloom && this.releasing ? 1-(1-drop)*(1-drop) : 0;
         const tx = this.x + this.rx * (dx + (fan ? g.fanX*fan : 0));
         const ty = this.y + this.ry * (dy + (fan ? (g.fanY-18*(1-fan))*fan : 0));
@@ -1902,7 +2163,7 @@ body[data-view=festival] .views [aria-pressed=true] {background:#ffcb7a19;border
     finish() {
       for (const g of this.grains) this.put(g, false);
       this.ribbon.length = 0;
-      this.grains.length = 0;
+      this.grains.length = this.flight = 0;
       this.releasing = false;
     }
   }
@@ -5125,6 +5386,7 @@ body[data-view=festival] .views [aria-pressed=true] {background:#ffcb7a19;border
       const transition=!exporting&&t>=0&&!this.reduced.matches;
       const gold=transition?ease((t-1.95)/.65):1;
       const fold = transition ? 0 : ease(this.fold);
+      if(fold===1 && this.hideYear)return;
       c.save();
       c.globalCompositeOperation='lighter';
       c.globalAlpha=(.78 - fold * .78) * (1-(this.veil || 0)) * (1-this.dim*.9) * (this.year === 2027 ? .75 : 1);
@@ -6780,6 +7042,7 @@ body[data-view=festival] .views [aria-pressed=true] {background:#ffcb7a19;border
     paint(ctx, cursor, background) {
       ctx.drawImage(background, 0, 0, this.width, this.height);
       this.village?.draw(ctx,background,this.width,this.height);
+      this.festival.hideYear=!!(this.gather.count || (this.heart && background!==this.backdrop));
       const f = this.festival;
       if (f && (f.enabled || f.active)) {
         ctx.save(); ctx.scale(this.width/f.w, this.height/f.h);
@@ -6796,6 +7059,11 @@ body[data-view=festival] .views [aria-pressed=true] {background:#ffcb7a19;border
       if (pose) {
         ctx.drawImage(pose.image, pose.x-60*pose.rx, pose.y-60*pose.ry,120*pose.rx,120*pose.ry);
       } else if (this.gather?.count) this.drawGather(ctx, !!cursor);
+      if (cursor?.tool==='gather' && this.gather.first && this.physics.count && !this.gather.count && f.time<0 && !f.veil) {
+        ctx.save();ctx.scale(this.width/f.w,this.height/f.h);
+        this.gather.preview(ctx,f.w,f.h);
+        ctx.restore();
+      }
       if (cursor && (this.ripple?.active || this.echo?.active)) {
         ctx.save();ctx.scale(this.width/f.w,this.height/f.h);
         this.ripple.draw(ctx);
@@ -6821,13 +7089,14 @@ body[data-view=festival] .views [aria-pressed=true] {background:#ffcb7a19;border
       const sand=document.createElement('canvas');
       sand.width=this.texture.width; sand.height=this.texture.height;
       this.updateTexture(); sand.getContext('2d').drawImage(this.texture,0,0);
+      image.dataset.motif=g.title;
       this.heart={image,sand,x:g.x,y:g.y,rx:g.rx,ry:g.ry};
     }
     drawGather(ctx, live=false) {
       const cloud = this.gather;
       const still=cloud.reduced || this.festival?.reduced.matches;
       const drop=cloud.releasing ? Math.min(1,cloud.elapsed/cloud.duration) : 0;
-      const pendant=this.festival?.enabled ? (cloud.heart+.68*cloud.star)*(1-drop)*(1-drop) : 0;
+      const pendant=this.festival?.enabled && cloud.shape>=4 ? cloud.form*cloud.shift*(1-drop)*(1-drop) : 0;
       ctx.save();
       // Draw behind the real grains only on the play surface, never in the postcard.
       if (live && !still && cloud.ribbon.length>1) {
@@ -6859,6 +7128,10 @@ body[data-view=festival] .views [aria-pressed=true] {background:#ffcb7a19;border
       const size = 20 + 44 * Math.sqrt(cloud.count / cloud.limit);
       ctx.save();
       ctx.translate(cloud.x,cloud.y); ctx.scale(cloud.rx,cloud.ry);
+      if(live)cloud.shine(ctx);
+      const shade=ctx.createRadialGradient(0,0,0,0,0,size*1.27);
+      shade.addColorStop(0,'#100d37ae');shade.addColorStop(.54,'#20132f74');shade.addColorStop(1,'#14214b00');
+      ctx.fillStyle=shade;ctx.fillRect(-size*1.3,-size*1.3,size*2.6,size*2.6);
       const light = ctx.createRadialGradient(0,0,0,0,0,size);
       light.addColorStop(0,'#fff3bb65'); light.addColorStop(.56,'#ffeaba28'); light.addColorStop(1,'#ffdfa000');
       ctx.fillStyle = light;
@@ -6884,10 +7157,14 @@ body[data-view=festival] .views [aria-pressed=true] {background:#ffcb7a19;border
       }
       ctx.restore();
       const sx = cloud.rx, sy = cloud.ry;
-      for (let c = 0; c < 6; c++) {
-        ctx.fillStyle = this.colorStrings[c];
+      const lit=cloud.ink>.995;
+      const changing=cloud.ink>0 && !lit;
+      const colors=lit?cloud.colors:changing?this.colorStrings.concat(cloud.colors):this.colorStrings;
+      for (let c = 0; c < colors.length; c++) {
+        ctx.fillStyle = colors[c];
         for (const g of cloud.grains) {
-          if (((g.id-1) >> 4) !== c) continue;
+          const glow=changing && cloud.ink>g.sparkle;
+          if ((lit ? g.ink : glow ? 6+g.ink : (g.id-1) >> 4) !== c) continue;
           const s = 1.08 + g.sparkle * .61;
           ctx.fillRect(g.x - sx * .5,g.y - sy * .5,sx * s,sy * s);
         }
@@ -6917,7 +7194,7 @@ body[data-view=festival] .views [aria-pressed=true] {background:#ffcb7a19;border
         if (cursor.down && this.gather?.count > 0) {
           // Once the heart settles under the finger its centre should be clear.
           const over=Math.hypot((x-this.gather.x)/this.gather.rx,(y-this.gather.y)/this.gather.ry)<18;
-          ctx.globalAlpha = .32*(over && this.festival?.enabled ? 1-Math.max(this.gather.heart,this.gather.star) : 1);
+          ctx.globalAlpha = .32*(over && this.festival?.enabled ? 1-this.gather.form : 1);
         }
         ctx.lineWidth = 1.04; ctx.strokeStyle = '#fff6d8'; ctx.fillStyle = '#152f4580';
         ctx.shadowBlur = 3; ctx.shadowColor = '#102039a0';
@@ -7048,7 +7325,7 @@ body[data-view=festival] .views [aria-pressed=true] {background:#ffcb7a19;border
   // or their drawing, and never repeat it while browsing suggestions.
   function greetings(message,drawing,heart,other){
     const first=message || other || (drawing ? '烟花我来画，愿望你来许。'
-      : heart ? '给你一捧砂，藏了颗心。' : wishes[0]);
+      : heart ? '捧一把彩砂，把'+heart.dataset.motif+'送给你。' : wishes[0]);
     const more=wishes.filter(t=>t!==first && t!==other);
     for(let i=more.length-1;i>0;i--){
       const j=Math.floor(Math.random()*(i+1));
@@ -7240,7 +7517,7 @@ body[data-view=festival] .views [aria-pressed=true] {background:#ffcb7a19;border
   }
   class SandPostcard {
     constructor(renderer,dialog) {
-      this.r=renderer; this.dialog=dialog; this.version=0; this.noticed=false;
+      this.r=renderer; this.dialog=dialog; this.version=0;
       const $=s=>dialog.querySelector(s);
       this.canvas=$('#card'); this.input=$('#wish'); this.status=$('#letter-status');
       this.save=$('#card-save'); this.share=$('#card-share');
@@ -7300,7 +7577,7 @@ body[data-view=festival] .views [aria-pressed=true] {background:#ffcb7a19;border
     open(heart,sketch,message,other){
       this.i=0; this.draft='';
       const drawing=fitSketch(sketch,heart);
-      this.dialog.querySelector('#letter-title').textContent=drawing?'送你一场烟花':heart?'捧一颗心给你':'一张新年贺卡';
+      this.dialog.querySelector('#letter-title').textContent=drawing?'送你一场烟花':heart?'送你一幅'+heart.dataset.motif+'砂画':'一张新年贺卡';
       this.suggestions=greetings(message || this.r.festival.caption,drawing,heart,other);
       this.input.value=this.suggestions[0];
       this.canvas.width=W*scale; this.canvas.height=H*scale;
@@ -7448,7 +7725,8 @@ body[data-view=festival] .views [aria-pressed=true] {background:#ffcb7a19;border
   const restored = storage.restore();
   const cursor = { x: physics.width / 2, y: 100, tool: 'spark', color: studio.color, auto: true, down: false, visible: false, tilt: 0, contact: 0, speed: 0 };
   const winter = renderer.winter = new WinterNight($('#snow'), festival, physics, cursor, updateHint, studio);
-  let rubbing = false, visiting = false, specialStroke = false, heartPlayed = false;
+  let rubbing = false, visiting = false, specialStroke = false;
+  let scatterHold = -1, stamped = false;
   const card = new SandPostcard(renderer, $('#letter'));
   const keys = new Set();
   let partner=null, outside=false;
@@ -7537,6 +7815,7 @@ body[data-view=festival] .views [aria-pressed=true] {background:#ffcb7a19;border
       yearButton();updateHint();requestFrame();return;
     }
     renderer.heart=null; stopInteraction(); gather.finish(); studio.begin(); festival.stop(); announce();
+    if(cursor.tool==='gather')selectTool('spark');
     if (studio.year === 2026) newYear(.5);
     else { studio.light=0; studio.year=2026; syncYear(); changed(); requestFrame(); }
   });
@@ -7618,18 +7897,23 @@ body[data-view=festival] .views [aria-pressed=true] {background:#ffcb7a19;border
     updateHint();
   }
   function updateHint() {
+    if(cursor.tool==='gather'){
+      if(!physics.count && !gather.count)hint.textContent='砂盒空了，选个颜色倒一点砂吧。';
+      else if(gather.first && !cursor.down)hint.textContent='按住拖动，绕圈换图案';
+      else if(gather.airborne)hint.textContent='轻点吹散，再按住聚'+gather.nextTitle;
+      else if(cursor.down && gather.ready && !gather.releasing)hint.textContent='松手放飞，绕圈换图案';
+      else hint.textContent='按住聚'+gather.nextTitle+'，松手放飞';
+      return;
+    }
     if(!ebbButton.hidden && innerWidth<=600) {
       const taking=!!(winter.available && winter.star);
-      const circle=cursor.down && heartPlayed;
       const short={spark: winter.mail.note?'来信已放进贺卡':taking?'轻点金星接心愿':'画一笔放烟花',
         drain:taking?'轻点金星接心愿':festival.enabled?'松手放灯':'按住漏砂', wind:'在砂上吹一吹',
-        gather:circle ? (cursor.starLit?'再绕圈变回心':'绕一圈变星星') : '按住聚砂，松手撒开',
         rake:'贴着砂面慢慢拨',pour:paired?'左右对称倒砂':'按住慢慢倒砂'};
       hint.textContent=winter.canReachLight?'点亮星星跨年':short[cursor.tool];
       return;
     }
     const hints = {
-      gather: '按住聚成心，绕圈变星，甩手撒开。',
       spark: festival.enabled && studio.year === 2026 ? '划过砂丘，或在夜空画烟花。' :
         winter.available && winter.star ? '点一点金色星星，接住新年心愿。' : '画一笔，松手看烟花绽放。',
       pour: paired ? '左右滑动，画出两座对称的砂丘。' : cursor.auto ? '按住倒砂，流彩会自动换色。' : '轻点落下一撮砂，按住让细砂慢慢堆高。',
@@ -7692,13 +7976,22 @@ body[data-view=festival] .views [aria-pressed=true] {background:#ffcb7a19;border
       pressAdded = pressWind = pressDrain = rakeMotion = 0;
     }
     if (gather.count && !gather.releasing) {
-      if(keepAudioWindow && renderer.heart && !card.noticed){
-        card.noticed=true;
-        announce('刚才的爱心，已经放进贺卡里了。',3800);
-      }
       if (keepAudioWindow) {
+        const complete=valid && gather.ready;
         releaseLevel = valid ? gather.release(cursor.x,cursor.y) : gather.release();
-        if (valid && gather.bloom>.48) sound.bead('layer',cursor.x/physics.width,.7*gather.bloom);
+        if(complete){
+          gather.advance();
+          if(gather.bloom<.68)gather.launch();
+          if(!festival.reduced.matches)$('#gift').animate?.([
+            {boxShadow:'0 0 0 0 #ffe79c90'},
+            {boxShadow:'0 0 3px 10px #ffe79c00'}
+          ],{duration:920,iterations:2});
+          sound.bead('layer',cursor.x/physics.width,.82);
+          if(!stamped){
+            stamped=true;
+            window.dispatchEvent(new CustomEvent('arcade:stamp'));
+          }
+        }
       }
       else gather.finish();
     }
@@ -7709,7 +8002,12 @@ body[data-view=festival] .views [aria-pressed=true] {background:#ffcb7a19;border
         suggest('sketch','这一笔烟花，也收进贺卡了。');
       }
     }
-    if(cursor.tool==='gather'){clue='';heartPlayed=false;cursor.starLit=false}
+    if(cursor.tool==='gather'){
+      if(keepAudioWindow && scatterHold<0 && valid && gather.count && gather.form<.92){
+        announce('再多按一会儿，等'+gather.nextTitle+'出现。',1550);
+      }
+      clue='';scatterHold=-1;
+    }
     const letter=winter.mail.release(keepAudioWindow && valid);
     if(letter){
       studio.greeting=letter;studio.letterFirst=true;changed();$('#wish-live').textContent=letter;
@@ -7828,8 +8126,14 @@ body[data-view=festival] .views [aria-pressed=true] {background:#ffcb7a19;border
   function beginStroke() {
     clue='';
     stepEbb(2);
+    if(cursor.tool==='gather' && gather.airborne){
+      gather.disperse(cursor.x);
+      scatterHold=0;updateHint();
+      sound.bead('wind',cursor.x/physics.width,.87);
+      return;
+    }
     gather.finish();
-    renderer.heart=null; heartPlayed = false;
+    renderer.heart=null;
     studio.begin();
     if (lastNotice && !lastNotice.startsWith('这里暂时')) announce();
     wind = drainTime = blockedTime = pourElapsed = lastBand = 0;
@@ -7887,7 +8191,9 @@ body[data-view=festival] .views [aria-pressed=true] {background:#ffcb7a19;border
       else { festival.bloomDelay=1.3; festival.hue=0; }
     } else if (cursor.tool === 'gather') {
       const aspect = canvas.width * physics.height / (canvas.height * physics.width);
-      if (gather.begin(cursor.x, cursor.y, aspect, festival.reduced.matches)) {sound.bead('gather',u);changed()}
+      if (gather.begin(cursor.x, cursor.y, aspect, festival.reduced.matches)) {
+        sound.bead('gather',u);changed();updateHint();
+      }
     } else if (cursor.tool === 'pour') {
       const y = sourceY();
       lastMirrorY = sourceY(physics.width - cursor.x);
@@ -8222,7 +8528,8 @@ body[data-view=festival] .views [aria-pressed=true] {background:#ffcb7a19;border
   } catch (_) { /* The selected scenery is an optional preference. */ }
   applyScene(initialScene); syncYear();
   function defaultToolForScene(scene) { return physics.count && scene === 'aurora' ? 'gather' : 'pour'; }
-  if (!festival.enabled) setTool(defaultToolForScene(initialScene));
+  setTool(physics.count?'gather':'pour');
+  festival.fold=Number(festival.folded);
   $('#scene-select').addEventListener('click', () => {
     stopInteraction(); cursor.visible = false;
     views.returnValue = 'cancel'; views.showModal();
@@ -8482,7 +8789,12 @@ body[data-view=festival] .views [aria-pressed=true] {background:#ffcb7a19;border
     const sparkling = active && cursor.tool === 'spark' && !specialStroke && !rubbing && !edgeTap;
     const pouring = active && cursor.tool === 'pour';
     const blowing = active && cursor.tool === 'wind', draining = active && cursor.tool === 'drain';
-    const gathering = active && cursor.tool === 'gather';
+    if(active && scatterHold>=0 && (scatterHold+=gestureDt)>.42){
+      scatterHold=-1;
+      beginStroke();
+    }
+    const gathering = active && cursor.tool === 'gather' && scatterHold<0;
+    const flying = gather.airborne;
     const tandem=partner?.valid && !partner.brush;
     const running = pouring || blowing || draining || sparkling || gathering;
     let added = pressAdded, lifted = pressWind, removed = pressDrain, moved = 0;
@@ -8506,7 +8818,7 @@ body[data-view=festival] .views [aria-pressed=true] {background:#ffcb7a19;border
     if(tandem){partner.age+=playDt;partner.wind*=Math.exp(-dt*6)}
     let steps = 0;
     while (steps < expectedSteps) {
-      if (gather.releasing) gather.animate(fixedStep);
+      if (gather.releasing) gather.animate(holdStep);
       if (gathering) {
         const offset = (steps + 1) / expectedSteps;
         if (gather.hold(pathX + (cursor.x-pathX)*offset,pathY + (cursor.y-pathY)*offset,holdStep)) changed();
@@ -8548,21 +8860,14 @@ body[data-view=festival] .views [aria-pressed=true] {background:#ffcb7a19;border
       }
       accumulator -= fixedStep; steps++;
     }
-    if (gathering && gather.count>40 && gather.heart>.98 && !renderer.heart) {
+    if(flying && !gather.airborne)updateHint();
+    if (gathering && gather.ready && renderer.heart?.image.dataset.motif!==gather.title) {
+      gather.first=false;
       renderer.captureHeart();
       studio.cardHeart=renderer.heart.image;
-    }
-    if(gathering && gather.star>.96 && !cursor.starLit){
-      cursor.starLit=true;clue='甩出一捧星砂，或再绕一圈变回心。';updateHint();
-      sound.bead('layer',cursor.x/physics.width,.78);
-    } else if(cursor.starLit && (!gathering || gather.star<.2)){
-      cursor.starLit=false;
-      if(gathering){clue='带着爱心绕一圈，先别松手。';updateHint()}
-    }
-    if (gathering && !heartPlayed && gather.count > 40 && gather.time >= 1.23) {
-      heartPlayed = true;
-      clue='带着爱心绕一圈，先别松手。';updateHint();
-      void sound.chime('wish', cursor.x / physics.width);
+      updateHint();
+      $('#wish-live').textContent=gather.title+'已聚成，松手放飞';
+      void sound.chime('wish',cursor.x/physics.width);
     }
     if (draining && removed) winter.kindle(cursor.x/physics.width,cursor.y/physics.height,removed);
     if (steps === 5) accumulator = 0;
@@ -8623,7 +8928,7 @@ body[data-view=festival] .views [aria-pressed=true] {background:#ffcb7a19;border
     // Glow may outlive the sand. Save promptly when the actual material settles.
     updateBank();
     if (!ebb && !physics.awake && !cursor.down && !partner && !keys.size) queuePersist();
-    if (ebb || physics.awake || ripple.active || echo.active || gather.releasing || running || tandem || keys.size || postureMoving || festival.active || village.active) requestFrame();
+    if ((scatterHold>=0 && active) || ebb || physics.awake || ripple.active || echo.active || gather.releasing || running || tandem || keys.size || postureMoving || festival.active || village.active) requestFrame();
     else { previousTime = 0; accumulator = 0; queueCursorRest(); }
   }
   updateHint();

@@ -23,6 +23,9 @@
     sleep: ['一团好梦', '哄豆豆睡觉'],
     come: ['我来啦', '叫豆豆出窝']
   };
+  // A bonus print only appears after capture. Existing completed albums
+  // keep their original count and completion status until that moment.
+  if(window.makePhotoDisc&&window.makeFrisbee)poses.disc=['飞盘时光','接住飞盘时拍一张'];
   const keys = Object.keys(poses);
   const storageKey = 'doudou.album.1';
   const times = {};
@@ -95,10 +98,11 @@
   function grid(focus) {
     title.textContent = '豆豆的相册';
     const count = Object.keys(times).length;
+    const visibleKeys=keys.filter(key=>key!=='disc'||times.disc);
     const note = !saved ? '当前浏览器无法存档，请下载留念' :
-      count === keys.length ? '每个小瞬间都收集到啦！' : '点相机，收集豆豆的小动作';
+      count === visibleKeys.length ? '每个小瞬间都收集到啦！' : '点相机，收集豆豆的小动作';
     content.innerHTML = `<section class="mb-wishes" hidden><h3>2027 新年明信片 <small></small></h3><div></div></section>
-      <div class="mb-progress"><span>${note}</span><b>${count} / ${keys.length}</b></div><div class="mb-grid"></div>`;
+      <div class="mb-progress"><span>${note}</span><b>${count} / ${visibleKeys.length}</b></div><div class="mb-grid"></div>`;
     const shelf=content.querySelector('section');
     shelf.hidden=!nights.length;
     shelf.querySelector('small').textContent=stored?'保留最近 3 张':'临时保存，请下载';
@@ -111,7 +115,7 @@
       if(focus===item)btn.focus();
     }
     const wrap = content.querySelector('.mb-grid');
-    for (const key of [...keys].sort((a,b) => (times[b] || 0) - (times[a] || 0))) {
+    for (const key of [...visibleKeys].sort((a,b) => (times[b] || 0) - (times[a] || 0))) {
       const cell = document.createElement('button');
       const [caption, hint] = poses[key];
       if (times[key]) {

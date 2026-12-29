@@ -7,7 +7,7 @@ const input=$('#q');
 const likes=$('#likes');
 const storage='play-a-while/hearts/v1';
 const normal=s=>s.normalize('NFKC').toLowerCase().replace(/[\s·，。]/g,'');
-const terms=items.map(card=>normal([card.dataset.name,card.dataset.tags,card.dataset.group].join(' ')));
+const terms=items.map(card=>normal([card.dataset.name,card.dataset.tags,card.dataset.clue,card.querySelector(".hint").textContent,card.dataset.group].join(' ')));
 let group='', saved=new Set(), saveFailed=false, timer;
 function remember(){
  try{saved=new Set(JSON.parse(localStorage.getItem(storage)||'[]'))}catch{saveFailed=true}
@@ -154,7 +154,7 @@ restore();
     ctx.clearRect(0, 0, canvas.width, canvas.height);
   }
 
-  function draw({ x, y, radius, color, sparks }, age) {
+  function draw({ x, y, radius, color, sparks, sticker }, age) {
     ctx.save();
     ctx.translate(x, y);
     ctx.globalCompositeOperation = 'lighter';
@@ -202,6 +202,14 @@ restore();
           p.y * scale + fall * (t * t + .24 * (age - t)), size, size);
       }
     }
+    if (sticker?.naturalWidth) {
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = clamp((1 - age) * 3, 0, 1);
+      const side = radius * (.85 + Math.sin(age * Math.PI) * .28) * spread(age * 2);
+      ctx.translate(0, radius * (age * age - .1));
+      ctx.rotate(-.28 + age * .5);
+      ctx.drawImage(sticker, -side/2, -side/2, side, side);
+    }
     ctx.restore();
   }
 
@@ -232,20 +240,27 @@ restore();
     const radius = Math.max(8, Math.min(h * .38, (end - start) / 2.12));
     const minX = start + radius;
     const maxX = Math.max(minX, end - radius);
-    const [u, v] = [[.08, .39], [.57, .51], [.29, .32], [.86, .42]][index];
+    const [u, v] = [[.08, .39], [.57, .51], [.29, .32], [.86, .42]][index % 4];
     const auto = button.contains(event.target) || !event.detail;
     const x = auto ? minX + u * (maxX - minX) : clamp(event.clientX - left, minX, maxX);
     // On phones the painted gold burst already fills the upper sky.
     const y = auto ? h * (compact.matches ? v + .18 : v) : clamp(event.clientY - top, .25 * h, .62 * h);
     const count = radius > 60 ? 60 : 40;
+    const pins = all('.pin img').filter(img => img.naturalWidth);
+    const sticker = pins.length ? pins[index % pins.length] : null;
+    const heart = index % 3 === 2;
     const sparks = Array.from({ length: count }, (_, i) => {
       const angle = (i + Math.random() * .6) * 2 * Math.PI / count;
       const r = radius * (i % 3 ? .82 + Math.random() * .22 : .45 + Math.random() * .26);
-      return { x: r * Math.cos(angle), y: r * Math.sin(angle) - radius * .09, phase: angle * 9,
+      const cx = Math.cos(angle), sy = Math.sin(angle);
+      const px = heart ? radius * sy ** 3 : r * cx;
+      const py = heart ? radius * (-13*cx + 5*Math.cos(2*angle) + 2*Math.cos(3*angle)
+        + Math.cos(4*angle) - 4) / 16 : r * sy - radius * .09;
+      return { x: px, y: py, phase: angle * 9,
         size: .65 + Math.random() * .84, life: .55 + Math.random() * .45, delay: .06 + Math.random() * .07 };
     });
-    const burst = { x, y, radius, color: colors[index], sparks, born: now - 30 };
-    index = (index + 1) % colors.length;
+    const burst = { x, y, radius, color: heart ? colors[0] : colors[index % colors.length], sparks, sticker, born: now - 30 };
+    index++;
     if (reduced.matches) {
       stop();
       draw(burst, .29);

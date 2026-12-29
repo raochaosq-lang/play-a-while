@@ -14,7 +14,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei
 button{font:inherit;color:inherit;touch-action:manipulation}
 /* Keep one-finger sky strokes on the window. Pinch zoom remains available
    outside the dog, where two fingers are reserved for cradling. */
-.app{position:relative;isolation:isolate;touch-action:pinch-zoom;width:100%;height:100%;height:100svh;overflow:hidden;user-select:none;-webkit-user-select:none}
+.app{position:relative;isolation:isolate;touch-action:pinch-zoom;width:100%;height:100%;height:100svh;overflow:hidden;overflow:clip;user-select:none;-webkit-user-select:none}
 #rmRoom,#roomEdge,#weather,#dog{transform:translateZ(0)}
 #yearLights{will-change:opacity}
 #weather{position:absolute;left:0;top:0;width:100%;height:49%;pointer-events:none}
@@ -42,7 +42,8 @@ button{font:inherit;color:inherit;touch-action:manipulation}
 #touchSurface.over,#touchSurface.is-touching{cursor:pointer}
 .bottom{position:absolute;bottom:max(3.4vh,env(safe-area-inset-bottom));left:15px;right:15px;text-align:center;pointer-events:none}
 .hint,.keyboard-help{font-size:14px;letter-spacing:1.6px;margin:0;text-shadow:0 1px 5px #ffedc4}
-.hint.gone{opacity:0;transition:opacity 1.4s ease}
+.hint{font:600 clamp(15px,2.18vh,20px)/1.55 "Kaiti SC","STKaiti","Songti SC",serif;color:#663822;text-shadow:0 1px 4px #fff1cd;transition:opacity .7s}
+.hint.gone{opacity:0}
 .keyboard-help{position:absolute;inset:auto 0 0;font-size:13px;letter-spacing:.65px;opacity:0}
 .stage:focus-visible~.bottom .keyboard-help{opacity:1}
 .stage:focus-visible~.bottom .hint,.app.paused .hint{opacity:0}
@@ -60,7 +61,7 @@ noscript{position:absolute;top:50%;width:100%;text-align:center}
   .brand h1{font-size:21px;letter-spacing:1.5px}
   .controls{gap:8px}.control{width:44px;height:44px}
   .bottom{bottom:max(26px,env(safe-area-inset-bottom))}
-  .hint{font-size:13px;letter-spacing:1px}.keyboard-help{font-size:11px}
+  .hint{font-size:clamp(14px,4.1vw,17px);letter-spacing:.6px}.keyboard-help{font-size:11px}
 }
 @media(max-width:600px){
   .stage{inset:104px 0 36px}
@@ -171,6 +172,9 @@ noscript{position:absolute;top:50%;width:100%;text-align:center}
  .bottom{bottom:max(14px,env(safe-area-inset-bottom))}
  #letter{bottom:max(6.4vh,39px)}
 }
+@media(max-width:600px) and (max-height:736px) and (orientation:portrait){
+ #year{top:max(58px,calc(env(safe-area-inset-top) + 50px));width:min(54vw,28vh)}
+}
 @media(max-height:600px) and (orientation:portrait){
  .stage{inset:92px 0 55px}
  #letter{bottom:34px;width:68px;right:2vw}
@@ -223,6 +227,7 @@ noscript{position:absolute;top:50%;width:100%;text-align:center}
   window.addEventListener('pageshow', sync);
 })();
 </script>
+<script src="../../keepsake.js?v=85a71c659b59" data-game="g11" defer></script>
 </head>
 <body>
 <main class="app loading">
@@ -772,10 +777,10 @@ noscript{position:absolute;top:50%;width:100%;text-align:center}
   </button>
   <div class="verse" id="verse" aria-live="polite" aria-atomic="true"></div>
   <button id="skip" hidden>跳过</button>
-  <div class="bottom"><p id="hint" class="hint">揉揉脸颊，或轻点 2027 一起跨年。</p><p class="keyboard-help">方向键选部位 · 按住空格轻抚 · 松开停下</p></div>
+  <div class="bottom"><p id="hint" class="hint">揉揉脸，停一停，再碰它举起的小爪</p><p class="keyboard-help">方向键选部位 · 按住空格轻抚 · 松开停下</p></div>
   <div class="pause-label" aria-hidden="true">已暂停</div>
   <div id="soundMessage" class="sound-message" aria-hidden="true"></div>
-  <p id="accessibleHelp" class="sr-only">用鼠标或一根手指轻抚头顶、下巴或两侧脸颊。也可以轻点鼻尖、耳根、胸口和前爪，或用两根手指轻捧两颊。键盘可用方向键选择，或按 1 选头顶、2 选下巴、3 选左脸颊、4 选右脸颊，5 选鼻尖，6 或 7 选两耳，8 或 9 选前爪，0 选胸口，再按住空格或回车轻抚，松开停下。Tab 离开互动区。</p>
+  <p id="accessibleHelp" class="sr-only">用鼠标或一根手指轻抚头顶、下巴或两侧脸颊。也可以轻点鼻尖、耳根、胸口和前爪，或用两根手指轻捧两颊。揉揉脸，停下或松手，看它举起哪只前爪，碰一下肉垫击掌。键盘可用方向键选择，或按 1 选头顶、2 选下巴、3 选左脸颊、4 选右脸颊，5 选鼻尖，6 或 7 选两耳，8 或 9 选前爪，0 选胸口，再按住空格或回车轻抚，松开停下。Tab 离开互动区。</p>
   <p id="live" class="sr-only" role="status" aria-live="polite"></p>
 </main>
 <dialog id="gift" aria-label="来自小柴的新年笺">
@@ -1124,26 +1129,97 @@ Momo.anatomy = (() => {
     c.restore();
   }
 
+  // The wrist turns towards the viewer. Paint the sole and the toes once
+  // in their own planes so the toes can spread, then gently fold into a palm.
+  function beans(c,contour,x,y,r){
+    const light=c.createRadialGradient(x-r*.32,y-r*.42,1,x,y,r);
+    ['#cf897f','#b66d65','#874749','#583235'].forEach((tone,i)=>light.addColorStop([0,.38,.78,1][i],tone));
+    path(c,contour,light,'#693737',1.2);
+    trim(c,contour,()=>{
+      soft(c,x-r*.25,y-r*.54,r*.56,r*.27,'#ffdfc681',-.27);
+      soft(c,x+r*.28,y+r*.42,r*.64,r*.38,'#ed8f7659',-.12);
+      // Short, irregular velvet grain, confined to the pad.
+      for(let i=0;i<r*r*.86;i++){
+        const rx=(Momo.paint.rnd()*2-1)*r,ry=(Momo.paint.rnd()*2-1)*r;
+        Momo.paint.oval(c,x+rx,y+ry,.54,.39,i%3?'#3818292a':'#ffe8bd59',rx*.025);
+      }
+    });
+  }
+  function sole(c){
+    const fur='M-49 -17 Q-41 -36 -6 -36 Q30 -39 47 -21 Q62 -1 49 15 C39 35 31 51 5 52 Q-30 55 -45 22 Q-60 4 -49 -17Z';
+    path(c,fur,ramp(c,-51,4,53,20,'#e4ad70','#fff0cd','#fff7e1','#e8bd8b','#a86c47'));
+    trim(c,fur,()=>{
+      soft(c,5,-19,60,48,'#b47550');
+      soft(c,-4,38,41,21,'#9c532dcf');
+      soft(c,-38,14,12,36,'#ffffedb9',-.49);
+      soft(c,19,34,31,12,'#ffdfab',-.53);
+    });
+    wool(c,(x,y)=>[x/30,y/32,6.3],1.21,.66);
+    soft(c,0,22,46,31,'#762f23a1',0,.36);
+    beans(c,'M-31 19 C-28 11 -20 10 -14 3 C-7 -6 6 -7 14 3 C20 10 30 10 32 21 C35 35 23 41 12 37 Q6 35 0 36 Q-8 35 -15 38 C-29 41 -36 31 -31 19Z',0,17,33);
+    path(c,'M-24 19 Q-21 16 -17 15 M-12 9 Q-8 3 -2 4',null,'#ffe0bd7a',1.7);
+  }
+  function beanToe(c){
+    const fur='M-14 11 Q-21 -12 -11 -22 Q-4 -29 6 -25 C18 -21 21 5 11 15 Q-3 25 -14 11Z';
+    path(c,fur,ramp(c,-17,1,17,-8,'#dfa066','#fff2d2','#fff8e4','#bf875a'));
+    soft(c,1,13,17,9,'#71402378');
+    wool(c,(x,y)=>[x/17,(y+1)/20,4.96],1.32,.64);
+    soft(c,.4,4,17,17,'#723024ad',0,.32);
+    beans(c,'M-10 -6 C-9 -16 3 -19 8 -11 Q14 -2 9 7 C3 16 -12 11 -10 -6Z',0,-2,14);
+    Momo.paint.oval(c,-4,-10,2.3,1.3,'#ffe1c48a',-.39);
+  }
+  // The same moving centre drives drawing, keyboard focus and hit testing.
+  function pawCenter(p){
+    const side=p.fiveSide;
+    return {x:(side<0?337:557)+side*18*p.high+p.padX,
+      y:(side<0?635:624)-p.high*86+p.padY+6*p.squeezePaw};
+  }
+  function showPalm(c,p){
+    if(p.high<.22)return;
+    const {x,y}=pawCenter(p),u=clamp((p.high-.22)/.78,0,1);
+    const bend=p.squeezePaw;
+    c.save();
+    c.translate(x,y);c.rotate(p.fiveSide*(.21-u*.11+p.wave*.14)-p.padX*.004);
+    c.globalAlpha=clamp(u*8,0,1);
+    soft(c,1,18,79,62,'#56290e9f',0,.27);
+    c.scale(.92+.18*u+.053*bend,.29+.83*u-.12*bend);
+    stamp(c,'sole');
+    for(const i of [-1.5,1.5,-.5,.5]){
+      const outer=Math.abs(i)>1;
+      c.save();
+      c.translate(i*(26.6-2.9*bend),(outer?-12:-33)+bend*(outer?3:7));
+      c.rotate(i*(.269+.052*u-.12*bend));
+      c.scale(outer?.92:1,1-.15*bend);
+      stamp(c,'beanToe');
+      c.restore();
+    }
+    c.restore();
+  }
+
+
   function front(c,p,side,weight,close,tuck) {
     const right=side>0,fold=p.fold||0,peer=p.peer||0;
     const caught=right?p.catchR:p.catchL;
     const paw=(right?p.pawR:p.pawL)*(1-caught),offer=right?p.offerR:p.offerL;
     const curl=p.grip*caught;
+    const high=p.fiveSide===side?p.high:0;
+    const palm=high?pawCenter(p):null;
+    const backOfPaw=1-clamp((high-.25)*7,0,1);
     // The carpus rises before the paw swings inward. The tips uncurl
     // near the end of the arc and flatten again when they meet a hand.
     const free=offer*(1-paw*(1-caught)),arc=Math.sin(Math.PI*free);
     const swing=offer*offer*(3-2*offer),unroll=free*free;
-    const lift=Math.max(0,35*free+17*arc+caught*p.palmY-3.7*curl);
+    const lift=Math.max(0,high*47+35*free+17*arc+caught*p.palmY-3.7*curl);
     const press=clamp(side*weight+.85*paw,-1,1);
     const tuckedSide=side*(p.nestSide||0);
-    const x=(right?557:337)-side*(26*swing+5*paw-3*tuck+fold*(28+7*tuckedSide))+caught*p.palmX;
+    const x=palm?palm.x:(right?557:337)-side*(26*swing+5*paw-3*tuck+fold*(28+7*tuckedSide))+caught*p.palmX;
     const floor=clamp((right?654:664)+side*p.reach*3+press*1.6+4*tuck+
       9*paw+5*swing+3*close+fold*(right?18:12),646,680);
     const depth=1-.17*free-.058*press+.205*fold+.05*close;
     const angle=(right?.042:-.066)-.27*swing+.13*arc+.132*paw-.043*press-.198*fold+side*caught*p.palmX*.006-.105*curl;
     const spread=1+.061*press+.026*tuck+.064*paw+.094*unroll;
     c.save();c.translate(x,floor);c.scale(-side,1);
-    c.globalAlpha=1-.011*lift;
+    c.globalAlpha=Math.max(0,1-.014*lift);
     soft(c,1,-10,73*spread,20+lift*.40,'#142638ac',0,.25);
     c.globalAlpha=Math.max(0,1-.045*lift);
     soft(c,0,-2,58*spread,7+lift*.21,'#0f1b2bd7',0,.29);
@@ -1154,12 +1230,12 @@ Momo.anatomy = (() => {
       c.restore();
     }
     c.translate(0,-lift);c.rotate(angle);
-    c.save();c.translate(0,-9*free);c.scale(spread*(1-.125*free),depth*(1-.11*free));
+    c.save();c.globalAlpha=backOfPaw;c.translate(0,-9*free);c.scale(spread*(1-.125*free),depth*(1-.11*free));
     stamp(c,'bodyFoot');c.restore();
     // Keep the elbow on the outside of the planted wrist. Solve the
     // forearm in the rotated foot frame, so neither end shears loose.
     const wristX=-5-4*swing-7*arc+5*paw-7*fold;
-    const wristY=-56*depth-7*arc;
+    const wristY=-56*depth-7*arc+high*22+p.padY*high;
     const shoulderX=side*(x-(right?577:317)-p.x*.36-p.turn*5-weight*7-peer*5)-9*fold;
     const shoulderY=487-floor+lift+p.y*.22+8*tuck+7*press-7*free+9*fold+4*close;
     const dx=shoulderX*Math.cos(angle)+shoulderY*Math.sin(angle);
@@ -1167,6 +1243,7 @@ Momo.anatomy = (() => {
     c.save();c.translate(wristX,wristY);
     c.transform(1+.047*press+.06*fold,0,(wristX-dx)/122,(wristY-dy)/122,0,0);
     c.translate(-322,-602);stamp(c,right?'bodyPawR':'paw');c.restore();
+    c.globalAlpha=backOfPaw;
     soft(c,-12,-49*depth,19,16,'#bf82582c',-.32);
     if(free>.01){
       c.save();c.globalAlpha=free;
@@ -1220,6 +1297,8 @@ Momo.anatomy = (() => {
   }
 
   function init(){
+    layer('sole',-67,-50,134,114,sole);
+    layer('beanToe',-24,-33,48,60,beanToe);
     layer('tail',531,363,267,276,tail);
     layer('back',216,402,512,270,back);
     layer('chest',266,406,372,268,chest);
@@ -1236,7 +1315,7 @@ Momo.anatomy = (() => {
     const fold=p.fold||0,peer=p.peer||0;
     // Transfer weight before the raised paw clears the cushion.
     const brace=v=>1-(1-v)*(1-v);
-    const support=(brace(p.offerL||0)-brace(p.offerR||0))*.83+
+    const support=-p.fiveSide*p.high*.74+(brace(p.offerL||0)-brace(p.offerR||0))*.83+
       ((p.pawL||0)-(p.pawR||0))*.22+peer*.23;
     const weight=clamp(p.x/31+p.turn*.14+p.tilt*.014+support,-1,1);
     const lift=p.pitch, roll=p.tilt*Math.PI/180;
@@ -1273,7 +1352,7 @@ Momo.anatomy = (() => {
     soft(c,458+p.x+p.turn*12,505+p.y-lift*3,180,70+lift*6,'#51241172',roll*.93,.22);
     soft(c,451+p.x+p.turn*10,519+p.y,122,36,'#44211970',roll,.35);
   }
-  return {init,pose};
+  return {init,pose,pawCenter,showPalm};
 })();
 
 // Warm light enters from the upper left. The brow, bridge, lip pads, ears
@@ -1437,7 +1516,7 @@ Momo.portrait = (() => {
     c.translate(orb.x,orb.y); c.scale(d*orb.w,orb.h);c.rotate(slope);
     const inside=5.4+z*.8,outside=-2.6+z*6.7;
     const lift=.9*p.gazeY-.75*p.caution+.4*d*p.turn;
-    const apex=4.3+z*7-1.65*p.rest-1.1*p.chin+lift;
+    const apex=4.3+z*7-p.smile*14*z-1.65*p.rest-1.1*p.chin+lift;
     const top=`M-26 ${inside} C-19 ${apex-22.5*open} 6 ${apex-27.5*open} 26 ${outside}`;
     const lower=` C11 ${apex+14.2*open} -14 ${apex+14*open} -26 ${inside}Z`;
     soft(c,-1,0,49,32,'#51291065',-.18);
@@ -1466,7 +1545,7 @@ Momo.portrait = (() => {
         const u=Math.cos(a),v=Math.sin(a);
         path(c,`M${x+r*u} ${y+r*v}l${3.8*u} ${4*v}`,null,i%3?'#ac65222e':'#26130f50',.86);
       }
-      const pupil=13.6+z*.7+p.caution*.81-p.tuck*.83;
+      const pupil=13.6+p.ask*1.7+z*.7+p.caution*.81-p.tuck*.83;
       oval(c,x,y,pupil,pupil+.86,'#160f0f');
       soft(c,x,y+15,16,6,'#c7772d68');
       path(c,top,null,'#1d1312a1',6);
@@ -1513,7 +1592,7 @@ Momo.portrait = (() => {
     soft(c,-p.turn*6,10+gap*.6,63,16,'#65331e65');
     c.save();c.globalAlpha=.57+.37*p.mouth;c.translate(-p.turn*13,gap*.83-p.pitch*3);
     stamp(c,'jaw');c.restore();
-    const corner=-2.2-p.rest*4.2+p.caution*6;
+    const corner=-2.2-p.smile*9-p.rest*4.2+p.caution*6;
     const top=`M-72 ${corner} C-52 9 -23 8 1 2 Q35 13 72 ${corner-1}`;
     const aperture=top+` C48 ${6+gap} 25 ${10+gap} 0 ${10+gap} C-36 ${11+gap} -53 ${7+gap*.72} -72 ${corner}Z`;
     c.save();c.globalAlpha=clamp(gap/5,0,1);
@@ -1539,6 +1618,14 @@ Momo.portrait = (() => {
       soft(c,438,255,132,52,'#ffeb9fad',-.15);
       c.restore();
     }
+    if(p.smile>.01||p.pleased>.02){
+      c.save();
+      for(const d of [-1,1]){
+        c.globalAlpha=clamp(.58*p.smile+.31*p.pleased*(d<0?p.left:p.right),0,.81);
+        soft(c,g.x(d*117),g.y(d*117,409),54,29,'#ff75609c',-.22*d,.14);
+      }
+      c.restore();
+    }
     const nx=g.noseX,ny=g.noseY-2*h.sniff;
     const mx=g.lipX,my=g.lipY;
     jaw(c,p,g);
@@ -1561,7 +1648,7 @@ Momo.portrait = (() => {
     c.restore();
     c.save();c.translate(mx,my);
     c.scale(g.cos,1);
-    const bend=.6-p.rest*4.2+p.caution*6-p.mouth*3.3;
+    const bend=.6-p.smile*10-p.rest*4.2+p.caution*6-p.mouth*3.3;
     const c1=bend-p.turn*4-p.pressL*4.3,c2=bend+p.turn*4-p.pressR*4.3;
     path(c,`M-74 ${c1} Q-51 8 -1 -1.4 Q44 8 74 ${c2}
       C56 ${7.4+p.mouth*2} 23 8 0 2.4 Q-51 12 -74 ${c1}Z`,'#39221aec');
@@ -1722,6 +1809,8 @@ Momo.display=(()=>{
     Momo.groom.draw(c,g);
     Momo.portrait.expression(c,p,h,g);
     c.restore();
+    Momo.anatomy.showPalm(c,p);
+    Momo.highFive.draw(c,p,h);
   }
   size(); Momo.anatomy.init();Momo.portrait.init();
   return {draw,size};
@@ -2123,7 +2212,14 @@ Momo.winter=(()=>{
     const ring=(count,fn)=>{
       for(let i=0;i<count;i++)fn((i+rand(-.12,.12))*tau/count,i);
     };
-    if(kind==='paw'){
+    if(kind==='heart'){
+      ring(86,(a,i)=>{
+        const x=Math.sin(a)**3;
+        const y=(3-13*Math.cos(a)+5*Math.cos(2*a)+2*Math.cos(3*a)+Math.cos(4*a))/16;
+        add(x,y,i%5?rose:pearl,1.21,rand(1.94,2.16));
+        if(i%2===0)add(.69*x,.69*y+.06,i%6?gold:pearl,.91,rand(1.46,1.96));
+      });
+    }else if(kind==='paw'){
       // Four separate, slightly tilted toes and one soft, notched metacarpal pad.
       for(const [x,y,a] of [[-.62,-.17,-.49],[-.23,-.53,-.21],[.22,-.54,.18],[.62,-.21,.53]]){
         ring(12,(t,i)=>{
@@ -2181,7 +2277,7 @@ Momo.winter=(()=>{
 
   function launch(x,y,kind='willow',power=1,spin=0,manual=false){
     if(s.paused||s.hidden||!Number.isFinite(x)||!Number.isFinite(y))return false;
-    if(!['paw','plum','willow','star'].includes(kind))kind='willow';
+    if(!['paw','plum','willow','star','heart'].includes(kind))kind='willow';
     x=clamp(x,0,1);y=clamp(y,0,1);
     const strength=clamp(Number.isFinite(power)?power:1,.5,1.4);
     const turn=clamp(Number.isFinite(spin)?spin:0,-1,1);
@@ -2191,7 +2287,7 @@ Momo.winter=(()=>{
     // under rapid repeated input without introducing a timer or a backlog.
     if(shells.length>=4)shells.shift();
     shells.push({x,y,at:t,kind,power:strength,turn,bend,stars:stars(kind),lean:rand(-.11,.11),
-      light:kind==='plum'?'#ff9588':kind==='star'?'#a4d7ff':'#ffc45c'});
+      light:kind==='plum'||kind==='heart'?'#ff9588':kind==='star'?'#a4d7ff':'#ffc45c'});
     const slot=x<.5?0:1;
     if(manual||!keepsakes[slot]?.manual)keepsakes[slot]={burst:shells[shells.length-1],manual};
     calm=0;
@@ -2209,7 +2305,7 @@ Momo.winter=(()=>{
     direction=soften(direction,moving?clamp(s.vx/175,-1,1):0,dt,.27);
     curl=soften(curl,moving?p.circle||0:0,dt,.18);
     spin=soften(spin,moving?p.twist||0:0,dt,.22);
-    if(Momo.festival?.busy||shells.length||p.doze>.08||p.drowsy>.08||p.fold>.1){
+    if(Momo.festival?.busy||Momo.highFive.engaged||shells.length||p.doze>.08||p.drowsy>.08||p.fold>.1){
       calm=0;return;
     }
     // No unattended timer. Even a quiet, open-eyed dog can simply rest.
@@ -2543,6 +2639,7 @@ Momo.contact=(()=>{
        (s.gestureY < -12 || steady>.91&&now-at>1120&&t-lastOffer>2.6)){
       receive(t,false);
     }
+    if(Momo.highFive.engaged){handed=0;invite=offer=-9;}
     const gripAge=t-metAt,carry=handed!==0,quick=takenHigh?.069:.16;
     const height=carry?(.84+.10*bump(gripAge,.26,.19,.56)-.045*h.breath):0;
     ease('grip',carry?bump(gripAge-.16,.18,.06,.44):0,.071);
@@ -2657,6 +2754,269 @@ Momo.company=(()=>{
   return {tick,listen};
 })();
 
+// A two-way greeting. Brushing the coat can invite a high five. Only a
+// fresh contact with the offered paw (or a slide onto it) can answer it.
+Momo.highFive=(()=>{
+  'use strict';
+  const {state:s,clamp}=Momo;
+  const hint=document.getElementById('hint'),keys=document.querySelector('.keyboard-help');
+  const live=document.getElementById('live');
+  const first=hint.textContent,keyHelp=keys.textContent;
+  const sat=n=>clamp(n,0,1);
+  const smooth=x=>sat(x)**2*(3-2*sat(x));
+  const bell=(x,r,h,f)=>smooth(x/r)*(1-smooth((x-r-h)/f));
+  const time=()=>Momo.habit.time;
+  const face=()=>s.active&&/^(head|left|right|chin|earL|earR)$/.test(s.zone)&&!s.second;
+  let phase='idle',since=-20,side=-1,nextSide=-1,contact=0,distance=0,lastMove=-1;
+  let prevX=0,prevY=0,gesture='',tilt=0,spin=0,fire=false,again=false;
+  let nextHint=0,anchor=null,waitForLift=false;
+  const scene=document.getElementById('scene'),flags=document.getElementById('year');
+  function heart(){
+    if(innerWidth>innerHeight){
+      Momo.winter.launch(.5-side*.245,.36,'heart',1.14,spin*.34,true);
+      return;
+    }
+    // Put the bloom between the ears and scale it to the actual gap.
+    const matrix=scene.getScreenCTM();
+    const sky=document.getElementById('weather').clientHeight;
+    if(!matrix||!sky)return;
+    const top=flags.getBoundingClientRect().bottom-7;
+    const crown=matrix.f+matrix.a*183;
+    const radius=Math.min(innerWidth*.138,sky*.191);
+    const power=clamp(((crown-top)/(radius*2.12)-.44)/.56,.5,1.21);
+    const y=clamp((top*.56+crown*.44)/sky,.24,.57);
+    Momo.winter.launch(.5-side*.022,y,'heart',power,spin*.34,true);
+  }
+  function caption(words,keyboard=keyHelp){
+    if(words!==hint.textContent)hint.textContent=words;
+    if(keyboard!==keys.textContent)keys.textContent=keyboard;
+    hint.classList.toggle('gone',!words);
+  }
+  function reset(){
+    phase='idle';contact=distance=0;gesture='';
+    anchor=null;waitForLift=s.active;
+    nextHint=time()+4;
+    caption(again?'挠挠下巴，或点亮 2027 一起跨年':first);
+  }
+  function ask(){
+    const p=Momo.pose;
+    side=s.zone==='left'||s.zone==='earL'?-1:s.zone==='right'||s.zone==='earR'?1:
+      Math.abs(s.worldX-450)>38?Math.sign(s.worldX-450):nextSide;
+    nextSide=-side;
+    p.fiveSide=side;
+    phase='ask';since=time();
+    spin=gesture==='circle'?Math.sign(p.twist)||side:side;
+    anchor=s.active?{x:s.worldX,y:s.worldY}:null;
+    contact=distance=0;
+    const key=side<0?'8':'9';
+    caption('碰一下肉垫，和小柴击掌','按 '+key+' 选中举起的爪爪，再按空格击掌');
+    live.textContent='小柴抬起了'+(side<0?'左':'右')+'前爪。按 '+key+'，再按空格击掌。';
+  }
+  function answer(){
+    if(anchor&&Math.hypot(s.worldX-anchor.x,s.worldY-anchor.y)<32)return;
+    if(phase!=='ask'||Momo.pose.high<.24||s.zone!==(side<0?'pawL':'pawR')||Momo.festival?.busy)return;
+    if(s.source!=='keyboard'&&!pawAt({x:s.worldX,y:s.worldY},Momo.pose))return;
+    phase='hug';since=time();tilt=side;fire=false;again=true;
+    caption('击掌啦！顺着小爪摸摸脸颊','击掌啦！按 3 或 4 选脸颊，再按住空格');
+    live.textContent='击掌啦！小柴把脸贴过来，甩着尾巴蹭了蹭你。';
+    window.dispatchEvent(new CustomEvent('arcade:stamp'));
+    Momo.audio.festival('star',side*.51,.64);
+  }
+  function ready(){
+    return contact>=(distance>=24?.85:1.32);
+  }
+  Momo.on((type,reason)=>{
+    if(type==='begin'||type==='region'){
+      if(type==='begin'){anchor=null;waitForLift=false;}
+      prevX=s.worldX;prevY=s.worldY;lastMove=time();
+      if(phase==='ask')answer();
+    }else if(type==='move'){
+      const step=Math.hypot(s.worldX-prevX,s.worldY-prevY);
+      if(step>4){
+        if(face())distance+=Math.min(step,46);
+        prevX=s.worldX;prevY=s.worldY;lastMove=time();
+      }
+    }else if(type==='end'){
+      if(reason==='release'&&phase==='idle'&&ready()&&!Momo.festival?.busy)ask();
+      if(phase==='idle'){
+        contact=distance=0;gesture='';
+        if(!again)caption(first);
+        else if(!waitForLift){caption('再揉揉脸，等它把小爪递给你');nextHint=time()+3.8;}
+      }
+      if(['cancel','drift','hidden','pause','resize'].includes(reason)&&phase==='ask')reset();
+    }else if(type==='pause'||type==='visibility'){
+      reset();Object.assign(Momo.pose,{high:0,padX:0,padY:0,ask:0,snug:0,smile:0,squeezePaw:0});
+    }
+  });
+  function tick(dt,h,p,motion){
+    const t=h.time;
+    const ease=(k,v,tau)=>p[k]+=(v-p[k])*(1-Math.exp(-dt/tau));
+    const busy=Momo.festival?.busy;
+    if(busy&&phase!=='idle')reset();
+    if(phase==='idle'){
+      if(!busy&&!waitForLift&&face()&&p.drowsy<.3&&p.high<.08){
+        // Keep the warmth of the stroke across changes of speed.
+        contact+=dt*(1-.5*p.rush);
+        if(p.circle>.38)gesture='circle';
+        else if(p.scratch>.36&&gesture!=='circle')gesture='scratch';
+        else if(!gesture)gesture=s.zone;
+        if(ready()){
+          if(t-lastMove>.33)ask();
+          else caption('停一停，看小柴会把哪只爪子递给你');
+        }
+      }else{
+        if(contact>.3)caption(first);
+        contact=distance=0;gesture='';
+        if(again&&!s.active&&t>nextHint){caption('');nextHint=Infinity;}
+      }
+    }
+    const age=t-since;
+    if((phase==='ask'&&(age>8.2||p.drowsy>.09||p.cup>.3))||(phase==='hug'&&age>4.45))reset();
+    const askNow=phase==='ask',hug=phase==='hug';
+    const lift=askNow?smooth((age-.16)/.52):hug?1-smooth((age-1.13)/1.02):0;
+    const swing=askNow?bell(age-.57,.22,.33,.38)+bell(age-3.14,.19,.29,.4):0;
+    const dip=hug?bell(age,.105,.057,.25)+.55*bell(age-.47,.13,.035,.29):0;
+    const gaze=askNow?bell(age,.24,.24,.44)+.65*bell(age-3.06,.23,.23,.52):0;
+    const happy=hug?bell(age,.22,2.47,1.28):0;
+    const lingering=askNow&&face()?bell(age-1.18,.58,.55,.78)+.88*bell(age-4.2,.6,.85,1.12):0;
+    const lean=hug?bell(age-.24,.42,.38,.62)+.95*bell(age-1.4,.55,.79,1.14):0;
+    const held=s.active&&s.zone===(side<0?'pawL':'pawR');
+    if(hug&&face()&&Math.abs(s.worldX-450)>56)tilt=Math.sign(s.worldX-450);
+    // A smaller arc preserves a large, stationary target in reduced motion.
+    ease('high',lift*(s.reduced?.52:1),s.reduced?.18:.095);
+    ease('wave',swing*Math.sin(age*11)*motion,.07);
+    ease('padX',hug&&held?clamp(s.gestureX*.55,-24,24)*motion:0,.093);
+    ease('padY',hug&&held?clamp(s.gestureY*.51,-23,19)*motion:0,.11);
+    ease('squeezePaw',dip*motion,.04);
+    ease('ask',askNow?1-.84*lingering:0,askNow?.22:.14);
+    ease('lowerEyes',gaze,.09);
+    ease('smile',happy,.13);
+    ease('snug',tilt*lean+side*.56*lingering,.14);
+    ease('hello',s.touched||busy||s.reduced?0:bell(t-.51,.71,.69,1.21),.18);
+    ease('nod',dip,.054);
+    ease('pleased',!busy&&face()?sat(contact/.8):0,.14);
+    ease('tickle',face()?(1-p.circle)*p.scratch:0,.12);
+    if(p.hello>.01){
+      h.tip-=bell(t-1,.09,.07,.49)*p.hello;
+      h.wag+=p.hello*.57*Math.sin(t*11);
+    }
+    if(askNow||hug){
+      h.peek=h.listen=h.lean=h.invite=h.lick=0;
+      h.sniff=Math.max(h.sniff,askNow?bell(age-.75,.13,.056,.23):0);
+      if(hug){
+        // Echo the last gesture in the reply.
+        if(gesture==='circle')h.tip=spin*bell(age-1.29,.12,.12,.38)*motion;
+        if(gesture==='scratch')h.wag+=.42*happy*Math.sin(age*18)*motion;
+        if(gesture==='chin')h.lick=bell(age-3.4,.13,.05,.28)*motion;
+        h.sigh=Math.max(h.sigh,bell(age-1.26,.34,.23,.91));
+        if(age>1.55)caption('原来，它也想摸摸你。');
+        if(!fire&&age>.37){
+          fire=true;
+          heart();
+        }
+      }
+    }
+  }
+  function pawAt(w,p){
+    if(!w||p.high<.21)return null;
+    const a=Momo.anatomy.pawCenter(p);
+    // Keep the whole pad easy to meet. Once held, let an upward
+    // stroke roll straight onto the cheek instead of dragging the hit area.
+    const top=phase==='hug'&&s.active&&w.y<a.y?51:72;
+    if(((w.x-a.x)/74)**2+((w.y-a.y)/top)**2<1)return p.fiveSide<0?'pawL':'pawR';
+    return null;
+  }
+  const {path,ramp,oval,soft}=Momo.paint;
+  const petal=new Path2D('M0 11 C-3 6 -15 -2 -10 -9 Q-5 -15 0 -7 Q6 -15 11 -8 C15 0 3 8 0 11Z');
+  const star=new Path2D('M0 -8 Q1.3 -1 6 0 Q1 1 0 8 Q-1 1 -6 0 Q-1 -1 0 -8Z');
+  function light(c,x,y,k,a,heart=false,angle=0){
+    if(a<.02||k<.01)return;
+    c.save();c.translate(x,y);c.rotate(angle);c.scale(k,k);c.globalAlpha=sat(a);
+    soft(c,0,-1,21,21,heart?'#ff793dbd':'#ff9e06cc');
+    if(heart){
+      path(c,petal,ramp(c,-3,-11,3,10,'#ffb494','#ff7960','#ce3736'),'#fff0bb',1.3);
+      path(c,'M-8 -4 Q-8 -8 -5 -8',null,'#fff7e0',1.9);
+    }else path(c,star,'#fffbd8','#ffde87',.73);
+    c.restore();
+  }
+  function draw(c,p,h){
+    if(Momo.festival?.busy)return;
+    const t=h.time,age=t-since;
+    const active=face()&&phase==='idle';
+    const welcome=!s.touched&&!s.reduced&&t<3.27;
+    if(welcome||active){
+      // A single arc shows where to rub. The next arc belongs to the hand.
+      const a=welcome?bell(t-.38,.64,1.58,.74):p.pleased;
+      if(a>.01){
+        const d=welcome?-1:Math.sign(s.worldX-450)||1;
+        const x=welcome?317+p.x:s.worldX,y=welcome?436+p.y:s.worldY;
+        const u=s.reduced?0:welcome?3.21*t:p.circle>.32?Math.sign(p.twist)*t*4:-1.25+Math.sin(5*t)*.53;
+        const n=welcome?20:6;
+        for(let i=n;i>=0;i--){
+          const z=u-.13*i,amount=1-i/(n+1);
+          const vx=x+Math.cos(z)*(welcome?27:39)*d,vy=y+Math.sin(z)*(welcome?23:35);
+          if(!i)light(c,vx,vy,1.25,a);
+          else if(!s.reduced){
+            c.save();c.globalAlpha=a*amount;
+            oval(c,vx,vy,1.2+amount,1.2+amount,'#fff3ba');
+            c.restore();
+          }
+        }
+        if(active)light(c,x-d*29,y-24,.95,a*.86);
+      }
+    }
+    if(phase==='ask'&&p.high>.24){
+      const {x,y}=Momo.anatomy.pawCenter(p);
+      const f=s.reduced?0:Math.sin(age*5.3);
+      const a=smooth((p.high-.24)*4);
+      c.save();c.translate(x,y);c.scale(side,1);
+      for(let i=-1;i<2;i++){
+        c.save();c.rotate(i*.27-.35);
+        const r=77+f*3,l=i===0?21:11;
+        c.globalAlpha=a;
+        path(c,'M'+r+' 0 l'+l+' -1',null,'#9d452d8a',8);
+        path(c,'M'+r+' 0 l'+l+' -1',null,'#fff2a7',5);
+        c.restore();
+      }
+      light(c,-64,-48,1.5+.25*f,a);
+      light(c,-77,-26,.74,a);
+      c.restore();
+    }
+    if(phase!=='hug')return;
+    // A pair of rising arcs starts at the hand, passing around, never
+    // through the eyes. A still pair of hearts replaces it in quiet mode.
+    if(!s.reduced){
+      const hand=Momo.anatomy.pawCenter(p);
+      for(let i=0;i<13;i++){
+        const a=i*2.4+spin*.36;
+        const f=sat((age-i%4*.045)/.74);
+        const r=44+74*(1-(1-f)**3);
+        light(c,hand.x+Math.cos(a)*r,hand.y+Math.sin(a)*r+f*f*26,1.12*(1-.52*f),Math.sin(f*Math.PI));
+      }
+    }
+    for(const d of [-1,1]){
+      const count=s.reduced?1:11;
+      for(let i=0;i<count;i++){
+        const u=age-.15-(d===side?0:.36)-i*.143;
+        const f=s.reduced?.65:sat(u/2.06);
+        const k=i%4===0?1.25:i%4===2?.69:1;
+        const x=450+d*(157+81*Math.sin(f*Math.PI)+15*Math.cos(i*3.6)-60*f*f);
+        const y=536-395*f+Math.sin(i*2)*21;
+        light(c,x,y,k*(1+.37*Math.sin(f*Math.PI)),bell(u,.28,1.16,.59),i%4===0,d*(.48-f*.35));
+      }
+    }
+  }
+
+  function slideToPaw(w,p){
+    if(phase!=='ask'||!anchor||Math.hypot(w.x-anchor.x,w.y-anchor.y)<32)return null;
+    const a=Momo.anatomy.pawCenter(p);
+    if(Math.hypot(w.x-a.x,w.y-a.y)<53)return pawAt(w,p);
+    return null;
+  }
+  return {tick,draw,pawAt,slideToPaw,get phase(){return phase;},get age(){return time()-since;},
+    get gesture(){return gesture;},get side(){return side;},get engaged(){return phase!=='idle';}};
+})();
+
 (() => {
   'use strict';
   const {state:s,clamp,behavior} = Momo;
@@ -2666,6 +3026,8 @@ Momo.company=(()=>{
     calm:0,scratch:0,rush:0,rest:0,watch:0,followX:0,followY:0,gazeX:0,gazeY:0,
     caution:0,retreat:0,turnWatch:0,tongue:0,
     fold:0,nestSide:0,peer:0,palmRoll:0,pawLook:0,listen:0,skyLook:0,drowsy:0,cradleRoll:0,cradleLift:0,squeeze:0,circle:0,twist:0,still:0,cup:0,load:0,pressL:0,pressR:0,skinX:0,skinY:0,chest:0,
+    high:0,wave:0,fiveSide:-1,padX:0,padY:0,squeezePaw:0,ask:0,lowerEyes:0,
+    snug:0,nod:0,smile:0,pleased:0,tickle:0,hello:0,
     catchL:0,catchR:0,palmX:0,palmY:0,grip:0,scritch:0,rubSide:0,
     pawL:0,pawR:0,offerL:0,offerR:0,invite:0,trust:0,tuck:0,reach:0,lick:0,breath:0,bob:0,mouth:0,wag:0,doze:0,lean:0,pressure:0};
   Momo.habit=behavior.tick(0,p,false);
@@ -2747,7 +3109,7 @@ Momo.company=(()=>{
   }
   function attention(h,near,motion){
     const wait=(performance.now()-s.lookedAt)*.001;
-    const interest=near?(1-.82*amount((wait-1.48)/3.48))*(1-p.fold):0;
+    const interest=near&&!Momo.highFive.engaged?(1-.82*amount((wait-1.48)/3.48))*(1-p.fold):0;
     ease('watch',interest,interest>p.watch?.054:.53);
     ease('doze',h.nap,h.nap>p.doze?.58:.34);
     if(s.active){lastLookX=unit((s.x-450)/135);lastLookY=unit((s.y-350)/147);}
@@ -2763,8 +3125,10 @@ Momo.company=(()=>{
     const scan=h.browse*(1-p.watch)*(1-p.doze);
     const x=(finger?lastLookX*focus*cradle:h.listen*.91)+scan-p.retreat*.52+feet*.23-p.invite*.36;
     const y=finger?lastLookY*focus+.29*Math.abs(feet)+p.chest*.23-h.peek*.24:.09*Math.abs(h.listen);
-    ease('gazeX',(unit(p.watch*wanted*meet+glance+(1-p.watch)*unit(x)*meetEyes))*(.6+.4*motion),.072);
-    ease('gazeY',unit(p.watch*unit((s.gazeY-351)/159)+(1-p.watch)*y*meetEyes+Math.abs(p.pawLook)*.48-Math.abs(p.skyLook)*.96-p.cup*.19),.115);
+    const eyeContact=p.ask*(1-p.lowerEyes);
+    const toPaw=p.fiveSide*p.lowerEyes;
+    ease('gazeX',unit((p.watch*wanted*meet+glance+(1-p.watch)*unit(x)*meetEyes)*(1-p.ask)+toPaw*.72+p.snug*.17)*(.6+.4*motion),.072);
+    ease('gazeY',unit((p.watch*unit((s.gazeY-351)/159)+(1-p.watch)*y*meetEyes+Math.abs(p.pawLook)*.48-Math.abs(p.skyLook)*.96-p.cup*.19)*(1-p.ask)+p.lowerEyes-.24*eyeContact),.105);
   }
   function posture(h,motion){
     const cheek=(p.right-p.left)*(1-p.cup),side=unit((s.x-450)/144),relax=p.calm*(1-p.rush);
@@ -2781,18 +3145,27 @@ Momo.company=(()=>{
     const ty=-p.chin*(14+relax*4+p.scratch*2)+p.head*(7+2*p.rest)*(1-p.fold*.82)+p.followY*p.touch*3.8-
       Math.abs(cheek)*2+2*p.rush-6*p.caution-3.6*h.hello+p.fold*66+h.settle*4.2*(1-p.fold)+h.sigh*3-h.sniff*1.5+p.tuck*20*(1-p.fold)+Math.abs(feet)*6-
       p.cup*5-p.cradleLift*12+p.drowsy*1.5-p.chest*7-p.circle*3.3-p.nuzzle*h.sniff*3.1-p.still*p.chin*4+p.skinY*1.8+Math.abs(p.pawLook)*5-Math.abs(p.peer)*5-Math.abs(p.skyLook)*6-9*Math.abs(carried)-p.palmY*.16+4*p.grip-p.scritch*(10+7*p.chin);
-    ease('x',tx*motion,p.touch>.55?.123:.23);
-    ease('y',ty*motion,p.touch>.55?.16:.29);
-    ease('tilt',tilt*motion,.193);
-    ease('pitch',(p.chin*(.7+.24*relax)-p.head*.29-p.fold*.59-.39*Math.abs(feet)+.48*Math.abs(carried)+p.scritch*(.14+.17*p.chin)+p.chest*.32+.25*p.cup+.32*p.cradleLift-.16*p.drowsy+.20*Math.abs(p.skyLook)-.24*Math.abs(p.pawLook)-.49*p.watch*p.gazeY+.19*p.caution)*motion,.17);
+    const asking=p.ask*p.fiveSide, nest=Math.abs(p.snug), pulling=1-.61*Math.max(p.ask,nest);
+    const roll=p.twist*3.5+p.tickle*1.35*Math.sin(h.time*15);
+    const nod=p.nod*17+nest*16-p.smile*13;
+    const sink=p.head*p.pleased*7-p.tickle*4.7;
+    const compact=innerWidth<=600&&innerHeight>innerWidth;
+    const nudge=asking*(p.lowerEyes*9-7)+p.snug*(compact?32:41)-p.hello*8;
+    ease('x',clamp(tx*pulling+nudge,-54,54)*motion,p.touch>.55?.123:.19);
+    ease('y',(ty*pulling+nod+sink-p.ask*10+p.lowerEyes*12)*motion,p.nod>.12?.08:.177);
+    ease('tilt',clamp((tilt+roll)*pulling+asking*(-10+14*p.lowerEyes)+p.snug*(compact?9:13)-p.hello*5.6,compact?-13:-18,compact?13:18)*motion,.16);
+    ease('pitch',(p.chin*(.7+.24*relax)-p.head*.29-p.fold*.59-.39*Math.abs(feet)+.48*Math.abs(carried)+p.scritch*(.14+.17*p.chin)+p.chest*.32+.25*p.cup+.32*p.cradleLift-.16*p.drowsy+.20*Math.abs(p.skyLook)-.24*Math.abs(p.pawLook)-.49*p.watch*p.gazeY+.19*p.caution
+      +.42*p.ask-.78*p.lowerEyes+.35*p.smile-.52*p.nod+.16*p.tickle)*motion,.17);
     // A cheek pushes into the palm while the muzzle turns slightly away.
-    ease('turn',(glance*(.98-.53*Math.abs(p.peer))-cheek*.43-p.rubSide*.21+p.pawLook*.18+p.nestSide*.29-p.palmRoll*.27+feet*.37-carried*.47-invited*.21+p.head*side*.25-p.earSide*.38+p.nuzzle*side*.4+p.retreat*.48)*motion,.207);
-    const closer=(p.nuzzle*.054+Math.abs(p.peer)*.042+p.rest*.021+p.cup*.029+.033*p.scritch+.018*Math.abs(invited)+h.hello*.017+h.sniff*.009-p.caution*.046)*motion;
+    ease('turn',(glance*(.98-.53*Math.abs(p.peer))-cheek*.43-p.rubSide*.21+p.pawLook*.18+p.nestSide*.29-p.palmRoll*.27+feet*.37-carried*.47-invited*.21+p.head*side*.25-p.earSide*.38+p.nuzzle*side*.4+p.retreat*.48)*pulling*motion+
+      (p.fiveSide*p.lowerEyes*.41-p.snug*.44)*motion,.18);
+    const closer=(p.nuzzle*.054+Math.abs(p.peer)*.042+p.rest*.021+p.cup*.029+.033*p.scritch+.018*Math.abs(invited)+h.hello*.017+h.sniff*.009-p.caution*.046)*pulling*motion+
+      (.046*p.ask+.064*p.smile+(compact?.064:.083)*nest+.026*p.hello)*motion;
     ease('sx',1+closer,.17);ease('sy',1+closer-Math.abs(p.pitch)*.032,.17);
     ease('reach',motion*(h.shift+p.lean*.09+p.doze*.66+invited*.84),.3);
     ease('breath',s.reduced?0:h.breath*(1+.24*p.fold)-.22*h.sigh,.13);
     ease('bob',s.reduced?0:-p.breath*1.34+relax*p.followY,.079);
-    const greeting=(p.grip*.82+p.scritch*.42)*Math.sin(h.time*12);
+    const greeting=(p.grip*.82+p.scritch*.42+p.pleased*.36+p.ask*.58+p.smile*1.24)*Math.sin(h.time*(p.smile>.05?13:10));
     if(s.reduced)p.wag=0;else ease('wag',unit(h.wag+greeting)*(1-.82*p.rush),.038);
   }
   function expression(h,motion){
@@ -2813,25 +3186,47 @@ Momo.company=(()=>{
         Math.max(side*p.invite,0)*.14+protecting+
         p.fold*1.14+p.doze*.72+p.drowsy*.46-watchful-h.peek*(.61-.4*p.drowsy)-h.check*.22;
       const lid=side<0?'lidLeft':'lidRight';
-      const close=amount(eye+Math.max(0,side*p.peer)*.22+p.cup*.075-side*p.listen*.046+p.grip*.28+p.scritch*.24+side*p.rubSide*.12);
+      const close=amount((eye+Math.max(0,side*p.peer)*.22+p.cup*.075-side*p.listen*.046+p.grip*.28+p.scritch*.24+side*p.rubSide*.12+p.pleased*.17+p.tickle*.29)*(1-p.ask*.96)
+        +p.smile*.86+Math.max(0,p.snug*side)*.43+p.nod*.28);
       ease(lid,close,close>p[lid]?.119:(s.active?.206:.35)+side*p.nestSide*.06);
       const ear=p.head*(7+p.calm*4)+near*11+far*1.3+earCup*11+p.circle*(near*4+far*2)+p.chin*5+p.rest*3+
         rubbed*(18+7*h.flick)+p.doze*13+p.drowsy*6+h.settle*3+p.caution*(9+side*roughSide*4)+Math.max(0,side*h.tip)*14+
         (h.earSide===side?h.ear*14:0)-h.hello*4+h.listen*side*4-Math.max(0,side*p.listen)*6+Math.max(0,-side*p.listen)*4+p.fold*(9+side*p.nestSide*4)+side*p.palmRoll*6+p.scritch*6+side*p.rubSide*5;
-      ease(side<0?'earLeft':'earRight',motion*ear,h.flick||h.ear||h.tip?.054:.151-side*p.listen*.046);
+      const rustle=rubbed*p.tickle*8+near*p.circle*(6+5*p.twist*side)+p.head*p.pleased*6;
+      const folded=(ear+rustle)*(1-.81*p.ask)+p.ask*(side*p.fiveSide*6-2)+p.smile*14+Math.max(0,p.snug*side)*11;
+      const flex=folded>19?19+6*Math.tanh((folded-19)/6):folded;
+      ease(side<0?'earLeft':'earRight',motion*flex,h.flick||h.ear||h.tip?.054:.151-side*p.listen*.046);
     }
     const slack=p.chin*(.27+.27*comfort+.14*p.scratch)+p.rest*.08+h.sigh*.14+p.circle*.056+p.cup*.076;
     const tongue=h.tongue*p.chin*(1-p.caution)*(1-h.peek*.67);
-    ease('tongue',tongue,.124);
-    ease('mouth',amount((slack+p.tongue*.47)*(1-p.caution)*(1-p.nuzzle)*(1-h.peek*.27)*(1-p.drowsy*.87)),.22);
+    const grin=p.smile*(.72+.28*Math.sin(h.time*6)*motion);
+    ease('tongue',Math.max(tongue,p.chin*p.tickle*.78,grin),.124);
+    ease('mouth',amount((slack+p.tongue*.47+p.smile*.58)*(1-p.ask*.81)*(1-p.caution)*(1-p.nuzzle)*(1-h.peek*.27)*(1-p.drowsy*.87)),.22);
     ease('lick',h.lick,.027);
   }
+  // On a narrow phone the nearer ear traces the longest arc. Limit the
+  // shoulder shift using the projected outer ear, before mapping touches.
+  function keepEarsInView(){
+    if(Math.abs(p.tilt)<3)return;
+    const g=Momo.headModel.geometry(p),d=Math.sign(p.tilt),e=g.ear(d);
+    const a=p.tilt*Math.PI/180,c=Math.cos(a),s=Math.sin(a);
+    const ca=Math.cos(e.angle),sa=Math.sin(e.angle);
+    let edge=0;
+    for(const [u,v] of [[-3,-139],[-19,-133],[-34,-109],[-44,-75]]){
+      const x=u*e.scaleX,y=v*e.scaleY;
+      const px=e.x-450-d*(x*ca-y*sa),py=e.y-470+x*sa+y*ca;
+      edge=Math.max(edge,d*(px*p.sx*c-py*p.sy*s));
+    }
+    const limit=innerWidth<=600&&innerHeight>innerWidth?278:d<0?299:352;
+    p.x-=d*Math.max(0,d*p.x+edge-limit);
+  }
+
   function frame(now){
     raf=0;
     if(s.paused||s.hidden){last=0;return;}
     // Return to full cadence on the first input or expression. Quiet breathing
     // can run at half cadence on a 60 Hz display.
-    if(last && !s.active && (!s.hovering||now-s.lookedAt>3000) && p.touch<.01 && Momo.habit.kind==='quiet'
+    if(last && !Momo.highFive.engaged && !s.active && (!s.hovering||now-s.lookedAt>3000) && p.touch<.01 && Momo.habit.kind==='quiet'
       && Momo.habit.blink===0 && p.offerL+p.offerR<.025 && Math.abs(p.skyLook)<.03 && now-last<30){
       raf=requestAnimationFrame(frame);return;
     }
@@ -2843,10 +3238,19 @@ Momo.company=(()=>{
     const h=Momo.habit=behavior.tick(dt,p,near);
     Momo.contact.tick(p,h,dt,now,motion);
     Momo.company.tick(dt,h,p,near,motion);
+    Momo.highFive.tick(dt,h,p,motion);
     attention(h,near,motion);posture(h,motion);expression(h,motion);
+    keepEarsInView();
     const tr=`translate(${450+p.x} ${470+p.y}) rotate(${p.tilt}) scale(${p.sx} ${p.sy}) translate(-450 -470)`;
     hit.setAttribute('transform',tr);
-    if(ring.getAttribute('opacity')!=='0')ring.setAttribute('transform',/^(paw|chest)/.test(s.selected)?'':tr);
+    if(ring.getAttribute('opacity')!=='0'){
+      let transform=/^(paw|chest)/.test(s.selected)?'':tr;
+      if(p.high>.01&&s.selected===(p.fiveSide<0?'pawL':'pawR')){
+        const a=Momo.anatomy.pawCenter(p);
+        transform='translate('+(a.x-(p.fiveSide<0?337:557))+' '+(a.y-(p.fiveSide<0?635:624))+')';
+      }
+      ring.setAttribute('transform',transform);
+    }
     Momo.festival?.frame(dt,p,h);
     Momo.winter.frame(dt,p,h);
     Momo.groom.tick(dt,p);
@@ -2902,6 +3306,8 @@ Momo.company=(()=>{
   // The head moves independently of the planted feet. Keep the paws in
   // the room coordinate system so nodding cannot move their hit targets.
   function bodyAt(w){
+    const offered=Momo.highFive.pawAt(w,Momo.pose);
+    if(offered)return offered;
     if(!w||w.y<519)return null;
     // Keep the near-vertical lifting arc on the paw. A wider stroke
     // still crosses freely to the chest or up to the chin.
@@ -2932,7 +3338,7 @@ Momo.company=(()=>{
       if(dy < -17 && dy > -142 && Math.abs(dx-5) < 58+(dy+17)*.32)return dir<0?'earL':'earR';
     }
     const body=bodyAt(w);
-    if(body&&(w.y>=566||body===s.zone&&s.active&&body.startsWith('paw')))return body;
+    if(body&&(Momo.highFive.pawAt(w,pose)||w.y>=566||body===s.zone&&s.active&&body.startsWith('paw')))return body;
     const nose=new DOMPoint(p.x-g.noseX+450,p.y-g.noseY+415);
     const chin=new DOMPoint(p.x-(g.chinX-450)*.78,p.y+pose.pitch*10);
     for(const path of paths){
@@ -2952,6 +3358,11 @@ Momo.company=(()=>{
     clearTimeout(candidateTimer); candidateTimer=null; candidate=null;
   }
   function considerRegion(p,w) {
+    // A single slide can reach the paw before a quick lift.
+    const pad=Momo.highFive.slideToPaw(w,Momo.pose);
+    if(pad&&pad!==s.zone&&!s.second){
+      clearCandidate();Momo.retarget(pad,p.x,p.y,w.x,w.y);return;
+    }
     const zone=interior(p,w);
     if(!zone||zone===s.zone){clearCandidate();return;}
     const now=performance.now();
@@ -3697,7 +4108,7 @@ Momo.company=(()=>{
     document.getElementById('pauseIcon').style.display=paused?'none':'';document.getElementById('playIcon').style.display=paused?'':'none';
     live.textContent=paused?'已暂停，再按继续即可恢复':'已继续';
   });
-  Momo.on(type=>{if(type==='first-touch')document.getElementById('hint').classList.add('gone');});
+
 })();
 
 // Draw from a shuffled deck without a date gate or persistent identifier.
@@ -4154,10 +4565,13 @@ Momo.festival=(()=>{
     const gap=last<0?.08:t-last;last=t;
     if(s.active&&p.calm>.36&&p.fold<.16)since=t;
     const offer=Math.max(p.offerL,p.offerR);
-    if(offer>.47&&!gotPaw&&!busy()){
+    if(offer>.47&&!gotPaw&&!busy()&&!Momo.highFive.engaged){
       gotPaw=true;
       $('letter').classList.add('incoming');
       aside('有一封信，盖着小柴的爪印。','mail');
+    }
+    if(note&&Momo.highFive.engaged){
+      note=null;say('',0);
     }
     if(note&&!busy()){
       const age=t-note.at;

@@ -304,7 +304,7 @@ body[data-view=festival]:not(.is-focused) .year-links { display:flex; align-item
 @media(max-height:555px) and (orientation:landscape) {
   .tool-switch { grid-template-columns:repeat(6,1fr) }
   .tool { grid-column:span 2; gap:3px; font-size:12px; padding:0 }
-  .tool:nth-child(n+4) { grid-column:span 3 }
+  .tool:nth-child(n+4) { grid-column:span 2 }
   .tool svg { width:17px }
     .year-links { position:fixed; top:10px; left:calc(155px + env(safe-area-inset-left)); gap:6px }
   .year-links #year-action,.year-links #letter { min-height:34px; margin:0; font-size:12px; padding:0 5px }
@@ -523,6 +523,34 @@ h1 { white-space:nowrap }
 @media(max-width:330px) { .identity h1 { font-size:20px } }
 @media(hover:hover) { .sound-group button:hover { background-color:var(--line) } }
 
+
+body[data-view=festival] .controls #frost.selected {
+  background:linear-gradient(135deg,#e8ffff,#8de2fc 68%,#aec6ff);
+  color:#25375d;
+  box-shadow:0 2px 0 #527eaf,0 0 15px #53d2ff3d,inset 0 1px 1px #fff;
+}
+body[data-tool-active=frost] footer[data-notice=false] {opacity:1}
+@media(min-width:880px) and (min-height:556px) {
+  .controls {container-type:inline-size}
+  .tool {padding-inline:clamp(6px,.83vw,13px);gap:6px}
+  .colors {gap:clamp(1px,.25vw,5px)}
+  @container(max-width:1050px){
+    .tool {padding-inline:6px;gap:4px;font-size:13px}
+    .color {width:40px;height:40px;min-height:0}
+    .secondary-controls {gap:1px}
+  }
+  @container(max-width:935px){
+    .tool {flex-direction:column;gap:3px;font-size:12px;min-width:54px}
+  }
+}
+@media(max-width:389px){
+  .tool {min-width:0;padding-inline:1px}
+  body[data-tool-active=frost] #hint {font-size:11px;letter-spacing:0}
+}
+@media(min-width:1041px) and (max-width:1220px) {
+  .tool {padding:0 7px;gap:5px}
+  .colors {gap:0}
+}
 </style>
 
 <style data-arcade-gestures>
@@ -571,6 +599,7 @@ h1 { white-space:nowrap }
   window.addEventListener('pageshow', sync);
 })();
 </script>
+<script src="../../keepsake.js?v=85a71c659b59" data-game="g44" defer></script>
 </head>
 <body data-view="festival">
 <svg class="svg-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs>
@@ -652,6 +681,12 @@ h1 { white-space:nowrap }
       <button class="tool" data-tool="rake" aria-pressed="false" title="在砂堆上拖动"><svg><use href="#i-rake"/></svg>拨砂</button>
       <button class="tool" data-tool="wind" aria-pressed="false" title="按住扬砂，左右拖动"><svg><use href="#i-wind"/></svg>吹砂</button>
       <button class="tool" data-tool="drain" aria-pressed="false" title="滑入砂堆收砂，提到空中撒砂，来回画出色带"><svg><use href="#i-drain"/></svg>漏砂</button>
+      <button class="tool" id="frost" data-tool="frost" aria-pressed="false" title="长按结冰花，滑动串起来，再碰它融成砂">
+        <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+          <path id="ice-axis" d="M12 1v22M9 3l3 3 3-3M9 21l3-3 3 3"/>
+          <use href="#ice-axis" transform="rotate(60 12 12)"/><use href="#ice-axis" transform="rotate(-60 12 12)"/>
+          <path d="M8.6 10 12 8l3.4 2v4L12 16l-3.4-2Z" fill="var(--teal)" stroke-width="1"/>
+        </svg>冰花</button>
     </div>
     <span class="rule" aria-hidden="true"></span>
     <div class="colors" role="group" aria-label="选择烟花或砂色">
@@ -677,7 +712,7 @@ h1 { white-space:nowrap }
     </div>
     <span id="hint">按住倒砂，流彩会自动换色。</span>
     <span id="status" role="status" aria-live="polite"></span>
-    <span id="keyboard-help">方向键移动 · 按住空格使用工具 · 1 至 5 切换工具</span>
+    <span id="keyboard-help">方向键移动 · 按住空格使用工具 · 1 至 6 切换工具 · 冰花模式按住空格结冰，再按融化</span>
   </footer>
 </main>
 <dialog id="mix" aria-labelledby="mix-title">
@@ -735,6 +770,7 @@ h1 { white-space:nowrap }
       this.pushPath = new Int32Array(height + 1);
       // A session-only hourglass holds real grain IDs, in order. Bound it
       // to one full canvas even if the player keeps adding fresh material.
+      this.frost=[];
       this.pool = new Uint8Array(this.capacity); this.stored=0; this.head=0;
       this.tileSize = 16; this.cols = Math.ceil(width / 16); this.rows = Math.ceil(height / 16);
       this.active = new Uint8Array(this.cols * this.rows);
@@ -1058,7 +1094,7 @@ h1 { white-space:nowrap }
       if (moved) this.revision++;
       return moved;
     }
-    clear() { this.head=this.stored=0;this.cells.fill(0); this.velocity.fill(0); this.active.fill(0); this.next.fill(0); this.count = 0; this.awake = false; this.moved = 0; this.impacts = 0; this.revision++; }
+    clear() { this.frost=[];this.head=this.stored=0;this.cells.fill(0); this.velocity.fill(0); this.active.fill(0); this.next.fill(0); this.count = 0; this.awake = false; this.moved = 0; this.impacts = 0; this.revision++; }
     seedBase(variation = 0) {
       this.clear(); const w = this.width, h = this.height;
       // The bed is real stacked material: a thin top coat over two low, playable dunes.
@@ -1088,11 +1124,12 @@ h1 { white-space:nowrap }
     snapshot() {
       // The active tiles determine which grains consume random numbers.
       // Preserving them makes an in-flight undo follow the same trajectory.
-      return { width: this.width, height: this.height, hourglass:this.savedSand(), cells: this.cells.slice(), velocity: this.velocity.slice(),
+      return { width: this.width, height: this.height, frost:this.frost.map(a=>({...a})), hourglass:this.savedSand(), cells: this.cells.slice(), velocity: this.velocity.slice(),
         active: this.active.slice(), awake: this.awake, count: this.count, seed: this.seed };
     }
     restore(s) {
       if (s.width !== this.width || s.height !== this.height || s.cells.length !== this.cells.length) throw new Error('Snapshot size mismatch');
+      this.frost=(s.frost||[]).map(a=>({...a}));
       this.stored=Math.min(this.capacity,s.hourglass?.length||0);this.needsSort=true;
       if(this.stored)this.pool.set(s.hourglass.subarray(0,this.stored));
       this.head=this.stored%this.capacity;
@@ -1802,6 +1839,22 @@ h1 { white-space:nowrap }
     return grains;
   }
 
+  // Older paintings have no glass layer. Ignore damaged ornaments without
+  // discarding the user's sand or anything collected in the hourglass.
+  function unpackFrost(data){
+    if(!Array.isArray(data) || data.length>16)return [];
+    const ice=[];
+    for(const a of data){
+      if(!a || !Number.isSafeInteger(a.chain) || a.chain<1 || a.chain>1e9 ||
+        !Number.isInteger(a.kind) || a.kind<0 || a.kind>3 ||
+        ![a.u,a.v,a.size].every(n=>Number.isFinite(n) && n>=0 && n<=1) ||
+        a.size<.3 || !Number.isFinite(a.angle) || Math.abs(a.angle)>.5)continue;
+      const {u,v,size,chain,kind,angle}=a;
+      ice.push({u,v,size,chain,kind,angle});
+    }
+    return ice;
+  }
+
   function decode(record) {
     if (!record || Array.isArray(record) || record.version !== VERSION ||
         record.width !== WIDTH || record.height !== HEIGHT || !validSeed(record.seed) ||
@@ -1815,7 +1868,7 @@ h1 { white-space:nowrap }
     if (checksumAndValidate(cells, record.count) !== record.checksum) return null;
     return {
       width: WIDTH, height: HEIGHT, cells, count: record.count, seed: record.seed,
-      hourglass: unpackHourglass(record.hourglass), velocity: new Uint8Array(LENGTH)
+      frost: unpackFrost(record.frost), hourglass: unpackHourglass(record.hourglass), velocity: new Uint8Array(LENGTH)
     };
   }
 
@@ -1879,7 +1932,7 @@ h1 { white-space:nowrap }
         const serialized = JSON.stringify({
           version: VERSION, width: WIDTH, height: HEIGHT,
           count: p.count, seed: p.seed, checksum, cells: encode(p.cells),
-          hourglass: packHourglass(p)
+          frost: p.frost?.length?p.frost:undefined, hourglass: packHourglass(p)
         });
         // setItem is atomic: a quota/security exception leaves the prior value intact.
         storage.setItem(this.key, serialized);
@@ -2290,6 +2343,7 @@ h1 { white-space:nowrap }
   // D major pentatonic. Offsets and variation steps are semitones from D4.
   // Each phrase is one short mono sample, including the space between notes.
   const chimes = {
+    thaw: { notes: [16,12,9,7,4,0], gap:.094, tail:.72, volume:.016, wait:440 },
     farewell: { notes: [7, 4, 0], gap: .16, tail: .83, volume: .024, wait: 1100 },
     welcome:  { notes: [0, 7, 4, 12], gap: .074, tail: .92, volume: .027, wait: 1400 },
     wish:     { notes: [0, 7], gap: .165, tail: .96, volume: .022, wait: 430, steps: [0, 2] },
@@ -4520,14 +4574,17 @@ h1 { white-space:nowrap }
     }
     draw(c,w,h,exporting=false){
       if(this.enabled){
-        this.light.draw(c,this,this.village);this.drawSky(c,w,h);
+        this.light.draw(c,this,this.village);
+        if(this.tool==='frost')this.frost?.sky(c,w,h);
+        this.drawSky(c,w,h);
         const a=this.companion();
         // A small, silent invitation after the shooting star. Never interrupts a stroke.
         const phase=(this.skyTime-7.2)%29;
         const idle=phase>0 && phase<2.8 && !this.active && this.tool==='spark';
         this.hare.draw(c,a.x,a.y,a.size,this.skyTime,this.reduced.matches,
           this.reaction || (idle?1-phase/2.8:0));
-        this.drawYear(c,w,h,exporting);this.drawStar(c,w,h);
+        if(this.tool!=='frost' || this.letter || this.time>=0)this.drawYear(c,w,h,exporting);
+        this.drawStar(c,w,h);
         if(this.letter && !exporting)this.letter.draw(c,w,h,this.sky,this.reduced.matches);
       }
       this.show.draw(c,w,h,this.dark,this.reduced.matches);
@@ -4560,6 +4617,352 @@ h1 { white-space:nowrap }
   root.SandFestival=SandFestival;
 })(window);
 
+</script>
+<script>
+/* Frost on the glass. A stroke is one branching necklace. Each bead stores
+   only its centre, final scale and cut. Melting deposits sand into the same
+   field used by the old tools, including its normal capacity and collisions. */
+(function(root){
+  'use strict';
+  const TAU=Math.PI*2, clamp=n=>Math.max(0,Math.min(1,n));
+  const smooth=n=>clamp(n)**2*(3-2*clamp(n));
+  const colors=['#77edff','#c3acff','#88ffdc','#ffc6ef'];
+  const sprites=[];
+  function star(c,x,y,r){
+    c.beginPath();c.moveTo(x,y-r*1.45);
+    for(const [u,v] of [[1,0],[0,1.45],[-1,0],[0,-1.45]])c.quadraticCurveTo(x,y,x+r*u,y+r*v);
+    c.fill();
+  }
+  function glow(c,x,y,r,color){
+    const halo=c.createRadialGradient(x,y,0,x,y,r);
+    halo.addColorStop(0,color);halo.addColorStop(1,color.slice(0,7)+'00');
+    c.fillStyle=halo;c.fillRect(x-r,y-r,2*r,2*r);
+  }
+  // Sixfold symmetry with split facets and secondary twigs. Bake the four
+  // cuts once, then reveal their branches from the nucleus outwards.
+  function crystal(kind){
+    if(sprites[kind])return sprites[kind];
+    const image=document.createElement('canvas');
+    image.width=image.height=600;
+    const c=image.getContext('2d');
+    c.translate(300,300);c.scale(2.5,2.5);
+    const tint=colors[kind];
+    const line=(x,y,a,b,w,color)=>{
+      c.lineWidth=w;c.strokeStyle=color;c.beginPath();c.moveTo(x,y);c.lineTo(a,b);c.stroke();
+    };
+    function gem(x,y,r,length){
+      c.fillStyle=tint;
+      c.beginPath();c.moveTo(x,y-length);c.lineTo(x+r,y);
+      c.lineTo(x,y+length);c.lineTo(x-r,y);c.closePath();c.fill();
+      c.lineWidth=.69;c.strokeStyle='#f0ffff';c.stroke();
+      c.fillStyle='#fefffd';c.beginPath();c.moveTo(x,y-length);c.lineTo(x-r,y);c.lineTo(x,y+length*.45);c.fill();
+      c.fillStyle='#6576c6aa';c.beginPath();c.moveTo(x,y+length);c.lineTo(x+r,y);c.lineTo(x,y-length*.42);c.fill();
+    }
+    c.lineCap='round';
+    for(let k=0;k<6;k++){
+      c.rotate(Math.PI/3);
+      line(0,-6,0,-95,6,'#314b9173');
+      line(0,-6,0,-95,4.7,tint);
+      line(-.58,-6,-.58,-95,1.7,'#ffffff');
+      line(1.76,-6,1.76,-95,.84,'#477ea4');
+      for(const s of [-1,1]){
+        for(let i=0;i<4;i++){
+          const base=27+i*16, span=[[22,26,20,10],[14,25,12,16],[25,12,23,13],[11,17,29,12]][kind][i];
+          const u=span*s, v=-base-span*.72;
+          line(0,-base,u,v,4,'#38589f9c');
+          line(0,-base,u,v,3.1,tint);
+          line(0,-base-1,u,v-1,1.22,'#faffff');
+          if(span>17)for(let j=1;j<=2;j++){
+            const y=-base-j*span*.23;
+            line(u*j*.32,y,u*j*.32,y-8,1.35,'#e7fffe');
+            line(u*j*.32,y,u*j*.32+s*8,y+1,1.6,tint);
+          }
+          if(i===1 || i===3)gem(u,v,2.46,4.64);
+        }
+        if(kind%2===0){
+          line(0,-29,s*15,-53,1.4,'#ffffff');
+          line(s*15,-53,0,-74,1.1,tint);
+        }else{
+          line(0,-27,s*21,-36,1.35,'#ffffff');
+          line(s*21,-36,0,-52,1.35,tint);
+        }
+        line(0,-20,s*18,-10,1.7,'#fffbed');
+        line(0,-24,s*21,-12,1,tint);
+        for(let j=0;j<7;j++){
+          c.fillStyle=j%2?'#ffffff':tint;
+          const r=1+j%3*.38,x=s*(7+j*4),y=-91+j*4+(j%2)*5;
+          c.beginPath();c.arc(x,y,r*.71,0,TAU);c.fill();
+        }
+      }
+      gem(0,-89,kind===2?7:5,11);
+      gem(0,-27,4.6,10);
+      c.save();c.rotate(Math.PI/6);
+      const r=kind%2?62:53;
+      line(0,-8,0,-r,1.5,tint);
+      gem(0,-r+9,5,10);
+      for(const s of [-1,1])line(0,-25,s*9,-34,1.25,'#fff9dc');
+      star(c,0,-r-5,2.5);
+      c.restore();
+    }
+    glow(c,0,0,19,'#fffde7ff');
+    c.fillStyle='#fff7ce';star(c,0,0,10);
+    return sprites[kind]=image;
+  }
+  class SandFrost {
+    constructor(physics,festival){
+      this.p=physics;this.f=festival;
+      this.first=!physics.frost.length;
+      this.touch=null;this.thaws=[];this.aurora=0;
+      this.serial=0;this.stamped=false;
+    }
+    get radius(){return Math.min(this.f.w*.26,this.f.h*.207)}
+    get active(){return this.thaws.length || this.aurora>0 || (this.touch?.seed && this.touch.seed.size<1)}
+    get message(){
+      if(this.touch?.seed)return this.touch.seed.size>.89?'松手后再碰冰花':'按住长大，滑动串起来';
+      if(this.thaws.length || this.aurora)return '滑动串起一串冰花';
+      return this.p.frost.length?'再碰冰花，融成砂':'长按结冰，滑动成串';
+    }
+    distance(a,b){return Math.hypot((a.u-b.u)*this.f.w,(a.v-b.v)*this.f.h)}
+    hit(pt){
+      let best=Infinity,result=null;
+      for(const ice of this.p.frost){
+        if(ice.chain===this.touch?.chain)continue;
+        const d=this.distance(ice,pt);
+        if(d<best && d<Math.max(28,this.radius*ice.size*1.07+6)){best=d;result=ice}
+      }
+      return result;
+    }
+    begin(u,v){
+      this.first=false;
+      const pt={u,v}, hit=this.hit(pt);
+      const chain=1+this.p.frost.reduce((max,a)=>Math.max(max,a.chain),0);
+      this.touch={chain,pt,age:0,seed:null,warm:!!hit};
+      if(hit)this.melt(hit);else this.plant(pt);
+      this.p.revision++;
+    }
+    plant({u,v}){
+      const t=this.touch;
+      if(this.p.frost.length>=16){
+        const old=this.p.frost.shift();
+        this.thaw(old,0);
+      }
+      t.age=0;
+      t.seed={u,v,chain:t.chain,size:.34,kind:this.serial++%4,angle:.44*Math.sin(u*35+v*22)};
+      this.p.frost.push(t.seed);
+      void this.f.sound.chime('glass',u);
+    }
+    move(u,v,connected=true){
+      const t=this.touch;if(!t)return;
+      const pt={u,v}, start=t.pt;t.pt=pt;
+      if(!connected){t.warm=true;t.seed=null;return}
+      const steps=Math.min(72,Math.ceil(this.distance(start,pt)/10));
+      for(let j=1;j<=steps;j++){
+        const q={u:start.u+(u-start.u)*j/steps,v:start.v+(v-start.v)*j/steps};
+        const hit=this.hit(q);
+        if(hit){this.melt(hit);t.warm=true;t.seed=null}
+        if(!t.warm && this.distance(q,t.seed)>this.radius*(t.seed.size+.27))this.plant(q);
+      }
+    }
+    end(){this.touch=null}
+    melt(hit){
+      const chain=this.p.frost.filter(ice=>ice.chain===hit.chain);
+      const centre=chain.indexOf(hit);
+      for(let j=0;j<chain.length;j++)this.thaw(chain[j],Math.min(.68,.112*Math.abs(j-centre)));
+      this.p.frost=this.p.frost.filter(ice=>ice.chain!==hit.chain);
+      this.aurora=2.9;
+      this.f.reaction=1;
+      void this.f.sound.chime('thaw',hit.u);
+      if(!this.stamped){
+        this.stamped=true;
+        window.dispatchEvent(new CustomEvent('arcade:stamp'));
+      }
+    }
+    thaw(ice,delay){
+      if(this.thaws.length===20)this.rain(this.thaws.shift(),1);
+      this.thaws.push({ice,age:this.f.reduced.matches?0:-delay,emitted:0});
+    }
+    rain(m,progress){
+      const p=this.p, a=m.ice;
+      const budget=Math.floor((75+730*a.size*a.size)*progress);
+      let n=0;
+      // The outer six endpoints thaw last. Every droplet lands as a real
+      // pigment, with the same downward velocity and settling as pouring.
+      for(;m.emitted<budget;m.emitted++){
+        const i=m.emitted,theta=a.angle+TAU*(i%6)/6;
+        const length=this.radius*a.size*i/(75+730*a.size*a.size);
+        const x=Math.floor((a.u+Math.sin(theta)*length/this.f.w)*p.width+(p.random()-.5)*10);
+        if(x<0 || x>=p.width)continue;
+        let y=Math.max(p.top,Math.min(p.height-1,Math.floor((a.v-Math.cos(theta)*length/this.f.h)*p.height+(p.random()-.5)*9)));
+        for(let limit=0;limit<150 && y>p.top && p.cells[y*p.width+x];limit++)y--;
+        const color=[4,2,5,3,1,0][(Math.floor(i/51)+a.kind)%6];
+        if(p.add(x,y,color))n++;
+      }
+      return n;
+    }
+    // Complete the pending colour change before another edit takes a snapshot.
+    finish(){
+      for(const thaw of this.thaws)this.rain(thaw,1);
+      this.thaws.length=0;this.aurora=0;this.end();
+    }
+    update(dt,pressed){
+      const t=this.touch;
+      if(pressed && t?.seed && t.seed.size<1){
+        const before=t.seed.size;t.age+=dt;
+        t.seed.size=.34+.66*smooth(t.age/1.46);
+        if(before<.64 && t.seed.size>=.64)void this.f.sound.chime('flow',t.seed.u);
+        if(t.seed.size===1)void this.f.sound.chime('wish',t.seed.u);
+      }
+      this.aurora=Math.max(0,this.aurora-dt);
+      let added=0;
+      for(let j=this.thaws.length-1;j>=0;j--){
+        const m=this.thaws[j];
+        m.age+=dt;
+        if(m.age<0)continue;
+        added+=this.rain(m,clamp(m.age/.86));
+        if(m.age>1.2)this.thaws.splice(j,1);
+      }
+      return added;
+    }
+    necklace(c,a,b){
+      c.save();
+      const x=a.u*this.f.w,y=a.v*this.f.h,dx=(b.u-a.u)*this.f.w,dy=(b.v-a.v)*this.f.h;
+      c.translate(x,y);c.rotate(Math.atan2(dy,dx));
+      const length=Math.hypot(dx,dy);
+      for(let i=0;i<length;i+=4){
+        c.fillStyle=i%12?'#b9faff':'#fff6d3';
+        const h=3*Math.sin(i/length*Math.PI);
+        c.beginPath();c.arc(i,h,i%12?.92:1.67,0,TAU);c.fill();
+        c.fillStyle='#94d9ff';c.fillRect(i,-h,1,1);
+      }
+      c.restore();
+    }
+    drawIce(c,a,age=-1,held=false){
+      const x=a.u*this.f.w, y=a.v*this.f.h, radius=this.radius*a.size;
+      const melt=clamp(age/.86), warm=age>=0, still=this.f.reduced.matches;
+      c.save();c.translate(x,y);
+      c.rotate(a.angle);
+      if(warm)c.globalAlpha=1-clamp((age-.5)/.65);
+      glow(c,0,0,radius*1.47,warm?'#ffc76985':'#152257d4');
+      glow(c,0,0,radius*1.15,warm?'#fff4b868':colors[a.kind]+'64');
+      c.globalAlpha=1;
+      if(melt<1){
+        c.save();
+        if(warm){
+          c.globalAlpha=1-melt*melt;
+          if(!still){
+            c.beginPath();c.arc(0,0,radius*1.3,0,TAU);c.arc(0,0,radius*melt,0,TAU,true);c.clip('evenodd');
+          }
+        }
+        const r=radius*1.2;
+        c.drawImage(crystal(a.kind),-r,-r,2*r,2*r);
+        c.restore();
+      }
+      for(let i=0;i<6;i++){
+        c.rotate(TAU/6);
+        const pulse=still?.5:.5+.5*Math.sin(i*2.19+this.f.skyTime*3);
+        c.fillStyle=warm?'#fff6c0':'#ffffff';
+        if(!warm){
+          star(c,0,-radius*.92,1.1+radius*.048*pulse);
+          if(held && !still){
+            for(let j=0;j<6;j++){
+              const t=(this.f.skyTime*1.2+i*.375+j*.162)%1;
+              c.fillStyle=colors[(i+j)%4];
+              c.beginPath();c.arc(7*Math.cos(j*6+t*3),-radius-33*(1-t),1.6*t,0,TAU);c.fill();
+            }
+          }
+        }else if(!still){
+          c.save();c.globalAlpha=clamp((1.2-age)*3);
+          star(c,0,-melt*radius,6);
+          for(let j=0;j<12;j++){
+            const t=clamp(age*1.3-j/24), r=radius*(j+1)/14;
+            if(!t)continue;
+            const dx=17*t*Math.sin(j*13),dy=-r-t*(13+j*2);
+            c.fillStyle=j%2?'#fff7be':colors[j%4];
+            c.globalAlpha=1-t;
+            star(c,dx,dy,1.6+(j%3)*.75);
+          }
+          c.restore();
+        }
+      }
+      c.restore();
+    }
+    sky(c,w,h){
+      const still=this.f.reduced.matches, t=2.9-this.aurora;
+      if(!this.aurora)return;
+      c.save();c.globalCompositeOperation='screen';
+      const visibility=still?.44:Math.sin(Math.PI*t/2.9)*.92;
+      for(let k=0;k<3;k++){
+        const gradient=c.createLinearGradient(0,-h*.32,0,h*.08);
+        const tone=['#46ffcc','#598fff','#fda4ee'][k];
+        gradient.addColorStop(0,tone+'00');gradient.addColorStop(.53,tone+'2b');
+        gradient.addColorStop(.76,tone+'8e');gradient.addColorStop(.81,tone+'73');gradient.addColorStop(1,tone+'00');
+        c.fillStyle=gradient;
+        const cols=Math.min(360,Math.ceil(w/2));
+        for(let i=0;i<cols;i++){
+          const u=i/cols, a=k*.94+u*6+(still?0:t*.55);
+          c.globalAlpha=visibility*(.62+.23*Math.cos(i*4.7)+.12*Math.cos(i*.74));
+          const y=h*(.242+.089*Math.cos(a)+.034*Math.sin(a*2));
+          c.translate(0,y);
+          c.fillRect(w*u,-h*.32,w/cols+.22,h*.4);
+          c.translate(0,-y);
+        }
+      }
+      c.restore();
+    }
+    // Catch light on real falling grains while the frost is turning to sand.
+    drops(c,material){
+      if(this.f.reduced.matches || !this.thaws.length)return;
+      const p=this.p,w=p.width;
+      c.save();
+      for(let j=0;j<Math.min(440,material.count);j++){
+        const cell=material.traces[j], id=p.cells[cell];
+        if(!id || p.velocity[cell]<2)continue;
+        const x=(cell%w+.5)/w*this.f.w,y=(Math.floor(cell/w)+.5)/p.height*this.f.h;
+        c.fillStyle=['#ffecab','#ffb882','#8ddcff','#ffadbd','#89ffee','#e1c5ff'][(id-1)>>4];
+        const r=1.11+(id%5)*.13;
+        c.globalAlpha=.48;c.fillRect(x-.51,y-r*4,1.14,4*r);
+        c.globalAlpha=.92;c.beginPath();c.arc(x,y,r,0,TAU);c.fill();
+        c.fillStyle='#fffbdf';
+        if((id&15)===2)star(c,x,y,r*2.4);
+        else c.fillRect(x-r*.6,y-r*.6,r*.68,r*.68);
+      }
+      c.restore();
+    }
+    invitation(c,w,h){
+      const s=Math.min(w*.19,h*.15)/this.radius;
+      c.save();
+      for(let j=-1;j<=1;j++){
+        const u=.5+j*Math.min(.245,h*.34/w),v=j?(w<h?.218:.164):.246;
+        const size=s*(j?.37:.96);
+        const top=v*h-this.radius*size*.94;
+        c.strokeStyle='#ceeeff9c';c.lineWidth=.85;
+        c.beginPath();c.moveTo(u*w,0);c.lineTo(u*w,top);c.stroke();
+        c.fillStyle='#fff0c1';
+        for(let i=top-7;i>4;i-=14)star(c,u*w,i,1.94);
+        this.drawIce(c,{u,v,size,kind:j+1,angle:0});
+      }
+      const y=h*.246+s*this.radius+19;
+      const line='按住长出冰花，再碰化作彩砂';
+      c.textAlign='center';c.textBaseline='middle';
+      c.font='600 '+Math.min(18,Math.max(12,w*.042))+'px "Songti SC", STSong, serif';
+      c.shadowColor='#11163f';c.shadowBlur=5;c.shadowOffsetY=1;
+      c.fillStyle='#efffff';c.lineWidth=2;c.strokeStyle='#29214e77';
+      c.strokeText(line,w/2,y);c.fillText(line,w/2,y);
+      const width=c.measureText(line).width/2+11;
+      for(const s of [-1,1])star(c,w*.5+s*width,y,3.1);
+      c.restore();
+    }
+    draw(c,live){
+      const f=this.f;
+      if(this.first && live && f.time<0 && !f.letter)this.invitation(c,f.w,f.h);
+      const ice=this.p.frost;
+      for(let i=1;i<ice.length;i++)if(ice[i].chain===ice[i-1].chain)this.necklace(c,ice[i-1],ice[i]);
+      for(const a of ice)this.drawIce(c,a,-1,live && a===this.touch?.seed);
+      if(live)for(const thaw of this.thaws)this.drawIce(c,thaw.ice,thaw.age);
+    }
+  }
+  root.SandFrost=SandFrost;
+})(window);
 </script>
 <script>
 (function () {
@@ -4611,6 +5014,12 @@ h1 { white-space:nowrap }
       }
       if (f && background === this.backdrop && f.pulses.length) {
         ctx.save();ctx.scale(this.width/f.w,this.height/f.h);f.drawPulses(ctx);ctx.restore();
+      }
+      if(f?.tool==='frost'){
+        ctx.save();ctx.scale(this.width/f.w,this.height/f.h);
+        f.frost.draw(ctx,!!cursor);
+        if(cursor)f.frost.drops(ctx,this.material);
+        ctx.restore();
       }
       if (cursor && cursor.visible) this.drawCursor(ctx, cursor);
     }
@@ -4667,7 +5076,15 @@ h1 { white-space:nowrap }
       // Keep tool silhouettes round, even on a tall phone.
       const scale = Math.max(1.15, Math.min(sx, sy) * 1.1);
       ctx.scale(scale / sx, scale / sy);
-      if (cursor.tool === 'spark') {
+      if(cursor.tool==='frost'){
+        if(!cursor.down){
+          ctx.strokeStyle='#f0fffe';ctx.lineWidth=1.05;ctx.shadowColor='#111b48';ctx.shadowBlur=3;
+          for(let i=0;i<6;i++){
+            ctx.rotate(Math.PI/3);ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(0,10);
+            ctx.moveTo(-3,5);ctx.lineTo(0,7);ctx.lineTo(3,5);ctx.stroke();
+          }
+        }
+      } else if (cursor.tool === 'spark') {
         const r = 8 + 2.3 * cursor.pressure;
         ctx.fillStyle = '#fff2b8'; ctx.shadowColor = '#ff9838';ctx.shadowBlur = 8;
         ctx.strokeStyle = 'rgba(120,71,36,.48)';ctx.lineWidth = .6;
@@ -4842,6 +5259,7 @@ h1 { white-space:nowrap }
   const edition = 'fingertip-sand:gift-2027:';
   const storage = new SandStorage(physics, edition + 'painting:v1');
   const restored = storage.restore();
+  const frost=festival.frost=new SandFrost(physics,festival);
   const cursor = { x: physics.width / 2, y: 100, tool: 'spark', color: studio.color, auto: true, down: false, visible: false, tilt: 0, contact: 0, speed: 0 };
   const keys = new Set();
   let pointerId = null, pointerType = '', valid = false, keyboardDown = false;
@@ -4921,11 +5339,16 @@ h1 { white-space:nowrap }
     }
   }
   $('#year-action').addEventListener('click', () => {
-    stopInteraction(); studio.begin(); festival.stop(); announce();
+    stopInteraction(); if(cursor.tool==='frost')setTool('spark');
+    frost.finish(); studio.begin(); festival.stop(); announce();
     if (studio.year === 2026) newYear(.5);
     else { studio.year=2026; syncYear(); changed(); requestFrame(); }
   });
   function updateHint() {
+    if(cursor.tool==='frost'){
+      hint.textContent=frost.message;
+      return;
+    }
     const hints = {
       spark: '在天空画一笔，或在砂里按住、拨开。',
       pour: cursor.auto ? '按住倒砂，流彩会自动换色。' : '轻点落下一撮砂，按住让细砂慢慢堆高。',
@@ -4950,6 +5373,7 @@ h1 { white-space:nowrap }
   }
   function persistScene() {
     clearTimeout(saveTimer); saveTimer = 0;
+    if (hidden)frost.finish();
     if (physics.revision === lastStorageAttemptRevision) return;
     const result = storage.save();
     lastStorageAttemptRevision = physics.revision; // Retry failures only after the scene changes.
@@ -4966,6 +5390,9 @@ h1 { white-space:nowrap }
     if (!keepAudioWindow) {
       resetAudioWindow();
       pressAdded = pressWind = pressDrain = rakeMotion = 0;
+    }
+    if(frost.touch){
+      frost.end();updateHint();
     }
     if (hand && keepAudioWindow) releaseSand();
     if (cursor.tool==='drain')updateHint();
@@ -5033,10 +5460,13 @@ h1 { white-space:nowrap }
     lastPourY=y;
   }
   function beginStroke() {
-    studio.begin();
+    frost.finish(); studio.begin();
     if (lastNotice && !lastNotice.startsWith('这里暂时')) announce();
     wind = drainTime = blockedTime = pourElapsed = 0;
     const x = cursor.x / physics.width, y = cursor.y / physics.height;
+    if(cursor.tool==='frost'){
+      frost.begin(x,y);changed();updateHint();return;
+    }
     const edge=supportedTop(cursor.x);
     const inBed=physics.count>0 && cursor.y>edge-3 && edge<physics.height-1;
     const sandGesture=cursor.tool==='spark' && inBed;
@@ -5128,7 +5558,8 @@ h1 { white-space:nowrap }
       targetTilt = headingX / headingDistance * .26;
       headingX = headingY = 0;
     }
-    if(cursor.down && wasValid && p.inside && !hand && !turned) sweep(cursor.x,cursor.y,p.x,p.y);
+    if(frost.touch && p.inside)frost.move(p.x/physics.width,p.y/physics.height,wasValid);
+    else if(cursor.down && wasValid && p.inside && !hand && !turned)sweep(cursor.x,cursor.y,p.x,p.y);
     if(hand && p.inside && wasValid && (dx || dy)){
       const now=event.timeStamp,d=Math.hypot(dx,dy);
       hand.distance+=d;
@@ -5265,12 +5696,15 @@ h1 { white-space:nowrap }
   window.addEventListener('pageshow', () => { hidden = document.hidden; previousTime = 0; sound.resume(); requestFrame(); });
 
   function setTool(tool) {
-    stopInteraction(); cursor.tool = tool; cursor.tilt = targetTilt = 0;
+    stopInteraction();
+    if(cursor.tool==='frost' && tool!=='frost')frost.finish();
+    cursor.tool = festival.tool = document.body.dataset.toolActive = tool;
+    cursor.tilt = targetTilt = 0;
     announce(); updateHint();
-    document.querySelectorAll('[data-tool]').forEach((b) => { const selected = b.dataset.tool === tool; b.classList.toggle('selected', selected); b.setAttribute('aria-pressed', selected); });
+    document.querySelectorAll('button[data-tool]').forEach((b) => { const selected = b.dataset.tool === tool; b.classList.toggle('selected', selected); b.setAttribute('aria-pressed', selected); });
     requestFrame();
   }
-  document.querySelectorAll('[data-tool]').forEach((b) => b.addEventListener('click', () => setTool(b.dataset.tool)));
+  document.querySelectorAll('button[data-tool]').forEach((b) => b.addEventListener('click', () => setTool(b.dataset.tool)));
   document.querySelectorAll('[data-color]').forEach((b) => b.addEventListener('click', () => {
     cursor.auto = b.dataset.color === 'auto';
     cursor.color = cursor.auto ? studio.color : Number(b.dataset.color);
@@ -5315,7 +5749,7 @@ h1 { white-space:nowrap }
     if (Object.hasOwn(SandScenes.scenes, saved)) initialScene = saved;
   } catch (_) { /* The selected scenery is an optional preference. */ }
   applyScene(initialScene); syncYear();
-  if (!festival.enabled) setTool('pour');
+  setTool('frost');
   $('#scene-select').addEventListener('click', () => {
     stopInteraction(); cursor.visible = false;
     views.returnValue = 'cancel'; views.showModal();
@@ -5408,7 +5842,8 @@ h1 { white-space:nowrap }
     if(note.returnValue!=='send'||hidden||!festival.enabled)return;
     note.returnValue='cancel';
     const wish=studio.year===2027;
-    studio.begin(); festival.stop(); announce();
+    if(cursor.tool==='frost')setTool('spark');
+    frost.finish(); studio.begin(); festival.stop(); announce();
     if(!wish) newYear(.5);
     else {
       for(let i=0;i<5;i++)pressAdded+=physics.shower(218+21*i,118,i%2,57);
@@ -5442,6 +5877,7 @@ h1 { white-space:nowrap }
   function travel(redo) {
     if (pointerId !== null || keyboardDown) return;
     stopInteraction(); cursor.visible = false;
+    frost.finish();
     if (!studio.travel(redo)) return;
     festival.stop(); syncYear();
     if (cursor.auto) cursor.color = studio.color;
@@ -5457,8 +5893,8 @@ h1 { white-space:nowrap }
       if (e.code === 'KeyZ' || e.code === 'KeyY') {
         e.preventDefault(); if (!e.repeat) travel(e.shiftKey || e.code === 'KeyY');
       }
-    } else if (/^Digit[1-5]$/.test(e.code) && !cursor.down) {
-      setTool(['spark','pour','rake','wind','drain'][Number(e.key) - 1] || 'pour');
+    } else if (/^Digit[1-6]$/.test(e.code) && !cursor.down) {
+      setTool(['spark','pour','rake','wind','drain','frost'][Number(e.code.at(-1)) - 1] || 'pour');
     }
   });
   for (const modal of [views, dialog, note, mixer]) {
@@ -5475,8 +5911,8 @@ h1 { white-space:nowrap }
   dialog.addEventListener('close', () => {
     const clear = dialog.returnValue === 'clear';
     if (!clear && dialog.returnValue !== 'base') return;
-    if (clear && !physics.count) return;
-    stopInteraction(); studio.begin(); festival.stop();
+    if (clear && !physics.count && !physics.stored && !physics.frost.length) return;
+    stopInteraction(); frost.finish(); studio.begin(); festival.stop();
     if (clear) physics.clear();
     else studio.landscape(physics.random() * Math.PI * 2);
     changed();
@@ -5526,7 +5962,8 @@ h1 { white-space:nowrap }
   function frame(time) {
     raf = 0; if (hidden) return;
     const started = performance.now();
-    const dt = previousTime ? Math.min((time - previousTime) / 1000, .04) : 1 / 60; previousTime = time;
+    const elapsedTime=previousTime?Math.max(0,Math.min(.16,(time-previousTime)/1000)):1/60;
+    const dt=Math.min(elapsedTime,.04);previousTime=time;
     if (keys.size) {
       const dx = (keys.has('ArrowRight') ? 1 : 0) - (keys.has('ArrowLeft') ? 1 : 0);
       const dy = (keys.has('ArrowDown') ? 1 : 0) - (keys.has('ArrowUp') ? 1 : 0);
@@ -5542,6 +5979,11 @@ h1 { white-space:nowrap }
     festival.update(dt);
     if (keys.size) traceSpark();
     const active = cursor.down && valid;
+    if(frost.touch && keys.size)frost.move(cursor.x/physics.width,cursor.y/physics.height);
+    if(frost.active || frost.touch){
+      pressAdded+=frost.update(elapsedTime,active);
+      if(hint.textContent!==frost.message)updateHint();
+    }
     if (active && hand && hand.elapsed<2) knead(dt);
     const sparkling = active && !hand && cursor.tool === 'spark';
     const pouring = active && cursor.tool === 'pour';
@@ -5646,21 +6088,23 @@ h1 { white-space:nowrap }
     drawScene();
     const elapsed = performance.now() - started; frameTotal += elapsed; frameCount++; maxFrame = Math.max(maxFrame, elapsed);
     // Glow may outlive the sand. Save promptly when the actual material settles.
-    if (!physics.awake && !cursor.down && !keys.size) queuePersist();
-    if (physics.awake || running || keys.size || postureMoving || festival.active) requestFrame();
+    if (!physics.awake && !cursor.down && !keys.size && !frost.thaws.length) queuePersist();
+    if (physics.awake || running || keys.size || postureMoving || festival.active || frost.active) requestFrame();
     else { previousTime = 0; accumulator = 0; queueCursorRest(); scheduleSky(); }
   }
   updateHint();
-  if (persistedInitially && !physics.count && physics.stored) {
+  if (persistedInitially && !physics.count && physics.stored && !physics.frost.length) {
     setTool('drain');
     announce('彩砂在漏斗里。按住天空，慢慢撒回来。', 4200);
+  } else if(physics.frost.length){
+    announce('上次的冰花还在，碰一碰就能融化。',3000);
   } else if (persistedInitially) {
     announce(physics.stored ? '上次收好的砂，还在漏斗里。' : '上次的沙画还在，接着玩。', 4200);
   }
   requestFrame();
   // Read-only diagnostics; the material itself is exposed only in an explicit local QA session.
   window.sandDiagnostics = () => ({ count: physics.count, capacity: physics.capacity, awake: physics.awake, pointerId, keyboardDown, valid, tool: cursor.tool, color: cursor.color, auto: cursor.auto, year: studio.year, celebrating: festival.active, scene: renderer.scene, undo: studio.past.length, redo: studio.future.length, hidden, lastAdded, lastMotion, restored: persistedInitially, focused, cursorVisible: cursor.visible, heldSand:physics.stored, returning, audioEnabled: sound.enabled, audioState: sound.context?.state || 'not-created', frames: frameCount, skyFrames, meanWorkMs: frameCount ? frameTotal / frameCount : 0, maxWorkMs: maxFrame, revision: physics.revision });
-  if (new URLSearchParams(location.search).has('qa')) window.sandQA = { physics, studio, festival, renderer, sound, storage, persistScene, cursor, stopInteraction, requestFrame, setTool, snapshot: () => physics.snapshot() };
+  if (new URLSearchParams(location.search).has('qa')) window.sandQA = { physics, studio, festival, frost, renderer, sound, storage, persistScene, cursor, stopInteraction, requestFrame, setTool, snapshot: () => physics.snapshot() };
 })();
 
 </script>
