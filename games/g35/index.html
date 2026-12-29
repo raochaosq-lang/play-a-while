@@ -2419,12 +2419,9 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
 
     _sizeBlade() {
       const next = this.mode;
-      if(this.classic){
-        this.bladeWidth=next==='crisp'?.297:.47;
-        this.passDepth=next==='crisp'?.112:next==='wave'?.092:.095;
-        return;
-      }
-      const wide = this.recipe && this.recipe !== 'new-year';
+      // Classic uses the original blade sizes and per-pass depths. Only
+      // the flower relief needs a broader plane to reveal its design.
+      const wide = !this.classic && this.recipe && this.recipe !== 'new-year';
       this.bladeWidth = next === 'wave' ? (wide ? .465 : .395) : next === 'crisp' ? .235 : wide ? .45 : this._cfg.bladeWidth;
       this.passDepth = next === 'wave' ? WAVE_DEPTH : next === 'crisp' ? CRISP_DEPTH : wide ? .032 : this._cfg.passDepth;
     }
@@ -2558,7 +2555,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       const tx = vx / distance;
       const ty = vy / distance;
       const width = clamp(Number.isFinite(options.width) ? options.width : this.bladeWidth, 0.04, 0.47);
-      const limit = this.classic ? this.passDepth : this.mode === 'crisp' ? CRISP_DEPTH : this.mode === 'wave' ? WAVE_DEPTH : Math.max(.03,this.passDepth);
+      const limit = this.mode === 'crisp' ? CRISP_DEPTH : this.mode === 'wave' ? WAVE_DEPTH : Math.max(.03,this.passDepth);
       const passDepth = clamp(Number.isFinite(options.depth) ? options.depth : this.passDepth, 0, limit);
       let cursor = this._stroke.untilNext;
       // Ignore long off-object travel without iterating over an unbounded segment.
@@ -2616,10 +2613,11 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     _bank(x,y,tx,ty,width){
       const edge=this._stroke,offset=edge.bank||0;
       // Catch only a hollow channel. On a whole surface there is no steering.
-      if(this._lip(x,y)>.066&&!offset)return 0;
+      const bare=this._lip(x,y)<=1e-5;
+      if(!bare&&!offset)return 0;
       const run=width*.56;
       let goal=0;
-      if(this._lip(x+tx*.072,y+ty*.072)<.058&&this._lip(x,y)<.072){
+      if(bare&&this._lip(x+tx*.072,y+ty*.072)<=1e-5){
         const left=this._lip(x-ty*run,y+tx*run),right=this._lip(x+ty*run,y-tx*run);
         const nearer=this._lip(x-ty*run*.61,y+tx*run*.61),other=this._lip(x+ty*run*.61,y-tx*run*.61);
         const a=left+nearer*.65,b=right+other*.65;
@@ -2639,7 +2637,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       // the tray, stop: the remaining groove shoulders can be approached from
       // their own surface, instead of feeding a ribbon from an empty floor.
       // Outside the original outline we still allow the blade's partial overlap.
-      if (!this.classic && this.contains(x, y) && this.sample(x, y) <= 1e-5) return null;
+      if (this.contains(x, y) && this.sample(x, y) <= 1e-5) return null;
       const halfWidth = width / 2;
       const halfLength = this.halfFootprint;
       const radiusX = Math.abs(tx) * halfLength + Math.abs(ty) * halfWidth;
@@ -2650,15 +2648,6 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       const j1 = clamp(Math.ceil((y + radiusY + this.depth / 2) / this.dy), 0, this.ny - 1);
       const amount = passDepth * this.step / halfLength;
       const soft = this.classic || this.recipe === 'new-year' || this.opened;
-      let support=0;
-      if(this.classic){
-        for(let i=-2;i<=2;i++){
-          const q=i*halfWidth*.397;
-          const ix=Math.round((x-ty*q+this.width*.5)/this.dx);
-          const iy=Math.round((y+tx*q+this.depth*.5)/this.dy);
-          if(ix>=0&&ix<this.nx&&iy>=0&&iy<this.ny)support+=this.heights[iy*this.nx+ix]*.2;
-        }
-      }
       let removed = 0;
       let heightSum = 0;
       let redSum = 0;
@@ -2687,10 +2676,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
           // The dense core slows a continuous cut until the rind opens.
           const resistance = this.die ? this.die[index] : 0;
           const bite = soft ? 1-.93*resistance : clamp((before - .446) * 13, .015, 1);
-          const thin=this.classic?clamp((.189-before)/.159,0,1):0;
-          const ridge=this.classic?clamp((before-support)*4.8,-.4,1):0;
-          const yieldRate=1+.69*thin+.77*ridge;
-          const depth=amount*longitudinalWeight*bite*yieldRate*crossWeight;
+          const depth = amount * crossWeight * longitudinalWeight * bite;
           if (depth < 1e-8) continue;
           const next = Math.max(0, before - depth);
           this.heights[index] = next < 1e-6 ? 0 : next;
@@ -13387,7 +13373,8 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     }
     angle=nextAngle;if(!hasHeading)toolAngle=angle;hasHeading=true;
     // Visible blade and material samples share a world-space contact point.
-    const result=material.cutSegment(last,p,material.classic&&motion.screen?bankGuide:undefined);last=p;
+    const finishing=material.classic&&motion.screen&&shavings.removedVolume>=material.initialVolume*.84;
+    const result=material.cutSegment(last,p,finishing?bankGuide:undefined);last=p;
     if(result.changed){
       if(!hasRemoved){
         remember(pending);gift?.slide(motion.direction,true);
@@ -13419,8 +13406,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       const follow=material.mould?Math.min(.65,d/(.033+d)):.18;
       motionSpeed+=(clamp(speed,0,6)-motionSpeed)*follow;
       const thin=material.classic?1-clamp(s.colorHeight/material.maxHeight,0,1):0;
-      const gauge=material.classic?material.passDepth*material.bladeWidth*.71:
-        mode==='silk'?.0064:mode==='wave'?.0109:.00888;
+      const gauge=mode==='silk'?.0064:mode==='wave'?.0109:.00888;
       const contactFraction=clamp(result.volume/Math.max(result.distance*gauge,.000001),0,1);
       audio.cut(clamp((.18+.38*Math.sqrt(motionSpeed/2))*contactFraction,.08,.65),{speed:motionSpeed,x:contact.x,width:s.width,mode,thin,distance:result.samples.length*material.step});
       everCut=true;
