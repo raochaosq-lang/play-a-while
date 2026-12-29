@@ -172,19 +172,13 @@ function update(){
 function reward(amount=4){
   if(Date.now()-lastReward<650)return;
   lastReward=Date.now();
-  const prev=points%100;
+
   points+=amount;
   save('points',points);
   update();
-  if(mode==='night'||pose==='sleep'||mode==='chin')return;
-  if(prev+amount>=100&&!reduced){
-    const r=$('profile').getBoundingClientRect();
-    $('profile').animate([{scale:'1'},{scale:'1.06'},{scale:'1'}],500);
-    for(let i=0;i<3;i++)particle(r.right-18*i,r.bottom+8,90*i);
-  }
 }
 function particle(x,y,delay=0,type='love'){
-  if(reduced||$('effects').childElementCount>=7)return;
+  if(reduced||type!=='z'||$('effects').childElementCount)return;
   const el=document.createElement('div');
   el.className='particle';
   if(type==='z'){el.textContent='Z';el.classList.add('zzz')}
@@ -313,7 +307,7 @@ function starlight(kind,x,y){
 }
 function tick(strength=6){
   const now=performance.now();
-  if($('haptic').checked && now-lastVibe>105 && navigator.vibrate){
+  if($('haptic').checked && now-lastVibe>228 && navigator.vibrate){
     try{navigator.vibrate(strength)}catch{}
     lastVibe=now;
   }
@@ -757,7 +751,7 @@ stage.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();if(mode=
   const [x,y]=center(.485,.467);launchDrag(-1,'ball',x,y,false,true);toys.end(-1,x,y);toss=null;
 }else pet()}};
 $('haptic-label').hidden=typeof navigator.vibrate!=='function';
-$('haptic').checked=!$('haptic-label').hidden&&get('vibe','1')==='1';
+$('haptic').checked=!$('haptic-label').hidden&&get('vibe','0')==='1';
 $('haptic').onchange=()=>{save('vibe',$('haptic').checked?1:0);tick()};
 $('music').checked=get('music','1')==='1';
 $('music').onchange=()=>{save('music',$('music').checked?1:0);audio.quiet(!$('music').checked)};
@@ -780,11 +774,6 @@ document.addEventListener('keydown',e=>{
   if(e.key==='9')photoDisc.send();
   if(e.key>='1'&&e.key<='5'&&e.key.length===1)$('dock').children[Number(e.key)-1].click();
 });
-for(let i=0;i<23;i++){
-  const dot=document.createElement('i'),sz=1+Math.random()*3;
-  Object.assign(dot.style,{width:sz+'px',height:sz+'px',left:Math.random()*100+'%',top:Math.random()*95+'%',animationDelay:-Math.random()*15+'s',animationDuration:(8+Math.random()*9)+'s'});
-  $('dust').append(dot);
-}
 function blink(){
   if(!grabs.size&&!document.hidden&&!reduced&&mode==='home'&&pose==='home'&&photos.blink.complete&&!document.querySelector('dialog[open]')){
     const eyes=photos.blink.cloneNode();
@@ -812,5 +801,5 @@ setInterval(()=>{
 },1950);
 window.addEventListener('resize',()=>{photoDisc.stop();interrupt();grip.resize();layout();if(mode==='play')bubbles.play()});
 new ResizeObserver(positionText).observe($('talk'));
-update();layout();volume();setTimeout(blink,4500);
+update();layout();say('');volume();setTimeout(blink,4500);
 })();

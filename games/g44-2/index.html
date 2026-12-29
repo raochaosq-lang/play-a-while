@@ -607,7 +607,7 @@ body[data-tool-active=frost] footer[data-notice=false] {opacity:1}
   window.addEventListener('pageshow', sync);
 })();
 </script>
-<script src="../../keepsake.js?v=3aaa86d8f055" data-game="g44" data-hint="选冰花，长按拖出一串，松手再点一下" defer></script>
+<script src="../../keepsake.js?v=017af93ecc67" data-game="g44" data-hint="选冰花，长按拖出一串，松手再点一下" defer></script>
 <style>/* Leave room for the arcade link on narrow phones. */
 @media (max-width:438px) and (orientation:portrait) { .identity .brand { display:none } }
 @media(max-height:555px) and (orientation:landscape) and (max-width:681px) {
@@ -654,6 +654,116 @@ body[data-lens=macro] .views button:first-child canvas {width:100%}
   body[data-lens=macro] #scenes .views {grid-template-columns:repeat(4,1fr)}
 }
 </style>
+<style>
+/* Keep the glass and its touch coordinates fixed when opening the palette or
+   changing tools. Secondary actions share one native, keyboard-safe sheet. */
+body[data-view] main.app {
+  --rail:60px;--cap:52px;
+  width:100%;max-width:min(1152px,max(86vw,690px));min-width:0;
+  height:100vh;height:100dvh;min-height:240px;margin:auto;
+  padding:max(4px,env(safe-area-inset-top)) max(10px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left));
+  grid-template-columns:minmax(0,1fr);grid-template-rows:var(--cap) minmax(0,1fr) var(--rail);position:relative;
+}
+body[data-view] main.app .masthead, body[data-view] main.app .header-actions {
+  display:flex;align-items:center;position:static;margin:0;gap:2px;padding:0;width:auto;min-height:0;grid-area:1 / 1;
+}
+body[data-view] main.app .identity {display:flex;position:relative;gap:0;margin:0 0 0 12px;width:auto}
+body[data-view] main.app .identity h1 {display:block;font-size:clamp(17px,4.75vw,22px);letter-spacing:.08em}
+body[data-view] main.app .header-actions {margin-left:auto}
+body[data-view] main.app .header-actions button {
+  position:static;display:inline-flex;padding:0;margin:0;width:42px;min-width:42px;height:44px;
+  background:none;border:none;box-shadow:none;border-radius:50%;color:inherit;
+}
+body[data-view] main.app .header-actions button:after,body[data-view] main.app .header-actions button span {display:none}
+body[data-view] main.app .header-actions button[aria-pressed=true] {color:var(--accent);background:var(--line)}
+body[data-view] main.app .header-actions button svg {width:19px;height:19px}
+body[data-view] main.app .play-area {grid-area:2 / 1;position:relative;margin:0;max-height:none;height:100%}
+body[data-view] main.app .scene {width:100%;height:100%;max-height:none;padding:3px;--rim:18px}
+body[data-view] main.app .controls {
+  grid-area:3 / 1;position:relative;display:grid;grid-template-columns:minmax(0,6fr) 1fr;gap:2px;
+  align-items:center;justify-self:center;align-self:end;width:min(100%,540px);max-width:none;
+  padding:0;margin:0;min-height:0;border:0;background:none;box-shadow:none;overflow:visible;
+  transition:opacity .28s ease-out;
+}
+body[data-view] main.app .controls .tool-switch {display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:2px;width:100%;padding:0}
+body[data-view] main.app .controls :is(button.tool,#palette) {
+  position:relative;display:flex;flex-direction:column;gap:3px;align-items:center;justify-content:center;
+  margin:0;width:100%;height:50px;min-width:0;min-height:0;padding:0;border-radius:14px;
+  font:500 12px/1.25 -apple-system,"PingFang SC",sans-serif;letter-spacing:.05em;
+}
+body[data-view] main.app .controls button.tool svg {width:20px;height:20px}
+body[data-view] main.app .controls button.tool:not(.selected) {background:none;box-shadow:none;color:var(--muted)}
+body[data-view] main.app .controls button:is([data-tool=gather],[data-tool=frost]) {order:-1}
+body[data-view] main.app .controls button[data-tool=spark] {order:1}
+#palette i {width:19px;height:19px;display:block;border-radius:50%;box-shadow:inset 0 2px 3px #fff6,inset 0 -3px 4px #0003,0 0 0 1px #ffffff52;background:conic-gradient(#e0bb83,#94c3b2,#486680,#cc8d7e,#e0bb83)}
+#palette[aria-expanded=true]{background:var(--line)}
+body[data-view] #swatches {
+ position:absolute;bottom:calc(100% + 14px);left:0;right:0;z-index:3;background:var(--paper);box-shadow:0 3px 16px #0004,inset 0 0 0 1px var(--line);
+ display:flex;align-items:center;justify-content:space-evenly;gap:0;flex-wrap:nowrap;padding:6px 3px;width:100%;border-radius:40px
+}
+body[data-lens=macro] #swatches,body[data-lens=macro] #options {background:#1c2929}
+body[data-view] #swatches[hidden] {display:none}
+body[data-view] #swatches .color {width:min(14%,46px);aspect-ratio:1;min-height:0;height:auto;min-width:0;padding:5px}
+body[data-view] main.app footer {
+  grid-area:2 / 1;pointer-events:none;align-self:start;display:flex;position:relative;justify-self:center;top:12px;
+  padding:0;margin:0;width:auto;height:auto;min-height:0;max-width:90%;z-index:2;opacity:1
+}
+body[data-view] main.app footer #hint {display:block;position:absolute;clip-path:inset(50%);overflow:hidden;width:1px;height:1px;padding:0}
+body[data-view] main.app footer #status:not(:empty) {
+  display:block;position:static;margin:0;padding:7px 14px;background:#142322db;color:#fff7e3;box-shadow:none;
+  font-size:13px;line-height:1.6;white-space:normal;border-radius:15px;max-width:100%;
+}
+#options {padding:16px;margin:auto;width:min(360px,94vw);max-height:88dvh;overflow:auto;overscroll-behavior:contain}
+#options header {display:flex;align-items:center;justify-content:space-between;margin:0 0 10px 8px;font-size:16px;letter-spacing:.08em}
+#options header button {position:static;border-radius:50%;background:var(--line)}
+#options .choices {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch;gap:7px}
+#options .choices button:not([hidden]) {
+  display:flex;align-items:center;justify-content:flex-start;gap:9px;padding:0 12px;width:100%;
+  background:var(--line);box-shadow:none;color:inherit;border:0;min-height:47px;margin:0;font-size:14px;letter-spacing:0;border-radius:13px;position:static;
+}
+#options .choices button[aria-pressed=true] {color:var(--accent);box-shadow:inset 0 0 0 1px}
+#options .choices button::after,#options .choices button::before,#options #scene-select svg {display:none}
+#options .choices button span {display:inline;font-size:inherit}
+#options .choices button svg,#options #scene-select canvas {display:block;width:20px;height:20px}
+#options .choices #scene-select svg {display:none}
+body:not([data-view=festival]) #options .choices :is(#year-action,#letter),body:not([data-tool-active=pour]) #options .choices #pair,#options [hidden] {display:none}
+body[data-view] main.app .masthead {transition:opacity .27s ease-out}
+body.is-playing[data-view] main.app :is(.controls,.masthead) {opacity:.72;transition-delay:.24s}
+body.is-focused[data-view] main.app .header-actions {transform:none;inset:auto;padding:0;opacity:1}
+body.is-focused[data-view] main.app .masthead {transform:none;inset:auto}
+body.is-focused[data-view] main.app .header-actions button#sound[aria-pressed=true]{display:inline-flex;background:#132527c4;color:#fffbf3;pointer-events:auto}
+body[data-lens=macro] dialog#options[open]{background:#1b2929;color:#f3edda;box-shadow:0 15px 45px #0005}
+#options::backdrop{background:#09191c63;backdrop-filter:none}
+#options .choices #scene-select svg.chevron{display:inline-block;opacity:.7;width:14px;margin-left:auto}
+@media (orientation:landscape) and (max-height:440px) and (min-width:510px) {
+  #options{width:min(552px,94vw);padding:10px 14px}
+  #options .choices {grid-template-columns:repeat(3,minmax(0,1fr))}
+  #options header {margin-bottom:5px}
+  #options .choices button:not([hidden]) {min-height:43px}
+}
+@media(max-width:350px){
+ body[data-view] main.app {padding-inline:max(6px,env(safe-area-inset-left)) max(6px,env(safe-area-inset-right))}
+ body[data-view] main.app .controls .tool-switch {gap:0}
+}
+@media(prefers-reduced-motion:reduce){
+ body[data-view] main.app .controls button:enabled:active,body[data-view] main.app button:enabled:active{transform:none}
+ body.is-playing[data-view] main.app :is(.controls,.masthead){opacity:1}
+}
+body.is-focused[data-view] main.app .play-area {grid-row:1/-1}
+body.is-focused[data-view] main.app .masthead {z-index:2;pointer-events:none;justify-self:end;margin:5px}
+body.is-focused[data-view] main.app .masthead .identity,body.is-focused[data-view] main.app .header-actions button:not(#focus),body.is-focused[data-view] main.app .controls {display:none}
+body.is-focused[data-view] main.app .masthead #focus {pointer-events:auto;background:#162a2bc2;color:white}
+@media(orientation:landscape) and (max-height:520px) {
+  body[data-view] main.app {--rail:47px;--cap:44px;padding-bottom:max(3px,env(safe-area-inset-bottom));padding-top:env(safe-area-inset-top)}
+  body[data-view] main.app .controls :is(button.tool,#palette) {height:44px;flex-direction:row;gap:5px}
+}
+
+body[data-view] main.app .controls .tool-switch {grid-area:1/1}
+body[data-view] main.app .controls .tool-switch button {grid-column:auto}
+body[data-view] main.app .controls #palette {grid-area:1/2}
+body[data-view] main.app .controls > .rule {display:none}
+
+</style>
 </head>
 <body data-view="festival">
 <svg class="svg-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs>
@@ -694,33 +804,12 @@ body[data-lens=macro] .views button:first-child canvas {width:100%}
 </defs></svg>
 <main class="app">
   <header class="masthead">
-    <div class="identity">
-      <svg class="brand" viewBox="0 0 44 44" aria-hidden="true">
-        <defs><clipPath id="round"><circle cx="22" cy="22" r="21"/></clipPath></defs>
-        <g clip-path="url(#round)" stroke="none">
-          <circle cx="22" cy="22" r="21" fill="#333d63"/>
-          <path d="M30 6a6.5 6.5 0 1 0 4.8 10A7 7 0 0 1 30 6" fill="#ffeab5"/>
-          <path d="m15 6 1 3 3 1-3 1-1 3-1-3-3-1 3-1Z" fill="#ffeab5"/>
-          <path fill="#f8c479" d="M0 18Q10 11 23 21T46 18V44H0"/>
-          <path fill="#ef8b73" d="M0 26Q10 29 22 22T45 20V44H0"/>
-          <path fill="#fcf0cc" d="M0 20C14 15 26 37 45 24V44H0"/>
-          <path fill="#66afa9" d="M0 24C16 19 25 38 46 25V44H0"/>
-          <path fill="#4c607f" d="M0 28Q10 35 23 31T45 30V44H0"/>
-        </g>
-      </svg>
-      <h1>指尖彩砂</h1><span class="seal" aria-hidden="true">新岁</span>
-    </div>
+    <div class="identity"><h1>听雪玩砂</h1></div>
     <div class="header-actions">
-      <button id="scene-select" aria-haspopup="dialog" aria-label="切换风景，当前跨年夜" title="切换风景">
-        <canvas width="84" height="84" aria-hidden="true"></canvas><span>跨年夜</span><svg class="chevron"><use href="#i-chevron"/></svg>
-      </button>
-      <span class="rule" aria-hidden="true"></span>
-      <div class="sound-group">
+      <button id="undo" disabled title="撤销 ⌘Z / Ctrl+Z" aria-label="撤销"><svg><use href="#i-undo"/></svg></button>
       <button id="sound" aria-pressed="false" aria-label="开启声音" title="开启声音"><svg><use href="#i-mute"/></svg><span>声音</span></button>
-      <button id="mix-open" title="调节音乐、风声和砂声" aria-label="调节各层声音" aria-haspopup="dialog"><svg viewBox="0 0 24 24"><path d="M3 7h5m4 0h9M3 17h10m4 0h4"/><circle cx="10" cy="7" r="2.3"/><circle cx="15" cy="17" r="2.3"/></svg></button>
-      </div>
       <button id="focus" aria-pressed="false" aria-label="进入专注视图" title="进入专注视图"><svg><use href="#i-focus"/></svg><span>专注</span></button>
-      <button id="save" title="保存沙画到本机" aria-label="保存沙画"><svg><use href="#i-save"/></svg><span>保存沙画</span></button>
+      <button id="more" title="更多选项" aria-label="更多选项" aria-haspopup="dialog" aria-controls="options"><svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path stroke-width="3.5" d="M4 12h.01M12 12h.01M20 12h.01"/></svg></button>
     </div>
   </header>
   <section class="play-area" aria-label="彩砂盒">
@@ -742,8 +831,8 @@ body[data-lens=macro] .views button:first-child canvas {width:100%}
           <path d="M8.6 10 12 8l3.4 2v4L12 16l-3.4-2Z" fill="var(--teal)" stroke-width="1"/>
         </svg>冰花</button>
     </div>
-    <span class="rule" aria-hidden="true"></span>
-    <div class="colors" role="group" aria-label="选择烟花或砂色">
+    <button id="palette" aria-expanded="false" aria-controls="swatches" title="选择砂色"><i aria-hidden="true"></i>砂色</button>
+    <div id="swatches" class="colors" hidden role="group" aria-label="选择烟花或砂色">
       <button class="color selected" data-color="auto" aria-pressed="true" aria-label="流彩，自动换色" title="流彩 · 自动换色"><span></span></button>
       <button class="color" data-color="3" aria-label="珊瑚红" aria-pressed="false" title="珊瑚红"><span></span></button>
       <button class="color" data-color="1" aria-label="蜜橙" aria-pressed="false" title="蜜橙"><span></span></button>
@@ -752,23 +841,27 @@ body[data-lens=macro] .views button:first-child canvas {width:100%}
       <button class="color" data-color="2" aria-label="海蓝" aria-pressed="false" title="海蓝"><span></span></button>
       <button class="color" data-color="5" aria-label="藤紫" aria-pressed="false" title="藤紫"><span></span></button>
     </div>
-    <span class="rule" aria-hidden="true"></span>
-    <div class="secondary-controls">
-      <button id="undo" disabled title="撤销 ⌘Z / Ctrl+Z" aria-label="撤销"><svg><use href="#i-undo"/></svg></button>
-      <button id="redo" disabled title="重做 ⇧⌘Z / Ctrl+Shift+Z" aria-label="重做"><svg><use href="#i-redo"/></svg></button>
-      <button id="reset" aria-haspopup="dialog" title="重新铺底或清空砂盒"><svg><use href="#i-reset"/></svg><span>重铺</span></button>
-    </div>
   </div>
   <footer data-notice="false">
-    <div class="year-links">
-      <button id="letter" aria-haspopup="dialog"><svg><use href="#i-letter"/></svg><span>放下心事</span></button>
-      <button id="year-action"><svg><use href="#i-spark"/></svg><span>点亮 2027</span></button>
-    </div>
     <span id="hint">按住倒砂，流彩会自动换色。</span>
     <span id="status" role="status" aria-live="polite"></span>
     <span id="keyboard-help">方向键移动 · 按住空格使用工具 · 1 至 6 切换工具 · 冰花模式按住空格结冰，再按融化</span>
   </footer>
 </main>
+<dialog id="options" aria-labelledby="options-title">
+  <header><strong id="options-title">更多选项</strong><button aria-label="关闭" autofocus><svg><use href="#i-close"/></svg></button></header>
+  <div class="choices">
+    <button id="scene-select" aria-haspopup="dialog" aria-label="切换风景，当前跨年夜" title="切换风景">
+        <canvas width="84" height="84" aria-hidden="true"></canvas><span>跨年夜</span><svg class="chevron"><use href="#i-chevron"/></svg>
+      </button>
+    <button id="mix-open" title="调节音乐、风声和砂声" aria-label="调节各层声音" aria-haspopup="dialog"><svg viewBox="0 0 24 24"><path d="M3 7h5m4 0h9M3 17h10m4 0h4"/><circle cx="10" cy="7" r="2.3"/><circle cx="15" cy="17" r="2.3"/></svg><span>调音</span></button>
+    <button id="save" title="保存沙画到本机" aria-label="保存沙画"><svg><use href="#i-save"/></svg><span>保存沙画</span></button>
+    <button id="redo" disabled title="重做 ⇧⌘Z / Ctrl+Shift+Z" aria-label="重做"><svg><use href="#i-redo"/></svg><span>重做</span></button>
+    <button id="reset" aria-haspopup="dialog" title="重新铺底或清空砂盒"><svg><use href="#i-reset"/></svg><span>重铺</span></button>
+    <button id="letter" aria-haspopup="dialog"><svg><use href="#i-letter"/></svg><span>放下心事</span></button>
+    <button id="year-action"><svg><use href="#i-spark"/></svg><span>点亮 2027</span></button>
+  </div>
+</dialog>
 <dialog id="mix" aria-labelledby="mix-title">
   <h2 id="mix-title">雪夜的声音</h2>
   <button id="mix-close" class="close" aria-label="关闭声音面板"><svg><use href="#i-close"/></svg></button>
@@ -1274,6 +1367,9 @@ body[data-lens=macro] .views button:first-child canvas {width:100%}
       const s = this.physics.snapshot();
       // Settled snapshots need only the material, never the field of zero velocities.
       if (!this.physics.awake) s.velocity = null;
+      // Liquid still in transit belongs to the previous edit. Keep only
+      // the moving state with the undo entry, never in a persisted painting.
+      if(this.frost?.thaws.length)s.drips=this.frost.thaws.map(m=>({...m,beads:m.beads.map(b=>({...b}))}));
       s.band = this.band; s.year = this.year;
       return s;
     }
@@ -1292,6 +1388,7 @@ body[data-lens=macro] .views button:first-child canvas {width:100%}
       to.push(this.snapshot());
       const s = from.pop();
       this.band = s.band; this.year = s.year;
+      this.frost?.restoreMotion(s);
       this.physics.restore({ ...s, velocity: s.velocity || new Uint8Array(s.cells.length) });
       return true;
     }
@@ -2823,7 +2920,7 @@ body[data-lens=macro] .views button:first-child canvas {width:100%}
         const body=cold
           ?.49*Math.sin(p)+.29*Math.sin(p*1.003)+.21*Math.sin(p*2.42)*Math.exp(-t*24)
           :.72*Math.sin(p)+.22*Math.sin(p*1.5)*Math.exp(-t*10);
-        const env=(1-Math.exp(-t*(cold?179:132)))*Math.exp(-u*(drop?6.2:4.7));
+        const env=(1-Math.exp(-t*(cold?143:122)))*Math.exp(-u*(drop?5.7:4.7));
         const grains=(smooth-low)*(.22+tick)+.32*low;
         const wash=cold?Math.sin(Math.PI*u)*.18:Math.sin(Math.PI*u)**1.3*(drop?.34:.96);
         data[i]=(env*body+grains*wash)*Math.min(1,(tail-t)*55);
@@ -2913,7 +3010,12 @@ body[data-lens=macro] .views button:first-child canvas {width:100%}
           rate = steps ? 2 ** (steps[ticket.variation % steps.length] / 12) : 1;
           if(kind==='line')rate=2**(pitch/12);
           if(phrase.ice)rate*=.993+.014*Math.random();
-          level = phrase.volume;
+          level=phrase.volume;
+          if(phrase.ice && last){
+            const spacing=Math.min(1,(now-last.time)/545);
+            level*=.61+.39*spacing;
+            if(kind==='seed')rate*=.94+.06*spacing;
+          }
         } else {
           this._bloomBuffer ??= this._makeBloom();
           buffer = this._bloomBuffer;
@@ -5287,7 +5389,7 @@ body[data-lens=macro] .views button:first-child canvas {width:100%}
       this.serial=0;this.stamped=false;this.pigment=-1;
     }
     get radius(){return Math.min(this.f.w*.26,this.f.h*.207)}
-    get active(){return this.buds.size || this.thaws.length || this.aurora>0 || (this.touch?.seed && this.touch.seed.size<this.touch.max)}
+    get active(){return this.buds.size || this.thaws.length || this.aurora>0 || (this.touch?.targets && this.touch.warm<1) || (this.touch?.seed && this.touch.seed.size<this.touch.max)}
     get message(){
       if(this.touch?.targets)return '松手，整串化作砂';
       if(this.touch?.seed)return this.touch.seed.size===this.touch.max?'松手后再碰冰花':'按住长大，滑动串起来';
@@ -5300,7 +5402,11 @@ body[data-lens=macro] .views button:first-child canvas {width:100%}
       for(const ice of this.p.frost){
         if(ice.chain===this.touch?.chain)continue;
         const d=this.distance(ice,pt);
-        if(d<best && d<Math.max(28,this.radius*ice.size*1.07+6)){best=d;result=ice}
+        // The rim clamps centres. A repeat tap on the same corner should
+        // still touch the crystal, even with the invisible thumb offset.
+        const edge=Math.min(Math.min(pt.u,1-pt.u)*this.f.w,Math.min(pt.v,1-pt.v)*this.f.h);
+        const reach=this.radius*ice.size*(edge<22?1.46:1.1)+9;
+        if(d<best && d<Math.max(32,reach)){best=d;result=ice}
       }
       return result;
     }
@@ -5310,7 +5416,7 @@ body[data-lens=macro] .views button:first-child canvas {width:100%}
       const pt={u,v}, hit=this.hit(pt);
       const chain=1+this.p.frost.reduce((max,a)=>Math.max(max,a.chain),0);
       const targets=hit?new Map([[hit.chain,hit]]):null;
-      this.touch={chain,pt,age:0,seed:null,targets,finger,first:this.first};
+      this.touch={chain,pt,age:0,warm:0,seed:null,targets,finger,first:this.first};
       this.first=false;
       if(!hit)this.plant(pt);
     }
@@ -5325,11 +5431,13 @@ body[data-lens=macro] .views button:first-child canvas {width:100%}
     }
     plant(pt){
       const t=this.touch;
-      if(this.p.frost.length>=16)this.thaw(this.p.frost.shift(),0);
-      t.max=t.seed ? .54 : 1;
-      t.age=t.idle=0;t.anchor=pt;
+      if(this.p.frost.length>=16){
+        t.displaced=true;this.thaw(this.p.frost.shift(),0);
+      }
+      t.max=t.seed ? .48 : 1;
+      t.age=t.idle=0;t.station=t.anchor=pt;
       const {u,v}=pt;
-      t.seed={u,v,chain:t.chain,size:.34,kind:this.serial++%4,pigment:this.pigment,angle:.44*Math.sin(u*35+v*22)};
+      t.seed={u,v,chain:t.chain,size:t.max===1?.41:.34,kind:this.serial++%4,pigment:this.pigment,angle:.44*Math.sin(u*35+v*22)};
       this.placeSeed();
       this.p.frost.push(t.seed);
       if(!this.f.reduced.matches)this.buds.set(t.seed,0);
@@ -5346,7 +5454,7 @@ body[data-lens=macro] .views button:first-child canvas {width:100%}
         const hit=this.hit(q);
         if(t.targets){
           if(hit && !t.targets.has(hit.chain))t.targets.set(hit.chain,hit);
-        }else if(!hit && this.distance(q,t.anchor)>this.radius*(t.seed.size+.36)){
+        }else if(!hit && this.distance(q,t.station)>this.radius*(t.seed.size+.365)){
           this.plant(q);
         }
       }
@@ -5359,11 +5467,15 @@ body[data-lens=macro] .views button:first-child canvas {width:100%}
       if(!penultimate || penultimate.chain!==t.chain)return;
       if(this.distance(t.pt,penultimate)<this.radius*(t.seed.size+penultimate.size))return;
       if(this.distance(t.pt,t.anchor)>this.radius)return;
-      t.anchor=t.pt;this.placeSeed();
+      // Travel the final gap elastically. A lift must never teleport the
+      // last crystal across the width of the finger.
+      const k=this.f.reduced.matches?1:.23;
+      t.anchor={u:t.anchor.u+(t.pt.u-t.anchor.u)*k,v:t.anchor.v+(t.pt.v-t.anchor.v)*k};
+      this.placeSeed();
     }
     end(released=false){
       const t=this.touch;
-      if(released && t?.seed)this.settleTail(t);
+      if(released && t?.seed && this.distance(t.pt,t.anchor)<this.radius*.38)this.settleTail(t);
       this.touch=null;
       if(!t)return false;
       if(!released){this.first=t.first;return false}
@@ -5380,7 +5492,7 @@ body[data-lens=macro] .views button:first-child canvas {width:100%}
         this.thaw(chain[j],Math.min(1.52,.19*step),from);
       }
       this.p.frost=this.p.frost.filter(ice=>ice.chain!==hit.chain);
-      this.aurora=2.9;
+      this.aurora=this.f.macro?0:2.9;
       this.f.reaction=1;
       void this.f.sound.chime('thaw',hit.u);
       if(!this.stamped){
@@ -5462,7 +5574,15 @@ body[data-lens=macro] .views button:first-child canvas {width:100%}
         b.stretch=free?1+.255*Math.cos(free*49)*Math.exp(-free*8):1+.29*neck;
         if(!flush && !free)continue;
         const x=Math.min(p.width-1,Math.floor(p.width*b.u)),y=this.bank(x);
-        if(flush || b.v+radius*b.stretch/h>=y/p.height)n+=this.land(m,b,x,y);
+        if(flush || b.v+radius*b.stretch/h>=y/p.height){
+          if(!flush && !m.sounded){
+            // One soft transient on first physical contact, not on the
+            // timer that started thawing the branch.
+            m.sounded=true;
+            void this.f.sound.chime('drop',b.u);
+          }
+          n+=this.land(m,b,x,y);
+        }
       }
       return n;
     }
@@ -5490,26 +5610,32 @@ body[data-lens=macro] .views button:first-child canvas {width:100%}
       }
       return n;
     }
-    // Complete the pending colour change before another edit takes a snapshot.
-    finish(linger=false){
+    // Copy the remaining melt with an undo entry. The source object leaves
+    // the stack on restore so it is safe to continue its simulation in place.
+    restoreMotion(s){
+      this.thaws=s.drips||[];this.aurora=0;this.buds.clear();
+    }
+    finish(){
       for(const thaw of this.thaws)this.complete(thaw);
-      if(!linger){this.thaws.length=0;this.aurora=0;this.buds.clear()}
-      this.end();
+      this.thaws.length=0;this.aurora=0;this.buds.clear();this.end();
     }
     update(dt,pressed){
       const t=this.touch;
       for(const [ice,age] of this.buds){
-        const growth=age+dt/(ice===t?.seed && t.max===1 ? 1.06 : .25);
+        const growth=age+dt/(ice===t?.seed && t.max===1 ? .86 : .29);
         if(growth>=1 || this.f.reduced.matches)this.buds.delete(ice);
         else this.buds.set(ice,growth);
       }
+      if(pressed && t?.targets)t.warm=Math.min(1,t.warm+dt*4.3);
       if(pressed && t?.seed){
         t.idle+=dt;
-        if(t.idle>.14 && t.pt!==t.anchor)this.settleTail(t);
+        if(t.max<1 && t.idle>.15 && this.distance(t.pt,t.anchor)>1)this.settleTail(t);
       }
       if(pressed && t?.seed && t.seed.size<t.max){
         const before=t.seed.size;t.age+=dt;
-        t.seed.size=Math.min(t.max,.34+.66*smooth(t.age/1.3));
+        const small=t.max<1;
+        const duration=small?.54:1.22;
+        t.seed.size=t.age>=duration?t.max:(small?.34+.14*smooth(t.age/duration):.41+.59*smooth(t.age/duration));
         this.placeSeed();
         if(before<.64 && t.seed.size>=.64)void this.f.sound.chime('facet',t.seed.u);
         if(t.seed.size===1)void this.f.sound.chime('crown',t.seed.u);
@@ -5523,7 +5649,7 @@ body[data-lens=macro] .views button:first-child canvas {width:100%}
         // The notes come from the fronts that actually reach the glass.
         // An under-load frame or a new edit never plays a backlog of drops.
         const arrival=m.from ? .06 : .28;
-        if(before<arrival && m.age>=arrival && m.emitted<m.dust){
+        if(!m.beads.length && before<arrival && m.age>=arrival && m.emitted<m.dust){
           void this.f.sound.chime('drop',m.ice.u);
         }
         added+=this.rain(m,clamp(m.age/(this.f.reduced.matches?.86:1)));
@@ -5571,7 +5697,7 @@ body[data-lens=macro] .views button:first-child canvas {width:100%}
       const x=a.u*this.f.w, y=a.v*this.f.h, radius=this.radius*a.size;
       const warm=age>=0, still=this.f.reduced.matches;
       const growth=still || warm || !live ? 1 : (this.buds.get(a)??1);
-      const front=.25+.79*smooth(growth);
+      const front=.34+.70*smooth(growth);
       const tint=tints[a.pigment]||colors[a.kind];
       c.save();c.translate(x,y);c.rotate(a.angle);
       if(warm)c.globalAlpha=1-clamp((age-.27)/.73);
@@ -5583,17 +5709,28 @@ body[data-lens=macro] .views button:first-child canvas {width:100%}
         if(age<1.05)etch(c,a,radius,age,tint);
       }else{
         c.save();
-        const scaled=radius*(1+.45*(1-growth));
+        const scaled=radius*(1+.21*(1-growth));
         if(front<1)this.cut(c,scaled,front);
         const r=scaled*1.2;
         c.drawImage(crystal(a.kind,a.pigment,r<42),-r,-r,2*r,2*r);
+        // A stationary warm fingertip beads the facets without committing
+        // the melt. A cancelled press leaves the frozen chain untouched.
+        if(age===0 && this.touch?.targets?.has(a.chain)){
+          const heat=still?.6:smooth(this.touch.warm);
+          glow(c,0,0,radius*(.46+.54*heat),'#ffd28a96');
+          for(let i=0;i<6;i++){
+            c.rotate(TAU/6);
+            const bead=(1.4+radius*.052)*(.36+.64*heat);
+            c.drawImage(waterLens(),-bead,-radius*(.83-heat*.14)-bead,bead*2,bead*2);
+          }
+        }
         c.restore();
       }
       for(let i=0;i<6;i++){
         c.rotate(TAU/6);
         const pulse=still?.5:.5+.5*Math.sin(i*2.19+this.f.skyTime*3);
         if(!warm){
-          const tip=Math.min(.92,front+.83*front*(1-front))*radius*(1+.45*(1-growth));
+          const tip=Math.min(.92,front+.83*front*(1-front))*radius*(1+.21*(1-growth));
           c.fillStyle='#ffffff';
           c.beginPath();c.arc(0,-tip,.24+radius*.011*pulse,0,TAU);c.fill();
           if(live && !still && radius>34 && !this.economy){
@@ -5728,7 +5865,7 @@ body[data-lens=macro] .views button:first-child canvas {width:100%}
       const still=this.f.reduced.matches, t=2.9-this.aurora;
       if(!this.aurora)return;
       c.save();c.globalCompositeOperation='screen';
-      const visibility=still?.44:Math.sin(Math.PI*t/2.9)*.92;
+      const visibility=still?.34:Math.sin(Math.PI*t/2.9)*.64;
       for(let k=0;k<3;k++){
         const gradient=c.createLinearGradient(0,-h*.32,0,h*.08);
         const tone=['#46ffcc','#598fff','#fda4ee'][k];
@@ -5775,14 +5912,12 @@ body[data-lens=macro] .views button:first-child canvas {width:100%}
         this.drawIce(c,{u,v,size,kind:j+1,angle:j?j*.38:.183,pigment:this.pigment});
       }
       const y=h*.246+s*this.radius+19;
-      const line='按住长出冰花，再碰化作彩砂';
+      const line='按住结冰，轻碰融化';
       c.textAlign='center';c.textBaseline='middle';
       c.font='600 '+Math.min(18,Math.max(12,w*.042))+'px "Songti SC", STSong, serif';
       c.shadowColor='#11163f';c.shadowBlur=5;c.shadowOffsetY=1;
       c.fillStyle='#efffff';c.lineWidth=2;c.strokeStyle='#29214e77';
       c.strokeText(line,w/2,y);c.fillText(line,w/2,y);
-      const width=c.measureText(line).width/2+11;
-      for(const s of [-1,1])star(c,w*.5+s*width,y,3.1);
       c.restore();
     }
     draw(c,live,backdrop){
@@ -5829,6 +5964,7 @@ body[data-lens=macro] .views button:first-child canvas {width:100%}
     }
     resize() {
       const rect = this.canvas.getBoundingClientRect(), dpr = Math.min(2, Math.max(1.25, window.devicePixelRatio || 1));
+      this.viewWidth=rect.width;this.viewHeight=rect.height;
       this.aspect=rect.height*this.width/Math.max(1,rect.width*this.height);
       this.lastRevision=-1;
       this.canvas.width = Math.max(1, Math.round(rect.width * dpr));
@@ -6102,7 +6238,7 @@ body[data-lens=macro] .views button:first-child canvas {width:100%}
   const edition = 'fingertip-sand:gift-2027:';
   const storage = new SandStorage(physics, edition + 'painting:v1');
   const restored = storage.restore();
-  const frost=festival.frost=new SandFrost(physics,festival);
+  const frost=studio.frost=festival.frost=new SandFrost(physics,festival);
   const cursor = { x: physics.width / 2, y: 100, tool: 'spark', color: studio.color, auto: true, down: false, visible: false, tilt: 0, contact: 0, speed: 0 };
   const keys = new Set();
   let pointerId = null, pointerType = '', valid = false, keyboardDown = false;
@@ -6216,7 +6352,8 @@ body[data-lens=macro] .views button:first-child canvas {width:100%}
   }
   function persistScene() {
     clearTimeout(saveTimer); saveTimer = 0;
-    if (hidden)frost.finish();
+    if(hidden)frost.finish();
+    else if(frost.thaws.length)return;
     if (physics.revision === lastStorageAttemptRevision) return;
     const result = storage.save();
     lastStorageAttemptRevision = physics.revision; // Retry failures only after the scene changes.
@@ -6235,13 +6372,18 @@ body[data-lens=macro] .views button:first-child canvas {width:100%}
       pressAdded = pressWind = pressDrain = rakeMotion = 0;
     }
     if(frost.touch){
-      const drawing=!!frost.touch.seed;
+      const stroke=frost.touch;
       if(frost.end(keepAudioWindow && valid))changed();
-      else if(drawing && studio.pending){
-        // A cancelled stroke may have displaced old crystals at the 16 bead cap.
-        const s=studio.pending;
-        frost.finish();
-        physics.restore({...s,velocity:s.velocity||new Uint8Array(s.cells.length)});
+      else if(stroke.seed && studio.pending){
+        // Cancelling a new line must not rewind already falling water.
+        // Only a stroke that displaced an old crystal changed the bed.
+        if(stroke.displaced){
+          const s=studio.pending;
+          frost.restoreMotion(s);
+          physics.restore({...s,velocity:s.velocity||new Uint8Array(s.cells.length)});
+        }else{
+          while(physics.frost.at(-1)?.chain===stroke.chain)frost.buds.delete(physics.frost.pop());
+        }
       }
       updateHint();
     }
@@ -6311,7 +6453,8 @@ body[data-lens=macro] .views button:first-child canvas {width:100%}
     lastPourY=y;
   }
   function beginStroke() {
-    frost.finish(cursor.tool==='frost'); studio.begin();
+    if(cursor.tool!=='frost')frost.finish();
+    studio.begin();
     if (lastNotice && !lastNotice.startsWith('这里暂时')) announce();
     wind = drainTime = blockedTime = pourElapsed = 0;
     const x = cursor.x / physics.width, y = cursor.y / physics.height;
@@ -6565,10 +6708,11 @@ body[data-lens=macro] .views button:first-child canvas {width:100%}
     });
     frost.pigment=cursor.auto?-1:cursor.color;
     if(cursor.tool==='frost'){
-      announce('下一朵 · '+(cursor.auto?'流彩':b.title),1200);
+      announce();
       requestFrame();
     }else setTool(cursor.tool === 'spark' ? 'spark' : 'pour');
   }));
+  const options=$('#options'), palette=$('#palette'), swatches=$('#swatches');
   const views = $('#scenes');
   function applyScene(name) {
     const theme = SandScenes.scenes[name];
@@ -6576,7 +6720,7 @@ body[data-lens=macro] .views button:first-child canvas {width:100%}
     studio.macro=festival.macro=name==='macro';
     festival.enabled = name === 'festival' || festival.macro;
     festival.dark = festival.enabled || name === 'night';
-    if (festival.enabled && !festival.reduced.matches) festival.sheen=2.1;
+    if (festival.enabled && !festival.macro && !festival.reduced.matches) festival.sheen=2.1;
     document.querySelector('meta[name=theme-color]').content = festival.enabled ? '#252942' : name === 'night' ? '#1b263d' : '#f1f4f0';
     if (renderer.scene !== name) renderer.setScene(name);
     updateHint();
@@ -6586,6 +6730,7 @@ body[data-lens=macro] .views button:first-child canvas {width:100%}
       $('[data-color="' + index + '"]').style.setProperty('--color', color);
       $('.colors').style.setProperty('--c' + index, color);
     }
+    updateChip();
     $('#scene-select span').textContent = theme.name;
     $('#scene-select').setAttribute('aria-label', '切换风景，当前' + theme.name);
     SandScenes.paint($('#scene-select canvas'), name);
@@ -6596,13 +6741,14 @@ body[data-lens=macro] .views button:first-child canvas {width:100%}
     const b = document.createElement('button'), c = document.createElement('canvas');
     c.width = 300; c.height = 164; c.setAttribute('aria-hidden', 'true');
     b.dataset.view = b.value = name;
-    SandScenes.paint(c, name);
+    // The landscape selector is folded on entry. Bake each thumbnail
+    // once on demand, preserving the original full-resolution scene.
     b.append(c, theme.name); $('.views').append(b);
   }
   // A late decode refreshes just the background, not the saved bed.
   window.addEventListener('sand:glass',()=>{
     const thumb=views.querySelector('button[data-view=macro] canvas');
-    if(thumb)SandScenes.paint(thumb,'macro');
+    if(thumb && views.dataset.ready)SandScenes.paint(thumb,'macro');
     if(renderer.scene!=='macro')return;
     SandScenes.paint(renderer.backdrop,'macro');
     SandScenes.paint($('#scene-select canvas'),'macro');requestFrame();
@@ -6617,6 +6763,10 @@ body[data-lens=macro] .views button:first-child canvas {width:100%}
   setTool('frost');
   $('#scene-select').addEventListener('click', () => {
     stopInteraction(); cursor.visible = false;
+    if(!views.dataset.ready){
+      for(const b of views.querySelectorAll('button[data-view]'))SandScenes.paint(b.querySelector('canvas'),b.value);
+      views.dataset.ready='1';
+    }
     views.returnValue = 'cancel'; views.showModal();
     views.querySelector('[aria-pressed=true]').focus({preventScroll:true});
   });
@@ -6627,6 +6777,12 @@ body[data-lens=macro] .views button:first-child canvas {width:100%}
   });
   const mixer=$('#mix'), recommended={...sound.mix};
   const levels=Array.from(mixer.querySelectorAll('[data-mix]'));
+  // Remember the player's balance without enabling audio on navigation.
+  let soundRevision=0;
+  try {
+    const mix=JSON.parse(localStorage.getItem(edition+'mix-1'));
+    if(mix && Object.keys(recommended).every(k=>Number.isFinite(mix[k]) && mix[k]>=0 && mix[k]<=1))sound.setMix(mix);
+  } catch (_) {}
   function renderMix() {
     for (const input of levels) {
       const n=Math.round(sound.mix[input.dataset.mix]*100);
@@ -6640,8 +6796,9 @@ body[data-lens=macro] .views button:first-child canvas {width:100%}
   async function switchAudio(desired) {
     if(desired && !Object.values(sound.mix).some(Boolean))sound.setMix(recommended);
     soundIntent=desired;renderMix();
+    const revision=++soundRevision;
     const result = await sound.setEnabled(desired);
-    if (desired !== soundIntent) return;
+    if (revision!==soundRevision) return;
     soundIntent = result; $('#sound').setAttribute('aria-pressed', result); $('#sound').setAttribute('aria-label', result ? '关闭声音' : '开启声音');
     $('#sound use').setAttribute('href', result ? '#i-sound' : '#i-mute'); $('#sound').title = result ? '关闭声音' : '开启声音';
     if (result) void sound.chime('touch');
@@ -6660,6 +6817,7 @@ body[data-lens=macro] .views button:first-child canvas {width:100%}
   $('#mix-close').addEventListener('click',()=>mixer.close());
   function adjustMix(values) {
     sound.setMix(values);
+    try { localStorage.setItem(edition+'mix-1',JSON.stringify(sound.mix)) } catch (_) {}
     if(!Object.values(sound.mix).some(Boolean)){
       void switchAudio(false);
     }
@@ -6726,11 +6884,53 @@ body[data-lens=macro] .views button:first-child canvas {width:100%}
     }
   }
   window.addEventListener('pagehide',forgetNote);
+
+  function showSwatches(open) {
+    swatches.hidden=!open;
+    palette.setAttribute('aria-expanded',String(open));
+  }
+  function updateChip() {
+    const selected=$('#swatches .selected');
+    palette.querySelector('i').style.backgroundColor=selected.style.getPropertyValue('--color');
+    palette.querySelector('i').style.backgroundImage=selected.dataset.color==='auto'?'':'none';
+    palette.setAttribute('aria-label','砂色，当前'+selected.getAttribute('aria-label'));
+  }
+  palette.addEventListener('click',()=>showSwatches(swatches.hidden));
+  function guardStroke(e) {
+    if(!cursor.down || e.target.closest('#sound'))return;
+    e.preventDefault();e.stopImmediatePropagation();
+  }
+  for(const group of [$('.controls'),$('.header-actions')]){
+    group.addEventListener('click',guardStroke,true);
+    group.addEventListener('pointerdown',guardStroke,true);
+  }
+  document.addEventListener('focusin',e=>{
+    if(!swatches.hidden && !swatches.contains(e.target) && !palette.contains(e.target))showSwatches(false);
+  });
+  swatches.addEventListener('click',e=>{
+    if(!e.target.closest('button'))return;
+    updateChip();showSwatches(false);palette.focus({preventScroll:true});
+  });
+  document.addEventListener('pointerdown',e=>{
+    if(!swatches.hidden && !swatches.contains(e.target) && !palette.contains(e.target))showSwatches(false);
+  },true);
+  $('#more').addEventListener('click',()=>{
+    if(cursor.down)return;
+    showSwatches(false);options.showModal();
+  });
+  // Dismiss before dispatching to the original action, including other dialogs.
+  options.addEventListener('click',e=>{
+    if(e.target.closest('button'))options.close();
+    else if(e.target===options){
+      const r=options.getBoundingClientRect();
+      if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)options.close();
+    }
+  },true);
   const dialog = $('#reset-dialog');
   function setFocused(value) {
     stopInteraction(); cursor.visible = false; focused = value;
     document.body.classList.toggle('is-focused', focused);
-    $('.secondary-controls').inert = focused;
+    showSwatches(false);
     $('#focus').setAttribute('aria-pressed', String(focused));
     $('#focus').setAttribute('aria-label', focused ? '退出专注视图' : '进入专注视图');
     $('#focus use').setAttribute('href', focused ? '#i-exit' : '#i-focus');
@@ -6742,8 +6942,8 @@ body[data-lens=macro] .views button:first-child canvas {width:100%}
   function travel(redo) {
     if (pointerId !== null || keyboardDown) return;
     stopInteraction(); cursor.visible = false;
-    frost.finish();
     if (!studio.travel(redo)) return;
+    if(cursor.tool!=='frost')frost.finish();
     festival.stop(); syncYear();
     if (cursor.auto) cursor.color = studio.color;
     historyButtons(); updateHint();
@@ -6751,6 +6951,8 @@ body[data-lens=macro] .views button:first-child canvas {width:100%}
     persistScene(); requestFrame();
   }
   window.addEventListener('keydown', (e) => {
+    if(options.open)return;
+    if(e.code==='Escape' && !swatches.hidden){showSwatches(false);palette.focus();return}
     if (dialog.open || views.open || mixer.open || note.open || e.altKey) return;
     if (e.code === 'Escape' && focused) {
       e.preventDefault(); setFocused(false); $('#focus').focus();
@@ -6801,12 +7003,22 @@ body[data-lens=macro] .views button:first-child canvas {width:100%}
     } catch (_) { announce('图片没能保存，请再试一次。', 5000); }
     finally { saving = false; $('#save').disabled = false; }
   });
-  new ResizeObserver(() => { stopInteraction(); updateHint(); renderer.resize(); previousTime = 0; accumulator = 0; requestFrame(); }).observe(canvas);
+  new ResizeObserver(([entry])=>{
+    // The observer reports the initial box as well as later resizes.
+    // Replacing an unchanged canvas clears its first image and can cancel
+    // a touch that has already begun during page load.
+    const {width,height}=entry.contentRect;
+    if(!width || !height || (Math.abs(renderer.viewWidth-width)<.5 && Math.abs(renderer.viewHeight-height)<.5))return;
+    stopInteraction();
+    renderer.resize();updateHint();
+    previousTime=accumulator=0;requestFrame();
+  }).observe(canvas);
 
   // A low-frequency sky clock leaves the material simulation and audio asleep.
   let skyTimer = 0, skyFrames = 0;
   function scheduleSky() {
     if (skyTimer || hidden || !festival.enabled || festival.reduced.matches) return;
+    if(festival.macro && cursor.tool!=='spark' && !(cursor.tool==='frost' && (frost.first || physics.frost.length)))return;
     skyTimer = setTimeout(() => {
       skyTimer = 0;
       if (raf || hidden || !festival.enabled || festival.reduced.matches) return;
@@ -6963,10 +7175,8 @@ body[data-lens=macro] .views button:first-child canvas {width:100%}
   if (persistedInitially && !physics.count && physics.stored && !physics.frost.length) {
     setTool('drain');
     announce('彩砂在漏斗里。按住天空，慢慢撒回来。', 4200);
-  } else if(physics.frost.length){
-    announce('上次的冰花还在，碰一碰就能融化。',3000);
-  } else if (persistedInitially) {
-    announce(physics.stored ? '上次收好的砂，还在漏斗里。' : '上次的沙画还在，接着玩。', 4200);
+
+
   }
   requestFrame();
   // Read-only diagnostics; the material itself is exposed only in an explicit local QA session.

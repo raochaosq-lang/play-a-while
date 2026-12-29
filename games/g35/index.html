@@ -878,7 +878,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
   window.addEventListener('pageshow', sync);
 })();
 </script>
-<script src="../../keepsake.js?v=3aaa86d8f055" data-game="g35" data-hint="选春日花酥，在花芯来回长划后松手" defer></script>
+<script src="../../keepsake.js?v=017af93ecc67" data-game="g35" data-hint="选春日花酥，在花芯来回长划后松手" defer></script>
 <style>/* Leave room for the arcade link on narrow phones. */
 @media (max-width:390px) and (orientation:portrait) { .wordmark svg { display:none } }
 </style>
@@ -970,6 +970,22 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
 .app[data-heart] .soaps #classic{color:#ffe8c7;border-color:transparent;background:#f1d6a90f}
 .app[data-heart] .actions button,.app[data-heart] .soaps,.app[data-heart] .dock{border-color:#f5e5d738}
 .app[data-heart] .audio-pair #sound[aria-pressed=true]{background:#ecdabb}
+.app[data-heart] .first-touch{
+  box-shadow:none;border-width:1px;border-color:#fff4d677;
+  background:radial-gradient(ellipse at 54% 52%,#8d34200a 35%,#fff7e623 67%,transparent 70%);
+  scale:1 .76;rotate:-10deg}
+.app[data-heart] :is(.pocket,.drifter) :is(.aura,.pearl){display:none}
+.app[data-heart] .pocket img:not(.pocket-friend),.app[data-heart] .drifter img:not(.pocket-friend){
+  width:63%;border-radius:18%;transform:rotate(-12deg);box-shadow:0 2px 2px #71382352}
+.app[data-heart] #classic:focus-visible{outline-offset:-3px}
+@media(prefers-reduced-motion:no-preference){
+ .app[data-heart] .actions :is(#undo,#sweep){transition:opacity .3s,transform .14s}
+ .app[data-heart] .actions :is(#undo,#sweep):disabled{transition:opacity .17s,visibility 0s .17s;opacity:0}
+}
+.app[data-heart] #guide[data-quiet]{opacity:0}
+@media(prefers-reduced-motion:no-preference){
+ .app[data-heart] #guide{transition:opacity .38s ease-out}
+}
 </style>
 </head>
 <body>
@@ -1163,8 +1179,8 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         <button id="mix-switch" type="button">开启声音</button>
         <button id="mix-close" type="button" aria-label="收起音量调节"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg></button>
       </div>
-      <label><span>音乐</span><input id="music-volume" type="range" min="0" max="100" value="60" aria-label="背景音乐"><span aria-hidden="true">60</span></label>
-      <label><span>环境</span><input id="air-volume" type="range" min="0" max="100" value="45" aria-label="环境音"><span aria-hidden="true">45</span></label>
+      <label><span>音乐</span><input id="music-volume" type="range" min="0" max="100" value="43" aria-label="背景音乐"><span aria-hidden="true">43</span></label>
+      <label><span>环境</span><input id="air-volume" type="range" min="0" max="100" value="34" aria-label="环境音"><span aria-hidden="true">34</span></label>
       <label><span>音效</span><input id="fx-volume" type="range" min="0" max="100" value="65" aria-label="操作音效"><span aria-hidden="true">65</span></label>
     </section>
     <div class="soaps">
@@ -2240,6 +2256,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       field.set(smooth);
     }
     for(let i=0;i<field.length;i++)field[i]*=.842;
+    if(m.preview)return field;
     const outer=field;
     field=new Float32Array(outer.length);
     const animal=root.SoapCarvings.kind(design);
@@ -2271,9 +2288,10 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     return field;
   }
 
-  function impression(recipe){
-    const nx=153,ny=107,dx=3.3/(nx-1),dy=2.3/(ny-1);
-    const field=castFace({nx,ny,width:3.3,depth:2.3,dx,dy,signedDistance:(x,y)=>Math.max(Math.abs(x)-1.65,Math.abs(y)-1.15)},recipe.design);
+  function impression(recipe,material=null){
+    const nx=material?.nx??137,ny=material?.ny??97,dx=3.3/(nx-1),dy=2.3/(ny-1);
+    const field=material?.mould??castFace({preview:true,nx,ny,width:3.3,depth:2.3,dx,dy,
+      signedDistance:(x,y)=>Math.max(Math.abs(x)-1.65,Math.abs(y)-1.15)},recipe.design);
     const card=document.createElement('canvas');card.width=nx;card.height=ny;
     const c=card.getContext('2d'),image=c.createImageData(nx,ny),p=image.data,rgb=recipe.colors[3];
     for(let y=1;y<ny-1;y++)for(let x=1;x<nx-1;x++){
@@ -2566,7 +2584,8 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
           // The dense core slows a continuous cut until the rind opens.
           const resistance = this.die ? this.die[index] : 0;
           const bite = soft ? 1-.93*resistance : clamp((before - .446) * 13, .015, 1);
-          const depth = amount * crossWeight * longitudinalWeight * bite;
+          const thin=this.classic&&before<.165?1+.62*(1-before/.165):1;
+          const depth = amount * crossWeight * longitudinalWeight * bite * thin;
           if (depth < 1e-8) continue;
           const next = Math.max(0, before - depth);
           this.heights[index] = next < 1e-6 ? 0 : next;
@@ -2645,8 +2664,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       return removed*this.cellArea;
     }
 
-    finishClassic(){
-      const left=this._volume();
+    finishClassic(left=this._volume()){
       if(!left||left>this.initialVolume*.005)return 0;
       this.heights.fill(0);
       this.version++;
@@ -3283,9 +3301,11 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       const now=this.c.currentTime;
       if(!this.queue.length && this.next<now+.16)this.next=now+.19;
       this.nextEmber=now+6;
-      this.tick();this.timer=root.setInterval(()=>this.tick(),185);
+      this.firstChord=root.setTimeout(()=>{this.firstChord=null;this.tick();},28);
+      this.timer=root.setInterval(()=>this.tick(),185);
     }
     pause(){
+      root.clearTimeout(this.firstChord);this.firstChord=null;
       root.clearInterval(this.timer);this.timer=null;
       this.target(this.tail,0,.009);this.clearReveal();
     }
@@ -3429,7 +3449,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
   class SoapAudio {
     constructor() {
       this.enabled = false;
-      this.levels = {music:60, fx:65, air:45};
+      this.levels = {music:43, fx:65, air:34};
       this.context = null;
       this._disposed = false;
       this._generation = 0;
@@ -3440,6 +3460,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       this._foley = new Set();
       this._waxBank = new Map();
       this._contactAt = -1;
+      this._flow = 0;
       this._nextSlip = 0;
       this._grainIndex = 0;
       this._slipAt = -1;
@@ -3808,6 +3829,11 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       // Contact can be resampled hundreds of times in one pointermove.
       // Preserve the path length but automate the sound only once per block.
       if(!onset&&time-this._contactAt<.004)return;
+      // Warm the edge progressively through long runs. Measure real
+      // contact time across quick lifts so event rate cannot change timbre.
+      const elapsed=time-this._contactAt,run=Math.min(.092,elapsed);
+      this._flow*=Math.exp(-Math.max(0,elapsed-.092)*2.9);
+      if(this._contactAt>=0&&elapsed<.25)this._flow+=(1-this._flow)*(1-Math.exp(-run*1.52));
       this._contactAt=time;
       const pace=clamp((detail.speed||0)/6,0,1);
       if(onset || (time>this._slipAt&&this._cutDistance>=this._nextSlip)){
@@ -3872,7 +3898,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       // Broad soft curls stay close. The ripples roll over one another,
       // while the small breaks on a crisp edge have more space between them.
       const notch = brisk ? .63 + .37 * Math.pow(1-texture, 2) : profile === wave ? .94 : .90;
-      const power=froth?.015+.064*strength:(.059+.176*strength)*(.91+.45*speed);
+      const power=froth?.015+.064*strength:(.059+.176*strength)*(.98+.29*speed)*(1-.094*this._flow);
       const touch = power * pressure * glide * notch * (1 - .36*space);
       this._scrape.gain.linearRampToValueAtTime(touch, time + .015 + .023*space);
       this._scrape.gain.setTargetAtTime(0, time + hold, .028);
@@ -3880,8 +3906,8 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       // A soft fabric edge with a finer, brighter lip for brittle chips.
       this._tone(this._lowpass.frequency, (708 + strength * 354 + speed * (froth?172:581)) * tone, time, .041);
       this._tone(this._body.gain, .80 + width * .08, time);
-      const grainCutoff = profile === foam ? 1950 + speed * 300 : (1870 + speed * 1090 + strength * 340) * tone;
-      const grainLevel = froth ? .072 : (brisk ? .36 : profile===wave ? .082 : .21) + speed * .12 + strength * .061;
+      const grainCutoff = profile === foam ? 1950 + speed * 300 : (1810 + speed * 885 + strength * 292) * tone * (1 - .126*this._flow);
+      const grainLevel = froth ? .072 : (brisk ? .298 : profile===wave ? .078 : .181) + speed * .091 + strength * .058;
       this._tone(this._grainLowpass.frequency, grainCutoff, time, .021);
       this._tone(this._grain.gain, grainLevel * pressure, time, .025);
       if (Number.isFinite(detail.x)) this._lastContactX = clamp(detail.x, -1.65, 1.65);
@@ -3896,7 +3922,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       this._cutCadence = 1 / 60;
       this._spacing = 0;
       if (!this.context || this.context.state === 'closed') return;
-      this._fade(this._scrape.gain, 0, 0.042);
+      this._fade(this._scrape.gain, 0, 0.057);
     }
 
     // A direct pointer/key press on the scored bar may resume the device even
@@ -4285,8 +4311,9 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         const pressure = clamp(.54 + gap * 3.1, .66, 1);
         if(!detail?.cube&&detail?.mode){
           const roll=kind==='land';
-          this._waxVoice(roll?'roll':'tear',detail,(roll?.184:.249)*strength*pressure);
-          shape.level*=roll?.82:1.25;
+          this._waxVoice(roll?'roll':'tear',detail,(roll?.167:.221)*strength*pressure*(1-.13*this._flow));
+          shape.level*=roll?.745:1.03;
+          shape.attack+=(roll?.002:.0015)+.002*this._flow;
         }
         shape.level *= pressure;
         shape.start *= 1 + .065 * Math.sin(this._eventOffset * 12.1);
@@ -4408,7 +4435,9 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         this.context.suspend().then(() => {
           if (this.enabled && !this._sleeping) this.restore();
         }).catch(() => {});
-      }, 45);
+      // Let the silent tail clear the compressor and output queue
+      // before suspension. Muting still fades to zero in 25 ms.
+      }, 96);
     }
 
     // Safe on blur / visibilitychange. Preserve the user's enabled preference.
@@ -4554,9 +4583,12 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       if(uSoap==1. && uWish>.5)p.z-=aWear*(1.-smoothstep(.03,.48,uMoment));
       if(uSoap==1. && uPress.z!=0. && aNormal.z>.28){
         vec2 d=p.xy-uPress.xy;
-        float depression=uPress.z*exp(-dot(d,d)*16.)*smoothstep(.08,.2,p.z);
-        p.z-=depression;
-        vNormal=normalize(vNormal-vec3(32.*depression*d,0.));
+        float mass=uPress.z*smoothstep(.009,.24,p.z);
+        float distance2=dot(d,d);
+        float dent=mass*exp(-distance2*15.2);
+        float shoulder=mass*.18*exp(-distance2*5.1);
+        p.z+=shoulder-dent;
+        vNormal=normalize(vNormal-vec3((30.4*dent-10.2*shoulder)*d,0.));
       }
       if(uSoap==1. && uRing[0].w>0. && aNormal.z>.28){
         for(int i=0;i<3;++i){
@@ -4835,7 +4867,8 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
             float seam=max(smoothstep(.396,.444,centreDepth),cameoMask*smoothstep(.06,.20,vPos.z));
             c=mix(c,stripe.rgb,stripe.a*under*(1.-centre*seam)*base);
             if(centre>.001 && seam>.001){
-              vec4 cameo=texture2D(uPrint,uv+vec2(.5,.5*uCore.y));
+              vec4 cameo=texture2D(uPrint,uv+vec2(.5,0.));
+              if(uCore.y>.001)cameo=mix(cameo,texture2D(uPrint,uv+vec2(.5,.5)),uCore.y);
               vec3 biscuit=mix(cameo.rgb,uColors[2],.155*smoothstep(.25,.67,cameo.r));
               c=mix(c,biscuit*.907,under*centre*seam);
             }
@@ -5666,7 +5699,8 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       const a=tool.angle||0,dx=Math.cos(a),dy=Math.sin(a),nx=-dy,ny=dx,x=tool.x,y=tool.y,z=tool.z;
       // Ease the grip off the wax along its last tangent. Keeping the lip
       // at the true contact point matters more than easing while cutting.
-      const t=tool.release||0,lift=.19*t*(2-t),k=1-t*t*(3-2*t);
+      const t=tool.release||0,lift=(this.cast?.33:.19)*t*(2-t);
+      const retreat=this.cast?clamp((t-.125)/.875,0,1):t,k=1-retreat*retreat*(3-2*retreat);
       const p=(across,along,up)=>[
         x+(nx*across+dx*along)*k+dx*.06*t,
         y+(ny*across+dy*along)*k+dy*.06*t,z+up*k+lift];
@@ -5888,16 +5922,19 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       if(!this.cast||quiet){this.load=this.rate=0;return false;}
       const active=tool?.pressed;
       if(active){this.tipX=tool.x;this.tipY=tool.y;}
-      const target=active?.69+.38*clamp(speed/5,0,1):0;
+      // The edge stays exactly on the picked ray. Only its load and
+      // the ridge ahead of it ease in and release.
+      const target=active?.535+.504*Math.sqrt(clamp(speed/5.55,0,1)):0;
       if(Math.abs(this.load-target)+Math.abs(this.rate)<.003){
         this.load=target;this.rate=0;return false;
       }
       const h=Math.min(.018,dt/2);
       for(let i=0;i<2;i++){
-        this.rate+=((target-this.load)*293-22*this.rate)*h;
+        const spring=active?391:228,damper=active?30:21.6;
+        this.rate+=((target-this.load)*spring-damper*this.rate)*h;
         this.load+=this.rate*h;
       }
-      if(!active&&Math.abs(this.load)+Math.abs(this.rate)<.003)this.load=this.rate=0;
+      if(!active&&Math.abs(this.load)<.0012&&Math.abs(this.rate)<.035)this.load=this.rate=0;
       return true;
     }
     draw(shavings,tool,marker,board=null){
@@ -5911,14 +5948,14 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       const bloom=this.bloom;
       const bed=recipe.colors[recipe.design==='year'?1:[1,0,0][global.SoapCarvings.kind(recipe.design)]];
       gl.uniform4f(this.loc.uCarve,...bed,bloom?.carving?.amount??this.material.relief);
-      gl.uniform4f(this.loc.uCore,bloom?.front??4,bloom?.wink?1:0,bloom?.glint??4,this.material.classic?-1:this.material.opened?1:0);
+      gl.uniform4f(this.loc.uCore,bloom?.front??4,bloom?.wink??0,bloom?.glint??4,this.material.classic?-1:this.material.opened?1:0);
       const press=this.press;
       const waves=this.waveData??=new Float32Array(12);
       waves.fill(0);
       if(!welcome&&this.echoes)for(let i=0;i<this.echoes.length;i++){
         const {x,y,gain,age}=this.echoes[i],j=i*4;
-        waves[j]=x;waves[j+1]=y;waves[j+2]=.115+.81*age;
-        waves[j+3]=.036*gain*(1-age)*(1-age);
+        waves[j]=x;waves[j+1]=y;waves[j+2]=.093+.764*age*(1.28-.28*age);
+        waves[j+3]=.021*gain*(1-age)*(1-age);
       }
       gl.uniform4fv(this.loc['uRing[0]'],waves);
       gl.uniform3f(this.loc.uPress,press?.x||0,press?.y||0,welcome?0:press?.depth||0);
@@ -7148,9 +7185,9 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         point.rails = rails.map(side => {
           const frequency = 8 * Math.PI;
           const edge=side*side*4;
-          const fringe=piece.striped?Math.min(1,point.distance*20)*.013*Math.sin(point.distance*21+side*6+piece.phase)*(.66+point.torn)
-            +point.free*.012*Math.cos(39*(piece.length-point.distance)+side*12+piece.phase)+.008*point.stress
-            +.006*point.free*Math.sin(point.distance*67+side*13+piece.phase)*(.68+point.torn):0;
+          const fringe=piece.striped?Math.min(1,point.distance*20)*.012*Math.sin((piece.length-point.distance)*21+side*6+piece.phase)*(.66+point.torn)
+            +point.free*.012*Math.cos(39*(piece.length-point.distance)+side*12+piece.phase)+.006*point.stress
+            +.005*point.free*Math.sin((piece.length-point.distance)*67+side*13+piece.phase)*(.68+point.torn):0;
           const feather=fringe*edge*edge*edge;
           const crown=point.cup*(1-4*side*side)-(wave?point.flute*Math.cos(frequency*side):0)+feather;
           const slope = (8 * point.cup * side - 24*side*edge*edge*fringe - (wave ? point.flute * frequency * Math.sin(frequency * side) : 0)) / point.width;
@@ -10667,14 +10704,15 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       },afterCut?4800:3250);
     }
     ripple(p,size,large=false){
-      if(this.motion.matches)return;
+      // Bare wax responds through its mesh. Only a burst bubble leaves mist.
+      if(this.motion.matches||(!this.year&&!large))return;
       const group=node('div',this.traces,'pearls');
       group.style.left=p.x+'px';group.style.top=p.y+'px';
       const old=this.traces.querySelectorAll('.pearls');
       if(old.length>6)old[0].remove();
-      for(let i=0;i<(large?13:7);i++){
+      for(let i=0;i<(this.year?(large?13:7):3);i++){
         const a=i*2.4+Math.random()*.45,d=size*(.4+Math.random()*.61);
-        const bead=node('i',group,i%3?'pearl':'fleck');
+        const bead=node('i',group,!this.year||i%3?'pearl':'fleck');
         const x=Math.cos(a)*d,y=Math.sin(a)*d*.76-12;
         const at=(x,y,k)=>'translate('+x+'px,'+y+'px) scale('+k+')';
         bead.animate([{transform:at(x*.19,y*.19,.32),opacity:0},{transform:at(x*.83,y*.8,1.04),opacity:.95,offset:.35},
@@ -10738,17 +10776,18 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         return true;
       }
     }
-    press(p,mode){
+    press(p,mode,force=.5){
       if(!p||p.contact===false||!p.z||this.night)return;
       this.slide();
-      this.push={x:p.x,y:p.y,z:p.z,at:performance.now(),depth:0,up:null};
+      const compliance=this.year?1:clamp(.36+.82*p.z,.39,1);
+      this.push={x:p.x,y:p.y,z:p.z,at:performance.now(),depth:0,up:null,compliance,force,pressure:force};
       const hand=this.push;
       if(!this.motion.matches){
         const q=this.renderer.project(p.x,p.y,p.z);
         const halo=hand.halo=node('i',this.traces,'first-touch');
-        const width=clamp(this.renderer.scale*.52,48,84);
+        const width=clamp(this.renderer.scale*.57,47,84);
         halo.style.cssText='left:'+(q.x-width/2)+'px;top:'+(q.y-width/2)+'px;width:'+width+'px';
-        const a=halo.animate([{transform:'scale(.2)',opacity:.7},{transform:'scale(.77)',opacity:1,offset:.53},
+        const a=halo.animate([{transform:'scale(.32)',opacity:.38},{transform:'scale(.77)',opacity:.61,offset:.42},
           {transform:'scale(1.2)',opacity:0}],{duration:440,fill:'both',easing:'ease-out'});
         a.onfinish=()=>halo.remove();
       }
@@ -10763,7 +10802,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         const top=clamp(q.y-size*1.26,12,this.renderer.height-size-6);
         bubble.style.cssText='--size:'+size+'px;--x:'+(q.x-size*.5)+'px;--y:'+top+
           'px;--rise:'+clamp(q.y-top-size*.55,0,72)+'px';
-        if(!this.motion.matches){
+        if(this.year&&!this.motion.matches){
           node('i',bubble,'aura');
           for(let i=0;i<3;i++){
             const bead=node('i',bubble,'pearl');
@@ -10781,9 +10820,9 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
           mini.firstChild.append(sleepy);
         }else{
           const friend=this.renderer.material.opened;
-          const key=this.design+(friend?'-friend':'');
+          const key=this.design+(friend?'-friend':this.renderer.material.classic?'-plain':'');
           if(!this.art.has(key)){
-            const picture=friend?root.SoapCarvings.paint(this.design,228,'bubble'):root.SoapInlay.paint(this.design,162);
+            const picture=friend?root.SoapCarvings.paint(this.design,228,'bubble'):root.SoapMaterial.impression(root.SoapPalette.get(this.renderer.material.recipe),this.renderer.material);
             this.art.set(key,picture.toDataURL());
           }
           const motif=node('img',bubble,friend?'pocket-friend':'');
@@ -10793,12 +10832,16 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       },335);
       this.audio.touch?.({x:p.x,mode});
     }
-    slide(direction){
+    slide(direction,cut=false){
+      const hand=this.push;
+      if(cut&&hand?.depth>.003&&!this.motion.matches){
+        this.recovery={x:hand.x,y:hand.y,at:performance.now(),from:hand.depth,depth:hand.depth};
+      }else this.recovery=null;
       if(direction&&this.push?.bubble)this.floatAway(this.push,direction.x,direction.y);
       clearTimeout(this.tidyTimer);
       if(this.push?.bubble)this.audio.cancelBloom();
       if(this.push){clearTimeout(this.push.timer);this.push.bubble?.remove();this.push.halo?.remove();}
-      this.push=null;this.renderer.press=null;
+      this.push=null;this.renderer.press=this.recovery;
     }
     release(cancel,cut,tool,complete,pieces){
       if(cancel){this.slide();return;}
@@ -10812,12 +10855,12 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
           this.floatAway(s);
           const words=this.year?still[this.holds++%still.length]:discoveries[this.design][1];
           // Don't keep resetting the same line while players squeeze in rhythm.
-          if(!this.lastHold||performance.now()-this.lastHold>4500){
+          if(this.year&&(!this.lastHold||performance.now()-this.lastHold>4500)){
             this.whisper(words);this.lastHold=performance.now();
           }
         }
       }
-      if(cut&&!this.year&&this.renderer.material.relief<1)return;
+      if(cut&&!this.year)return;
       if(cut&&!complete)this.cutWord();
       if(cut&&!complete&&discoveries[this.design]){
         this.strokes++;
@@ -10939,17 +10982,28 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       for(const ring of rings)ring.age=Math.max(0,(now-ring.at)/490);
       this.renderer.echoes=rings;
       const p=this.push;
+      if(this.recovery){
+        const r=this.recovery,u=clamp((now-r.at)/181,0,1);
+        r.depth=r.from*(1-u)*(1-u)*(1+2*u);
+        if(u>=1||this.motion.matches)this.recovery=this.renderer.press=null;
+        return true;
+      }
       if(!p)return redraw;
       if(this.motion.matches){this.renderer.press=null;if(p.up!==null)this.slide();return false;}
       const t=Math.max(0,(now-p.at)/1000);
       if(p.up===null){
-        p.depth=.082*(1-Math.exp(-t*21)*Math.cos(t*21));this.renderer.press=p;
-        return redraw||t<.38;
+        const load=1-Math.exp(-t*24)*(Math.cos(t*17)+.38*Math.sin(t*17));
+        const settle=1-Math.exp(-t*4.9);
+        const elapsed=clamp(now-(p.frame??p.at),0,96);p.frame=now;
+        p.pressure+=(p.force-p.pressure)*(1-Math.exp(-elapsed/49));
+        p.depth=p.compliance*(.082*load+.017*settle)*(this.year?1:.79+.43*p.pressure);
+        this.renderer.press=p;
+        return redraw||t<.74||Math.abs(p.force-p.pressure)>.006;
       }
       const u=Math.max(0,(now-p.up)/1000);
-      if(u>.48){this.slide();return true;}
-      p.initial??=Math.max(.044,p.depth);
-      p.depth=p.initial*Math.exp(-u*9)*Math.cos(u*21);
+      if(u>.54){this.slide();return true;}
+      p.initial??=Math.max(.035*p.compliance,p.depth);
+      p.depth=p.initial*Math.exp(-u*10.6)*(Math.cos(u*14.7)+.72*Math.sin(u*14.7));
       this.renderer.press=p;return true;
     }
   }
@@ -11503,7 +11557,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       clearTimeout(this.tipTimer);
       this.carving=null;this.travel=0;
       this.before=this.surface=null;
-      this.front=this.glint=4;this.wink=false;this.start=this.pet=null;
+      this.front=this.glint=4;this.wink=0;this.start=this.pet=null;
       this.particles?.remove();this.particles=null;
     }
     arrange(mode){
@@ -11511,6 +11565,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     }
     tip(ready=false){
       if(!this.enabled)return;
+      if(ready&&this.guide.textContent==='松手，花芯就开了')return;
       clearTimeout(this.tipTimer);
       const tips={
         silk:'轻轻划一下，削出薄卷',
@@ -11520,11 +11575,11 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       let text=tips[this.mode];
       if(this.material.opened){
         if(this.material.relief===1)text=['雪兔','橘猫','小鲸'][this.style]+'浮雕 · 按住吹泡泡';
-        else if(this.material.relief>0)text='再削几下，让'+['雪兔','橘猫','小鲸'][this.style]+'浮起来';
         else text=this.name+' · 接着划，削出浮雕';
       }
-      else if(ready)text='松手，看花芯绽开';
-      else if(this.progress>0)text='来回轻削，花芯里藏着惊喜';
+      else if(ready)text='松手，花芯就开了';
+      this.guide.toggleAttribute('data-quiet',!ready&&this.progress>0&&
+        (!this.material.opened||(this.material.relief>0&&this.material.relief<1)));
       if(text!==this.guide.textContent)this.guide.textContent=text;
       const help=document.querySelector('#keyboard-help');
       const keys=this.material.relief===1?'轻点空格摸摸它，长按吹泡泡':
@@ -11554,7 +11609,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
           this.audio.spark(done?3:Math.floor(bar.relief*3),{x:0});
           if(done){
             this.pet=performance.now();
-            this.spray(renderer,true);
+            this.particles?.remove();
           }
           this.tip();
           return;
@@ -11562,13 +11617,11 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         if(!tap||Math.abs(point.x)>1.32||Math.abs(point.y)>.93)return;
         this.pet=performance.now();
         this.audio.lantern(this.style+2,{x:point.x});
-        this.spray(renderer,false);
-        this.guide.textContent=['雪兔蹭了蹭你的手','小猫眯起了眼睛','小鲸送你一颗星'][this.style];
+        // Let the animal answer the touch without cycling captions.
+        this.guide.textContent='按住，吹一颗'+['雪兔','橘猫','小鲸'][this.style]+'泡泡';
+        this.guide.removeAttribute('data-quiet');
         clearTimeout(this.tipTimer);
-        this.tipTimer=setTimeout(()=>{
-          this.guide.textContent='按住它，吹一颗'+['雪兔','橘猫','小鲸'][this.style]+'泡泡';
-          this.tipTimer=setTimeout(()=>this.tip(),3300);
-        },1600);
+        this.tipTimer=setTimeout(()=>this.guide.setAttribute('data-quiet',''),3300);
         return;
       }
       if(!cut)return;
@@ -11581,7 +11634,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       }
       this.shavings.removedVolume+=this.material.expose();
       this.tip();
-      this.spray(renderer,true);
+      this.petals(renderer);
       this.audio.unwrap(['plum','orange','tea'][this.style]);
       window.dispatchEvent(new CustomEvent('arcade:stamp'));
     }
@@ -11626,39 +11679,43 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         renderer.updateMaterial(this.surface);
       }
       const elapsed=this.pet===null?4:Math.max(0,(now-this.pet)/1000);
-      this.wink=elapsed<.48||(!quiet&&((t>.57&&t<.72)||(t>.89&&t<1.02)));
+      // Feather an eye close and release over several frames. The texture
+      // atlas contains both poses, so a blink never slides across it.
+      const blink=elapsed<.48?clamp(Math.min(elapsed/.067,(.48-elapsed)/.138)):
+        quiet?0:clamp(Math.min((t-.58)/.071,(.86-t)/.112));
+      this.wink=blink*blink*(3-2*blink);
       this.glint=quiet?4:(t-.95)*6.2;
       if(t>1.58||quiet)this.start=null;
       if(this.pet!==null&&elapsed>=.48)this.pet=null;
       return true;
     }
-    spray(renderer,full){
+    petals(renderer){
       this.particles?.remove();
       if(this.reduced.matches)return;
       const parent=this.particles=document.createElement('div');
       this.layer.append(parent);
       const r=renderer.scale,style=this.style;
       const colors=[['#fff6bd','#ff6787'],['#ffef85','#ff8945'],['#f1fff9','#62baff']][style];
-      const total=full?19:9;
+      const total=6;
       for(let i=0;i<total;i++){
         const angle=2*Math.PI*i/total+.19*Math.sin(i*12.92);
         const dx=Math.cos(angle),dy=Math.sin(angle);
         const pos=renderer.project(dx*.53,dy*.43,this.material.sample(dx*.53,dy*.43));
-        const bit=document.createElement('i'),sparkle=i%3===1;
-        bit.className=sparkle?'fleck':'soap-petal';
-        const w=r*(.081+.101*(.5+.5*Math.sin(i*9)))*(full?1:.77);
+        const bit=document.createElement('i');
+        bit.className='soap-petal';
+        const w=r*(.058+.072*(.5+.5*Math.sin(i*9)));
         bit.style.cssText='position:absolute;left:'+(pos.x-w/2)+'px;top:'+(pos.y-w/2)+'px;width:'+w+'px';
-        if(!sparkle)bit.style.background='radial-gradient(ellipse at 30% 20%,#fff 4%,'+colors[i%2]+' 42%,'+colors[1-i%2]+')';
+        bit.style.background='radial-gradient(ellipse at 30% 20%,#fff 4%,'+colors[i%2]+' 42%,'+colors[1-i%2]+')';
         parent.append(bit);
-        const frames=[],reach=r*(full?1.34:.60)*(1+.36*Math.cos(i*3.43));
+        const frames=[],reach=r*(.88+.21*Math.cos(i*3.43));
         for(let k=0;k<=10;k++){
           const f=k/10,turn=f*(205+i%6*60)+i*38;
           const x=dx*reach*f*(2-f),y=-dy*reach*f-1.62*reach*f*(1-f)+r*.72*f*f;
           const size=clamp(f*5)*clamp((1-f)*3.5);
-          const flip=sparkle?1:Math.cos(f*9+i);
+          const flip=Math.cos(f*6+i);
           frames.push({transform:'translate('+x+'px,'+y+'px) rotate('+turn+'deg) scale('+size+','+size*flip+')',opacity:clamp((1-f)*3)});
         }
-        const animation=bit.animate(frames,{duration:(full?1180:590)+i%7*53,delay:full?230+Math.abs(dx)*180+i%5*34:0,fill:'both'});
+        const animation=bit.animate(frames,{duration:971+i%5*62,delay:225+Math.abs(dx)*126+i%5*27,fill:'both'});
         animation.onfinish=()=>{bit.remove();if(!parent.childElementCount)parent.remove();};
       }
     }
@@ -11770,6 +11827,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       this.previewNext(recipe);
       const app=document.querySelector('.app');
       app.dataset.play=mode;
+      this.guide.removeAttribute('data-quiet');
       app.toggleAttribute('data-heart',recipe!=='new-year');
       document.querySelector('.edition').textContent=recipe==='new-year'?'2026 ✦ 2027':'花 芯 奇 遇';
       this.modes.forEach(b=>b.setAttribute('aria-pressed',String(mode===b.dataset.mode)));
@@ -12494,12 +12552,12 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     if(!ok&&!saveWarned){saveWarned=true;say('这里暂时无法存档，仍可继续玩。');}
   }
   function queueSave(){if(!saveStore)return;clearTimeout(saveTimer);saveTimer=setTimeout(saveNow,1400);}
-  function classicTip(){
+  function classicTip(left){
     if(!material.classic||mode==='cubes'||mode==='foam')return;
-    const remaining=material._volume()/material.initialVolume;
-    const tip=remaining===0?'削完啦 · 点「换一块」':remaining<.12?'再削净最后的边角':
-      remaining<.75?'沿着有颜色的地方削':'来回划，能一直削到底';
+    const remaining=(left??material._volume())/material.initialVolume;
+    const tip=remaining===0?'削完啦 · 换一块':remaining<.12?'沿着有颜色的地方削':'来回划，能一直削到底';
     const guide=document.querySelector('#guide');
+    guide.toggleAttribute('data-quiet',remaining>.12&&remaining<.99999);
     if(guide.textContent!==tip)guide.textContent=tip;
   }
   function updateRecipe(){
@@ -12703,13 +12761,10 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     if(shavings.moveNudge({x:to.x-from.x,y:to.y-from.y},Math.max(.004,(time-nudgeTime)/1000))){nudgeMoved=true;wake();}
     nudgeScreen=screen;nudgeTime=time;
   }
-  function start(p){
+  function start(p,force=.5){
     if(bloom.endRoll())renderedVersion=-1;
-    if(bloom.enabled&&material.opened){
-      gift?.clearWord();
-      bloom.tip();
-    }
-    gift?.press(p,mode);
+    if(bloom.enabled&&material.opened)gift?.clearWord();
+    gift?.press(p,mode,force);
     touchedDigits=0;pending=snapshot('cut');clearTimeout(saveTimer);
     last=p;lastCutTime=0;motionSpeed=.5;hasRemoved=false;hasHeading=false;turnTrail=[];
     material.beginStroke(p);toolVisibleUntil=performance.now()+2000;wake();
@@ -12736,9 +12791,10 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     // Visible blade and material samples share a world-space contact point.
     const result=material.cutSegment(last,p);last=p;
     if(result.changed){
-      if(!hasRemoved){remember(pending);gift?.slide(motion.direction);}
-      hasRemoved=true;
-      clearTimeout(focusTimer);appRoot?.classList.add('engaged');
+      if(!hasRemoved){
+        remember(pending);gift?.slide(motion.direction,true);
+        clearTimeout(focusTimer);appRoot?.classList.add('engaged');hasRemoved=true;
+      }
       const s=result.samples[result.samples.length-1];
       const contact={x:s.sourceX,y:s.sourceY,z:material.sample(s.sourceX,s.sourceY)};
       // Partial edge contact can have its blade centre outside; keep the visible edge on material.
@@ -12754,7 +12810,11 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       if(released)audio.snap(.35,{mode,x:contact.x,speed:motionSpeed});
       const time=motion.time??performance.now();
       const elapsed=lastCutTime?clamp((time-lastCutTime)/1000,.004,.12):.016;lastCutTime=time;
-      const speed=motion.speed??(d/elapsed);motionSpeed+=(clamp(speed,0,6)-motionSpeed)*.18;
+      const speed=motion.speed??(d/elapsed);
+      // Smooth over travelled wax, not over a device-dependent count of
+      // coalesced samples. A slow start stays quiet on a high-DPR phone.
+      const follow=material.mould?Math.min(.65,d/(.033+d)):.18;
+      motionSpeed+=(clamp(speed,0,6)-motionSpeed)*follow;
       const contactFraction=clamp(result.volume/Math.max(result.distance*(mode==='silk' ? .0064:mode==='wave' ? .0109:.00888),.000001),0,1);
       audio.cut(clamp((.18+.38*Math.sqrt(motionSpeed/2))*contactFraction,.08,.65),{speed:motionSpeed,x:contact.x,width:s.width,mode,distance:result.samples.length*material.step});
       everCut=true;
@@ -12779,7 +12839,10 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     // Allow a few pixels of fingertip drift while a press is growing.
     // Keep the original start point, so a deliberate stroke loses no length.
     if(gift?.push&&!hasRemoved){
-      const slack=gift.push.bubble?(touchInput?11:5):(touchInput?5:1.8);
+      // A finger resting on the soap wanders slightly before it lifts.
+      // Widen the still zone progressively without losing any path length.
+      const rest=gift.push.bubble?1:clamp((performance.now()-gift.push.at-100)/262,0,1);
+      const slack=touchInput?5.65+5.35*rest:1.8+3.2*rest;
       if(distance<slack)return;
     }
     if(!bladeEngaged)engageBlade(from);
@@ -12814,7 +12877,10 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     const touch=gift?.push;
     const tap=!!touch&&!touch.bubble&&!hasRemoved;
     const cut=blade&&hasRemoved;
-    if(cancel)gift?.clearWord();
+    if(cancel){
+      gift?.clearWord();renderer.load=renderer.rate=0;
+      if(gift){gift.echoes.length=0;renderer.echoes=null;}
+    }
     // The board drops its contact record in end(), including after auto-refill.
     else if(!complete&&!welcomed&&gestureMode==='cubes'&&(board.hold?.stored||board.rejoin))gift?.cutWord();
     // An interrupted last pop must not leave an empty, unplayable board.
@@ -12828,12 +12894,14 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       if(cancel)bloom.tip();
       else bloom.release(touch,cut,tap,renderer);
     }
-    if(blade&&material.classic){
-      if(cut&&!cancel){
-        shavings.removedVolume+=material.finishClassic();
-        if(!material._volume())audio.spark(3,{x:0});
+    if(blade&&material.classic&&cut){
+      let left=material._volume();
+      if(!cancel){
+        const crumbs=material.finishClassic(left);
+        shavings.removedVolume+=crumbs;left-=crumbs;
+        if(!left)audio.spark(3,{x:0});
       }
-      classicTip();
+      classicTip(left);
     }
     if(complete)celebrate();
     else if(cancel&&!welcomed&&id!==null)gift?.festival.sync();
@@ -12867,13 +12935,18 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     const piece=renderer.pickShaving(shavings,lastScreen.x,lastScreen.y,touchInput?10:5);
     if(beginNudge(piece)){nudgeScreen=lastScreen;nudgeTime=lastInputTime;return;}
     refreshContact(null);lastContactScreen=lastScreen;const p=pointAt(lastScreen);
-    start(p);tool=null;
+    start(p,clamp(e.pressure||.5,.14,.95));tool=null;
   });
   // The last physical sample may live on pointerup, especially on a short
   // flick. Process it once, without refeeding the end of a coalesced batch.
   function deliver(e,rect){
     if(!Number.isFinite(e.clientX)||!Number.isFinite(e.clientY))return;
     const q={x:e.clientX-rect.left,y:e.clientY-rect.top};
+    const hand=gift?.push;
+    if(hand&&!hasRemoved&&e.pressure>0&&e.pointerType!=='mouse'&&hand.up===null){
+      const pressure=clamp(e.pressure,.14,.95);
+      if(Math.abs(pressure-hand.force)>.018){hand.force=pressure;wake();}
+    }
     if(delivered&&q.x===delivered.x&&q.y===delivered.y)return;
     delivered=q;
     if(special()){special().move(q);wake(!welcomed&&mode!=='foam');}
@@ -13124,7 +13197,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
   }
   // Read-only diagnostics aid repeatable local acceptance without adding any product UI.
   Object.defineProperty(window,'soapDebug',{value:Object.freeze({
-    stats:()=>({...material.stats(),classic:material.classic,mode,offcuts:shavings.burrs.length,impacts:shavings.impacts,compression:renderer.load,heart:material.opened?bloom.name:null,relief:material.relief,progress:material.classic?1-material._volume()/material.initialVolume:bloom.enabled?bloom.progress:0,rolling:!!bloom.before,smiling:bloom.wink,year:welcomed?2027:2026,armed,sketch:!!fireworks?.sketch,celebrating:fireworks?.started!=null,shells:fireworks?.shells.length||0,foam:foam?.count||0,cubes:board?.remaining,cycle:board?.cycle,undo:history.length,activePointer,space,gestureMode,activeRibbon:!!shavings.active,activeLength:shavings.active?.length||0,cutAngle:angle,toolAngle:tool?.angle??null,thumbGap,pieces:shavings.pieces.length,moving:shavings.movingCount,removedVolume:shavings.removedVolume,version:material.version,recipe:material.recipe,saveAvailable:!!saveStore,sound:audio.enabled,renderMs:frameTimes.length?frameTimes.reduce((a,b)=>a+b,0)/frameTimes.length:0}),
+    stats:()=>({...material.stats(),classic:material.classic,mode,offcuts:shavings.burrs.length,impacts:shavings.impacts,compression:renderer.load,heart:material.opened?bloom.name:null,relief:material.relief,progress:material.classic?1-material._volume()/material.initialVolume:bloom.enabled?bloom.progress:0,rolling:!!bloom.before,smiling:!!bloom.wink,year:welcomed?2027:2026,armed,sketch:!!fireworks?.sketch,celebrating:fireworks?.started!=null,shells:fireworks?.shells.length||0,foam:foam?.count||0,cubes:board?.remaining,cycle:board?.cycle,undo:history.length,activePointer,space,gestureMode,activeRibbon:!!shavings.active,activeLength:shavings.active?.length||0,cutAngle:angle,toolAngle:tool?.angle??null,thumbGap,pieces:shavings.pieces.length,moving:shavings.movingCount,removedVolume:shavings.removedVolume,version:material.version,recipe:material.recipe,saveAvailable:!!saveStore,sound:audio.enabled,renderMs:frameTimes.length?frameTimes.reduce((a,b)=>a+b,0)/frameTimes.length:0}),
     pieces:()=>shavings.pieces.map(p=>({x:p.x,y:p.y,z:p.z,angle:p.angle,roll:p.roll,length:p.length,fade:p.fade})),
     shavingAt:(x,y)=>shavings.pieces.indexOf(renderer.pickShaving(shavings,x,y,5)),
     operationPoint:()=>keyboard?{...keyPoint}:null,

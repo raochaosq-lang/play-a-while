@@ -45,7 +45,7 @@
     room.connect(verb);
     verb.connect(out);
     score = ctx.createGain();
-    score.gain.value = quiet ? 0 : .63;
+    score.gain.value = quiet ? 0 : .47;
     score.connect(out);
     score.connect(room);
 
@@ -139,11 +139,11 @@
               : chorus === 3 ? 0 : lead;
       composing = true;
       try {
-        if (n && (chorus !== 3 || i % 2 === 0)) key(next, n, i === 0 ? 0.039 : 0.021, -0.22);
-        if (m) key(next + rand(0.012, 0.039), m, 0.033, 0.23);
+        if (n && (i % 2 === 0 || chorus === 1 && i === 3)) key(next, n, i === 0 ? 0.039 : 0.021, -0.22);
+        if (m && i !== 0) key(next + rand(0.012, 0.039), m, 0.033, 0.23);
         if (beat % 24 === 0) hush(next, 600, 300, 0.021, 1.85, 0.68, -0.25);
       } finally { composing = false; }
-      next += 0.437 + 0.008 * Math.sin(beat / 3);
+      next += 0.514 + 0.008 * Math.sin(beat / 3);
       beat = (beat + 1) % (6 * melody.length);
       if (!beat) chorus = (chorus + 1) % 4;
     }
@@ -164,7 +164,7 @@
     out.gain.cancelScheduledValues(now);
     out.gain.setTargetAtTime(live ? 1.23 : 0, now, live ? 0.027 : 0.009);
     if (live) {
-      next = now + 0.06;
+      next = now + 0.83;
       schedule();
       timer = setInterval(schedule, 130);
     } else {
@@ -181,7 +181,8 @@
 
   // Frequency at rest, texture gain, and the pitch of a soft contact.
   const textures = {
-    fur:   [790, 1, 146], ear: [1230, .79, 196], paw: [510, .94, 188],
+    fur: [740, .97, 146], head: [855, .94, 158], cheek: [630, 1.08, 131],
+    ear: [1080, .77, 191], paw: [535, 1.04, 168],
     nose:  [950, .36, 290], belly: [490, 1, 124], tail: [990, 1, 153],
     sleep: [435, .56, 112], air: [1400, .20, 0]
   };
@@ -206,7 +207,7 @@
       active.delete(source);
     };
     source.start(t, rand(0,1.95));
-    const f = {source, body, fine, gain, detail, pan, start:t, last:-1, travel:0};
+    const f = {source,body,fine,gain,detail,pan,start:t,last:-1,travel:0,grain:rand(.91,1.08)};
     fingers.set(id, f);
     return f;
   }
@@ -214,11 +215,11 @@
   function soften(param, amount, t) {
     // When a finger pauses, the brushing should stop even without a pointer-up.
     param.cancelScheduledValues(t);
-    param.setTargetAtTime(amount, t, .016);
-    param.setTargetAtTime(0, t + .052, .05);
+    param.setTargetAtTime(amount, t, .024);
+    param.setTargetAtTime(0, t + .047, .068);
   }
   function touch(id, kind, speed, pressure, x=.5) {
-    if (!live || ctx.state !== 'running') return;
+    if (!live) return;
     const t = ctx.currentTime, pan = panFor(x);
     const [freq, weight, note] = textures[kind] || textures.fur;
     const v = unit(speed), p = unit(pressure);
@@ -226,10 +227,13 @@
     if (!f) {
       if (fingers.size >= 4 || active.size > 120) return;
       f = brush(id,t);
-      if (note && ready('touch', .047, t)) {
-        tone(t, note*rand(1.15,1.30), .042 + p*.025, .105, .005, pan, note*.77);
-        hush(t, freq*1.4, freq*.75, .145*weight, .13, .014, pan);
-        if (kind === 'nose') tone(t+.025, 370, .033, .094, .005, pan, 665);
+      // A soft brush for each contact, a low thump only when the
+      // palm settles. Several fingertips should sound like one hand.
+      if (note && ready('touch', .063, t)) {
+        const force=(.68+.52*p)*weight/Math.sqrt(fingers.size);
+        if (ready('palm',.215,t)) tone(t,note*f.grain*1.12,.035*force,.157,.014,pan,note*.75);
+        hush(t,freq*1.26*f.grain,freq*.61,.149*force,.202,.026,pan,.92);
+        if (kind==='nose') tone(t+.018,304,.017,.119,.01,pan,459);
       }
     }
     if (t-f.last < .009) return;
@@ -238,32 +242,37 @@
     f.x=x;
     f.kind=kind;
     f.pressure=p;
-    const frequency=freq*(1-.24*p+.62*v);
+    // Two kinds of coat: a dense cushion and finer hair moving past
+    // the fingers. Vary their emphasis with distance, not frame count.
+    const ripple=Math.sin(23*f.travel+f.grain*7);
+    const frequency=freq*f.grain*(1-.19*p+.53*v+.072*ripple);
     // Compress the loudest strokes, so quick scrubbing stays behind the short accents.
-    const volume=weight*(.134+.114*p)*Math.sqrt(v)/(1+.36*v)/Math.sqrt(fingers.size);
+    const volume=weight*(.149+.102*p)*Math.sqrt(v)/(1+.67*v)/Math.sqrt(fingers.size);
     // Separate the cushion of the undercoat from the finer, faster outer hairs.
     f.body.frequency.setTargetAtTime(frequency, t, .032);
     f.fine.frequency.setTargetAtTime(frequency*2.85, t, .023);
     f.source.playbackRate.setTargetAtTime(.63+.33*v, t, .04);
     if (f.pan.pan) f.pan.pan.setTargetAtTime(pan,t,.026);
     soften(f.gain.gain,volume,t);
-    soften(f.detail.gain,volume*(.082+.105*v),t);
+    soften(f.detail.gain,volume*(.102+.091*v-.042*ripple),t);
   }
-  function release(id) {
+  function release(id,finished=true) {
     const f=fingers.get(id);
     if (!f) return;
     fingers.delete(id);
     const t=ctx.currentTime, pan=panFor(f.x);
     for (const level of [f.gain.gain, f.detail.gain]) {
       level.cancelScheduledValues(t);
-      level.setTargetAtTime(0,t,.017);
+      level.setTargetAtTime(0,t,finished?.033:.013);
     }
-    f.source.stop(t+.11);
-    if (f.kind==='air' || !live || active.size>96 || !ready('lift',.13,t)) return;
-    if (t-f.start>.46) {
-      hush(t,460,910,.09+.09*f.pressure,.23,.035,pan);
+    f.source.stop(t+.19);
+    if (!finished || f.kind==='air' || !live || active.size>96 || !ready('lift',.13,t)) return;
+    const duration=t-f.start;
+    if (duration>.17) {
+      const lift=unit(duration/.62)*(.067+.061*f.pressure);
+      hush(t,485*f.grain,870,lift,.273,.048,pan);
       if (t-f.start>1.35 && f.kind!=='sleep' && ready('content',2.9,t)) {
-        if (f.travel>.42) key(t+.08,f.x>.5 ? 76 : 74,.033,pan*.76);
+        if (f.travel>.42) hush(t+.041,966,485,.087,.311,.063,pan,.8);
         else hush(t+.04, 610, 270, .09, .58, .105, pan, 1.7);
       }
     }
@@ -369,9 +378,7 @@
       hush(t,1230,423,.27,.155,.007,p,1.14);
       hush(t+.043,770,322,.18,.134,.014,p,.86);
       tone(t+.047,426*f,.031,.157,.006,p,283*f);
-      // A single sympathetic chime leaves the mouth sound unobscured.
-      tone(t+.107,pitch(79),.026,.82,.022,p);
-      tone(t+.163,pitch(74),.021,.69,.024,p);
+
     }else if(kind==='pull'){
       hush(t,533,1130,.135+.064*v,.205,.039,p,1.1);
       tone(t,174*f,.027+.018*v,.196,.024,p,232*f);
@@ -387,8 +394,7 @@
     }else if(kind==='rest'){
       tone(t,226*f,.063,.219,.011,p,107*f);
       hush(t,642,335,.22,.202,.022,p,.91);
-      tone(t+.118,pitch(71),.028,.92,.052,p);
-      tone(t+.246,pitch(67),.032,1.14,.057,p);
+      hush(t+.092,580,310,.105,.27,.036,p);
     }
   }
 
@@ -418,11 +424,10 @@
         tone(t + dt, 195, 0.067, 0.085, 0.005, 0, 103);
         for (let i = 0; i < 5; i++) {
           const f = rand(780, 3600);
-          hush(t + 0.017 * i, f, f * 0.46, rand(0.14, 0.32), rand(0.033, 0.085), 0.003);
+          hush(t + 0.017 * i, f, f * 0.46, rand(.106, .205), rand(.042, .092), .006);
         }
       }
-      key(t + 0.54, 79, 0.046, -0.12);
-      key(t + 0.65, 83, 0.038, 0.12);
+      hush(t + .49, 813, 420, .098, .36, .057, .1);
     },
     lap(t) {
       hush(t, 1080, 280, 0.26, 0.7, 0.16, -0.12, 0.65);
@@ -435,8 +440,8 @@
       [74, 71, 67].forEach((n, i) => key(t + 0.32 * i, n, 0.052, 0.25 - 0.2 * i));
     },
     call(t) {
-      tone(t, 587, 0.082, 0.32, 0.06, 0, 760);
-      tone(t + 0.21, 805, 0.071, 0.51, 0.068, 0, 708);
+      tone(t, 493, 0.052, 0.32, 0.06, 0, 654);
+      tone(t + 0.21, 680, 0.043, 0.51, 0.068, 0, 594);
       hush(t, 1200, 900, 0.072, 0.6, 0.115);
     },
     photo(t) {
@@ -447,15 +452,15 @@
       hush(t + 0.02, 880, 1830, 0.16, 0.17, 0.053);
     },
     reward(t) {
-      [67, 71, 74, 79, 83].forEach((n, i) => {
+      [62, 67, 71].forEach((n, i) => {
         const start = t + i * 0.108;
-        key(start, n, 0.069, -0.28 + i * 0.14);
-        tone(start, pitch(n) * 2.01, 0.016, 1.54, 0.009);
+        key(start, n, 0.044, -0.17 + i * 0.17);
+        tone(start, pitch(n) * 2.01, 0.009, 1.54, 0.009);
       });
     },
     click(t) {
-      tone(t, 730, 0.086, 0.1, 0.004, 0, 477);
-      tone(t, 343, 0.077, 0.114, 0.004, 0, 202);
+      tone(t, 493, 0.049, 0.119, 0.009, 0, 377);
+      tone(t, 290, 0.056, 0.143, 0.009, 0, 185);
     }
   };
 
@@ -479,7 +484,7 @@
     quiet(off) {
       quiet = !!off;
       if (!ctx) return;
-      score.gain.setTargetAtTime(quiet ? 0 : .63, ctx.currentTime, .06);
+      score.gain.setTargetAtTime(quiet ? 0 : .47, ctx.currentTime, .06);
       if (!quiet && live) schedule();
     },
     enable(on) {
@@ -490,7 +495,7 @@
       if (!live || active.size > 112 || !Object.prototype.hasOwnProperty.call(cues, name)) return;
       if (ctx.state !== 'running') sync();
       const t = ctx.currentTime + 0.012;
-      const minGap = name === 'settle' ? 2.9 : name === 'pet' ? 0.34 : name === 'click' ? 0.055 : 0.21;
+      const minGap = name === 'settle' ? 2.9 : name === 'pet' ? 0.34 : name === 'click' ? .127 : name === 'call' ? .86 : .32;
       if (!ready(name,minGap,t)) return;
       cues[name](t);
     }

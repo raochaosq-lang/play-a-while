@@ -276,7 +276,9 @@
     }
     pulse(id,g) {
       const stone=this.bed.shapes[id];
-      const force=g.kind==='lift' ? -1.55 : g.kind==='glide' ? 2.28 : g.kind==='rain' ? 1.95 : g.echo ? 2.5 : 3.36;
+      const touch=(g.weight||1)*(1-.045*(g.speed||0));
+      const force=g.afterglow ? 1.52 : g.kind==='lift' ? -1.45 : g.echo ? 2.34 :
+        g.kind==='glide' ? 2.36*touch : g.kind==='rain' ? 1.77 : 3.21*touch;
       this.impulse(stone.x,stone.y+.19*stone.ry,stone.rx*.99,force,g.x||0,g.y||0);
     }
     // A changing finger position pushes one bank down and lifts the other.

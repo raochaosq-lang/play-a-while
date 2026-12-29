@@ -200,7 +200,7 @@ button:active{transform:translateY(2px) scale(.975)}
   .sound{height:44px;width:107px;padding:0 11px;gap:5px;font-size:13px}
   .controls-wrap{bottom:max(16px,env(safe-area-inset-bottom));width:min(94%,400px)}
   .controls{gap:4px;padding:6px;border-radius:27px}
-  .tool{min-width:0;flex:1;height:64px;font-size:13px;gap:1px;flex-direction:column;border-radius:21px}
+  .tool{min-width:0;flex:1;height:60px;font-size:13px;gap:1px;flex-direction:column;border-radius:21px}
   .tool svg{width:36px}
   .hint{font-size:13px;bottom:calc(100% + 11px)}
 }
@@ -261,8 +261,12 @@ button:active{transform:translateY(2px) scale(.975)}
   border:1px solid #f8f4e965;background:#26242192;color:#fffdf5;
   box-shadow:0 3px 15px #31271918;
 }
-.brand{transform:none;filter:none;padding-left:32px;margin-left:-9px}
-.brand [data-arcade=menu]{left:0!important;width:100%!important;padding-left:9px;box-sizing:border-box}
+.brand{transform:none;filter:none;margin-left:-12px}
+.brand,.sound{padding:0;width:44px;background:#24231e87}
+.sound span,.sound[aria-pressed=true] span.sound-on{display:none}
+.tool:active:not([aria-disabled=true]) svg{transform:translateY(1px) scale(.93)}
+.shake-button[aria-disabled=true] svg{animation:none}
+.brand [data-arcade=menu]{left:0!important;width:100%!important;padding-left:12px!important;box-sizing:border-box!important}
 .sound svg,.sound[aria-pressed=true] svg{color:inherit;width:19px;height:19px}
 .sound[aria-pressed=true]{background:#f2eddfec;color:#284740}
 .hint,.controls,.brand,.sound{backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
@@ -276,7 +280,7 @@ button:active{transform:translateY(2px) scale(.975)}
 .tool.selected svg{filter:saturate(.79) drop-shadow(0 1.5px 1.5px #19160d46)}
 .shake-button[aria-disabled=true]{color:#34554e;background:#cbcebc94}
 @media(max-width:825px){.masthead{top:max(env(safe-area-inset-top),14px)}.sound,.brand{font-size:13px}}
-@media(max-width:345px){.sound{padding:0 10px}.brand{padding-right:11px}}
+
 @media(orientation:landscape) and (max-height:540px){.sound{width:44px;padding:0}.hint{font-size:12px}}
 
 </style>
@@ -326,14 +330,14 @@ button:active{transform:translateY(2px) scale(.975)}
   window.addEventListener('pageshow', sync);
 })();
 </script>
-<script src="../../keepsake.js?v=3aaa86d8f055" data-game="g13" data-hint="选毛巾，从胸口擦到头顶再松手" defer></script>
+<script src="../../keepsake.js?v=017af93ecc67" data-game="g13" data-hint="选毛巾，从胸口擦到头顶再松手" defer></script>
 </head>
   <body>
     <noscript>请在浏览器中允许 JavaScript，再打开《柴柴泡泡澡》。</noscript>
     <main class="bath">
       <canvas id="room" aria-hidden="true"></canvas>
       <header class="masthead">
-        <h1 class="brand">柴柴泡泡澡</h1>
+        <h1 class="brand" aria-label="柴柴泡泡澡"><span class="sr-only">柴柴泡泡澡</span></h1>
         <button
           id="sound"
           class="sound"
@@ -370,7 +374,7 @@ button:active{transform:translateY(2px) scale(.975)}
         </p>
       </section>
       <div class="controls-wrap">
-        <p id="hint" class="hint">头顶搓泡，拖毛巾擦出新发型</p>
+        <p id="hint" class="hint">摸摸头，搓出泡泡</p>
         <div class="controls" role="group" aria-label="洗澡工具">
           <button
             id="sponge"
@@ -549,7 +553,10 @@ button:active{transform:translateY(2px) scale(.975)}
 
   function makeClips(context) {
     sine ??= Float32Array.from({ length: cycle }, (_, i) => Math.sin(i * 2 * Math.PI / cycle));
-    function clip(seconds, paint, loop = false) {
+    // A tap starts the audio device synchronously (required on iOS).
+    // Defer the heavier sound design until the device is running.
+    const clip = (seconds, paint, loop = false) => () => render(seconds, paint, loop);
+    function render(seconds, paint, loop) {
       const size = Math.round(rate * seconds);
       const overlap = loop ? 900 : 0;
       const y = new Float32Array(size + overlap);
@@ -819,7 +826,7 @@ button:active{transform:translateY(2px) scale(.975)}
       this.nextSigh = this.nextBreath = 0;
       this.lastX = 400;
       this.lastY = this.dirX = this.dirY = this.travel = 0;
-      this.nextPlip = 0;
+      this.nextPlip = this.nextChime = 0;
       this.nextLap = (this.context?.currentTime || 0) + between(3.1, 6.7);
       this.breath = null;
       this.lifting = this.licking = false;
@@ -840,12 +847,6 @@ button:active{transform:translateY(2px) scale(.975)}
         this.master.gain.value = 0;
         this.master.connect(context.destination);
         this.clips = makeClips(context);
-        for (const name of ["cloth", "foam", "jets", "basin"]) {
-          const voice = this._voice(name, 0, 1, 0);
-          voice.source.loop = true;
-          voice.source.start();
-          this.loops[name] = voice;
-        }
         return true;
       } catch (_) {
         this.lastError = "声音暂时没有打开，仍然可以安静地玩。";
@@ -854,10 +855,26 @@ button:active{transform:translateY(2px) scale(.975)}
       }
     }
 
+    _buffer(name) {
+      const clip = this.clips[name];
+      return typeof clip === "function" ? (this.clips[name] = clip()) : clip;
+    }
+
+    _warmLoops() {
+      cancelAnimationFrame(this.warming);
+      const work = ["cloth", "foam", "jets", "basin"].filter(name => typeof this.clips[name] === "function");
+      const next = () => {
+        if (!this._active()) return;
+        this._buffer(work.shift());
+        if (work.length) this.warming = requestAnimationFrame(next);
+      };
+      if (work.length) this.warming = requestAnimationFrame(next);
+    }
+
     _voice(name, level, speed, pan) {
       const context = this.context;
       const source = context.createBufferSource();
-      source.buffer = this.clips[name];
+      source.buffer = this._buffer(name);
       source.playbackRate.value = speed;
       const gain = context.createGain();
       gain.gain.value = level;
@@ -872,8 +889,13 @@ button:active{transform:translateY(2px) scale(.975)}
     }
 
     _loop(name, level, speed, pan, fade = 0.045) {
-      const v = this.loops[name];
-      if (!v) return;
+      let v = this.loops[name];
+      if (!v) {
+        if (!level) return;
+        v = this.loops[name] = this._voice(name, 0, speed, pan);
+        v.source.loop = true;
+        v.source.start();
+      }
       const now = this.context.currentTime;
       level = Math.round(level * 1000) / 1000;
       if (level !== v.level) {
@@ -941,7 +963,7 @@ button:active{transform:translateY(2px) scale(.975)}
       const suds = this.softness;
       const speed = this.texture;
       const rub = sponge ? clamp(amount / 0.42) ** 0.6 : 0;
-      const rinse = shower ? clamp(amount / 0.52) ** 0.67 : 0;
+      const rinse = shower ? clamp(amount / 0.56) ** 0.7 : 0;
       const flutter = Math.sin(now * 2.89 + Math.sin(now * 1.39)) * 0.025;
       const drag = towel ? clamp(amount / .76) ** .78 : 0;
       this._loop("cloth", towel ? drag * .435 : rub * (.38 - suds * .16),
@@ -952,10 +974,10 @@ button:active{transform:translateY(2px) scale(.975)}
       const swell = .27 * Math.sin(Math.PI * pocket);
       this._loop("foam", protectedArea ? 0 : rub * (.33 + suds * .16) + swell,
         pocket ? 1.32 - .78*pocket : .82 + .32 * speed - suds * .1, pos);
-      this._loop("jets", rinse * (pool ? .36 : .465 - suds * .105),
-        .96 + flutter - suds * .12, pos, .085);
-      this._loop("basin", rinse * (pool ? .52 : .24 + speed*.04),
-        (pool ? .86 : 1.08) - flutter, pos*.68, .137);
+      this._loop("jets", rinse * (pool ? .36 : .465 - suds*.105) * (1+flutter*1.6),
+        .91 + flutter - suds * .11 + speed*.13, pos, .083);
+      this._loop("basin", rinse * (pool ? .52 : .24 + speed*.04) * (1-flutter*1.2),
+        (pool ? .86 : 1.03 + speed*.076) - flutter, pos*.68, .14);
       if ((sponge || towel) && !protectedArea) {
         // A reversal can be vertical too. Track a short tangent so tiny
         // changes of direction and a stationary hand don't retrigger it.
@@ -994,12 +1016,13 @@ button:active{transform:translateY(2px) scale(.975)}
     }
     blow(side) {
       if (!this._active()) return;
-      this._play("breeze", .303, 1, -side * .36);
-      this._play("fluff", .185, 1, side * .23, .335);
+      this._play("breeze", .285, between(.967,1.038), -side*.29);
+      this._play("fluff", .166, between(.94,1.06), side*.21, .35);
     }
     reveal(style) {
-      if (!this._active()) return;
-      this._play("chime", .118, style === "wave" ? 1.123 : style === "lion" ? .841 : 1, 0);
+      if (!this._active() || this.context.currentTime<this.nextChime) return;
+      this.nextChime=this.context.currentTime+7.5;
+      this._play("chime", .082, style === "wave" ? 1.123 : style === "lion" ? .841 : 1, 0);
     }
     plip(x, size) {
       if (!this._active() || this.context.currentTime < this.nextPlip) return;
@@ -1069,6 +1092,17 @@ button:active{transform:translateY(2px) scale(.975)}
         between(0.82, 1.38) - 0.16 * clamp(energy), stereo(worldX));
     }
 
+    settleShake() {
+      if(!this._active())return;
+      const now=this.context.currentTime;
+      this.nextShake=now+.16;
+      this.shakeTailUntil=now+.18;
+      for(const voice of this.events){
+        if(!voice.name.startsWith("turn") && voice.name!=="slosh" && voice.name!=="exhale")continue;
+        ramp(voice.gain.gain,0,now,.087);
+        voice.source.stop(now+.1);
+      }
+    }
     shake(wetness = 0.72, profile = {}) {
       if (!this._active() || this.context.currentTime < this.nextShake) return;
       this._finishBreath();
@@ -1099,7 +1133,7 @@ button:active{transform:translateY(2px) scale(.975)}
         const speed = 0.9 + 0.15 * strength + 0.24 * (tempo - 1) +
           0.12 * (1 - wet) - 0.13 * phase + between(-0.055, 0.055);
         const load = wet * (1 - 0.52 * phase);
-        const gain = (0.245 + 0.25 * wet) * drive * (1 - 0.56 * phase);
+        const gain = (.227 + .23*wet) * drive * (1-.62*phase);
         const pan = side * (0.1 + 0.14 * strength) * (1 - 0.25 * phase);
         this._play("turn" + Math.round(load * 5), gain, speed, pan,
           Math.max(0, t - 0.067 / speed));
@@ -1177,6 +1211,7 @@ button:active{transform:translateY(2px) scale(.975)}
     }
 
     _quiet(immediate) {
+      cancelAnimationFrame(this.warming);
       this._reset();
       if (!this.context) return;
       const now = this.context.currentTime;
@@ -1219,6 +1254,7 @@ button:active{transform:translateY(2px) scale(.975)}
           return this.enabled;
         this.lastError = null;
         const now = this.context.currentTime;
+        this._warmLoops();
         ramp(this.master.gain, .44, now, .112);
         this.restAt = now + 0.76;
         if (!resuming) {
@@ -1277,6 +1313,7 @@ button:active{transform:translateY(2px) scale(.975)}
     }
 
     async _close() {
+      cancelAnimationFrame(this.warming);
       clearTimeout(this.muteTimer);
       const context = this.context;
       this.context = this.master = this.clips = null;
@@ -1487,7 +1524,16 @@ window.makeShiba = function({ sprite, drawSprite, ellipse, path, fillPath, strok
     c.drawImage(tufts[id].el,-19,-8,38,48);
     c.restore();
   }
-  const head = sprite(320, 272, c => {
+  // Keep full procedural fallback geometry, but do not paint it unless
+  // the corresponding pre-lit material is missing on the first draw.
+  function fallbackPart(w,h,paint) {
+    let value;
+    return {w,h,
+      get el(){return value??=sprite(w,h,paint).el},
+      set el(canvas){value=canvas}
+    };
+  }
+  const head = fallbackPart(320, 272, c => {
     fillPath(c, headPath, gradient(c, 2, -17, 149, [
       [0, "#e8a563"], [.47, "#df873b"], [.76, "#b75826"], [1, "#77391f"]]));
     c.save(); c.clip(headPath);
@@ -1536,7 +1582,7 @@ window.makeShiba = function({ sprite, drawSprite, ellipse, path, fillPath, strok
   });
   // The ear is a cupped pinna behind a separate roll of fur. Its dark
   // hollow narrows and the cartilage rolls forward as the ear folds.
-  const ear = sprite(128,158,c=>{
+  const ear = fallbackPart(128,158,c=>{
     const shell=path("M-52 12C-46-18-5-68 15-69C33-70 47-18 44 15Q43 46 29 58L-48 50Z");
     fillPath(c,shell,linear(c,-30,-49,44,7,[[0,"#95411f"],[.28,"#d5681f"],[.64,"#ffb752"],[1,"#ae4d27"]]));
     c.save();c.clip(shell);
@@ -1558,7 +1604,7 @@ window.makeShiba = function({ sprite, drawSprite, ellipse, path, fillPath, strok
     coatFibre(c,2100,(x,y)=>[x>12?-1:.96,-1.27,y>0?11:6.8],lining);
     locks(c,1150,(x,y)=>[x>9?-.5:.44,-1,4.2]);
   });
-  const earFringe=sprite(104,108,c=>{
+  const earFringe=fallbackPart(104,108,c=>{
     fillPath(c,"M-43 0Q-39-16-21-31L-24-20Q-15-31-8-34L-13-17L-5-24L-9-5L5-12Q12-18 14-33L17-21Q25-27 28-39Q39-6 25 23L-37 24Z",
       linear(c,-18,-24,8,13,[[0,"#ffce83"],[.5,"#fff2c3"],[1,"#bd5222"]]));
     glow(c,-5,-9,17,19,"#b86544c7");
@@ -1569,7 +1615,7 @@ window.makeShiba = function({ sprite, drawSprite, ellipse, path, fillPath, strok
     c.save(); c.translate(-1,16+6*e.fold); c.rotate(-.19*e.fold);c.scale(.94,1);c.globalAlpha=.87;
     drawSprite(c,sidePart("fringe",earFringe,s));c.restore();
   }
-  const body = sprite(310, 300, c => {
+  const body = fallbackPart(310, 300, c => {
     fillPath(c, bodyPath, gradient(c, -15, -25, 159, [
       [0, "#a8491a"], [.5, "#df7c28"], [.75, "#c06226"], [1, "#923f1b"]]));
     c.save(); c.clip(bodyPath);
@@ -1601,7 +1647,7 @@ window.makeShiba = function({ sprite, drawSprite, ellipse, path, fillPath, strok
     comb(c,13800,flow,coat);
     coatFibre(c,4350,flow,coat);
   });
-  const ruff = sprite(222, 182, c => {
+  const ruff = fallbackPart(222, 182, c => {
     const outline = path("M-88 12C-90-36-59-72-4-74C52-75 91-39 88 10Q81 64 5 73Q-79 65-88 12Z");
     fillPath(c, outline, linear(c, -78, -40, 74, 12, [
       [0, "#df893b"], [.22, "#ad5721"], [.72, "#a34a20"], [1, "#c2652c"]
@@ -1613,7 +1659,7 @@ window.makeShiba = function({ sprite, drawSprite, ellipse, path, fillPath, strok
     c.fillStyle = linear(c, 0, -2, 0, 43, [[0,"#000"],[1,"#0000"]]);
     c.fillRect(-112,-92,224,184);
   });
-  const tail = sprite(176, 175, c => {
+  const tail = fallbackPart(176, 175, c => {
     fillPath(c, tailShape, gradient(c, -18, -21, 94, [[0, "#a24c1b"], [.56, "#dc731e"], [.82, "#f49939"], [1, "#b65420"]]));
     c.save(); c.clip(tailShape);
     fillPath(c, "M-45-39Q5-77 43-44C50-21 45-4 27 5Q2 19 11-21L-30 27Z",
@@ -1630,7 +1676,7 @@ window.makeShiba = function({ sprite, drawSprite, ellipse, path, fillPath, strok
   }
   // Shoulder, elbow and carpus overlap at the joint centres. Their axes
   // are solved separately so a paw can lift without stretching a whole leg.
-  const arm = sprite(104,144,c=>{
+  const arm = fallbackPart(104,144,c=>{
     fillPath(c,"M-31-35C-20-71 23-63 33-36C46-13 43 27 22 52Q-6 64-28 42C-36 27-43-9-31-35",
       linear(c,-36,-2,43,2,[[0,"#97461e"],[.32,"#ef9634"],[.62,"#ffb34c"],[1,"#aa4518"]]));
     fillPath(c,"M-32-19Q-27 6-12 11L-15 0L-2 15L5 11Q16 28 35 6Q34 54 9 56Q-21 59-29 44Z",
@@ -1640,7 +1686,7 @@ window.makeShiba = function({ sprite, drawSprite, ellipse, path, fillPath, strok
     coatFibre(c,1400,(x,y)=>[x*.012,1,12],coat);
     softenJoin(c,-61,-26);
   });
-  const wrist = sprite(86,126,c=>{
+  const wrist = fallbackPart(86,126,c=>{
     fillPath(c,"M-30-38Q-15-61 18-48Q36-41 30-13Q23 5 31 33C28 51-27 51-31 36Q-28 10-32-12Q-37-31-30-38",
       linear(c,-35,0,35,0,[[0,"#ba794b"],[.23,"#f3d399"],[.52,"#fff3cf"],[.84,"#fce3ba"],[1,"#c49264"]]));
     glow(c,1,31,32,15,"#d3945c68");
@@ -1649,7 +1695,7 @@ window.makeShiba = function({ sprite, drawSprite, ellipse, path, fillPath, strok
     coatFibre(c,1000,(x,y)=>[x*.01,1,8.5],coat);
     softenJoin(c,-58,-14);
   });
-  const paw = sprite(112,102,c=>{
+  const paw = fallbackPart(112,102,c=>{
     fillPath(c,pawShape,linear(c,-2,-36,5,32,[[0,"#ffe8be"],[.52,"#fff5df"],[.9,"#cf955c"],[1,"#a3562c"]]));
     c.save();c.clip(pawShape);
     glow(c,0,20,44,26,"#7d462993");
@@ -1660,7 +1706,7 @@ window.makeShiba = function({ sprite, drawSprite, ellipse, path, fillPath, strok
     coatFibre(c,750,(x,y)=>[x/82,1,5],coat);
     softenJoin(c,-40,-18);
   });
-  const toe=sprite(38,50,c=>{
+  const toe=fallbackPart(38,50,c=>{
     fillPath(c,"M-12 2C-13-12-8-19-1-20Q11-20 12-3C14 8 8 17 1 17Q-12 18-12 2",
       linear(c,-13,-1,13,1,[[0,"#aa6f45"],[.22,"#fce1b8"],[.53,"#fff5d8"],[1,"#d3a275"]]));
     coatVolume(c,(x,y)=>dome(x,y+1,13.3,19,13));
@@ -1671,12 +1717,12 @@ window.makeShiba = function({ sprite, drawSprite, ellipse, path, fillPath, strok
       linear(c,-3,13,4,18,[[0,"#cf986a"],[.52,"#825035"],[1,"#543328"]]));
     strokePath(c,"M-1.6 14Q-.4 12.6 1.4 13.6","#ffe3b6c9",1);
   });
-  const brow = sprite(52, 36, c => {
+  const brow = fallbackPart(52, 36, c => {
     glow(c, -1, 0, 24, 16, "#ffdda4df");
     fillPath(c, "M-13 3Q-8-6 3-6L1-4Q8-6 14-2L11-1L15 1Q7 5-5 5L-2 3Z", "#ffdeaae0");
     comb(c, 820, (x, y) => [1, -.54, 4.5]);
   });
-  const nose = sprite(68, 48, c => {
+  const nose = fallbackPart(68, 48, c => {
     const p = path("M-22-4C-21-12-13-13 0-13C13-13 21-12 22-4C23 4 10 14 2 15Q0 16-2 15C-11 14-23 4-22-4Z");
     fillPath(c, p, linear(c, -3, -14, 2, 14, [[0,"#625662"],[.36,"#332827"],[.76,"#19131a"],[1,"#44262a"]]));
     glow(c, -7, -8, 17, 7, "#c3d6ee73");
@@ -1703,13 +1749,13 @@ window.makeShiba = function({ sprite, drawSprite, ellipse, path, fillPath, strok
     ellipse(c,-4,-9.4,1.5,.87,"#fffaf7be");
     ellipse(c, -15, -6, 1.3, .86, "#fffbeba9");
   });
-  const chin = sprite(102, 62, c => {
+  const chin = fallbackPart(102, 62, c => {
     glow(c, 0, 6, 49, 23, "#83512cb9");
     fillPath(c, "M-38-9Q-39 10-16 13Q1 18 17 13Q36 9 39-9Q2-26-38-9",
       linear(c, 0, -6, 2, 15, [[0, "#bc7752"], [.47, "#f6dab1"], [1, "#fff4d8"]]));
     comb(c, 1450, (x, y) => [x / 48, 1, 5.6]);
   });
-  const muzzle = sprite(154, 117, c => {
+  const muzzle = fallbackPart(154, 117, c => {
     glow(c, 0, 11, 76, 45, "#b8753cb8");
     glow(c, 0, -24, 38, 30, "#ffe5b0e6");
     const p = path("M-55 11Q-55-5-30-15Q-15-30 0-28Q15-30 30-15Q55-5 55 11C55 24 27 29 17 28Q8 28 0 23Q-8 28-17 28C-27 29-55 24-55 11Z");
@@ -2202,14 +2248,23 @@ window.makeShiba = function({ sprite, drawSprite, ellipse, path, fillPath, strok
       }
     }
     c.putImageData(pixels,0,0);
-    comb(c,count,flow,coat);
-    pending.push({c,count,flow,coat,seed:undefined});
+    // Lay a fine first pass under the incoming air. Further fibres are
+    // combed incrementally, never in one large batch on the first shake.
+    const start=Math.min(960,count);
+    comb(c,start,flow,coat);
+    pending.push({c,count,base:count-start,flow,coat,seed:undefined});
   }
   // The base curl is usable immediately. Smaller fibre batches retain
   // the same random stream, even when a touch interrupts the warm-up.
   function finishBatch(budget){
     const job=pending[pending.length-1];
     if(!job)return false;
+    if(job.base>0){
+      const n=Math.min(job.base,budget*2);
+      comb(job.c,n,job.flow,job.coat);
+      job.base-=n;
+      return true;
+    }
     const n=Math.min(job.count,budget);
     job.seed=coatFibre(job.c,n,job.flow,job.coat,job.seed);
     job.count-=n;
@@ -2231,7 +2286,8 @@ window.bathStudio=(()=>{
   const atlas=new Image(),room=new Image();
   const pieces={"head":[0,0,320,272],"coat":[642,0,320,272],"body":[1284,0,310,300],"ruff":[0,602,222,182],"tail":[446,602,176,176],"muzzle":[800,602,154,132],"chin":[1110,602,102,62],"nose":[1316,602,68,48],"brow":[1454,602,52,36],"earL":[1560,602,134,168],"fringeL":[1830,602,104,108],"armL":[0,968,104,144],"wristL":[210,968,86,126],"pawL":[384,968,112,102],"toeL":[610,968,38,50],"ear":[688,968,134,168],"fringe":[958,968,104,108],"arm":[1168,968,104,144],"wrist":[1378,968,86,126],"paw":[1552,968,112,102],"toe":[1778,968,38,50]};
   const parts={};let target;
-  const api={parts,ready:false};
+  const api={parts,ready:false,pending:true};
+  atlas.onerror=()=>{api.pending=false};
   const register=(id,material)=>{
     if(parts[id])Object.assign(material,parts[id]);
     parts[id]=material;
@@ -2239,6 +2295,7 @@ window.bathStudio=(()=>{
   };
   api.register=register;
   atlas.onload=()=>{
+    api.pending=false;
     for(const [name,[x,y,w,h]] of Object.entries(pieces)){
       const el=document.createElement('canvas');el.width=w*2;el.height=h*2;
       const c=el.getContext('2d');if(!c)return;
@@ -3228,7 +3285,7 @@ window.makeLather = function ({
     paintLayer(c) {
       const data = this.image.data;
       const damp=this.seep.data, fluff=1-smooth(this.shedAge/7);
-      let absorbing=false;
+      let absorbing=false, lather=false;
       let left=160,right=-160,top=160,bottom=-160;
       let rim,guards;
       this.wetImage=null;
@@ -3318,6 +3375,7 @@ window.makeLather = function ({
         data[i * 4 + 1] = lerp(47, 249 - shade * 0.73, f);
         data[i * 4 + 2] = lerp(35, 246 - shade * 0.41, f);
         data[i * 4 + 3] = this.mask[i] ? alpha * 255 : 0;
+        if(data[i*4+3] || d>.007)lather=true;
         if(hasCoat){
           const water=this.plume[i];
           damp[i*4+3]=255*(1-smooth(d*2))*smooth(water*1.47)*(1-.29*fluff);
@@ -3370,19 +3428,22 @@ window.makeLather = function ({
         drawSprite(c,this.damp);
         c.globalCompositeOperation="destination-over";
       }
-      this.rc.putImageData(this.image, 0, 0);
-      c.drawImage(
-        this.raster,
-        this.x0 - 2.5,
-        this.y0 - 2.5,
-        this.cols * this.step,
-        this.rows * this.step,
-      );
-      c.globalCompositeOperation = "source-atop";
-      c.globalAlpha = 0.46;
-      c.fillStyle = porePattern;
-      c.fillRect(this.x0, this.y0, this.cols * this.step, this.rows * this.step);
-      c.globalCompositeOperation = "source-over";
+      // Clear water only needs the optical film and its glints.
+      if(lather || !hasCoat){
+        this.rc.putImageData(this.image, 0, 0);
+        c.drawImage(
+          this.raster,
+          this.x0 - 2.5,
+          this.y0 - 2.5,
+          this.cols * this.step,
+          this.rows * this.step,
+        );
+        c.globalCompositeOperation = "source-atop";
+        c.globalAlpha = 0.46;
+        c.fillStyle = porePattern;
+        c.fillRect(this.x0, this.y0, this.cols * this.step, this.rows * this.step);
+        c.globalCompositeOperation = "source-over";
+      }
       c.clip(this.name === "head" ? headPath : bodyPath);
       if(absorbing)for (const s of this.glints) {
         const wet = this.sample(s.x, s.y, this.wet);
@@ -3412,7 +3473,7 @@ window.makeLather = function ({
       // Roots stay on the mask. The caps may rise past the silhouette and
       // overlap each other. Pressure flattens them and wetness collapses them.
       c.save();
-      for (const s of this.sites) {
+      if(lather)for (const s of this.sites) {
         const d = this.sample(s.x, s.y);
         if (d < 0.008) continue;
         const press = this.sample(s.x, s.y, this.compression);
@@ -3934,6 +3995,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     touch: { zone: "none", x: 0, y: 0, kind: "sponge" },
     feel: {
       lean: 0,
+      sink: 0, sinkV: 0, softness: 0,
       chin: 0,
       chest: 0,
       speed: 0,
@@ -3961,6 +4023,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     afterglow: 0,
     frozen: false,
     shake: null,
+    settlingShake: null,
     festiveStart: -120,
     shakeCount: 0,
     particles: [],
@@ -4224,6 +4287,18 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     const follow = (key, v, rate = 6) => f[key] = ease(f[key], v, rate);
     const hover = hoverAttention();
     companion.tick(state,a,dt,hover);
+    // Finger pressure and dwell deform the soft coat. Default pressure
+    // is neutral on screens that do not report a force measurement.
+    const hand=state.active;
+    const resting=caress && hand && !hand.tapOnly && !hand.water && fresh;
+    const pressure=resting?clamp((hand.force??.5)*.62+.27+.38*smooth(hand.hold/.5)):0;
+    follow("softness",pressure,resting?22:10);
+    const depth=resting && z==="crown" ? f.softness*(1-f.speed*.51):0;
+    // Closed-form damped spring. A long frame cannot destabilise the neck.
+    const delta=f.sink-depth;
+    const decay=Math.exp(-12*dt), sin=Math.sin(12*dt), cos=Math.cos(12*dt);
+    f.sink=depth+decay*(delta*cos+(delta+f.sinkV/12)*sin);
+    f.sinkV=decay*(f.sinkV*cos-(24*delta+f.sinkV)*sin);
     const engaged = state.shake || state.active || hover > .35 || t - life.pop < .85;
     if (engaged) {
       a.mode = "watch"; a.quiet = 0; a.next = 3;
@@ -4376,7 +4451,9 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
         z === "chest" ? .32 : z === "paw" ? .12 : .53;
       const key = s < 0 ? "lidLeft" : "lidRight";
       const squeeze = a.guard * (1.12 + wetSide * .16) + (wetSide > 0 ? lookBack * .26 : 0);
-      const lid = clamp(Math.max(a.eyeGuard*(a.eyeSide===s?1.38:.63),a.sleepy * 1.12, .94*mood.yawn, (squint * r + mood.blink * .64) * safe, squeeze,
+      const settle=happy && (z==="crown" || z==="ear" || z==="cheek") ?
+        .28*f.softness*(1-f.speed)*(.83+.17*Math.sin(state.breathPhase)):0;
+      const lid = clamp(Math.max(a.eyeGuard*(a.eyeSide===s?1.38:.63),a.sleepy * 1.12, .94*mood.yawn, ((squint+settle) * r + mood.blink * .64) * safe, squeeze,
         a.wary * (.26 + .14 * s * a.shySide), approaching * (.24 + gx * s * .28)));
       const peek=s!==mood.side ? watch.peek*.48 : 0;
       follow(key, lid*(1-peek), lid > f[key] ? (a.eyeGuard>.03 ? (s===a.eyeSide?48:22) : cover ? wetSide > 0 ? 31 : 13 : near > .32 ? 10 : 7) :
@@ -4436,7 +4513,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
       let soap = 2 * field.sample(h.x,h.y);
       for (const side of sides)
         soap += field.sample(h.x+side*15,h.y) + field.sample(h.x,h.y+side*15);
-      if (soap < 1.12) return;
+      if (soap < .68) return;
       const side = Math.abs(h.world.x-400) > 76 ? Math.sign(h.world.x-400) : -a.toolSide;
       film = a.film = { side, part:h.part, root:{...h.world}, fill:0,
         variant:state.nextBubbleId%3, phase:state.time, age:1, life:8 };
@@ -4444,7 +4521,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     if (!film) return;
     const root = film.root;
     const close = steady && film.part === h.part && Math.hypot(h.world.x-root.x,h.world.y-root.y)<13;
-    film.fill = clamp(film.fill + dt * (close ? .92 : -7));
+    film.fill = clamp(film.fill + dt * (close ? 1.03 : -5.8));
     if (!film.fill) { a.film=null; return; }
     const lift = 1 - (1-film.fill)**2;
     film.r = 4 + 29*lift;
@@ -4598,6 +4675,12 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
       const b=state.bubbles[i], held=grab?.b===b, motion=reduced?.28:.84;
       const minY=Math.max(-100,-view.y/view.scale+6)+b.r;
       b.age+=dt;
+      if(b.rise){
+        const age=state.time-b.liftedAt;
+        b.r=lerp(6,b.rise,smooth(age/.23));
+        if(held||b.flying||age>.84)b.rise=0;
+        else b.vy=lerp(b.vy,-13,1-Math.exp(-dt*4));
+      }
       if(held){
         b.life=Math.max(b.age+2,b.life);
         const pressing=state.active.pointerType==="touch" && snoutDistance(grab)>52;
@@ -4690,10 +4773,14 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     pose.lungs=lungs;
     let brace = 0, swing = 0, neck = 0, ribs = 0, tip = 0, tail = 0, recover = 0, close = 0;
     let cheek = 0, torque = 0, wrist = 0, soak = 0, counter = 0, braced = 0;
-    const sh = state.shake;
+    const sh = state.shake || state.settlingShake;
     if (sh) {
       const e = sh.elapsed = t - sh.start;
-      const wave = delay => torsion(sh, e - delay);
+      const caught=sh===state.settlingShake;
+      const weight=caught ? 1-smooth((t-sh.caughtAt)/.22) : 1;
+      // A hand against the coat damps the rotation. Keep the old joint
+      // delays for ears, neck and ribs while control is already restored.
+      const wave = delay => weight*torsion(sh, e - delay);
       brace = smooth(e / sh.wind) * (1 - smooth((e - sh.wind) / .21)) * (.53 + sh.strength * .47);
       counter = sh.dir * brace;
       braced = smooth(e / .19) * (1 - smooth((e - sh.end) / .32));
@@ -4704,7 +4791,10 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
       soak = wave(.052) - swing;
       recover = pulse(e - sh.end, sh.duration - sh.end);
       close = smooth(e / (sh.wind * .88)) * (1 - smooth((e - sh.end + .012) / (.3 + sh.wet * .18)));
-      if (e >= sh.duration) {
+      if(caught){
+        brace*=weight;counter*=weight;braced*=weight;close*=weight;recover*=weight;
+        if(!weight)state.settlingShake=null;
+      }else if (e >= sh.duration) {
         state.shake = null;
         state.afterglow = .39 * sh.strength;
         a.lastShake = t;
@@ -4715,8 +4805,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
         if (sh.finish === "sniff") { a.sniff = t; audio.sniff?.(pose.head.x); }
         if (sh.finish === "look") { state.curiosity = duck; state.curiousUntil = t + .96; }
         $("#shake").setAttribute("aria-disabled", "false");
-        $("#shake span").textContent = "甩甩水";
-        if (!sh.drying) $("#status").textContent = "甩好啦，可以接着玩泡泡。";
+        if (!sh.drying) $("#status").textContent = "甩好啦。";
       }
     }
     const wag = k * (.023 * Math.sin(t * 1.36) + (a.wag * .28 + .38 * mood.tail + .09*mood.follow) * mood.wag + tail * .46);
@@ -4726,9 +4815,9 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     pose.body = { x: 400 + sway, y: 450 - 94 * sy, a: k * (ribs * .194 + a.shift * .043 + f.tilt * f.chest * .08 + flanks[0].twist*.31), sx: 1 + lungs.flank * .023 + k * .051 * brace + .012 * state.afterglow, sy };
     pose.head = {
       x: 400 + sway * .57 + k * (-watch.crane*16 + mood.turn * 8 + mood.rub*2 + a.turn * 12 + f.lean * 9 - a.retreat * 6 + neck * 21 + swing * 9 - counter * 9),
-      y: 206 - lungs.throat * 3.1 + k * (watch.crane*25 + watch.lower*8 - watch.scent*3 - (a.sniffValue||0)*1.7 + mood.chin * 12 + mood.breathe * (3 - 2.4*f.chin) + mood.back * 3.5 + mood.snoot * 1.7 + a.pitch * 11 - f.chin * 5 + brace * 19 - recover * 11 + a.sleepy * 7 + mood.rest*8 - f.chest * 4 - Math.abs(swing) * 6),
+      y: 206 - lungs.throat * 3.1 + k * (watch.crane*25 + watch.lower*8 - watch.scent*3 - (a.sniffValue||0)*1.7 + mood.chin * 12 + mood.breathe * (3 - 2.4*f.chin) + mood.back * 3.5 + mood.snoot * 1.7 + a.pitch * 11 + f.sink*7.5 - f.chin * 5 + brace * 19 - recover * 11 + a.sleepy * 7 + mood.rest*8 - f.chest * 4 - Math.abs(swing) * 6),
       a: k * (-.058*(1-smooth((t-1.42)/2.1))+a.tilt + swing * .415 - counter * .13 + .014 * Math.sin(t * .76) + f.tilt * f.nuzzle * .16),
-      sx: 1 - .059 * Math.abs(yaw) + k * (watch.scent*.049 + .028*watch.crane + f.chin * .022 + mood.snoot * .024 + mood.follow * .018), sy: 1 + k * (watch.scent*.026 - watch.crane*.047 + .016 * recover - .038 * brace - f.nuzzle * .017)
+      sx: 1 - .059 * Math.abs(yaw) + k * (watch.scent*.049 + .028*watch.crane + f.chin * .022 + mood.snoot * .024 + mood.follow * .018), sy: 1 + k * (watch.scent*.026 - watch.crane*.047 + .016 * recover - .026*f.sink - .038 * brace - f.nuzzle * .017)
     };
     pose.tail = { x: 489 + 32 * Math.cos(wag) + 65 * Math.sin(wag) + sway * .87, y: 435 + 32 * Math.sin(wag) - 65 * Math.cos(wag) + breath, a: wag, sx: 1, sy: 1 };
     pose.earWag = k * (tip - swing) * .38;
@@ -4831,7 +4920,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     });
     pose.stretch = recover;
     // Use this frame's surface transforms for droplets, not those of the last frame.
-    while (sh && sh.beat < sh.beats.length && sh.elapsed >= sh.beats[sh.beat]) {
+    while (sh && sh===state.shake && sh.beat < sh.beats.length && sh.elapsed >= sh.beats[sh.beat]) {
       if (sh.beat === 0) fields.head.shake(sh.strength, sh.drying);
       if (sh.beat === 1) fields.body.shake(sh.strength, sh.drying);
       emitShake(sh.beat++, sh);
@@ -4947,20 +5036,16 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
           p.x * p.x / (100 * 100) + (p.y - 17) ** 2 / (83 * 83) < 1;
         if (name === "head" && (protectedFace(p.x, p.y) || nearFeatures)) {
           if (kind === "shower") {
-            // A thumb landing just below the lather should still rinse the
-            // crown. Keep the stream above the brow as the dog turns away.
-            if (p.y < -33) {
-              p.x = clamp(p.x, -84, 84);
-              p.y = -70;
-              return {part:name, ...p, world:toWorld(name,p.x,p.y)};
-            }
-            // A fixed centre line avoids chasing a head that is itself moving away.
-            if (state.active && (!state.active.faceSide || Math.abs(world.x - 400) > 22))
-              state.active.faceSide = Math.abs(world.x - 400) < 4 ? state.active.toolSide : Math.sign(world.x - 400);
-            const side = state.active?.faceSide || (p.x < 0 ? -1 : 1);
-            p.y = clamp(p.y, -26, 50);
-            p.x =
-              side * (101 - Math.max(0, p.y - 26) * .18);
+            // Project the stream onto the brow. Blend radial projection
+            // into arc length near the eye line, where a radial solution
+            // changes sides discontinuously. Keep the wet brush, sound
+            // and visible point of impact in the same head-local frame.
+            const u=clamp(p.x/100,-1,1),v=(17-p.y)/83;
+            const bend=smooth((.71-v)/.58);
+            const angle=lerp(Math.atan2(u,Math.max(.12,v)),Math.PI*.5*u,bend);
+            const fall=Math.max(0,p.y-17)*smooth((Math.abs(u)-.73)/.27);
+            p.x=100.4*Math.sin(angle);
+            p.y=17-83.5*Math.cos(angle)+fall;
           } else {
             return { part: name, x: p.x, y: p.y, blocked: true, world };
           }
@@ -5233,7 +5318,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
         state.ripples.splice(i, 1);
     }
   }
-  let cueUntil = 0;
+  let cueUntil = 4.6;
   function cue(text, duration = 3.6) {
     const hint = $("#hint");
     hint.textContent = text;
@@ -5241,9 +5326,11 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     cueUntil = state.time + duration;
   }
   function used() {
-    if (!state.used && !cueUntil) $("#hint").classList.add("used");
-    if (!state.used && cueUntil === Infinity) cueUntil = state.time + 4;
-    state.used = true;
+    if (!state.used || (cueUntil>state.time && cueUntil!==Infinity)) {
+      $("#hint").classList.add("used");
+      cueUntil=0;
+    }
+    state.used=true;
   }
   function strokeFeedback(dx, dy, distance, sampleTime) {
     // Pointer timestamps are monotonic milliseconds; the fallback also covers
@@ -5277,12 +5364,10 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     work: 0, soak: 0, dx: 0, dy: 0, style: "", side: 1, size: 0,
     loft: 0, bend: 0, wave: 0, wind: 0, joy: 0, reveal: -10, count: 0,
   };
-  const styles = {
-    heart: ["桃心卷", "横着擦试试海浪卷"],
-    wave: ["海浪卷", "向下擦试试小狮子"],
-    lion: ["柚子小狮子", "向上擦试试桃心卷"],
-  };
+  const styles={heart:"桃心卷",wave:"海浪卷",lion:"柚子小狮子"};
   function strokeStyle() {
+    if (state.active?.preview && Math.abs(Math.abs(groom.dx)-Math.abs(groom.dy)) < .10)
+      return state.active.preview;
     if (Math.abs(groom.dx) > Math.abs(groom.dy)) return "wave";
     return groom.dy > .15 ? "lion" : "heart";
   }
@@ -5314,7 +5399,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     groom.work = clamp(before + travel / 154 + dt / 1.9);
     if (groom.work === 1 && hand.preview !== strokeStyle()) {
       hand.preview = strokeStyle();
-      cue("松手吹出" + styles[hand.preview][0], Infinity);
+      if(!groom.count)cue("松手吹出" + styles[hand.preview], Infinity);
       if (before < 1) {
         $("#status").textContent = "擦好啦，松手吹干。";
         life.flick = state.time;
@@ -5327,10 +5412,8 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     if (!release) {
       groom.work = 0;
       groom.dx = groom.dy = 0;
-      cue("在柴柴身上来回擦，松手吹干");
-    } else if (groom.work < 1) {
-      cue("再擦一擦，松手就能吹干", 5);
-    } else {
+      cueUntil=state.time||.01;
+    } else if (groom.work === 1) {
       groom.side = Math.sign(groom.dx) || -groom.side;
       groom.style = strokeStyle();
       groom.work = groom.dx = groom.dy = groom.size = 0;
@@ -5347,7 +5430,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
       cueUntil = 0;
       $("#hint").classList.add("used");
     }
-    g.wind = blowing ? smooth(t / .28) * (1 - smooth((t - .72) / .46)) : 0;
+    g.wind = blowing ? smooth(t/.28)*(1-smooth((t-.72)/.46)) : Math.max(0,g.wind-dt*5);
     if (blowing) {
       g.size = smooth((t - .49) / .48);
       if (t >= .93 && !sh.revealed) {
@@ -5355,10 +5438,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
         audio.reveal?.(g.style);
         g.reveal = state.time;
         g.count++;
-        const [name, next] = styles[g.style];
-        cue(name + " · " + next, 4);
-        if (!duck.kisses) duck.invite = state.time + 4;
-        $("#status").textContent = "吹好了，" + name + "！" + next + "。";
+        $("#status").textContent = "吹好了，" + styles[g.style] + "。";
         celebrate();
         window.dispatchEvent(new CustomEvent('arcade:stamp'));
         fitSticker(true);
@@ -5374,8 +5454,8 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     const ease = 1 - Math.exp(-dt * 14);
     g.bend = lerp(g.bend, working ? g.dx * state.feel.speed : 0, ease);
     g.loft = lerp(g.loft, Math.max(g.size * (1 - .33*g.work), g.work * .67, g.wind * .54), ease);
-    g.wave = reduced ? 0 : (g.wind * Math.sin(t * 30) * .09 + pulse(age + .09, .38) * .18 -
-      pulse(age - .21, .32) * .059 + pose.soak * .18);
+    g.wave = reduced ? 0 : (g.wind*(Math.sin(t*21)*.056+Math.sin(13*t+.36)*.028) + pulse(age+.09,.42)*.126 -
+      pulse(age-.25,.35)*.046 + pose.soak * .18);
   }
   function depositSegment(
     from,
@@ -5395,10 +5475,11 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
         : null;
     const steps = Math.min(160, Math.max(1, Math.ceil(distance / 5)));
     const dab = kind === "sponge" && distanceDriven && !distance;
+    if(state.active)state.active.travel+=distance;
     const amount =
       kind === "sponge"
         ? distanceDriven
-          ? dab ? .185 : distance * 0.014 + dt * 0.14
+          ? dab ? .305 : distance * 0.014 + dt * 0.14
           : dt * 0.16
         // A sweep wets each crossed tuft even between two short frames.
         : dt * 2.32 + Math.min(distance,200) * .009;
@@ -5497,6 +5578,24 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     }
     return touched;
   }
+  // A brief dab on clean fur leaves a small pocket of air. As the
+  // sponge springs back, one bead lifts away and catches the pup's eye.
+  function dabBubble(a) {
+    if(a.tool!=="sponge" || !a.startPoint || a.dabMass>.14 || a.fromTray ||
+       a.tapOnly || a.water || state.bubbleCooldown || state.bubbles.length ||
+       state.time-a.began>.37 || a.travel>15 || a.petAnchor) return false;
+    const h=hit(a.startPoint,"sponge");
+    if(!h || h.blocked || h.part!=="head" || h.y>-31)return false;
+    const side=Math.abs(h.x)>15?Math.sign(h.x):-a.toolSide;
+    const r=18+5*clamp((state.time-a.began)*3);
+    const b={id:state.nextBubbleId++,x:h.world.x+side*13,y:h.world.y-14,
+      vx:side*43,vy:-101,r:6,rise:r,phase:state.time,age:.28,life:6.9,
+      variant:state.nextBubbleId%3,formed:true,liftedAt:state.time,wobble:0};
+    floatBubble(b,2.5);
+    life.side=side;life.flick=state.time+.06;
+    audio.squeeze?.(b.x,.36);
+    return true;
+  }
   function stopInput(released = false) {
     const active = state.active;
     const id = active?.id;
@@ -5504,7 +5603,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
       duck.landAt=state.time+.145;duck.landSide=mood.palmSide;
     }
     if(active && !active.water && !active.tapOnly && !state.hidden){
-      if(released && active.tool==="shower" && active.hold>.11 && state.time-life.lastWater<.27){
+      if(released && active.tool==="shower" && state.time-active.began>.11 && state.time-life.lastWater<.27){
         wetBridge(life.waterSide);
         life.tasteSide=life.waterSide;
         life.lick=state.time+.21;
@@ -5516,7 +5615,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     }
     endDip(released);
     letBubbleGo(released);
-    if (released && active && !state.hidden && !liftFilm(active) && active.squeeze > .12) {
+    if (released && active && !state.hidden && !liftFilm(active) && !dabBubble(active) && active.squeeze > .12) {
       audio.squeeze?.(state.pointer?.x ?? 400, clamp(active.squeeze * 1.26));
       if (active.sculptTravel > 24 && !state.bubbleCooldown) {
         const exit = hit(state.pointer, active.tool);
@@ -5531,7 +5630,10 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     if (state.active?.tapOnly) state.hover = null;
     state.active = null;
     state.pointer = null;
-    state.toolVisual.flow = false;
+    state.stroke.time=-10;
+    const v=state.toolVisual;
+    v.drainStart=released && v.flow && !reduced && v.contact==="dog" ? state.time : null;
+    v.flow=false;
     state.poolAccum = 0;
     state.keys.delete(" ");
     // Keep the comfortable expression briefly; updateFeel eases the lids and posture away.
@@ -5550,6 +5652,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     }
     finishTowel(active, released && !state.hidden);
   }
+  const shownTools=new Set();
   function selectTool(tool) {
     stopInput();
     state.tool = tool;
@@ -5562,17 +5665,22 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     }
     if (tool !== "towel") groom.work = groom.dx = groom.dy = 0;
     const tips = {
-      sponge: "头顶画圈搓泡，按住挤大泡",
-      shower: "按住冲水，冲完换毛巾擦擦",
-      towel: "在柴柴身上来回擦，松手吹干",
+      sponge: "按住搓大泡",
+      shower: "轻轻滑动冲水",
+      towel: "擦一擦，松手吹干",
     };
-    cue(tips[tool], state.used ? 5 : Infinity);
+    // A tool in motion explains itself. Offer its cue just once.
+    if (!shownTools.has(tool)) {
+      shownTools.add(tool);
+      cue(tips[tool],2.4);
+    } else cueUntil=state.time||.01;
     $("#status").textContent = "已选" + $("#" + tool + " span").textContent + "。" + tips[tool] + "。";
   }
   function startShake(drying = false) {
     if (state.shake || state.hidden) return;
     stopInput();
     used();
+    state.settlingShake=null;
     state.shake = shakeProfile();
     if (drying) {
       // A short wind-up, then a small shiver. Use the same joint delays,
@@ -5581,7 +5689,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
         drying: true, dir: groom.side, strength: .41, wind: .53,
         beats: [.61, .735, .865], end: .96, duration: 1.31, finish: "flick",
       });
-      cue("呼——暖风来啦", 1);
+      cueUntil=state.time||.01;
       audio.blow?.(groom.side);
     } else {
       groom.work = groom.dx = groom.dy = 0;
@@ -5590,13 +5698,25 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     life.lick = -10;
     state.shakeCount++;
     $("#shake").setAttribute("aria-disabled", "true");
-    $("#shake span").textContent = drying ? "吹干中" : "甩水中";
     $("#status").textContent = drying ? "柴柴正在吹暖风。" : "柴柴正在甩水。";
     state.toolVisual.alpha = 0;
     audio.shake(state.shake.wet, state.shake);
   }
+  function takeOver() {
+    const sh=state.shake;
+    if(!sh)return;
+    sh.caughtAt=state.time;
+    state.settlingShake=sh;
+    state.shake=null;
+    life.lastShake=state.time;
+    life.lastDir=sh.dir;
+    $("#shake").setAttribute("aria-disabled","false");
+    audio.settleShake?.();
+  }
   function startPointer(e, fromTray = false) {
-    if (state.active || state.shake || state.hidden || !e.isPrimary) return;
+    if (state.active || state.hidden || !e.isPrimary) return;
+    const waitForAir=state.shake?.drying && !state.shake.revealed;
+    if(!waitForAir)takeOver();
     e.preventDefault();
     state.keyboard = false;
     const p = screenToWorld(e.clientX, e.clientY);
@@ -5604,8 +5724,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     if (!fromTray && onTowel(p)) selectTool("towel");
     state.hover = p;
     state.hoverTime = state.time;
-    const bubble = !fromTray && bubbleAt(p);
-    const toy = !fromTray && duckAt(p);
+
     canvas.focus({ preventScroll: true });
     state.keys.clear();
     state.active = {
@@ -5615,10 +5734,10 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
       tool: state.tool,
       last: p,
       rinseFrom: p,
-      hold: 0, sculptTravel: 0, sculpt: 0,
+      began:state.time,travel:0,hold:0,sculptTravel:0,sculpt:0,
+      force:e.pressure||.5,
       stillAnchor: p,
-      fromTray, tapOnly: !!bubble || toy,
-      faceSide: 0,
+      fromTray, waitForAir, tapOnly: !!waitForAir,
       toolSide:
         Math.abs(p.x - pose.head.x) > 18
           ? Math.sign(p.x - pose.head.x)
@@ -5631,6 +5750,12 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
       stopInput();
       return;
     }
+    if(!waitForAir)beginContact(p,fromTray);
+  }
+  function beginContact(p,fromTray) {
+    const bubble=!fromTray && bubbleAt(p);
+    const toy=!fromTray && duckAt(p);
+    state.active.tapOnly=!!(bubble || toy);
     if (bubble) catchBubble(bubble,p);
     else if (toy) startDip(p,true);
     else if (!fromTray && state.tool==="sponge" && waterAt(p) && !hit(p,"sponge")) startDip(p,false);
@@ -5667,6 +5792,10 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     state.hover = p;
     state.hoverTime = state.time;
     e.preventDefault();
+    if(state.active.waitForAir){
+      state.pointer=state.active.last=state.active.stillAnchor=p;
+      return;
+    }
     if (state.active.heldBubble) {
       state.pointer = p;carryBubble(p);return;
     }
@@ -5690,6 +5819,18 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     for (const sample of samples) {
       const q = screenToWorld(sample.clientX, sample.clientY);
       const a = state.active;
+      if(sample.pressure>0)a.force=sample.pressure;
+      // Touch jitter is measured in screen pixels, not enlarged on small
+      // devices. Keep a resting sponge still without delaying a real sweep.
+      if(a.tool==="sponge" && a.pointerType==="touch" && !a.fromTray){
+        const dx=q.x-a.stillAnchor.x,dy=q.y-a.stillAnchor.y;
+        const drift=Math.hypot(dx,dy)*view.scale;
+        if(drift<6 && (!a.travel || a.hold>.17 || a.film)){
+          const mix=smooth((drift-2.85)/3.15);
+          q.x=a.stillAnchor.x+dx*mix;
+          q.y=a.stillAnchor.y+dy*mix;
+        }
+      }
       if (a.caress && Math.hypot(q.x-a.caress.start.x,q.y-a.caress.start.y) > (a.caress.zone==="paw" ? 54 : 35)) {
         a.tool = "towel";
         a.last = a.caress.start;
@@ -5713,7 +5854,14 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
           );
           state.active.last = q;
         }
-      } else state.active.last = q;
+      } else {
+        const dx=q.x-a.last.x,dy=q.y-a.last.y;
+        const distance=Math.hypot(dx,dy);
+        if(distance>.8){
+          state.stroke=strokeFeedback(dx,dy,distance,sample.timeStamp);
+          a.last=q;
+        }
+      }
       state.pointer = q;
       if (state.active.tool === "shower" && !hit(q, "shower"))
         state.active.rinseFrom = null;
@@ -5721,7 +5869,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
         Math.hypot(
           q.x - state.active.stillAnchor.x,
           q.y - state.active.stillAnchor.y,
-        ) > 2
+        ) > (a.pointerType==="touch" && a.tool==="sponge"?5.4/view.scale:2)
       ) {
         state.active.hold = 0;
         state.active.stillAnchor = q;
@@ -5797,7 +5945,8 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
       state.keyboard = true;
       state.keys.add(e.key);
     }
-    if (e.key === " " && !e.repeat && !state.active && !state.shake) {
+    if (e.key === " " && !e.repeat && !state.active && (!state.shake?.drying || state.shake.revealed)) {
+      takeOver();
       state.keyboard = true;
       state.active = {
         id: "keyboard",
@@ -5805,10 +5954,9 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
         tool: state.tool,
         last: { ...state.keyPoint },
         rinseFrom: { ...state.keyPoint },
-        hold: 0, sculptTravel: 0, sculpt: 0,
+        began:state.time,travel:0,hold:0,sculptTravel:0,sculpt:0,
         stillAnchor: { ...state.keyPoint },
         tapOnly: !!bubbleAt(state.keyPoint) || duckAt(state.keyPoint),
-        faceSide: 0,
         toolSide:
           Math.abs(state.keyPoint.x - pose.head.x) > 18
             ? Math.sign(state.keyPoint.x - pose.head.x)
@@ -5832,13 +5980,15 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
   });
   for (const tool of ["sponge","shower","towel"]) {
     const button = $("#"+tool);
-    button.addEventListener("click", () => selectTool(tool));
+    button.addEventListener("click", () => {
+      if(!state.active || state.active.id==="keyboard") selectTool(tool);
+    });
     button.addEventListener("pointerdown", e => {
       if (e.isPrimary && !e.button && !state.active) button.setPointerCapture(e.pointerId);
     });
     button.addEventListener("pointermove", e => {
       if (!e.isPrimary || !button.hasPointerCapture(e.pointerId) || !(e.buttons & 1) ||
-          state.active || state.shake || state.hidden) return;
+          state.active || state.hidden) return;
       const rect = $(".controls").getBoundingClientRect();
       const sideways = rect.height > rect.width;
       if (sideways ? e.clientX > rect.left-5 : e.clientY > rect.top-5) return;
@@ -5846,7 +5996,9 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
       startPointer(e, true);
     });
   }
-  $("#shake").addEventListener("click", () => startShake());
+  $("#shake").addEventListener("click", () => {
+    if(!state.active || state.active.id==="keyboard") startShake();
+  });
   let noticeTimer;
   function notifyQuietly(text) {
     const notice = $("#notice");
@@ -5882,6 +6034,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     state.hover = null;
     state.toolVisual.alpha = 0;
     state.toolVisual.point = null;
+    state.toolVisual.drainStart=null;
     lastTime = 0;
     physicsAccum = 0;
     cancelAnimationFrame(raf);
@@ -5925,7 +6078,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
   // Carry a stroke through the water and hand it back to the fur at the surface.
   const water = makeBathWater({clamp,ellipse,strokePath,poolShape});
   const duck = { x: 236, y: 452, dip: 0, velocity: 0, since: -10, taps: 0,
-    flight:null, invite:0, kisses:0,
+    flight:null, kisses:0,
     dx:0, vx:0, pitch:0, speed:0, stroke:-10, pawAt:-10, releaseAt:-10, offered:false };
   function waterAt(p) {
     return p && p.x>197 && p.x<603 && p.y>429 && p.y<490 &&
@@ -6075,10 +6228,9 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
   function carryDuck(p) {
     if (!duck.flight) {
       duck.flight = {mode:"hand", x:duck.x, y:duck.y-22, dir:1, angle:0, scale:1};
-      duck.invite=0;
       duck.offered=false;
       addRipple(duck.x,453,.84);
-      cue("把小鸭靠近柴柴的鼻尖");
+      if(!duck.kisses)cue("靠近鼻尖",1.9);
     }
     const f=duck.flight;
     const nose=toWorld("head",pose.landmarks.nx,pose.landmarks.ny);
@@ -6091,8 +6243,8 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
       if (near) {
         life.sniff=state.time;
         audio.sniff?.(nose.x,.4);
-        cue("松手，让小鸭亲亲柴柴");
-      } else if (f.near) cue("把小鸭靠近柴柴的鼻尖");
+        if(!duck.kisses)cue("松手亲亲",1.6);
+      } else if(f.near)cueUntil=state.time||.01;
       f.near=near;
     }
     const pull = .88*smooth((110-distance)/58);
@@ -6123,7 +6275,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
       cueUntil=state.time || .01;
       $("#status").textContent="小鸭亲了亲柴柴的鼻尖。";
     } else {
-      cue("把小鸭拖到鼻尖，就能亲亲",2.8);
+      cueUntil=state.time||.01;
     }
   }
   function reachBill(f,a,press) {
@@ -6139,11 +6291,6 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     return Math.hypot(lip.x+tip.tx-point.x,lip.y+tip.ty-point.y);
   }
   function updateDuckFlight(dt) {
-    if (duck.invite && state.time >= duck.invite) {
-      duck.invite=0;
-      if (!duck.kisses && !state.active && !state.shake && !cueUntil && state.tool==="towel")
-        cue("把小鸭拖到鼻尖，松手试试",4.6);
-    }
     const f=duck.flight;
     if (!f || f.mode==="hand") return;
     const t=state.time-f.start;
@@ -6244,7 +6391,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     addRipple(duck.x, duck.y, .94);
     if (!byHand) return;
     duck.taps++;
-    if (duck.taps===1 && !duck.kisses) cue("把小鸭拖到鼻尖，松手试试",4.6);
+    if (duck.taps===1 && !duck.kisses) cue("把小鸭拖到鼻尖",2.6);
     used();
     audio.drop?.(duck.x, .71);
     state.curiosity = duck;
@@ -6415,7 +6562,8 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     c.translate(v.origin.x,v.origin.y);
     c.rotate(v.rotation);
     const load = v.press + state.feel.speed * .13;
-    c.scale(1+.44*load, 1-load);
+    const fold = v.fold || 0;
+    c.scale((1+.30*load)*(1-.30*fold), (1-load)*(1-.22*fold));
     dog.glow(c,3,14,75,58,"#66311cd4");
     c.transform(1,0,-groom.bend*.23,1,0,0);
     drawSprite(c,towelArt);
@@ -6427,11 +6575,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
         ellipse(c,x-.6,y-1.1,1.1*groom.soak,1.6*groom.soak,"#fffdea");
       }
     }
-    if (groom.work > .23) {
-      glint(c,-43,-29,10,smooth((groom.work-.23)*4));
-      glint(c,46,-5,12,smooth((groom.work-.56)*4));
-      glint(c,27,-50,14,smooth((groom.work-.84)*6.25));
-    }
+    if (groom.work > .6) glint(c,38,-39,12,smooth((groom.work-.6)*2.5));
   }
   function glint(c,x,y,r,amount) {
     if (!amount) return;
@@ -7143,46 +7287,30 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     const g = groom;
     const age = state.time - g.reveal;
     if (g.wind > .01) {
-      const t = reduced ? .39 : state.shake.elapsed;
+      const t = reduced ? .39 : state.shake?.elapsed ?? 1.12;
       c.save(); c.globalAlpha = smooth(g.wind*2);
       c.translate(400 - g.side * (186 + (reduced ? 0 : 45 * (1-g.wind))), 174 - 22*Math.sin(t*4.6));
       c.scale(g.side,1); c.rotate(-.23 - .19*Math.sin(t*4.6));
       c.translate(0,15); drawSprite(c,dryer); c.translate(54,-15);
       c.globalAlpha *= g.wind;
-      dog.glow(c,58,0,98,53,"#ffe7a586");
+      dog.glow(c,58,0,98,53,"#ffe7a54e");
       for (let j=-1;j<=1;j++) {
         const u=(t*2.7+1+j*.34)%1;
         const y=j*6, dy=j*34 + 7*Math.sin(j*4+t*13);
-        const ribbon=`M3 ${y} Q36 ${y*1.1} 76 ${dy}t54 -3q14 -15 -4 -19q-11 0 -6 10`;
-        strokePath(c,ribbon,linear(c,0,0,135,0,[[0,"#ffe08c77"],[.49,"#ffebabbf"],[1,"#fffce110"]]),7);
-        c.save();c.setLineDash([66,140]);c.lineDashOffset=66-u*206;
-        strokePath(c,ribbon,"#ffffdeea",2.6);
+        const ribbon="M3 "+y+" Q46 "+(y*1.1)+" 78 "+dy+" q33 7 50 -5";
+        strokePath(c,ribbon,linear(c,0,0,132,0,[[0,"#ffedc64b"],[.49,"#fff6df6c"],[1,"#fffce100"]]),4);
+        c.save();c.setLineDash([39,160]);c.lineDashOffset=39-u*199;
+        strokePath(c,ribbon,"#fff9e0ae",1.5);
         c.restore();
-        glint(c,12+130*u,dy*u+j*6,6,pulse(u,1));
+
       }
       c.restore();
     }
-    if (age < 0 || age >= 2.03 || g.size < .35) return;
-    c.save(); c.translate(pose.head.x, pose.head.y);
-    for (const s of sides) {
-      for(let j=0;j<(reduced?2:7);j++) {
-        const u=clamp((age-j*.065)/1.58);
-        if (!u || u === 1) continue;
-        const theta=-.98+1.83*((j*3)%7)/6 + .07*s;
-        const r=reduced ? 201 : 123+(95-j*3)*(1-(1-u)**4);
-        const x=Math.cos(theta)*s*r, y=Math.sin(theta)*r - (reduced ? 0 : 34*Math.sin(3.6*u));
-        const power=smooth(u*6)*smooth((1-u)*2);
-        if (j%3!==2) glint(c,x,Math.max(y, (18-view.y)/view.scale-pose.head.y),j%2?5.6:10,power);
-        else {
-          c.save(); c.translate(x,y); c.rotate(s*(.4+u*2)); c.scale(.73*power,.73*power);
-          for (let i=0;i<5;i++) {
-            c.rotate(TAU/5);
-            ellipse(c,0,-6,3.6,5.7,s>0?"#ff9482":"#ffefce");
-          }
-          ellipse(c,0,0,3,"#ffd458");c.restore();
-        }
-      }
-    }
+    // The curl catches the window at the crest of its rebound.
+    if (reduced || age < 0 || age >= .99 || g.size < .35) return;
+    c.save();applyPose(c,pose.head);
+    glint(c,-57,-126,7,pulse(age,.62));
+    glint(c,63,-99,5,pulse(age-.25,.71));
     c.restore();
   }
   function limb(c,a,b,s,len,part,weight) {
@@ -7306,8 +7434,10 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
   function drawShower(c, point, flow, visual) {
     const ox = visual.origin.x,
       oy = visual.origin.y;
-    const rotation = visual.rotation || 0.42;
-    if (flow) {
+    const rotation = visual.rotation ?? 0.42;
+    const draining=visual.drainStart!=null && !flow;
+    const drain=draining?clamp((state.time-visual.drainStart)/.14):0;
+    if (flow || (draining && drain<1)) {
       c.save();
       c.lineCap = "round";
       const count = reduced ? 4 : 6;
@@ -7326,19 +7456,23 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
           y: point.y + (i % 2),
         };
         const mid = {
-          x: lerp(start.x, end.x, .52),
+          x: lerp(start.x, end.x, .52) - (reduced?0:state.feel.tilt*14),
           y: lerp(start.y, end.y, .5) - 8.2 + Math.sin(i*3.8 + time*6),
         };
         const phase = (time * (2.93 + (i%3)*.32) + i * .237) % 1;
         c.strokeStyle = i % 2 ? "#bef9ef8f" : "#41869970";
         c.lineWidth = i%3 ? 2.5 : 3.2;
         c.beginPath();
-        c.moveTo(start.x, start.y);
-        c.quadraticCurveTo(mid.x, mid.y, end.x, end.y);
+        // After shut-off only the falling tail of each parabola remains.
+        const cut=drain**1.4;
+        const cx=lerp(mid.x,end.x,cut),cy=lerp(mid.y,end.y,cut);
+        c.moveTo(lerp(lerp(start.x,mid.x,cut),cx,cut),lerp(lerp(start.y,mid.y,cut),cy,cut));
+        c.quadraticCurveTo(cx,cy,end.x,end.y);
         c.stroke();
         c.strokeStyle = refraction;
         c.lineWidth = i%3 ? 1.15 : 1.65;
         c.stroke();
+        if(phase<cut)continue;
         const q = 1 - phase;
         const x = q*q*start.x + 2*q*phase*mid.x + phase*phase*end.x;
         const y = q*q*start.y + 2*q*phase*mid.y + phase*phase*end.y;
@@ -7375,12 +7509,16 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     c.save();
     c.translate(ox, oy);
     c.rotate(rotation);
-    if (rotation < 0) c.scale(-1, 1);
+    // The elbow of the handle turns through depth rather than flipping.
+    const handle=clamp(rotation/.38,-1,1);
     c.shadowColor = "#4d746326";
     c.shadowBlur = 5;
     c.shadowOffsetY = 3;
-    strokePath(c, "M0-3V-24Q0-36 12-36H35", "#446e72", 13);
-    strokePath(c, "M0-3V-24Q0-36 12-36H35", "#8ac5c3", 9);
+    c.beginPath();c.moveTo(0,-3);c.lineTo(0,-24);
+    c.quadraticCurveTo(0,-36,12*handle,-36);c.lineTo(35*handle,-36);
+    c.lineCap="round";
+    c.lineWidth=13;c.strokeStyle="#446e72";c.stroke();
+    c.lineWidth=9;c.strokeStyle="#8ac5c3";c.stroke();
     c.shadowBlur = 0;
     c.shadowOffsetY = 0;
     c.fillStyle = linear(c, 0, -9, 0, 14, [
@@ -7409,6 +7547,9 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     const pool = usable && !h && kind === "shower" ? hitPool(pointer) : null;
     v.contact = h ? "dog" : pool ? "pool" : "none";
     v.flow = active && kind === "shower" && v.contact !== "none";
+    if(active||kind!=="shower"||state.shake||reduced)v.drainStart=null;
+    const draining=v.drainStart!=null && state.time-v.drainStart<.14;
+    if(draining && !usable)v.contact="dog";
     const inStage =
       usable &&
       pointer.x > 160 &&
@@ -7430,7 +7571,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
           : 0;
     const entering = v.alpha < 0.015 || v.kind !== kind;
     if (petting) v.alpha = 0;
-    if (usable && (h || pool || inStage || active && (kind === "towel" || state.active.fromTray))) {
+    if (!draining && usable && (h || pool || inStage || active && (kind === "towel" || state.active.fromTray))) {
       // Follow the actual contact immediately. Only the offset of the held tool
       // eases, so neither the material nor the water landing point lags behind.
       v.point = h ? { ...h.world } : pool ? { ...pool } : { ...pointer };
@@ -7442,12 +7583,16 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
       if (kind === "sponge") {
         const touch = state.active?.pointerType === "touch";
         // The brush stays beneath the fingertip. Its raised edge remains visible.
-        const edge = touch ? clamp(23 / view.scale, 19, 40) : active ? 12 : 21;
+        const edge = touch ? clamp((18-11*v.press) / view.scale, 14, 29) : active ? 12 : 21;
         offset = { x: side * edge * .69, y: -edge * .86 };
         if (touch) offset.y = Math.max(offset.y, -view.y/view.scale + 22 - v.point.y);
         angle = -0.22 + (reduced ? 0 : state.feel.tilt);
       } else if (kind === "towel") {
-        offset = {x: 0, y: state.active?.pointerType === "touch" ? -16 : -5};
+        // Fingers gather the cloth into a narrow fold around the bridge of the nose.
+        const brow = h?.part === "head" ? smooth((99-Math.abs(h.y+7))/58) : 0;
+        v.fold = lerp(v.fold||0, brow, entering || reduced ? 1 : 1-Math.exp(-dt*22));
+        offset = {x: brow ? 9*brow*clamp(h.x/62,-1,1) : 0,
+          y: (state.active?.pointerType === "touch" ? -16 : -5) - 16*brow};
         angle = -.09 + (reduced ? 0 : .26 * groom.bend);
       } else if (pool) {
         const poolSide = pool.x < 400 ? -1 : 1;
@@ -7460,11 +7605,10 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
         angle = sign * Math.atan2(66, rise + 6);
       } else {
         const blend = smooth((v.point.y - 275) / 85);
-        const sign = h?.part === "head" && h.y > -60 && Math.abs(h.x) > 55 ? Math.sign(h.x) : side;
+        const sign = h?.part==="head" ? lerp(side,clamp(h.x/74,-1,1),smooth((h.y+99)/51)):side;
         offset = { x: sign * lerp(49, 76, blend), y: -Math.min(lerp(84, 38, blend), Math.max(25, v.point.y - 38)) };
         angle = sign * lerp(0.44, 0.78, blend);
       }
-      const crossed = kind === "shower" && h?.part === "head" && Math.sign(offset.x) !== Math.sign(v.offset.x);
       if (kind === "shower") {
         // Keep the nozzle in reach on narrow screens without moving the hit.
         const left = (0 - view.x) / view.scale + 27;
@@ -7474,12 +7618,16 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
         if (pool && Math.abs(offset.x) < 40) angle = Math.atan2(offset.x, -offset.y);
         offset.y = Math.max(offset.y, top - v.point.y);
       }
-      const ease = entering || reduced || crossed ? 1 : 1 - Math.exp(-dt * 23);
+      const ease = entering || reduced ? 1 : 1 - Math.exp(-dt * (kind==="shower"?19:23));
       v.offset.x = lerp(v.offset.x, offset.x, ease);
       v.offset.y = lerp(v.offset.y, offset.y, ease);
       v.rotation = lerp(v.rotation ?? angle, angle, ease);
       if (kind === "shower" && h?.part === "body") {
         v.offset.y = Math.max(v.offset.y, offset.y - 3);
+      }
+      if(kind==="shower"){
+        v.offset.x=clamp(v.offset.x,27-view.x/view.scale-v.point.x,(view.width-view.x)/view.scale-27-v.point.x);
+        v.offset.y=Math.max(v.offset.y,-view.y/view.scale+42-v.point.y);
       }
       v.origin = { x: v.point.x + v.offset.x, y: v.point.y + v.offset.y };
     }
@@ -7493,7 +7641,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     v.press = lerp(
       v.press,
       active && h
-        ? 0.055 +
+        ? 0.047 + state.feel.softness*.093 +
         state.feel.speed * 0.035 +
         (h.blocked
           ? 0
@@ -7654,6 +7802,15 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
   function update(dt, elapsed = dt) {
     state.time += elapsed;
     updateGroom(elapsed);
+    // Only a finger still touching the glass may resume after the warm
+    // gust. A tap, blur or cancellation can never replay an old stroke.
+    if(state.active?.waitForAir && (!state.shake || state.shake.revealed)) {
+      takeOver();
+      state.active.waitForAir=false;
+      state.active.rinseFrom=state.pointer;
+      state.active.began=state.time;
+      beginContact(state.pointer,state.active.fromTray);
+    }
     updateFeel(elapsed);
     updatePose();
     if (state.keyboard) {
@@ -7719,7 +7876,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
           state.active.tool,
           state.active.tool === "towel" ? .82 * rubbing + .19 * pressSound :
           state.active.tool === "shower"
-            ? 0.52
+            ? .46+.086*rubbing-.105*smooth((state.active.hold-.65)/2.35)
             : h.blocked
               ? (0.015 * pressSound + rubbing * 0.09) * rubTone
               : (0.025 * pressSound + rubbing * 0.4) * rubTone,
@@ -7762,19 +7919,27 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
   // Amortise once-only combing across quiet frames. A first towel stroke
   // can still render synchronously, without waiting for a background task.
   const coatQueue=["maneUnder","mane","bib","far","cheek"];
+  // WebKit can deliver the first frame just before the embedded coat
+  // decodes. Give it a few frames to settle instead of drawing an entire
+  // alternate dog for one frame. A decode failure falls back immediately.
+  const coatDeadline=performance.now()+90;
   function frame(now) {
     raf = 0;
     if (state.hidden) return;
+    if (!metrics.frames && bathStudio.pending && performance.now() < coatDeadline) {
+      raf=requestAnimationFrame(frame);
+      return;
+    }
     const elapsed = lastTime ? Math.min((now - lastTime) / 1000, 0.25) : 0;
     const dt = Math.min(elapsed, 0.05);
     lastTime = now;
     const started = performance.now();
     update(dt, elapsed);
     render();
-    if(metrics.frames>4 && !state.active && performance.now()-started<5){
+    if(metrics.frames>3 && (!state.active || state.active.tool==="towel") && performance.now()-started<5){
       if(state.shake?.drying && groom.style && !coatArt[groom.style]){
         coatArt[groom.style]=makeCrown(groom.style);
-      }else if(!dog.finishBatch(metrics.renderTier?420:860) && !state.shake && coatQueue.length){
+      }else if(!dog.finishBatch(metrics.renderTier?320:730) && !state.shake && coatQueue.length){
         const layer=coatQueue.pop();
         coatArt[layer] ??= makeRuff(layer);
       }

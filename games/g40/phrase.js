@@ -81,27 +81,24 @@
     get recording() { return this.phase === 'listening'; }
     update() {
       const free = this.mode === 'free', loop = this.mode === 'loop';
-      const listening = [
-        '', '再弹两声，雨就会唱', '再弹一声，停下听雨'
-      ][this.draft.length] || '停一下，让雨接着弹';
-      const loopHint = this.track.length >= MAX ? '旋律已满，撤回一层再弹'
-        : this.layer ? '已叠 ' + this.layer + ' 层 · 下一圈一起响' : '跟着雨弹，下一圈叠奏';
       const messages = {
-        idle: free ? '按住琴石，往上滑，雨更密' : loop ? '弹一段，停一下就会循环' : '弹三声，停一下，听雨回唱',
-        listening: loop ? '停一下，就从头循环' : listening,
-        answer: this.companion.length ? '你和雨在合奏 · 原曲不变' : '雨在回唱，跟弹会开花',
-        loop: loopHint,
-        paused: '点继续，或弹一段新曲',
-        done: this.reopened ? '上次的曲子还在，点再听' : '再弹一段，或让这段旋律循环',
+        idle: free ? '按住琴石，上滑雨更密' : loop ? '弹一段，停下就会循环' : '轻触琴石，按住落雨',
+        listening: loop ? '停下后循环' : '停一停，雨会回应',
+        answer: '雨在回唱',
+        loop: this.layer ? '已叠 ' + this.layer + ' 层' : '跟弹会叠进下一圈',
+        paused: '已暂停',
+        done: this.reopened ? '上次的旋律还在' : '',
       };
-      const hint = this.undoUntil ? (this.layer ? '已撤回 · 还剩 ' + this.layer + ' 层' : '已撤回，只剩原曲') : messages[this.phase];
+      const full = loop && this.track.length >= MAX && this.phase === 'loop';
+      const hint = this.undoUntil ? (this.layer ? '已撤回一层' : '只剩原曲')
+        : full ? '可撤回一层再叠奏' : messages[this.phase];
       if ($('hint').textContent !== hint) $('hint').textContent = hint;
       document.body.dataset.phase = this.phase;
       document.body.dataset.mode = this.mode;
       for (const item of document.querySelectorAll('.mode')) {
         item.setAttribute('aria-pressed',String(item.dataset.mode === this.mode));
       }
-      const show = !free && (this.recording || this.track.length > 0);
+      const show = !free && (this.recording ? loop || this.draft.length >= 3 : this.track.length > 0);
       this.score.hidden = !show;
       $('status').hidden = show;
       $('listen').hidden = !show || this.recording;
@@ -155,10 +152,19 @@
       }
       event.t = now - this.started + delay;
       event.source = g.sequence;
+      this.visual.falling([]);
       this.draft.push(event);
       this.last = now + delay;
+      // A long stroke is still a performance, never an instruction to
+      // interrupt it. Keep a moving eight-second window with room for layers.
+      while (this.draft.length > 1 && (this.draft.length > MAX/2 ||
+             event.t - this.draft[0].t > LIMIT)) this.draft.shift();
+      const lead = this.draft[0].t;
+      if (lead > 0) {
+        this.started += lead;
+        for (const n of this.draft) n.t -= lead;
+      }
       this.update();
-      if (event.t >= LIMIT || this.draft.length >= MAX/2) this.finish();
     }
     discardStroke(sequence) {
       if (!this.recording) return;
@@ -172,7 +178,27 @@
       this.last = this.started + this.draft.at(-1).t;
       this.update();
     }
+    // A brief touch can stand on its own. One quiet reply is never saved
+    // over an existing piece, looped, or counted towards a sticker.
+    answerShort(now) {
+      const note = this.draft.at(-1);
+      if (!note || note.answered || this.visual.rain.size) return;
+      const remaining = this.last + 1460 - now;
+      if (remaining > LEAD) return;
+      if (remaining > 0) {
+        this.visual.falling([{note,remaining}]);
+        return;
+      }
+      this.visual.falling([]);
+      note.answered = true;
+      if (remaining < -140) return;
+      const g = {...note, echo:true, afterglow:true, pan:this.input.gesture(note.id,note.kind).pan};
+      if (this.clock) this.audio.play(note.id,0,g);
+      this.visual.hit(note.id,g);
+      this.pond.ring(note.id,g);
+    }
     finish() {
+      this.visual.falling([]);
       this.track = this.draft.sort((a,b)=>a.t-b.t);
       for (const e of this.track) delete e.source;
       this.draft = [];
@@ -257,8 +283,10 @@
       }
       if (this.recording) {
         const enough = this.mode === 'loop' || this.draft.length >= 3;
-        if (enough && (now - this.last >= REST || now - this.started >= LIMIT)) this.finish();
-        else if (!enough && (now - this.last > 4800 || now - this.started >= LIMIT)) this.cancel();
+        const busy = this.visual.rain.size || this.input.pointers.size;
+        if (!busy && enough && now - this.last >= REST) this.finish();
+        else if (!busy && !enough && now - this.last > 4800) this.cancel();
+        else if (!busy && !enough) this.answerShort(now);
       }
       if (this.playing) this.playback(now-this.origin);
       if (!this.score.hidden && (this.playing || this.recording || this.changed)) this.draw(now);
@@ -312,24 +340,19 @@
       const position = this.recording ? now-this.started : this.playing ? Math.max(0,now-this.origin)%this.duration :
         this.phase==='paused' ? this.position : this.duration;
       const duration = this.recording ? Math.max(2000,position+320) : this.duration;
-      const x = t => 28 + (w-35)*t/duration;
+      const x = t => 10 + (w-20)*t/duration;
       const active = this.playing || this.recording || this.phase==='paused';
-      const head = x(position);
+      const duet = this.phase==='loop' || (this.playing && this.companion.length>0);
       c.clearRect(0,0,w,h);
       // Read the two voices like a duet. The live top line stays separate
       // from the remembered phrase, even when both strike the same note.
       function lane(top, events, color) {
-        const center = h*.5 + (top ? -10 : 10);
+        const center = h*.5 + (duet ? (top ? -9 : 9) : 0);
         const y = id => center+(3.5-id)*1.55;
-        c.font = '500 12px -apple-system,"PingFang SC",sans-serif';
-        c.textBaseline = 'middle';
-        c.fillStyle = color;
-        c.fillText(top?'你':'雨',3,center);
-        c.fillStyle = color+'40'; c.fillRect(22,center,w-24,1);
         if (!events.length) return;
         c.beginPath();
         for(const e of events) c.lineTo(x(e.t),y(e.id));
-        c.lineWidth=1.2; c.strokeStyle=color+'88'; c.stroke();
+        c.lineWidth=1.1; c.strokeStyle=color+'68'; c.stroke();
         for(const e of events) {
           const hit=active && position>=e.t && position-e.t<180;
           const a=x(e.t),b=y(e.id);
@@ -347,16 +370,6 @@
       const upper = this.phase === 'loop' ? this.track.filter(pending) : this.companion;
       lane(true,this.recording ? this.draft : upper,HAND);
       lane(false,this.recording ? [] : this.track.filter(e=>!pending(e)),RAIN);
-      if (active) {
-        c.fillStyle=this.recording ? HAND : RAIN;
-        c.fillRect(head-.75,3,1.5,h-6);
-        if (this.recording && (this.mode === 'loop' || this.draft.length>=3)) {
-          const rest = Math.max(0,Math.min(1,(now-this.last)/REST));
-          c.strokeStyle=RAIN;
-          c.lineWidth=2;
-          c.beginPath(); c.arc(head,h/2+10,5,-Math.PI/2,(rest*2-.5)*Math.PI); c.stroke();
-        }
-      }
     }
     destroy() { this.resize.disconnect(); }
   }

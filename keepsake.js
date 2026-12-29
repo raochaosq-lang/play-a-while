@@ -28,44 +28,36 @@
       } catch {}
     }
   }
-  // Isolate the toast from the games' typography, layout and pointer handlers.
+  // A single quiet confirmation by the return control. It never blocks play.
   function showSticker(area) {
     const host = document.createElement('div');
+    host.setAttribute('role', 'status');
     host.setAttribute('aria-live', 'polite');
-    host.style.cssText = 'all:initial;position:fixed;inset:0;pointer-events:none;z-index:2147483600';
+    host.style.cssText = 'all:initial;position:fixed;top:calc(env(safe-area-inset-top,0px) + 58px);left:calc(env(safe-area-inset-left,0px) + 12px);pointer-events:none;z-index:2147483600';
     const root = host.attachShadow({mode:'open'});
     root.innerHTML = `
       <style>
-        section {position:absolute;top:calc(env(safe-area-inset-top, 0px) + clamp(50px,9vh,84px));
-          left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:8px;
-          padding:5px 18px 5px 10px;border:1px solid #fff3cfbc;border-radius:40px;
-          color:#fff;background:linear-gradient(115deg,#192e59f7,#283e6bf5);
-          box-shadow:0 5px 22px #10234647;white-space:nowrap;
-          font:500 12px/1.45 -apple-system,"PingFang SC",sans-serif}
-        strong {display:block;color:#ffe297;font-size:14px;letter-spacing:.03em}
-        img {width:56px;height:56px;margin:-8px 0 -8px -8px;transform:rotate(-9deg);
-          filter:drop-shadow(0 2px 3px #08163f55)}
-        @media(max-height:480px) and (orientation:landscape) {
-          section {top:auto;bottom:calc(10px + env(safe-area-inset-bottom,0px));left:auto;right:12px;transform:none}
-          img {width:44px;height:44px;margin:-5px 0 -5px -7px}
+        section {display:flex;align-items:center;gap:5px;padding:3px 11px 3px 4px;
+          background:#17212be0;color:white;border-radius:19px;
+          box-shadow:0 2px 9px #101c2b24;white-space:nowrap;
+          font:500 13px/26px -apple-system,"PingFang SC",sans-serif}
+        img {display:block;width:27px;height:27px}
+        span:only-child {padding-left:7px}
+        @keyframes appear {0%,100%{opacity:0} 14%,77%{opacity:1}}
+        @media(prefers-reduced-motion:no-preference) {
+          section {animation:appear var(--duration) ease both}
         }
-        @keyframes stick {0% {transform:translateY(-6px) rotate(-30deg) scale(.4)}
-          64% {transform:rotate(6deg) scale(1.22)}}
-        @media(prefers-reduced-motion:no-preference) {img {animation:stick .48s both}}
       </style>
-      <section><img alt=""><div><strong>收到了新贴纸</strong><span></span></div></section>`;
+      <section><img alt=""><span></span></section>`;
     const img = root.querySelector('img');
-    img.src = new URL('stamps/' + id + '.svg', script.src).href;
     img.onerror = () => img.remove();
-    const info = root.querySelector('span');
-    info.textContent = area === 'localStorage' ? '点标题旁的 ‹ 看贴纸册'
-      : area === 'sessionStorage' ? '本次保存在这个标签页里' : '浏览器未允许保存';
+    img.src = new URL('stamps/' + id + '.svg', script.src).href;
+    const duration = area === 'localStorage' ? 1580 : 2450;
+    host.style.setProperty('--duration', duration + 'ms');
     document.body.append(host);
-    if (host.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      host.animate([{opacity:0,transform:'translateY(-10px)'},{opacity:1,transform:'none',offset:.1},
-        {opacity:1,offset:.88},{opacity:0}],{duration:2260,fill:'forwards'});
-    }
-    setTimeout(() => host.remove(), 2300);
+    root.querySelector('span').textContent = area === 'localStorage' ? '贴纸已收好'
+      : area === 'sessionStorage' ? '贴纸仅在本标签页保留' : '浏览器未允许保存贴纸';
+    setTimeout(() => host.remove(), duration);
   }
   window.addEventListener('arcade:stamp', () => {
     if (!read(id)) showSticker(save());

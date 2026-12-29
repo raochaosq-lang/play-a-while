@@ -3,6 +3,7 @@
   'use strict';
   const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
   const tau=Math.PI*2;
+  const ease=t=>(t=clamp(t,0,1),t*t*(3-2*t));
   function print(){
     const art=document.createElement('canvas');
     art.width=art.height=512;
@@ -98,12 +99,14 @@
     function reset(){
       const prev=touch;touch=null;
       if(prev&&button.hasPointerCapture(prev.id))button.releasePointerCapture(prev.id);
-      button.classList.remove('grab','charged');
+      button.classList.remove('grab','charged');button.style.removeProperty('--bank');
       if(!offer)moveTo(base.x,base.y);
     }
     function cancel(){
       if(!touch)return;
-      const held=touch.shared;reset();events.cancel(held);
+      const held=touch.shared;
+      if(!held)button.classList.add('settling');
+      reset();events.cancel(held);
     }
     function begin(e){
       if(!canPlay||touch||e.button!==0)return;
@@ -113,7 +116,7 @@
       touch={id:e.pointerId,x:e.clientX,y:e.clientY,t:performance.now(),ox:offer?.x??base.x,oy:offer?.y??base.y,
         shared,latched:!!offer?.latched,dx:0,dy:0,extent:0,direction:0,swings:0,history:[]};
       if(!shared)button.classList.remove('offered');
-      button.classList.add('grab');
+      button.classList.remove('settling');button.classList.add('grab');
       follow(e);events.grab(pos,shared);
     }
     function follow(e){
@@ -135,8 +138,11 @@
       g.history.push({x:g.dx,y:g.dy,t:now});
       while(g.history.length>2&&g.history[1].t<now-125)g.history.shift();
       if(g.shared)return;
-      const r=pos.d*.48;
-      moveTo(clamp(g.ox+g.dx,r,innerWidth-r),clamp(g.oy+g.dy-r*.63,r,innerHeight-r));
+      // Pick the rim up gradually, keeping the initial contact fixed.
+      const r=pos.d*.48,reach=ease(Math.hypot(g.dx,g.dy)/r);
+      const bank=clamp(g.dx/r,-1,1)*12;
+      button.style.setProperty('--bank',bank.toFixed(2)+'deg');
+      moveTo(clamp(g.ox+g.dx,r,innerWidth-r),clamp(g.oy+g.dy-r*.47*reach,r,innerHeight-r));
     }
     function send(){
       if(!canPlay)return;
@@ -149,7 +155,11 @@
       const aim=old&&Math.abs(vx)>.32&&Math.abs(dx-old.x)>unit*.095?vx*unit*.31:dx;
       const side=Math.abs(aim)>unit*.066?Math.sign(aim):turn;
       const strength=Math.hypot(aim*.44,Math.max(0,-dy));
-      const power=strength<12?.63:clamp(strength/(unit*.59)+Math.hypot(vx*.55,Math.min(vy,0))*.13,.18,1);
+      // Loose taps all get a satisfying toss. Sweep into rolling
+      // strength without an abrupt cliff at a distance threshold.
+      const flick=Math.hypot(vx*.55,Math.min(vy,0));
+      const motion=ease((strength-5)/(unit*.154));
+      const power=.55+motion*(clamp(.24+strength/(unit*.72)+flick*.14,.24,1)-.55);
       const shared=!!offer;
       const shot={...(offer||pos),side,power,curve:clamp(aim/(unit*.38),-1,1),shared,spinBack:g?.swings>=2};
       turn=-side;reset();events.toss(shot);
@@ -163,6 +173,9 @@
     for(const type of ['pointercancel','lostpointercapture'])button.addEventListener(type,e=>{if(touch?.id===e.pointerId)cancel()});
     button.onclick=e=>{if(!e.detail)send()};
     button.oncontextmenu=e=>e.preventDefault();
+    button.addEventListener('transitionend',e=>{
+      if(e.target===button)button.classList.remove('settling')
+    });
     window.addEventListener('blur',cancel);
     document.addEventListener('visibilitychange',()=>{if(document.hidden)cancel()});
     window.addEventListener('resize',()=>{cancel();layout()});

@@ -726,7 +726,7 @@
     return {
       pins:new Map(),button,label:button.querySelector('.stone-number'),
       sink:0,roll:0,pitch:0,stroke:0,spin:0,nod:0,
-      padX:0,padY:0,dent:0,indentSpeed:0,
+      padX:0,padY:0,targetX:0,targetY:0,weight:1,dent:0,indentSpeed:0,
       beads:seeds(id),optics:new Float32Array(12),flow:new Float32Array(6),
       x:0,y:0,swell:0,flash:0,gold:0,held:false,lastX:0,lastY:0,driven:0
     };
@@ -785,25 +785,31 @@
     press(id,held) {
       if(this.motion.matches) return;
       const b=this.bodies[id];
-      if(!b.held && held) b.down=performance.now();
+      if(!b.held && held) { b.down=performance.now(); b.weight=1; }
       if(b.held && !held) {
         if(!document.hidden && performance.now()-b.down>220) this.onLift?.(id,b);
         b.stroke-=Math.max(0,b.sink)*4;
-        b.spin-=b.roll*3; b.nod-=b.pitch*3;
+        b.spin-=b.roll*2.55; b.nod-=b.pitch*2.55;
       }
       b.held=held; this.active=true;
     }
-    contact(id,{x=0,y=0}) {
+    contact(id,{x=0,y=0,weight}) {
       const b=this.bodies[id];
       b.x=x; b.y=y;
+      if(weight) b.weight=weight;
       const point=crown(id,x,y);
-      b.padX=.87*point[0]; b.padY=.87*point[1];
+      b.targetX=.87*point[0]; b.targetY=.87*point[1];
+      if(!b.held || Math.abs(b.dent)<.002) {
+        b.padX=b.targetX; b.padY=b.targetY;
+      }
       if(b.held) this.active=true;
     }
     hit(id,g) {
       if(this.motion.matches) return;
       const b=this.bodies[id];
-      const strength=g.kind==='glide' ? .65 : g.kind==='rain' ? .51 : g.echo ? .68 : 1;
+      const touch=(g.weight||1)*(1-.042*(g.speed||0));
+      const strength=g.afterglow ? .43 : g.echo ? .63 :
+        g.kind==='glide' ? .69*touch : g.kind==='rain' ? .45 : touch;
       b.stroke=clamp(b.stroke+strength*2.5,-2.9,2.9);
       b.spin=clamp(b.spin+strength*(g.x||0)*4.5,-5,5);
       b.nod=clamp(b.nod+strength*(g.y||0)*3,-3,3);
@@ -896,20 +902,25 @@
         if(this.renderer && this.water.until && !b.held && now-b.driven>230) {
           this.water.load(b,i,dt);
         }
-        const load=b.held ? 1 : 0;
+        // The deformation follows a moving pad; it cannot teleport through
+        // the glass when the leading finger lifts during a chord.
+        const follow=1-Math.exp(-dt*31);
+        b.padX+=(b.targetX-b.padX)*follow;
+        b.padY+=(b.targetY-b.padY)*follow;
+        const load=b.held ? b.weight : 0;
         const z=.087*load,rx=b.x*.174*load,ry=b.y*.115*load;
-        const indent=load && this.renderer ? .118 : 0;
+        const indent=this.renderer ? load*.113 : 0;
         if(!b.flash && b.dent===indent && b.sink===z && b.roll===rx && b.pitch===ry && !b.spin && !b.nod && !b.stroke &&
            !b.beads.some(d=>d.moving || d.stretch>0)) return;
         for(let k=0;k<steps;k++) {
-          b.stroke+=h*(460*(z-b.sink)-19*b.stroke);
+          b.stroke+=h*(437*(z-b.sink)-20*b.stroke);
           b.spin+=h*(360*(rx-b.roll)-17*b.spin);
           b.nod+=h*(392*(ry-b.pitch)-18*b.nod);
           b.sink=clamp(b.sink+h*b.stroke,-.048,.156);
           b.roll=clamp(b.roll+h*b.spin,-.225,.225);
           b.pitch=clamp(b.pitch+h*b.nod,-.14,.14);
           if(this.renderer) {
-            b.indentSpeed+=h*(1090*(indent-b.dent)-25*b.indentSpeed);
+            b.indentSpeed+=h*(958*(indent-b.dent)-27*b.indentSpeed);
             b.dent=clamp(b.dent+h*b.indentSpeed,-.043,.16);
             runOff(b,h);
           }

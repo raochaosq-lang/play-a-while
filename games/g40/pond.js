@@ -145,7 +145,8 @@
     const ready=plate.complete && plate.naturalWidth>0;
     const mx=w*.624;
     const skyHeight=w*.5;
-    const my=y-skyHeight*.56;
+    const shortSky=w<=h && y-skyHeight*.56<y*.47;
+    const my=shortSky ? y*.5 : y-skyHeight*.56;
     const r=skyHeight*.056;
     if(ready) {
       const width=plate.naturalWidth, height=plate.naturalHeight;
@@ -153,10 +154,18 @@
       const depth=h-y, band=Math.round(depth*.177);
       // On tall phones use the dark upper canopy to fill the extra
       // height. Preserve the aspect ratio of the moon and boat.
-      const canopy=y>skyHeight ? Math.round(y-.75*skyHeight) : 0;
-      if(canopy) c.drawImage(plate,0,0,width,far*.25,0,0,w,canopy);
-      const crop=canopy ? .25 : 1-y/skyHeight;
-      c.drawImage(plate,0,far*crop,width,far*(1-crop),0,canopy,w,y-canopy);
+      if(shortSky) {
+        // Keep the moon below the audio controls without squashing the disc.
+        const top=Math.round(my-.15*skyHeight), bottom=Math.round(my+.15*skyHeight);
+        c.drawImage(plate,0,0,width,far*.29,0,0,w,top);
+        c.drawImage(plate,0,far*.29,width,far*.30,0,top,w,bottom-top);
+        c.drawImage(plate,0,far*.59,width,far*.41,0,bottom,w,y-bottom);
+      } else {
+        const canopy=y>skyHeight ? Math.round(y-.75*skyHeight) : 0;
+        if(canopy) c.drawImage(plate,0,0,width,far*.25,0,0,w,canopy);
+        const crop=canopy ? .25 : 1-y/skyHeight;
+        c.drawImage(plate,0,far*crop,width,far*(1-crop),0,canopy,w,y-canopy);
+      }
       c.drawImage(plate,0,far,width,shallow-far,0,y,w,band);
       // In very wide views crop the foreground along with the sky. Keep a
       // little incident moonlight in the shadows on the submerged stones.
