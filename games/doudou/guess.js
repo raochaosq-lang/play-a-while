@@ -91,7 +91,7 @@ window.whichHand=function(host){
     for(const hand of hands)hand.closed=hand.hover=hand.tap=hand.press=0;
     recall();host.begin();
     panel.hidden=false;button.hidden=true;document.body.classList.add('guessing');
-    measure();startRound(false,true);audio.play('cloth');
+    measure();startRound(false,true);line.style.opacity='0';audio.play('cloth');
     if(host.photo)resume();
   }
   function end(){
@@ -366,6 +366,8 @@ window.whichHand=function(host){
     if(!mode)return;
     host.project(mouth,nose,pad,lip,cheek);
     const start=1-ease(time/.42),enterY=182*s*start*motion;
+    // Keep the invitation clear of the biscuit while the hands come up.
+    if(time<.52||line.style.opacity!=='1')line.style.opacity=mode==='offer'?String(ease((time-.26*motion)/.15)):'1';
     c.clearRect(0,0,w,h);c.globalAlpha=1-start;
     let dx=cx,dy=cy,size=.58,clamped=false,roll=-.17+motion*.048*sin(time*2.45),under=0;
     const hidden=mode==='seek'||mode==='wait'||mode==='guess'||mode==='chew';

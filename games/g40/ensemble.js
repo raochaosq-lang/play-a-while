@@ -465,7 +465,7 @@
       for(const part of this.parts) this.hush(part);
     }
     resume() {
-      if(!this.suspended || document.hidden) return;
+      if(!this.suspended || document.hidden || this.input.band!==this) return;
       const gap=performance.now()-this.suspended;
       this.clock+=gap;this.suspended=0;
       for(const p of this.parts) {p.start+=gap;p.next+=gap;}

@@ -572,6 +572,18 @@ dialog p,#mix-panel p{color:#e7dfde}
     background: rgba(21, 34, 58, .92); color: white;
     font: 500 14px/1.5 system-ui, sans-serif; letter-spacing: normal;
   }
+#nightlight{
+  position:absolute; margin:-32px 0 0 -22px; transform:none; z-index:2;
+  width:44px;height:64px;background:none;border:0;padding:0;
+  box-shadow:none;cursor:grab;touch-action:none;user-select:none;
+  -webkit-touch-callout:none;-webkit-user-select:none;overflow:visible;
+  color:#ffdfad;text-shadow:0 1px 4px #130b03,0 0 6px #211008;
+}
+#nightlight canvas{display:block;position:absolute;width:54px;height:64.8px;left:-5px;top:-1px;pointer-events:none;transition:transform .32s,opacity .33s}
+#nightlight span{position:absolute;left:0;bottom:-4px;width:100%;font:500 12px/16px var(--serif);letter-spacing:1px;pointer-events:none}
+#nightlight[aria-pressed=true] canvas{transform:translateY(-5px);opacity:.65}
+#nightlight:active{cursor:grabbing}
+@media(prefers-reduced-motion:reduce){#nightlight canvas{transition:none}}
 </style>
 <script>
 (() => {
@@ -606,7 +618,7 @@ dialog p,#mix-panel p{color:#e7dfde}
   window.addEventListener('pageshow', sync);
 })();
 </script>
-<script src="../../keepsake.js?v=3b15f381bfbe" data-game="g07" data-hint="拖动球里的金星，松手让狐狸接住" defer></script>
+<script src="../../keepsake.js?v=3ef83742882e" data-game="g07" data-hint="拖动球里的金星，松手让狐狸接住" defer></script>
 </head>
 <body>
   <main class="experience">
@@ -647,6 +659,9 @@ dialog p,#mix-panel p{color:#e7dfde}
         <canvas id="scene" width="600" height="640" aria-hidden="true"></canvas>
         <svg id="fallback" viewBox="0 0 600 640" aria-hidden="true" hidden></svg>
       </div>
+      <button id="nightlight" type="button" hidden aria-pressed="false" aria-label="提灯，拖进球里，或轻点后再选位置" title="提灯入雪 · 点灯后选择位置，或直接拖进球里">
+        <canvas width="180" height="216" aria-hidden="true"></canvas><span>提灯</span>
+      </button>
     </section>
     <p id="hush" aria-live="polite"></p>
     <div class="bottom">
@@ -3542,6 +3557,14 @@ dialog p,#mix-panel p{color:#e7dfde}
       if(!this._allow('knock',.66))return;
       this._play(this._foley('wood'),.94,.034,0,-.1);
       this._play(this._foley('wood'),1.04,.025,.16,-.08);
+    }
+    lantern(stage,kind,x){
+      if(!this.settings.fx||!this._allow('light-'+stage,stage===0?.31:.24))return;
+      const pan=(x-300)*.0025,notes=[[1,0,3,5],[4,2,5,6],[3,1,4,7]][kind];
+      if(stage===1)this._play(this._foley('step'),1.11,.013,0,pan);
+      if(stage===2)this._play(this._foley('powder'),.71,.021,0,pan,.8,0,true);
+      this._note(notes[stage],stage===0?.011:.022,0,pan,true);
+      if(stage===3)this._note(notes[1],.016,.23,-pan,true);
     }
     snowStep(x=.5,amount=.7) {
       if(!this._allow('step',.132))return;
@@ -8273,6 +8296,26 @@ dialog p,#mix-panel p{color:#e7dfde}
         this.lastContact=p;
       }
       if (this.chase) p=this.chase;
+      // The fox turns into the lens after lighting the wick. Both views
+      // share the ground, the spring and the physical end of the loop.
+      if(companion?.lantern){
+        p=companion.lantern;
+        if(p.arrival>0){
+          this.visiblePose=p;
+          ctx.save();
+          P.glow(ctx,p.x,p.y,p.front.k*14,'#31182e',.66,.13);
+          if(p.arrival<1){
+            ctx.save();ctx.globalAlpha*=1-p.arrival;
+            ctx.translate(p.x,p.y-p.lift);ctx.rotate(p.lean);
+            ctx.scale(p.reverse?-p.close:p.close,p.close);
+            brushTail(ctx,p,true);body(ctx,p,true);head(ctx,p,light,true);
+            ctx.restore();
+          }
+          ctx.globalAlpha*=p.arrival;
+          frontFox(ctx,p.front);ctx.restore();
+          return;
+        }
+      }
       this.visiblePose=p;
       if (this.fetch) tracks(ctx,this.fetch);
       ctx.save();
@@ -8786,6 +8829,11 @@ dialog p,#mix-panel p{color:#e7dfde}
     }
     c.restore();
   }
+  Fox.carryPoint=p=>{
+    const [x,y]=facialPoint(yawFrame(p.yaw),0,1.46,14.4);
+    const h=y-.32*p.sniffIn;
+    return {x:p.x+p.k*(x*cos(p.tilt)-h*sin(p.tilt)),y:p.y+p.k*(x*sin(p.tilt)+h*cos(p.tilt))};
+  };
   function frontFox(c,p){
     nearSnow(c,p);
     const {k,x,y}=p,cy=p.ground-p.jump-k*16.55;
@@ -10878,6 +10926,7 @@ dialog p,#mix-panel p{color:#e7dfde}
       c.restore();
     }
   }
+  Starfall.pawBed=pawBed;
   P.Starfall=Starfall;
 })();
 </script>
@@ -11790,6 +11839,7 @@ dialog p,#mix-panel p{color:#e7dfde}
       if(!state.reduced&&!background&&state.party)state.party.reflectedLight(ctx);
       if(state.party?.mode==='snow')state.bank?.sky(ctx,state.fox?.fetch);
       state.bank?.draw(ctx);
+      state.lights?.behind(ctx,state);
       if(state.star.night)state.star.snow(ctx,state);
       state.man?.draw(ctx,state.light);
       if(state.showGift)state.gift.draw(ctx,state.reduced,background);
@@ -11800,7 +11850,7 @@ dialog p,#mix-panel p{color:#e7dfde}
       if(visitorVisible&&nearFox)state.visitor?.draw(ctx,state.reduced,background);
       const atGate=state.door?.active;
       if(!atGate||state.door.phase==='back'&&state.door.time>=(state.reduced?.29:1.52))state.fox?.draw(ctx,state.light,{
-        time:state.clock||0,reduced:state.reduced,leanRender:this.economy&&!background,
+        lantern:state.lights?.pose,time:state.clock||0,reduced:state.reduced,leanRender:this.economy&&!background,
         butterfly:state.butterfly,target:state.fox.gaze.weight?state.fox.gaze:null,roll:state.bank?.roll,press:background?null:state.press,festive:state.party?.visited&&state.party.phase!=='mix'
       });
       if(state.star.night&&!state.reduced)state.star.spray(ctx,true);
@@ -11826,6 +11876,7 @@ dialog p,#mix-panel p{color:#e7dfde}
         ctx.fillStyle=this.twilight;ctx.fillRect(90,255,420,220);ctx.restore();
       }
       this.snow(ctx,snow,state);
+      state.lights?.surface(ctx);
       if(atGate)state.door.drawFox(ctx,this.economy&&!background);
       ctx.drawImage(this.glassCache,0,0,P.W,P.H);
       this.edgeLight(ctx,state,snow);
@@ -11853,11 +11904,11 @@ dialog p,#mix-panel p{color:#e7dfde}
       }
       state.star.reflection(ctx,state);
       if(!atGate&&state.party?.mode==='snow'&&!state.sheltered&&!state.visitor.letter&&!state.fox.fetch)
-        state.star.draw(ctx,state,background);
+        if(!state.lights?.busy)state.star.draw(ctx,state,background);
       state.quiet?.draw(ctx,state);
       state.frost?.draw(ctx,state);
       state.butterfly?.draw(ctx,state.fox);
-      if(state.door&&(!background||state.door.token))state.door.drawSurface(ctx,state);
+      if(!state.lights?.busy&&state.door&&(!background||state.door.token))state.door.drawSurface(ctx,state);
       // A restrained trace on the glass makes the quiet hold discoverable.
       // It follows the finger, not the snow, and never covers the miniature.
       if(state.contact&&state.calm>.001){
@@ -11930,6 +11981,640 @@ dialog p,#mix-panel p{color:#e7dfde}
   P.Renderer=Renderer;
 })();
 </script>
+<script>
+(() => {
+  'use strict';
+  const P=window.Palm;
+  const {PI,sin,cos,hypot}=Math;
+  const sat=x=>P.clamp(x,0,1);
+  const blend=(a,b,k)=>a+(b-a)*k;
+  const ease=x=>{const t=sat(x);return t*t*(3-2*t)};
+  const fade=(t,a,b)=>ease((t-a)/(b-a));
+  const pulse=(t,a,b)=>sin(PI*sat((t-a)/(b-a)))**2;
+  const paint=(c,fill,stroke,w=1)=>{
+    if(fill){c.fillStyle=fill;c.fill();}
+    if(stroke){c.strokeStyle=stroke;c.lineWidth=w;c.stroke();}
+  };
+  function oval(c,x,y,w,h,fill,stroke=null,size=.8,rot=0){
+    c.beginPath();c.ellipse(x,y,w,h,rot,0,2*PI);paint(c,fill,stroke,size);
+  }
+  const paths=new Map();
+  function panel(c,d,fill,edge,width=.7){
+    if(!paths.has(d))paths.set(d,new Path2D(d));
+    const p=paths.get(d);
+    if(fill){c.fillStyle=fill;c.fill(p);}
+    if(edge){c.strokeStyle=edge;c.lineWidth=width;c.stroke(p);}
+  }
+  function tint(g,s){s.forEach((v,i)=>g.addColorStop(i/(s.length-1),v));return g;}
+  const grad=(c,x,y,u,v,...s)=>tint(c.createLinearGradient(x,y,u,v),s);
+  const sphere=(c,x,y,r,...s)=>tint(c.createRadialGradient(x,y,0,x,y,r),s);
+  function thread(c,x,y,u,v,m,n,ink,size){
+    c.beginPath();c.moveTo(x,y);c.quadraticCurveTo(u,v,m,n);paint(c,null,ink,size);
+  }
+  const colors=['#ffa345','#86edff','#ffdb83'];
+  const peach='#ffdf91',rim='#ffedb3',silver='#dafffb';
+  const art=[];
+  // Silk is wound around a stack of brass hoops. Only the suspended
+  // ornaments and cords need to move after the light has been fired.
+  function lampTile(type){
+    if(art[type])return art[type];
+    const tile=document.createElement('canvas');tile.width=168;tile.height=204;
+    const c=tile.getContext('2d');c.translate(84,102);c.scale(3,3);
+    const cold=type===1,gold=type===2,light=cold?silver:rim;
+    const metal=grad(c,-10,0,10,0,'#503015','#d59441','#ffeda4','#936233','#ffe987','#6c3919');
+    c.beginPath();c.arc(0,-15,10,PI,2*PI);paint(c,null,'#34161e',2);paint(c,null,metal,1.1);
+    const skin=gold?['#ffffed','#fff1a4','#ffac3b','#b04622']:
+      cold?['#ffffff','#bdfceb','#42b6b7','#11556c']:['#fff9b8','#ffb13f','#eb4b1b','#981525'];
+    oval(c,0,0,19.8,17.8,sphere(c,0,1,21,...skin),light,.58);
+    for(let j=-4;j<=4;j++){
+      const x=j*4.32;
+      c.beginPath();c.moveTo(j*1.95,-16);c.bezierCurveTo(x*1.22,-9,x*1.22,10,j*1.95,16);
+      paint(c,null,'#4014154f',1.02);paint(c,null,'#fff5bf96',.51);
+    }
+    for(let i=-6;i<7;i++){
+      const y=i*2.3,r=19.3*Math.sqrt(1-y*y/319);
+      thread(c,-r,y,0,y+2.8,r,y,'#fffbd753',.38);
+    }
+    for(const sign of [-1,1]){
+      const y=15.45*sign;
+      oval(c,0,y,10.8,2.33,'#64381a',metal,1.05);
+      c.fillStyle=metal;c.fillRect(-8.41,y+(sign<0?-3:0),16.82,3.35);
+      oval(c,0,y+3.35*sign,8.4,1.48,sign<0?'#412218':'#a4632a',peach,.48);
+    }
+    P.glow(c,-1,1,13,light,.89);
+    c.save();c.fillStyle=gold?'#983412':cold?'#195972':'#952713';
+    c.translate(0,1);
+    if(type===0){
+      panel(c,'M-7 0 Q-4 -5 3 -1 L7 -4 L6 0 L7 4 L3 1 Q-4 5 -7 0Z',c.fillStyle);
+      oval(c,-4,-.37,.64,.64,rim);
+    }else if(type===1)panel(c,'M-8 -1 Q-4 -4 0 1 Q4 -6 9 -4 Q4 -2 .7 4 Q-3 0 -8 -1Z',c.fillStyle);
+    else oval(c,0,0,4.7,4.7,null,c.fillStyle,1.48);
+    c.restore();
+    return art[type]=tile;
+  }
+  function lamp(c,x,y,type,k,tilt,lit=1){
+    c.save();c.translate(x,y);c.rotate(tilt);c.scale(k,k);
+    P.glow(c,0,0,66,colors[type],.6*lit);
+    for(let i=-2;i<=2;i++)thread(c,.6*i,18,1.36*i,24,1.25*i+tilt*13,30+cos(i),i%2?'#e75027':'#ffce5b',1);
+    oval(c,0,21,2.3,2.12,peach);
+    c.drawImage(lampTile(type),-28,-34,56,68);c.restore();
+  }
+  function displayLamp(c){
+    c.clearRect(0,0,180,216);c.save();c.scale(3,3);c.translate(30,32);
+    P.glow(c,0,22,31,'#150912',.98,.23);P.glow(c,0,20,29,'#ffb442',.57,.28);
+    oval(c,0,21,14,3.1,'#371a0b','#cf9158',.71);
+    c.fillStyle=grad(c,-9,0,9,0,'#59260c','#ffe68e','#5d270b');c.fillRect(-8,14,16,6);
+    lamp(c,0,-3,0,.97,-.04,.77);
+    // Ease the desk glow to zero before the edge of its small canvas.
+    c.save();c.globalCompositeOperation='destination-in';
+    c.fillStyle=sphere(c,0,-2,30,'#fff','#fff','#fff','#ffffff00');c.fillRect(-30,-32,60,72);
+    c.restore();
+    oval(c,0,17,11,1.42,'#5f2d18','#f4bb63',.86);c.restore();
+  }
+
+  // Articulated carp light. Project the rib hoops around a travelling
+  // centreline. Scales, fins and paper streamers share the local tangent.
+  const skinWarm=['#f6bd4b','#fff4bc','#ff9b31','#f4641b','#c3341e','#73222b'];
+  const skinCool=['#9adfff','#ebfff1','#78e5dd','#39bcd7','#2f749e','#352766'];
+  const carpPalettes=[skinWarm,skinCool];
+  function carp(c,wave,blue=false){
+    const cloth=carpPalettes[+blue],shine=blue?silver:rim;
+    const width=u=>1+25.2*Math.sqrt(Math.max(0,sin(PI*u)))*(1.25-.83*u)+3*u;
+    const spine=u=>-7*sin(PI*u)+u*(6+14*u)*sin(4.6*u-wave);
+    const pitch=u=>Math.atan2(spine(u-.015)-spine(u+.015),4.14);
+    function joint(u){
+      c.save();c.translate(73-138*u,spine(u));c.rotate(pitch(u));
+    }
+    function fan(length,lift,spread,flow,soft){
+      const ink=grad(c,0,0,-length,lift,cloth[4],cloth[2]+'f2',cloth[1]+'bb',cloth[3]+'42');
+      c.beginPath();c.moveTo(0,0);
+      c.bezierCurveTo(-length*.33,lift*.17-spread,-length*.54,lift-spread+flow,-length,lift+flow);
+      c.bezierCurveTo(-length*.51,lift+spread*.43+flow,-length*.25,lift*.16+spread,0,1);
+      paint(c,ink,shine,soft?.64:.94);
+      for(let i=-3;i<4;i++){
+        const k=i/4;c.beginPath();c.moveTo(0,0);
+        c.bezierCurveTo(-length*.34,lift*.17+k*spread,-length*.53,lift+flow+k*spread*.86,-length*(1-.055*Math.abs(k)),lift+flow+k*4.3);
+        paint(c,null,i%2?'#fff4bd80':cloth[4]+'97',.71);
+      }
+    }
+    joint(.97);
+    const flutter=sin(wave-2.8);
+    fan(65,-33,25,11*flutter,false);fan(62,33,24,10*flutter,false);
+    fan(71,3,12,15*flutter,true);
+    thread(c,-10,2,-53,8,-88,7+flutter*25,shine,.98);c.restore();
+    joint(.24);c.translate(0,-15);fan(74,-11,16,5*sin(wave),true);c.restore();
+    joint(.7);c.translate(0,8);fan(46,18,9,6*flutter,true);c.restore();
+    c.save();
+    c.beginPath();
+    for(let side=-1;side<=1;side+=2){
+      for(let i=0;i<=44;i++){
+        const u=side<0?i/44:1-i/44;
+        c.lineTo(73-138*u,spine(u)+side*width(u));
+      }
+    }
+    c.closePath();paint(c,grad(c,0,-33,0,23,cloth[4],cloth[3],cloth[2],cloth[1],cloth[2]),shine,1.53);
+    c.clip();
+    for(let i=0;i<4;i++){
+      const u=[.17,.36,.52,.79][i];
+      joint(u);oval(c,0,i%2?-13:9,13+i*2,19,i===0||i===3?cloth[4]:cloth[1]+'c9',null,0,i-.45);c.restore();
+    }
+    for(let i=12;i>=0;i--){
+      const u=.225+.059*i;
+      joint(u);
+      const r=width(u);c.lineWidth=.62;
+      for(let row=-3;row<=3;row++){
+        const y=(row+(i%2)*.5)*r*.32;
+        c.beginPath();c.moveTo(4,y-r*.16);c.quadraticCurveTo(-9,y,4,y+r*.16);
+        const m=(i*17+row*3+93)%9;
+        paint(c,m===3?cloth[5]+'80':m<3?cloth[4]+'8a':'#fff4c24e',shine+'c5',.63);
+      }
+      if(i%2===0)thread(c,5,-r,-5,0,5,r,cloth[5]+'8b',.88);
+      c.restore();
+    }
+    P.glow(c,2,1,65,shine,.58,.44);c.restore();
+    joint(.16);
+    c.translate(3,0);
+    panel(c,'M-19 -21 Q-35 -3 -17 17 L0 19 Q20 13 20 0 Q16 -18 -19 -21Z',
+      grad(c,-12,-21,0,18,cloth[4],cloth[3],cloth[1]),shine,1);
+    panel(c,'M-11 -5 Q-24 3 -10 15 M4 9 Q11 11 19 5',null,cloth[5],1.2);
+    oval(c,3,-5,7.1,7.1,cloth[5],shine,1.32);oval(c,3,-5,5.69,5.69,peach);
+    oval(c,4,-5,4.42,4.64,'#211622');oval(c,2,-7,1.83,1.85,'#fffede');
+    for(const j of [-1,1]){
+      c.beginPath();c.moveTo(16,6);c.bezierCurveTo(42,-4,38,20+10*j+3*flutter,15,25+6*j);
+      paint(c,null,shine,1);
+    }
+    c.restore();
+    joint(.32);c.translate(0,3);c.rotate(-.43+.17*sin(wave-.4));
+    fan(49,10,16,8*sin(wave),false);c.restore();
+  }
+  // Two wing planes hinge about the thorax. Individual vanes unfold
+  // from the leading edge with a delayed wrist beat.
+  function crane(c,t){
+    const beat=sin(t),wrist=sin(t-.53);
+    function wing(far){
+      const d=far?-1:1;
+      c.save();c.translate(-6,-3);c.rotate(d*(.34+.16*beat));
+      c.scale(d*.86,.74+.26*beat);
+      const cool=far?'#72a7be':'#fff9db';
+      for(let j=0;j<11;j++){
+        const u=j/10;
+        c.save();c.translate(-18*u,-24*u);
+        c.rotate(-1.63+1.47*u+.12*wrist);
+        c.scale(.78+.26*u,.69+.38*u);
+        panel(c,'M-2 0 Q-18 -35 0 -101 Q14 -48 5 -12 Z',
+          grad(c,0,-101,0,-7,'#162c57','#2d6791',cool,'#dbf9ff'),silver,1.08);
+        thread(c,0,-7,-3,-48,0,-94,'#b1f9fc98',.82);c.restore();
+      }
+      for(let i=0;i<9;i++){
+        c.save();c.rotate(-1.51+i*.138+.084*beat);
+        c.scale(1,.67+.29*sin(i*.32));
+        panel(c,'M-4 0 Q-21 -26 1 -78 Q17 -35 6 -8 Z',
+          grad(c,-12,-11,9,-37,far?'#3a7d9b':'#9dc8d8',cool,'#a1ddec'),silver,.86);
+        thread(c,0,-2,-5,-27,1,-70,'#56a4c991',.84);c.restore();
+      }
+      c.restore();
+    }
+    wing(true);
+    for(const d of [-1,1]){
+      const end=12+d*4+sin(t)*4;
+      thread(c,-13,6,-59,10,-108,end,'#17213c',3.6);
+      thread(c,-34,8,-72,8,-109,end,peach,1.08);
+      for(let j=-1;j<=1;j++)thread(c,-107,end,-114,end+j*3,-121,end+j*4.6,'#263357',1.5);
+    }
+    panel(c,'M12 -8Q-18 -27 -86 6Q-52 -3 -38 15Q-8 29 23 4Z',
+      grad(c,0,-19,0,20,'#92cce7','#fffadc','#4c81a8'),silver,1);
+    wing(false);
+    c.save();c.rotate(.05*sin(t-.6));
+    panel(c,'M4 10C37 2 35 -55 78 -46L80 -35C46 -41 47 1 17 13Q3 17 -8 12Z',
+      grad(c,28,-12,44,3,'#112746','#50899a','#f0ffff'),silver,1.1);
+    panel(c,'M0 7Q19 6 34 -23Q21 10 2 12Z','#fff9d4');
+    oval(c,79,-42,12.4,8.41,'#153654',silver,1);
+    panel(c,'M67 -44Q70 -55 87 -48L90 -45Q79 -48 67 -44','#e64729',peach);
+    panel(c,'M87 -45L130 -39L87 -38Z','#eca75b',rim);
+    oval(c,81,-42,2.03,2.03,'#091324',peach,1);oval(c,81.5,-42.6,.86,.86,'#fff');
+    thread(c,109,-40,111,-19,108,-9,peach,.97);
+    lamp(c,108,1,1,.64,.14*sin(t),1.38);c.restore();
+  }
+  let lunar;
+  function moon(c,x,y,r,night){
+    if(!lunar){
+      lunar=document.createElement('canvas');lunar.width=lunar.height=228;
+      const a=lunar.getContext('2d'),random=P.seeded(4303);
+      a.translate(114,114);
+      oval(a,0,0,111,111,sphere(a,-40,-40,165,'#fffbde','#fff0b1','#f9bd6b'),'#fffada',4);a.clip();
+      for(let i=0;i<145;i++){
+        const px=random()*227-114,py=random()*227-114;
+        const shade=.5*sin(px*.035+py*.07)+cos(px*.06-py*.03);
+        a.globalAlpha=.06+random()*.15;
+        if(shade<.3)P.glow(a,px,py,random()*32+3,'#ad6633',.8,.8);
+      }
+    }
+    P.glow(c,x,y,r*2.8,night?'#9ddafa':'#ffa143',.6);
+    oval(c,x,y,r*1.31,r*1.31,null,'#ffe4b459',1.15);
+    oval(c,x,y,r*1.39,r*1.39,null,'#ffe4b449',.55);
+    c.drawImage(lunar,x-r,y-r,r*2,r*2);
+  }
+  function ripple(c,x,y,w,t,ink){
+    const alpha=c.globalAlpha;c.save();c.translate(x,y);c.scale(w,w*.17);
+    for(let i=0;i<4;i++){
+      const v=(i+t)%4/4;
+      c.beginPath();c.arc(0,0,.18+.82*v,PI*1.2*v,PI*(1.2*v+1.8));
+      c.globalAlpha=alpha*(1-v)*.8;c.strokeStyle=ink;c.lineWidth=.008+.023*(1-v);c.stroke();
+    }
+    c.restore();
+  }
+  function lanternSky(c,scene){
+    const {t,a,light,dir,still}=scene,kind=light.kind;
+    const ink=kind===1?silver:peach;
+    const k=still?2.78:t;
+    const grow=still?1:fade(k,1.08,2.49),end=fade(k,3.62,5.1);
+    const lift=grow*(1-end);
+    const travel=still?0:(k-2.78);
+    const hue=colors[kind];
+    c.save();c.globalAlpha*=a;
+    const g=grad(c,300,83,300,369,'#090f31ba',kind===1?'#132344c7':'#251830bc','#1a123a00');
+    c.fillStyle=g;c.fillRect(94,62,412,308);
+    // The light travels up the same plane as the hand, then unfolds.
+    const rx=blend(light.x,300+dir*travel*41,grow);
+    const ry=blend(light.y,192+7*sin(k*2.4),grow)-27*sin(PI*grow);
+    P.glow(c,rx,ry,32+118*lift,hue,.61,.68);
+    if(!still&&t<2.47){
+      const v=pulse(t,.93,2.48);
+      const x=scene.nx,y=scene.ny;
+      c.save();c.globalAlpha*=v;
+      for(let i=-1;i<=1;i++){
+        thread(c,x,y,(x+rx)*.5+20*i,Math.min(y,ry)-16*i,rx,ry,ink,i?.82:1.6);
+      }
+      P.star(c,rx,ry,15*v,'#fff9c9');c.restore();
+    }
+    if(lift>.005){
+      c.save();c.globalAlpha*=Math.sqrt(lift);
+      if(kind===1)moon(c,300+dir*57,164,54*lift,true);
+      else if(kind===2)moon(c,300,181,36*lift,false);
+      const brush=kind===1?'#a0f4ff88':'#ffcd8366';
+      // Braided silk curls along the slowly receding night skyline.
+      for(let i=0;i<5;i++){
+        const j=3*i,q=k*1.7+.32*i;
+        c.beginPath();c.moveTo(100,251+j);
+        c.bezierCurveTo(215,263+j+26*sin(q),295,306-j,382,261-j);
+        c.quadraticCurveTo(457,225-j+18*cos(q),507,249-j);
+        paint(c,null,brush,i===0?1.46:.6);
+      }
+      for(let i=0;i<38;i++){
+        const x=110+(i*227)%380,y=107+i*29%167+7*sin(i*3+k),f=.5+.5*sin(i+k*3);
+        if(i%6===0)P.star(c,x,y,1+f*4,ink);
+        else oval(c,x,y,.5+f*.72,.5+f*.72,rim);
+      }
+      if(kind===2){
+        c.translate(300,181);c.rotate((k-2.78)*.91+.23);
+        for(let i=0;i<2;i++){
+          c.save();c.rotate(i*PI);
+          for(let j=0;j<4;j++){
+            c.beginPath();c.arc(0,0,49+j*7,-3.97,-2.29);
+            paint(c,null,i?'#92dbffd9':'#ffcd83c3',j===2?1.6:.69);
+          }
+          c.translate(0,-51*lift);c.scale(.635*lift,.635*lift);
+          P.glow(c,-3,1,94,i?silver:peach,.49,.54);
+          carp(c,(still?k:scene.clock)*3.76+i*1.4,!!i);c.restore();
+        }
+      }else{
+        const size=(kind===0?1.03:.89)*lift;
+        const cx=rx+dir*((!kind?34:0)+end*48);
+        const cy=ry+(kind===1?19:-3)-end*75;
+        c.translate(cx,cy);c.scale(dir*size,size);
+        c.rotate((kind===1?-.044:-.16)+.1*cos(k*2.16));
+        if(kind===0)carp(c,3.71*(still?k:scene.clock));else crane(c,3.07*(still?k:scene.clock)-.46);
+      }
+      c.restore();
+    }
+    c.restore();
+  }
+  function flash(c,scene){
+    const {t,a,light,dir,still}=scene;
+    const k=still?2.78:t;
+    c.save();
+    c.globalCompositeOperation='screen';
+    const x=300+dir*(k-2.78)*39,ink=colors[light.kind];
+    P.glow(c,x,422,120,ink,a*.38,.156);
+    P.glow(c,x+22,442,55,'#ffe7ac',.36*a,.1);
+    for(const d of [-1,1]){
+      c.save();c.translate(300,269);c.rotate(d*(k-2.78)*.132);c.translate(198*d,0);
+      P.glow(c,0,0,17,ink,a*.45,4.3);
+      oval(c,1,0,1.2,28,null,ink+'47',.87);c.restore();
+    }
+    c.restore();
+  }
+  function runner(scene){
+    const {t,a,light,dir,still}=scene;
+    const towards=fade(t,.06,1.06),back=fade(t,3.96,5.28);
+    const reach=still?0:towards-back;
+    const first=dir;
+    const to=P.clamp(light.x-first*36,224,374);
+    const x=blend(355,to,reach);
+    const run=still?0:Math.min(1,Math.abs(to-355)/48)*(sin(PI*towards)+sin(PI*back));
+    const beat=Math.abs(to-355)*(towards+back)/27*PI*2;
+    const head=t<1.72?light.x:300+dir*(t-2.78)*55;
+    const right=first;
+    const turn=blend(blend(blend(-1,right,fade(t,.01,.37)),to<355?1:-1,fade(t,3.79,4.26)),-1,fade(t,4.99,5.32));
+    const air=still?0:pulse(t,1.02,1.92);
+    const press=still?0:pulse(t,.72,1.19)+pulse(t,1.75,2.1);
+    const gaze=Math.tanh((head-x)/59)*(turn>0?-1:1)*a;
+    const lift=air*(light.kind===1?55:31)+2.6*run*(.5-.5*cos(beat));
+
+    return {x,y:411,beat,gait:run,reverse:turn>0,foreshorten:1-ease(Math.abs(turn)),
+      lift,flight:air,close:P.Fox.restScale+.25*air,lean:.115*run*turn,load:press,
+      tuck:air*fade(t,1.39,1.83),drive:pulse(t,1,1.38)*air,reach:.7*air,
+      squash:.21*press-.09*air+.063*run*cos(beat),nod:1.6*press-1.63*a,
+      blink:still?0:Math.max(press*.84,pulse(t,3.51,3.78)),
+      look:1.5*gaze-1.5*air,gazeX:1.35*gaze,gazeY:-1.55*a,sniff:air,sparkle:a,
+      inhale:still?0:a*sin(t*4),tilt:.29*a-.11*press,tail:a*(-.16+.19*sin(t*4)),flick:still?0:.13*a*sin(5*t)};
+  }
+  // Lift the light into the same portrait lens used on the glass. Reach,
+  // touch and a slow blink are continuous, including when a finger stops.
+  function escort(scene,dt){
+    const p=runner(scene),{still,a,light,dir,t}=scene;
+    const close=still?a:fade(t,1.32,2.49)*(1-fade(t,3.83,4.97));
+    const care=scene.care;
+    const k=still?0:scene.clock;
+    const target=scene.hand?P.clamp(scene.hand.x,267,329):300+(light.x-300)*.104;
+    const delta=target-scene.center;
+    scene.center+=P.clamp(delta*(1-Math.exp(-dt*6)),-dt*104,dt*104);
+    const guided=care*Math.min(1,Math.abs(delta)/27);
+    p.x=blend(p.x,scene.center,close);
+    p.y=blend(P.Starfall.pawBed(p.x),436,close);
+    p.close+=close*1.62;p.sniff=blend(p.sniff,.04,close);
+    p.foreshorten=blend(p.foreshorten,.74,close);
+    p.arrival=fade(close,.168,.39);
+    let nose=P.snout(p);
+    scene.near=close;
+    if(p.arrival>0){
+      const z=close,phase=k*2.26,root=p.x,ground=p.y;
+      const run=still?0:Math.max(.47*sin(z*PI),guided*.62);
+      const breath=sin(phase+.11*sin(phase)),step=k*12;
+      const jump=p.lift+run*(1-cos(step*2))*1.92;
+      const size=2.23+z*(2.54+care*.16);
+      const h=scene.hand||{x:root,y:ground-16*size};
+      const side=P.clamp((h.x-root)/57,-1,1)*care;
+      const stroke=P.clamp((h.y-ground+16*size)/63,-1,1)*care;
+      scene.look=blend(scene.look||0,side,1-Math.exp(-dt*11));
+      scene.bow=blend(scene.bow||0,stroke,1-Math.exp(-dt*9));
+      const yaw=P.clamp(-.25*scene.look-dir*.29*(1-z)+.059*sin(k*2.53),-.41,.41);
+      const tilt=.08*dir*z+.137*scene.look+.073*care*sin(k*2.17)-.056*run;
+      const x=root+scene.look*8-dir*6*(1-z);
+      const y=ground-size*17.25-jump-(1-z)*7-1.39*breath+care*2.6+3.36*scene.bow;
+      const paws=scene.feet;
+      for(let i=0;i<2;i++){
+        const paw=paws[i],d=i?1:-1;
+        const lift=care*fade(scene.look*d,-.1,.46);
+        paw.x=root+d*size*8.72;paw.y=ground-size*7.16;
+        paw.up=blend(paw.up,lift*.89,1-Math.exp(-dt*10));
+        paw.squash=.51*paw.up;paw.tilt=-d*paw.up*.1;
+      }
+      p.front={
+        root,ground,jump,x,y,yaw,tilt,k:size,step,run,phase,paws,
+        touchX:h.x,touchY:h.y,contact:care*.64,sniffIn:.23*breath+care*.29,
+        groom:care,comb:scene.look,breath,exhale:sat(.5-.52*cos(phase))**2,
+        blink:Math.max(.81*care,still?0:pulse(k%4.3,3.29,3.61)),
+        squint:.072*scene.look,dilate:sat(.51+.21*care+.11*breath),
+        sightX:side-.31*dir*sin(phase),sightY:.5*stroke+.13*breath,
+        earLoad:.154*care+.021*breath,listenL:-.12*side+.13*pulse(k%4.7,2.8,3.1),
+        listenR:.12*side+.14*pulse(k%6.3,2.3,2.68),flick:.012*breath,sniff:0
+      };
+      const jaw=P.Fox.carryPoint(p.front);
+      nose={x:blend(nose.x,jaw.x,p.arrival),y:blend(nose.y,jaw.y,p.arrival)};
+    }
+    scene.nx=nose.x;scene.ny=nose.y;
+    return p;
+  }
+  function offered(c,s){
+    const {light,t,still,near,dir}=s,ink=colors[light.kind];
+    const rise=still?near:fade(t,.91,1.68);
+    if(rise<.01)return;
+    const v=rise*(1-fade(t,3.89,4.67));
+    if(!v)return;
+    const nose=s.nx-dir*2*(1-near),y=s.ny+5,k=still?0:s.clock;
+    const tilt=still?0:.12*sin(k*4.81)+.19*dir*sin(9.4*(t-1.13))*(1-near)-s.look*.195;
+    const size=.46+.32*near;
+    const liX=blend(light.x,nose+dir*9*(1-near)-17*tilt,v);
+    const liY=blend(light.y,y+23+3*near,v);
+    c.save();c.globalAlpha*=v;
+    const r=liY-18*size;
+    thread(c,nose,y,liX-3,r-10,liX-6,r,'#8b491c',2.3);
+    thread(c,nose,y,liX-3,r-10,liX-6,r,'#ffcd78',1.16);
+    thread(c,nose,y,liX+7,r-10,liX+6,r,'#ffe5b5',1.32);
+    lamp(c,liX,liY,light.kind,size,tilt,1.1);
+    P.glow(c,liX,liY,.98*size*34,ink,.23);
+    P.glow(c,nose,y-4,33,ink,.17);
+    c.restore();
+  }
+  const key='palm.snow.lights.v1',limit=5;
+  const inside=p=>hypot(p.x-300,p.y-269)<=216;
+  const distance=(p,q)=>hypot(p.x-q.x,p.y-q.y);
+  // The two mounting rails follow the inside curvature. The upper ring
+  // hangs from the glass; the lower one stakes into the snow.
+  function mount(p,twins=false){
+    const high=p.y<266;
+    const y=Math.round(high?P.clamp(p.y,137,247):P.clamp(310+.54*(p.y-266),324,397));
+    const r=Math.sqrt(187**2-(269-y)**2);
+    let x=Math.round(P.clamp(p.x,300-r,300+r));
+    if(high&&hypot(x-283,y-165)<41)x=283+(x>283?44:-44);
+    if(!high&&hypot(x-350,y-385)<35)x+=x>350?36:-36;
+    return {x,y,kind:twins?2:+high};
+  }
+  function read(){
+    try{
+      const raw=localStorage.getItem(key);if(!raw||raw.length>1024)return [];
+      const saved=JSON.parse(raw);
+      if(Array.isArray(saved))return saved.slice(-limit)
+        .filter(v=>v&&Number.isInteger(v.x)&&Number.isInteger(v.y)&&[0,1,2].includes(v.kind)
+          &&v.y>=137&&v.y<=397&&hypot(v.x-300,v.y-269)<192)
+        .map(({x,y,kind})=>({x,y,kind}));
+    }catch{}
+    return [];
+  }
+  function drawLight(c,l,time,motion,lit=0){
+    const {x,y,kind}=l;
+    const high=y<266,ink=colors[kind];
+    const k=.55+lit*.24;
+    const theta=motion+sin(time*1.82+x)*.041;
+    if(high){
+      const q=x+Math.sin(x)*12;
+      thread(c,q,64,x+theta*17,y-56,x,y-k*21,'#693e2899',1.73);
+      thread(c,q-1,64,x-1+theta*17,y-56,x-1,y-k*21,'#ffdc86cd',.69);
+      for(let i=0;i<3;i++)oval(c,x+theta*(i+1),y-k*28-6*i,i===1?1.06:1.92,2,peach);
+    }else{
+      const ground=Math.min(425,263+Math.sqrt(196*196-(x-300)**2));
+      c.fillStyle=grad(c,x-1,0,x+3,0,'#23141b','#ca8143','#422222');
+      c.fillRect(x-1.5,y+5,3.2,ground-y-3);
+      oval(c,x,ground,8,2.32,'#342d48a1');
+      oval(c,x-2,ground-1,7,1.3,'#dde5ffcd');
+      P.glow(c,x,ground-3,47,ink,.63,.26);
+    }
+    lamp(c,x,y,kind,k,high?theta*.82:theta*.24,1+lit*.38);
+    P.glow(c,x+(300-x)*.11,433,22+17*lit,ink,.31,.12);
+  }
+  // A closed stroke on the globe, independent of frame rate or handedness.
+  // Look for the start of the loop anywhere after the lamp enters the glass.
+  function loop(trail,p){
+    if(trail.length<7)return false;
+    let area=0,length=0,q=p;
+    for(let j=trail.length-1;j>=0;j--){
+      const e=trail[j];
+      area+=(q.x-p.x)*(e.y-p.y)-(e.x-p.x)*(q.y-p.y);
+      length+=distance(q,e);q=e;
+      if(length>232&&distance(q,p)<Math.min(51,length*.14)&&Math.abs(area)>8780)return true;
+    }
+    return false;
+  }
+  class WinterLights{
+    constructor(button,sound){
+      this.button=button;this.sound=sound;
+      this.lamps=read();this.armed=false;this.draft=null;this.show=null;
+      this.pointer=null;this.pose=null;this.enabled=false;
+      const c=button.querySelector('canvas').getContext('2d');
+      if(c){displayLamp(c);this.enabled=true;}
+    }
+    get busy(){return this.armed||!!this.show;}
+    forget(){
+      try{localStorage.removeItem(key);}catch{}
+    }
+    save(){
+      try{
+        if(this.lamps.length)localStorage.setItem(key,JSON.stringify(this.lamps));
+        else localStorage.removeItem(key);
+      }catch{}
+    }
+    arm(on){
+      this.armed=on;
+      this.button.setAttribute('aria-pressed',String(on));
+      this.button.querySelector('span').textContent=on?'放回':'提灯';
+      this.button.setAttribute('aria-label',on?'放回灯笼，取消布置':'提灯，拖进球里，或轻点后再选位置');
+    }
+    close(){
+      if(this.armed)this.arm(false);
+      this.pointer=this.draft=this.show=this.pose=null;
+    }
+    strike(l){
+      // Shifting a light also brings it to the front. An existing socket
+      // receives just one lamp; no duplicate on replay.
+      this.lamps=this.lamps.filter(v=>v!==this.pointer?.picked&&distance(v,l)>29);
+      this.lamps.push(l);
+      if(this.lamps.length>limit)this.lamps.shift();
+      this.save();this.close();
+      this.show={light:l,dir:l.x>=300?1:-1,t:0,clock:0,center:300,care:0,look:0,feet:[{up:0},{up:0}],a:0,fired:false};
+      this.sound.lantern(1,l.kind,l.x);
+    }
+    move(p){
+      const g=this.pointer;
+      g.moved=g.moved||distance(g.start,p)>13;
+      if(g.button&&!g.moved)return;
+      if(!inside(p)){this.draft=null;g.trail.length=0;return;}
+      if(!g.twins&&loop(g.trail,p))g.twins=true;
+      const last=g.trail[g.trail.length-1];
+      if(!last||distance(p,last)>5){
+        g.trail.push(p);if(g.trail.length>112)g.trail.shift();
+      }
+      const v=g.picked&&!g.moved?g.picked:mount(p,g.twins);
+      if(this.draft?.kind!==v.kind)this.sound.lantern(0,v.kind,v.x);
+      this.draft=v;
+    }
+    step(dt,state,available,snow){
+      if(this.button.hidden===available)this.button.hidden=!available;
+      if(!available&&this.busy){this.close();return true;}
+      const s=this.show;
+      if(!s)return false;
+      dt=Math.min(dt,.075);
+      const last=s.t,l=s.light;
+      s.clock+=dt;
+      s.care=blend(s.care,s.hand?1:0,1-Math.exp(-dt*(s.hand?9:5)));
+      const t=s.t+=s.hand&&last>=2.86&&last<3.88?0:dt;
+      s.still=state.reduced;
+      s.a=fade(t,0,.54)*(1-fade(t,4.45,5.34));
+      this.pose=escort(s,dt);
+      if(!s.still){
+        const x=this.pose.x;
+        for(const boundary of [.52,.82,1.87,4.39,4.79]){
+          if(t>=boundary&&last<boundary&&(boundary===1.87||this.pose.gait>.25)){
+            snow.indent(x,this.pose.y,boundary===1.87?.76:.33,this.pose.reverse?1:-1);
+            this.sound.snowStep(x/600,.45);
+          }
+        }
+      }
+      if(last<1.22&&t>=1.22)this.sound.lantern(2,l.kind,l.x);
+      if(last<2.39&&t>=2.39)this.sound.lantern(3,l.kind,600-l.x);
+      if(t>5.34){this.close();return true;}
+      return false;
+    }
+    behind(c,state){
+      if(!this.busy&&!this.lamps.length)return;
+      if(state.party.mode!=='snow'||state.star.phase!=='idle'||state.door.active||state.visitor.letter)return;
+      c.save();c.beginPath();c.arc(300,269,203,0,2*PI);c.clip();
+      const t=state.reduced?0:state.clock;
+      if(this.armed){
+        P.glow(c,300,204,181,'#83e5ff',.27,.45);
+        P.glow(c,300,384,184,'#ff8844',.35,.44);
+        if(!this.draft){
+          for(const a of [{x:217,y:194,kind:1},{x:387,y:342,kind:0}]){
+            c.save();c.globalAlpha=.62;
+            lamp(c,a.x,a.y,a.kind,.77,.05*sin(t*2));
+            oval(c,a.x,a.y,24+sin(t*2)*2,24+sin(t*2)*2,null,'#ffebbc',1.12);c.restore();
+          }
+        }
+      }
+      for(const v of this.lamps){
+        if(v===this.pointer?.picked)continue;
+        const lit=this.show?.light===v?this.show.a:0;
+        c.save();
+        // Hanging lights recede as the crane picks up the blue lantern.
+        if(this.show&&v.y<266)c.globalAlpha*=1-this.show.a*.97;
+        drawLight(c,v,t,state.reduced?0:state.mount?.swing||0,lit);
+        c.restore();
+      }
+      if(this.show){
+        const s=this.show;
+        lanternSky(c,s);
+        c.save();c.globalAlpha*=s.a;
+        ripple(c,this.pose.x,415,36,s.still?1:s.t*2,colors[s.light.kind]);
+        c.restore();
+        P.glow(c,this.pose.x,this.pose.y-4,53,colors[s.light.kind],s.a*.63,.3);
+      }
+      c.restore();
+    }
+    surface(c){
+      if(!this.busy)return;
+      c.save();c.beginPath();c.arc(300,269,203,0,2*PI);c.clip();
+      if(this.show){
+        flash(c,this.show);offered(c,this.show);
+      }else if(this.draft){
+        const l=this.draft,g=this.pointer,ink=colors[l.kind];
+        if(g?.trail.length){
+          c.beginPath();for(const p of g.trail)c.lineTo(p.x,p.y);
+          paint(c,null,ink+'4f',6);paint(c,null,ink,1.35);
+          const p=g.trail[g.trail.length-1];
+          thread(c,p.x,p.y,l.x,p.y,l.x,l.y,rim,1.11);
+        }
+        drawLight(c,l,0,0,1.39);
+        oval(c,l.x,l.y,28,28,null,ink,1.21);
+        if(l.kind===2)oval(c,l.x,l.y,32,32,null,'#fff6ad',.86);
+      }
+      c.restore();
+    }
+    capture(canvas,state){
+      const s=this.show;
+      if(!s||s.fired||s.t<2.78)return;
+      s.fired=true;
+      // Copy the actual composed frame synchronously; the room behind the
+      // transparent scene is the only layer not already on this canvas.
+      const frame=document.createElement('canvas');frame.width=720;frame.height=768;
+      const c=frame.getContext('2d');if(!c)return;
+      c.scale(1.2,1.2);P.hearth(c,600,640,457,state.world);
+      P.garland(c,600,640);c.drawImage(canvas,0,0,600,640);
+      window.dispatchEvent(new CustomEvent('arcade:frame',{detail:{variant:s.light.kind,canvas:frame}}));
+    }
+  }
+  P.WinterLights=WinterLights;
+})();
+</script>
   <script>(() => {
   'use strict';
   const P=window.Palm,$=id=>document.getElementById(id);
@@ -11994,6 +12679,123 @@ dialog p,#mix-panel p{color:#e7dfde}
   let lastNorthern=-Infinity,stillNorthern=null,stamped=false;
   state.fox.greet(visitor.info.serial);
   let sheltered=false,ambientTimer=0;
+  const desk=$('nightlight'),lights=state.lights=new P.WinterLights(desk,sound);
+  function placeDesk(box){
+    const stage=interaction.parentElement.getBoundingClientRect(),k=box.width/600;
+    const landscape=matchMedia('(max-height:580px) and (orientation:landscape)').matches;
+    const dx=landscape?-174*k-27:Math.min(174*k+27,stage.width*.5-25);
+    desk.style.left=(box.left-stage.left+box.width*.5+dx)+'px';
+    desk.style.top=Math.min(stage.height-40,box.top-stage.top+518*k)+'px';
+  }
+  const canLight=()=>lights.enabled&&party.mode==='snow'&&renderer.mode==='canvas'&&
+    !door.active&&!sheltered&&!visitor.letter&&!state.fox.fetch&&!state.fox.playing&&
+    !state.butterfly&&star.phase==='idle';
+  function leaveLights(){
+    if(!lights.busy)return;
+    lights.close();
+    if(canLight())starHint();
+    wake();
+  }
+  function raiseLamp(){
+    tools(false);attend();lights.close();lights.arm(true);
+    hint('天空挂冰灯，雪地放暖灯');
+    sound.lantern(0,0,385);wake();
+  }
+  function releaseLamp(l){
+    lights.strike(l);attend();
+    hint('狐狸衔灯时，按住它陪它一会儿');
+    wake();
+  }
+  function lampPointer(e){
+    const deskGesture=e.currentTarget===desk;
+    const start=e.type==='pointerdown',move=e.type==='pointermove',end=e.type==='pointerup';
+    const p=objectLocal(local(e.clientX,e.clientY)),s=lights.show;
+    if(start){
+      if(active||keyHold||e.button!==0||!e.isPrimary||!canLight())return;
+      if(!deskGesture&&!lights.armed){
+        const fox=lights.pose;
+        if(!s||s.t<1.46||s.t>3.86||!fox||
+           (Math.hypot(p.x-fox.x,p.y-fox.y+42)>86&&Math.hypot(p.x-s.nx,p.y-s.ny)>59)){
+          leaveLights();return;
+        }
+        s.hand=p;s.id=e.pointerId;
+        sound.fox(1,true);hint('松开手，狐狸会把灯送回去');
+      }else{
+        const again=lights.armed&&deskGesture;
+        if(deskGesture&&!again)raiseLamp();
+        if(!deskGesture&&!insideLamp(p)){leaveLights();return;}
+        const picked=deskGesture?null:lights.lamps.slice().reverse().find(l=>Math.hypot(l.x-p.x,l.y-p.y)<32);
+        lights.pointer={id:e.pointerId,button:deskGesture,again,start:p,trail:[],picked};
+        if(!deskGesture)lights.move(p);
+      }
+      e.currentTarget.setPointerCapture(e.pointerId);
+    }else if(s&&s.id===e.pointerId){
+      if(move)s.hand=p;
+      else if(end){s.hand=null;s.id=null;hint('再提一盏灯，试试在玻璃上绕一圈');}
+      else leaveLights();
+    }else{
+      const g=lights.pointer;
+      if(!g||g.id!==e.pointerId)return;
+      if(!move&&!end)leaveLights();
+      else{
+        lights.move(p);
+        if(end){
+          const b=desk.getBoundingClientRect();
+          const home=g.picked&&Math.hypot(e.clientX-b.x-b.width/2,e.clientY-b.y-b.height/2)<49;
+          if(home){
+            lights.lamps=lights.lamps.filter(l=>l!==g.picked);lights.save();
+            leaveLights();sound.lantern(0,0,300);
+          }else if(g.button&&!g.moved&&!g.again){
+            lights.pointer=null;
+            hint(lights.lamps.length?'点一盏旧灯重看，或拖到桌边收起':'上面挂冰灯，下面放暖灯');
+          }else if(lights.draft)releaseLamp(lights.draft);
+          else leaveLights();
+        }else if(g.picked&&!lights.draft)hint('拖回桌边的灯座收起');
+        else if(g.twins)hint('在球里松手，点亮双鱼灯');
+        else if(lights.draft)hint(lights.draft.kind===1?'冰灯 · 松手挂在夜空里':'暖灯 · 松手安在雪地上');
+      }
+    }
+    if(e.cancelable)e.preventDefault();
+    e.stopImmediatePropagation();wake();
+  }
+  function insideLamp(p){return Math.hypot(p.x-300,p.y-269)<=216;}
+  for(const node of [desk,interaction]){
+    for(const name of ['pointerdown','pointermove','pointerup','pointercancel','lostpointercapture']){
+      node.addEventListener(name,e=>{
+        if(node===desk||lights.busy)lampPointer(e);
+      },true);
+    }
+  }
+  desk.addEventListener('click',e=>{
+    if(e.detail!==0||active||keyHold||!canLight())return;
+    if(lights.armed){leaveLights();return;}
+    raiseLamp();lights.draft={x:220,y:345,kind:0};
+    hint('方向键移动灯，回车放下，Esc 放回');
+    interaction.focus({preventScroll:true});
+  });
+  document.addEventListener('pointerdown',e=>{
+    if(lights.busy&&e.isPrimary&&!e.target.closest('#interaction,#nightlight,#save,#audio,#mix,#mix-panel'))leaveLights();
+  },true);
+  document.addEventListener('keydown',e=>{
+    if(!lights.busy)return;
+    if(e.key==='Escape'){leaveLights();e.preventDefault();return;}
+    if(e.target!==interaction)return;
+    if(!lights.armed){leaveLights();return;}
+    if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Enter','Space'].includes(e.code)){
+      if(!e.repeat&&e.code.startsWith('Key'))leaveLights();
+      return;
+    }
+    e.preventDefault();e.stopImmediatePropagation();
+    const l=lights.draft||{x:220,y:345,kind:0};
+    if(e.key==='Enter'||e.code==='Space'){
+      if(!e.repeat)releaseLamp(l);return;
+    }
+    const x=P.clamp(l.x+(e.key==='ArrowLeft'?-28:e.key==='ArrowRight'?28:0),188,412);
+    const y=e.key==='ArrowUp'?195:e.key==='ArrowDown'?345:l.y;
+    lights.draft={x,y,kind:+(y<266)};
+    hint(y<266?'冰灯 · 回车挂上':'暖灯 · 回车放下');wake();
+  },true);
+
   const seats=['窗边的位置，给你留着','坐一会儿吧，雪还在下','这一小会儿，不用想好以后'];
   let seat=0;
   function whisper(text){
@@ -12060,6 +12862,7 @@ dialog p,#mix-panel p{color:#e7dfde}
     const ok=remember?P.Home.forget():P.Home.write(state);
     if(!ok){notify(remember?'浏览器暂时无法清除记录，请稍后再试。':'这里无法保存布置，仍然可以继续玩。');return;}
     remember=!remember;syncRemember();
+    if(!remember)lights.forget();
     hint(remember?'下次打开，风景、窗灯和雪人都会在':'已忘记布置，这一次的小屋还在');
     sound.tap(.57,.51);wake();
   });
@@ -12468,7 +13271,7 @@ dialog p,#mix-panel p{color:#e7dfde}
       if(document.hidden)return;
       experience.classList.add('watching');
       // Let the first snow/build hint finish before inviting a new player back.
-      if(!door.active&&!active&&!keyHold&&!call.isConnected&&!party.spark&&!sheltered&&
+      if(!lights.busy&&!door.active&&!active&&!keyHold&&!call.isConnected&&!party.spark&&!sheltered&&
          !visitor.letter&&!state.fox.fetch&&!document.querySelector('dialog[open]')&&
          star.phase==='idle'&&party.mode==='snow'&&renderer.mode==='canvas')starHint();
     },3500);
@@ -13120,7 +13923,7 @@ dialog p,#mix-panel p{color:#e7dfde}
   interaction.addEventListener('pointercancel',e=>{if(active?.id===e.pointerId)finish(false);});
   interaction.addEventListener('lostpointercapture',e=>{if(active?.id===e.pointerId)finish(false);});
   interaction.addEventListener('pointerleave',()=>interaction.classList.remove('over-window'));
-  function cancelInput(){if(keyHold)freeWings(false);if(party.ready&&keyHold){party.charge=0;sound.stopSong();updateMode();}restHint();gentleRecovery=false;keyHold=false;keyHeldTime=0;finish(false);wake();}
+  function cancelInput(){leaveLights();if(keyHold)freeWings(false);if(party.ready&&keyHold){party.charge=0;sound.stopSong();updateMode();}restHint();gentleRecovery=false;keyHold=false;keyHeldTime=0;finish(false);wake();}
   window.addEventListener('blur',cancelInput);
   // Space provides the same quiet hold for keyboard users; Enter lifts a
   // small patch of snow. Repeated keydown events cannot create extra impulses.
@@ -13232,7 +14035,7 @@ dialog p,#mix-panel p{color:#e7dfde}
   function resize(){
     cancelInput();
     const box=interaction.getBoundingClientRect();
-    renderer.resize(box);
+    placeDesk(box);renderer.resize(box);
     const w=experience.clientWidth,h=experience.clientHeight;
     const area=experience.getBoundingClientRect();
     lastNorthern=-Infinity;
@@ -13598,7 +14401,9 @@ dialog p,#mix-panel p{color:#e7dfde}
     }
     snow.step(dt*state.pace,state.reduced);
     if(party.mode==='snow'&&!sheltered)sound.settle(snow.deposited,snow.moment);
+    if(lights.step(elapsed,state,canLight(),snow)&&canLight())starHint();
     renderer.frame(snow,state);frameCount++;
+    if(lights.show)lights.capture(canvas,state);
     if(lit){
       attend();nightHint();
       if(!stamped){
@@ -13613,14 +14418,17 @@ dialog p,#mix-panel p{color:#e7dfde}
     const busy=(!state.finger&&!star.signal&&state.fox.gaze.weight>0)||party.moving||bank.moving||quiet.moving||visitor.moving||(party.mode==='mist'&&mist.moving)||(active?.fox&&!active.window&&!active.held&&active.maxDistance<=active.threshold&&(party.card||party.mode==='snow'))||(state.showGift&&state.gift.moving)||state.man.moving||state.smoke>0||state.meteor||state.fox.moving||state.frost.moving||state.blend<1||waitingForHold||pulseTime>0||state.tap||poseMoving||state.calm!==Number(calm)||state.pace!==paceGoal||state.light!==goal;
     const swinging=Math.abs(mount.air)+Math.abs(mount.swing)+Math.abs(mount.speed)+Math.abs(mount.airSpeed)+Math.abs(mount.flow)+Math.abs(mount.ripple)>.001;
     const wingMoving=state.butterfly&&!(state.reduced&&flying&&state.butterfly.opacity===1);
-    const moving=door.active||busy||swinging||wingMoving||star.moving||snow.particles.some(p=>!p.rest||snow.time-(p.landedAt??-10)<1);
+    const moving=lights.show||lights.pointer||door.active||busy||swinging||wingMoving||star.moving||snow.particles.some(p=>!p.rest||snow.time-(p.landedAt??-10)<1);
     // Once the shower settles, the curtain can drift at half rate.
     // Any gesture or active physics gets the normal schedule immediately.
     const gliding=star.phase==='night'&&!state.reduced&&star.time>3.5&&star.time<15&&
       !busy&&!state.butterfly&&!active&&!keyHold&&
       snow.particles.every(p=>p.rest||p.vx*p.vx+p.vy*p.vy+p.vz*p.vz<6);
     const perched=flying&&state.butterfly?.hush>.97&&snow.stir<.03&&!busy&&!swinging;
-    if(perched){
+    if(lights.show&&(state.reduced||lights.show.hand&&lights.show.care>.96)){
+      clearTimeout(ambientTimer);
+      ambientTimer=setTimeout(()=>{if(!hidden&&!raf&&lights.show)raf=requestAnimationFrame(frame);},state.reduced?46:15);
+    }else if(perched){
       // A motionless hand needs only gentle wingbeats. Any pointer input
       // clears this timer and resumes the normal cadence immediately.
       clearTimeout(ambientTimer);

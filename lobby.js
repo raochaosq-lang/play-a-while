@@ -7,8 +7,87 @@ const input=$('#q');
 const likes=$('#likes');
 const storage='play-a-while/hearts/v1';
 const normal=s=>s.normalize('NFKC').toLowerCase().replace(/[\s·，。]/g,'');
-const terms=items.map(card=>normal([card.dataset.name,card.dataset.tags,card.dataset.clue,
+const classicTerms=items.map(card=>normal([card.dataset.name,card.dataset.tags,card.dataset.clue,
   card.querySelector('.open').title,card.querySelector('.hint').textContent,card.dataset.group].join(' ')));
+// 6.0 search
+const additions = {
+ "g35": [
+  "日常 黄瓜 土豆 土豆丝 快递 纸箱 黄油 吐司 孔雀 摆盘 拼盘 指尖摆盘 翠羽开屏 青瓜花盏 金丝小窝",
+  "点「日常」，切几片再摆盘"
+ ],
+ "g11": [
+  "捧脸 下巴托 手套 托住 掌心贴贴 掌心贴贴 月牙小睡 抱爪撒娇 藏鼻偷看",
+  "点毛线手套，托住下巴"
+ ],
+ "doudou": [
+  "沙发 布兔 小兔 守球 盖毯 喝水 沙发好梦 豆豆把小兔送给你 膝头蹭蹭 沙发好梦 小窝晚安",
+  "点沙发上的小兔"
+ ],
+ "g13": [
+  "拍照 双人照 合影 浴帽 雏菊 蜜橘 柴柴和小鸭的合影 雏菊花冠 绒绒兔耳 蜜橘卷",
+  "点相机，拖小鸭贴脸再拍照"
+ ],
+ "g40": [
+  "写曲 合奏 纸船写曲 鲸跃月湾 纸船写曲 鲸跃月湾 白鹤归汀 双鲤抱月",
+  "点纸船，弹两声"
+ ],
+ "g39": [
+  "吊坠 琉璃花窗 彩窗 花窗 玻璃猫 小猫的琉璃花窗 琥珀向阳花 双鱼映波 琉璃蝶翼",
+  "点吊坠，再挑三颗珠子"
+ ],
+ "g24": [
+  "叶拓 拓印 叶画 秋画 叶环 小柴的叶拓画 秋色疏枝 丹枫留影 蝶舞叶环",
+  "点小画片，划出一枝秋叶"
+ ],
+ "g51": [
+  "九张地图 地图 换岛 云桥岛 桂林 漓江 九寨沟 富士山 马特洪峰 托斯卡纳 双瀑岛 花环岛 月亮湾 琉璃岛灯 月光水母 逐浪蓝鲸 绕岛金龙",
+  "点季节，换座岛"
+ ],
+ "g07": [
+  "雪灯 摆灯 点灯 灯阵 小狐狸衔灯来 暖灯游鲤 冰灯月鹤 双鲤抱月",
+  "点右侧的小灯笼"
+ ],
+ "g37": [
+  "机关 黄铜 齿轮 连杆 机械 月下机械戏匣 赤金跃轮 白玉羽轮 双轮合奏",
+  "点小戏匣，装上机关再按三角"
+ ],
+ "g19": [
+  "合画 灯笼 剪纸 雪灯 小柴合画灯 流光蝶灯 雪绒花灯 抱球月兔灯",
+  "点合画，在雪上横着画一笔"
+ ],
+ "g25": [
+  "织梦 星路 星座 梦瓶 星光瓶里的梦 流金锦鲤 月光水母 极光青鸟",
+  "点开星光瓶，在夜空画一笔"
+ ],
+ "g44": [
+  "装瓶 砂瓶 沙瓶 山海砂瓶 日照金山 月下鲸海 极光雪岭",
+  "点砂瓶，在瓶里划出山脊"
+ ],
+ "g44-2": [
+  "冰晶 音乐盒 冰雕 冰晶八音盒 月湾低吟 朝霞雪铃 极光圆舞",
+  "点冰琴，划过冰花听旋律"
+ ],
+ "g41": [
+  "编铃 编钟 串铃 风向 画风成铃 青波双鲤 晚樱双雀 星河月舟",
+  "点编铃，横划一笔挂上风铃"
+ ],
+ "g08": [
+  "鱼灯 灯路 龙灯 双鱼灯 鱼灯夜游 一尾流金 双鲤映月 游龙追珠",
+  "把右下角的鱼灯拖进水里画圈"
+ ]
+};
+const terms=classicTerms.map((old,i)=>{
+ const id=items[i].id;
+ return old+normal(additions[id][0]+(id==='g44'?additions['g44-2'][0]:''));
+});
+const isIce=tokens=>tokens.some(t=>t.length>1&&normal(additions['g44-2'][0]).includes(t)&&!normal(additions.g44[0]).includes(t));
+function resultHint(game,tokens,snow){
+ const key=game.id==='g44'&&snow?'g44-2':game.id;
+ const [keywords,intro]=additions[key];
+ if(intro&&tokens.some(t=>t.length>1&&normal(keywords).includes(t)))return intro;
+ return game.id==='g44'?sandLabel(snow):returnHints.get(key)||originalHints.get(key);
+}
+// end search
 const sandModes = all('#chooser-g44 .version');
 const sandHint = $('#hint-g44').textContent;
 const originalHints = new Map(items.map(card => [card.id, card.querySelector('.hint').textContent]));
@@ -29,13 +108,16 @@ function show(store=true){
  const fav=group==='favorites';
  likes.setAttribute('aria-pressed',String(fav));
  const tokens=input.value.trim().split(/\s+/).map(normal).filter(Boolean);
- const snow=tokens.some(t=>/冰|听雪|雪花|雪景/.test(t));
+ const snow=tokens.some(t=>/冰|听雪|雪花|雪景/.test(t))||isIce(tokens);
  $('#g44 .open').href=sandModes[snow?1:0].href;
  $('#hint-g44').textContent=sandLabel(snow);
  const filtering=!!group||tokens.length>0;
  let count=0;
  items.forEach((game,i)=>{
   const liked=saved.has(game.id), visible=(!group||(fav?liked:game.dataset.group===group))&&tokens.every(t=>terms[i].includes(t));
+  // 6.0 search
+  game.querySelector('.hint').textContent=resultHint(game,tokens,snow);
+  // end search
   game.hidden=!visible;
   if(visible)count++;
   const btn=game.querySelector('.save');
@@ -338,4 +420,123 @@ restore();
  addEventListener('pageshow',e=>{ if (e.persisted) updateShelf(); });
  addEventListener('arcade:return',updateShelf);
  addEventListener('storage',e=>{ if (!e.key || e.key.startsWith(scope)) updateShelf(); });
+})();
+
+/* The pocket projector stores only finished, game-rendered artwork. One latest
+   frame per scene, and up to twelve hand-picked prints. No network requests. */
+const Pocket = (() => {
+  'use strict';
+  const name = 'play-a-while-cinema-v6', table = 'frames', preference = 'play-a-while/cinema/pause';
+  const ids = 'doudou g35 g40 g07 g08 g39 g37 g41 g44 g44-2 g51 g11 g13 g19 g24 g25'.split(' ');
+  const enabled = () => { try { return localStorage.getItem(preference) !== '1' } catch {return false} };
+  function setEnabled(on) {
+    try {
+      if (on) localStorage.removeItem(preference);
+      else localStorage.setItem(preference,'1');
+      return enabled() === on;
+    } catch {return false}
+  }
+  function use(mode, task) {
+    return new Promise((resolve,reject) => {
+      let cancelled = false;
+      const open = indexedDB.open(name,1);
+      open.onupgradeneeded = () => open.result.createObjectStore(table,{keyPath:'id'});
+      open.onblocked = open.onerror = () => {cancelled=true; reject(new Error('暂时不能读取本机相册'))};
+      open.onsuccess = () => {
+        const db=open.result;
+        if (cancelled) {db.close();return}
+        db.onversionchange = () => db.close();
+        try {
+          const tx=db.transaction(table,mode);
+          let result;
+          tx.oncomplete=()=>resolve(result);
+          tx.onabort=tx.onerror=()=>reject(tx.error || new Error('本机相册空间不足'));
+          task(tx.objectStore(table),value=>{result=value});
+        } catch(err) {reject(err)}
+        finally {db.close()}
+      };
+    });
+  }
+  function valid(r) {
+    return r && ids.includes(r.game) && [0,1,2].includes(r.variant) &&
+      Number.isSafeInteger(r.time) && r.time > 0 && r.blob instanceof Blob && r.blob.size > 0 &&
+      r.blob.size < 3500000 && /^(image\/jpeg|image\/png|image\/webp)$/.test(r.blob.type) &&
+      (r.id===r.game+'-'+r.variant || r.id==='print-'+r.game+'-'+r.time);
+  }
+  // Some WebKit profiles support IndexedDB but refuse Blob/File writes.
+  // Encode before creating the transaction so it can't auto-close during I/O.
+  async function pack({blob,game,variant,id,time}) {
+    const bytes=await blob.arrayBuffer();
+    return {game,variant,id,time,bytes,mime:blob.type};
+  }
+  function unpack(row) {
+    if(row?.blob instanceof Blob)return row;
+    if(!(row?.bytes instanceof ArrayBuffer)||row.bytes.byteLength>=3500000)return null;
+    const {bytes,mime,...entry}=row;
+    return {...entry,blob:new Blob([bytes],{type:mime})};
+  }
+  const all = () => use('readonly',(s,end)=>{
+    s.getAll().onsuccess=e=>end(e.target.result.map(unpack).filter(valid).sort((a,b)=>b.time-a.time));
+  });
+  async function save(entry) {
+    if (!valid(entry)) return Promise.reject(new Error('图片没有准备好'));
+    const packed=await pack(entry);
+    return use('readwrite',(s,end)=>{
+      s.get(entry.id).onsuccess=e=>{
+        if ((e.target.result?.time || 0)>entry.time || !enabled()) return end(false);
+        s.put(packed);end(true);
+      };
+    });
+  }
+  async function pin(entry) {
+    const id='print-'+entry.game+'-'+entry.time;
+    if (!valid(entry)) return Promise.reject(new Error('无法收藏这张画面'));
+    const packed=await pack(entry);
+    return use('readwrite',(s,end)=>{
+      s.getAllKeys().onsuccess=e=>{
+        const keys=e.target.result;
+        if (keys.includes(id)) return end(id);
+        if (keys.filter(k=>String(k).startsWith('print-')).length>=12) return end(false);
+        s.put({...packed,id}); end(id);
+      };
+    });
+  }
+  // Never remove a newer picture saved by another tab.
+  function remove(entries) {
+    return use('readwrite',(s,end)=>{
+      for (const entry of entries) {
+        s.get(entry.id).onsuccess=e=>{if(e.target.result?.time===entry.time)s.delete(entry.id)};
+      }
+      end(true);
+    });
+  }
+  return {all,save,pin,remove,enabled,setEnabled};
+})();
+// Only consult the local projector once a picture has actually been saved.
+(() => {
+  const door = document.querySelector('#projector');
+  const label = door.querySelector('span');
+  let url,request=0;
+  async function refresh() {
+    const current=++request;
+    try {
+      if (!localStorage.getItem('play-a-while/cinema/latest')) return;
+      const rows = await Pocket.all();
+      if (request!==current) return;
+      const row=rows[0];
+      const pic=door.querySelector('img');
+      pic?.remove();
+      door.querySelector('svg').style.display=row?'none':'';
+      if (url) URL.revokeObjectURL(url);
+      label.textContent=row?'看我的作品':'来看看 16 种新玩法';
+      if (!row) return;
+      const image=new Image();
+      image.alt='';
+      image.src=url=URL.createObjectURL(row.blob);
+      door.prepend(image);
+    } catch {}
+  }
+  refresh();
+  addEventListener('pageshow',e=>{if(e.persisted)refresh()});
+  addEventListener('storage',e=>{if(!e.key||e.key==='play-a-while/cinema/latest')refresh()});
 })();

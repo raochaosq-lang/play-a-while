@@ -89,6 +89,179 @@
     markMoment?.();
   });
 
+/* The pocket projector stores only finished, game-rendered artwork. One latest
+   frame per scene, and up to twelve hand-picked prints. No network requests. */
+const Pocket = (() => {
+  'use strict';
+  const name = 'play-a-while-cinema-v6', table = 'frames', preference = 'play-a-while/cinema/pause';
+  const ids = 'doudou g35 g40 g07 g08 g39 g37 g41 g44 g44-2 g51 g11 g13 g19 g24 g25'.split(' ');
+  const enabled = () => { try { return localStorage.getItem(preference) !== '1' } catch {return false} };
+  function setEnabled(on) {
+    try {
+      if (on) localStorage.removeItem(preference);
+      else localStorage.setItem(preference,'1');
+      return enabled() === on;
+    } catch {return false}
+  }
+  function use(mode, task) {
+    return new Promise((resolve,reject) => {
+      let cancelled = false;
+      const open = indexedDB.open(name,1);
+      open.onupgradeneeded = () => open.result.createObjectStore(table,{keyPath:'id'});
+      open.onblocked = open.onerror = () => {cancelled=true; reject(new Error('暂时不能读取本机相册'))};
+      open.onsuccess = () => {
+        const db=open.result;
+        if (cancelled) {db.close();return}
+        db.onversionchange = () => db.close();
+        try {
+          const tx=db.transaction(table,mode);
+          let result;
+          tx.oncomplete=()=>resolve(result);
+          tx.onabort=tx.onerror=()=>reject(tx.error || new Error('本机相册空间不足'));
+          task(tx.objectStore(table),value=>{result=value});
+        } catch(err) {reject(err)}
+        finally {db.close()}
+      };
+    });
+  }
+  function valid(r) {
+    return r && ids.includes(r.game) && [0,1,2].includes(r.variant) &&
+      Number.isSafeInteger(r.time) && r.time > 0 && r.blob instanceof Blob && r.blob.size > 0 &&
+      r.blob.size < 3500000 && /^(image\/jpeg|image\/png|image\/webp)$/.test(r.blob.type) &&
+      (r.id===r.game+'-'+r.variant || r.id==='print-'+r.game+'-'+r.time);
+  }
+  // Some WebKit profiles support IndexedDB but refuse Blob/File writes.
+  // Encode before creating the transaction so it can't auto-close during I/O.
+  async function pack({blob,game,variant,id,time}) {
+    const bytes=await blob.arrayBuffer();
+    return {game,variant,id,time,bytes,mime:blob.type};
+  }
+  function unpack(row) {
+    if(row?.blob instanceof Blob)return row;
+    if(!(row?.bytes instanceof ArrayBuffer)||row.bytes.byteLength>=3500000)return null;
+    const {bytes,mime,...entry}=row;
+    return {...entry,blob:new Blob([bytes],{type:mime})};
+  }
+  const all = () => use('readonly',(s,end)=>{
+    s.getAll().onsuccess=e=>end(e.target.result.map(unpack).filter(valid).sort((a,b)=>b.time-a.time));
+  });
+  async function save(entry) {
+    if (!valid(entry)) return Promise.reject(new Error('图片没有准备好'));
+    const packed=await pack(entry);
+    return use('readwrite',(s,end)=>{
+      s.get(entry.id).onsuccess=e=>{
+        if ((e.target.result?.time || 0)>entry.time || !enabled()) return end(false);
+        s.put(packed);end(true);
+      };
+    });
+  }
+  async function pin(entry) {
+    const id='print-'+entry.game+'-'+entry.time;
+    if (!valid(entry)) return Promise.reject(new Error('无法收藏这张画面'));
+    const packed=await pack(entry);
+    return use('readwrite',(s,end)=>{
+      s.getAllKeys().onsuccess=e=>{
+        const keys=e.target.result;
+        if (keys.includes(id)) return end(id);
+        if (keys.filter(k=>String(k).startsWith('print-')).length>=12) return end(false);
+        s.put({...packed,id}); end(id);
+      };
+    });
+  }
+  // Never remove a newer picture saved by another tab.
+  function remove(entries) {
+    return use('readwrite',(s,end)=>{
+      for (const entry of entries) {
+        s.get(entry.id).onsuccess=e=>{if(e.target.result?.time===entry.time)s.delete(entry.id)};
+      }
+      end(true);
+    });
+  }
+  return {all,save,pin,remove,enabled,setEnabled};
+})();
+
+  // Called by the games only for a finished, user-created scene. The source is
+  // copied synchronously so a WebGL frame needn't keep preserveDrawingBuffer on.
+  const projectorHome=new URL('pocket/',script.src);
+  let lastFrame, pending, shownAt=0, toast;
+  function announceFrame(shot, saved) {
+    if(document.hidden || Date.now()-shownAt < 5500) return;
+    shownAt=Date.now();
+    toast?.remove();
+    const host=toast=document.createElement('div');
+    host.setAttribute('role','status');
+    host.style.cssText='all:initial;pointer-events:none;position:fixed;z-index:2147483590;left:calc(12px + env(safe-area-inset-left, 0px));top:calc(61px + env(safe-area-inset-top, 0px))';
+    const root=host.attachShadow({mode:'open'});
+    root.innerHTML='<style>span{display:flex;align-items:center;gap:8px;background:#211d29e8;color:#fff2d8;box-shadow:0 4px 18px #17111b38;border:1px solid #fcddb74a;padding:5px 12px 5px 7px;border-radius:9px;font:500 12px/1.25 system-ui,sans-serif}canvas{display:block;width:31px;height:34px;object-fit:cover;transform:rotate(-5deg);border:2px solid #fff6df;border-bottom-width:5px;border-radius:2px;background:#201925}</style><span></span>';
+    const text=saved?'已收进口袋放映室':'存不下了，点返回可存图';
+    root.querySelector('span').append(shot,text);
+    document.body.append(host);
+    if(!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      host.animate?.([{opacity:0,transform:'translateY(-6px)'},{opacity:1,transform:'none',offset:.14},{opacity:1,offset:.83},{opacity:0}],{duration:2550,fill:'both'});
+    }
+    setTimeout(()=>host.remove(),2600);
+  }
+  addEventListener('arcade:frame',e=>{
+    const {variant,canvas}=e.detail||{};
+    if(!engaged||![0,1,2].includes(variant)||!(canvas instanceof HTMLCanvasElement)||
+      !canvas.width||!canvas.height||!Pocket.enabled()) return;
+    const time=Date.now(), id=key+'-'+variant;
+    if(lastFrame?.id===id && time-lastFrame.time<850) return;
+    const scale=Math.min(1,1140/Math.max(canvas.width,canvas.height));
+    const shot=document.createElement('canvas');
+    shot.width=Math.max(1,Math.round(canvas.width*scale));
+    shot.height=Math.max(1,Math.round(canvas.height*scale));
+    const frame={game:key,id,variant,time};
+    try{
+      const ctx=shot.getContext('2d',{alpha:false});
+      ctx.fillStyle='#151528';
+      ctx.fillRect(0,0,shot.width,shot.height);
+      ctx.drawImage(canvas,0,0,shot.width,shot.height);
+      lastFrame=frame;
+      let done;
+      pending=new Promise(resolve=>{done=resolve});
+      shot.toBlob(async blob=>{
+        if(!blob){frame.saved=false;done();return}
+        frame.blob=blob;
+        let saved=false;
+        try{saved=await Pocket.save(frame)}catch{}
+        frame.saved=saved;
+        done();
+        if(saved) try { localStorage.setItem('play-a-while/cinema/latest',String(time)); } catch {}
+        if(lastFrame!==frame || !Pocket.enabled()) return;
+        markMoment?.();
+        announceFrame(shot,saved);
+      },'image/jpeg',.9);
+    }catch{if(lastFrame===frame){lastFrame=undefined;pending=null}}
+  });
+  function addProjectorLink(menu,links,box) {
+    const open=document.createElement('a');
+    open.className='pocket';
+    menu.append(open);
+    links.push(open);
+    const frame=lastFrame;
+    function refresh() {
+      open.removeAttribute('aria-disabled');
+      open.href=projectorHome.href+'#'+(frame?.saved?'frame-'+frame.id:key);
+      open.textContent=frame?.saved?'看刚才的作品  ·  口袋放映室':'口袋放映室  ·  看作品和新玩法';
+      if(frame?.saved===false && frame.blob){
+        const exportLink=document.createElement('a');
+        const url=URL.createObjectURL(frame.blob);
+        exportLink.textContent='未能自动保存，点此单独存图';
+        exportLink.href=url;exportLink.download='随手玩一会儿.jpg';
+        exportLink.className='pocket';
+        box.addEventListener('close',()=>setTimeout(()=>URL.revokeObjectURL(url),30000),{once:true});
+        menu.append(exportLink);
+      }
+    }
+    // The player can still choose any other destination while the image saves.
+    if(frame && frame.saved===undefined){
+      open.setAttribute('aria-disabled','true');
+      open.textContent='正在收好这张作品…';
+      pending.then(()=>{if(box.open)refresh()});
+    }else refresh();
+  }
+
   function save() {
     for (const area of ['localStorage', 'sessionStorage']) {
       try {
@@ -203,6 +376,9 @@
           aside {margin:0 0 14px;padding:8px;border-inline:1px solid #f5dfba;background:#fff9ed;
             border-radius:9px;color:#784c23;font:550 14px/1.5 -apple-system,"PingFang SC",sans-serif}
           @media(max-height:440px){aside{margin:0 0 8px;padding:4px}}
+          .pocket{grid-column:1/-1;background:#242435;color:#ffe6ae;font-size:14px;min-height:44px}
+          @media(max-height:670px){article{padding:12px}img{width:54px;height:54px}small{margin-top:6px}p{margin-bottom:6px} h2{margin:0}nav{gap:6px}}
+          @media(max-height:440px) and (min-width:500px){dialog{width:min(525px,92vw)}img{display:none}small{margin-top:5px}h2{font-size:16px}nav{grid-template-columns:1fr 1fr}nav a.moment,nav a.pocket{grid-column:auto;grid-row:auto;font-size:13px}}
           .moment {grid-row:2;grid-column:1/-1;background:#fff2d1;color:#754820;font-size:14px}
           small {display:block;margin-top:12px;color:#637492;font-size:12px}
           @media(max-height:440px){img{width:52px;height:52px}article{padding:12px 16px}p{margin-bottom:8px}}
@@ -245,6 +421,7 @@
         : lastSaved ? '无法保存记录 · 看实玩示范' : '看看实玩示范';
       hall.after(moment);
       links.push(moment);
+      addProjectorLink(ui.querySelector("nav"),links,box);
       if (window !== window.top) for (const link of links) link.target = '_top';
       const dismiss = () => {
         if (box.close) box.close();
