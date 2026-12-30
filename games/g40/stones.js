@@ -845,15 +845,15 @@
       const [u,v]=project(this.bodies[id],crown(id,x,y));
       return [key.x+u*key.rx,key.y+v*key.ry];
     }
-    beginArc(id,track,to) {
-      const hitX=(id<to ? -.31 : .31),hitY=-.14;
+    beginArc(id,track,to,reply) {
+      const hitX=reply ? reply.x : (id<to ? -.31 : .31),hitY=reply ? reply.y : -.14;
       const shape=this.shapes[to];
       const [x,y]=this.pointOn(id,track.x,track.y);
       const [tx,ty]=this.pointOn(to,hitX,hitY);
       // Even a vertical interval curves out to the shoulder of the keys.
       const height=Math.min(99,Math.max(38,shape.ry*1.65+Math.abs(ty-y)*.16));
       const bend=Math.abs(tx-x)<shape.rx ? (x<innerWidth*.5 ? 1 : -1)*Math.min(72,shape.rx*1.23) : 0;
-      return {id,to,x,y,bend,height,hitX,hitY,pan:this.stage.gesture(to,'rain').pan};
+      return {id,to,x,y,bend,height,hitX,hitY,gold:!!reply,pan:this.stage.gesture(to,'rain').pan};
     }
     fly(a,t) {
       if(!this.ribbon) {
@@ -870,6 +870,7 @@
       if(a!==this.arc) {
         this.fade?.cancel();
         this.arc=a;
+        screen.className=a.gold?'reply-arc':'chord-arc';
         const box=this.instrument.getBoundingClientRect();
         const l=Math.floor(Math.min(a.x,x)+Math.min(0,a.bend)-25);
         const r=Math.ceil(Math.max(a.x,x)+Math.max(0,a.bend)+25);
@@ -888,7 +889,7 @@
       const vx=dx+4*a.bend*(1-2*t), vy=dy-4*a.height*(1-2*t);
       const v=Math.hypot(vx,vy);
       const r=clamp(this.shapes[a.id].rx*.165,7,10.2)*(1+q*.18)*Math.min(1,.15+t*9);
-      const lens=this.water.lenses[0];
+      const lens=this.water.lenses[a.gold?1:0];
       // The thinnest part of the neck breaks up as the drop stretches.
       c.lineCap='round';
       const trail=Math.min(.54,136/Math.max(1,v));
@@ -898,7 +899,7 @@
       const x0=dx*start+a.bend*u0,y0=dy*start-a.height*u0;
       const shine=c.createLinearGradient(x0,y0,px,py);
       shine.addColorStop(0,'rgba(103,208,234,0)');
-      shine.addColorStop(.67,'rgba(164,246,249,.19)');
+      shine.addColorStop(.67,a.gold?'rgba(255,203,110,.26)':'rgba(164,246,249,.19)');
       shine.addColorStop(1,'rgba(253,255,235,.72)');
       c.beginPath();c.moveTo(x0,y0);
       c.quadraticCurveTo(px-vx*(t-start)*.5,py-vy*(t-start)*.5,px,py);
@@ -909,7 +910,7 @@
         const u=Math.max(0,t-trail*j/18),w=u*4*(1-u);
         const bx=dx*u+a.bend*w,by=dy*u-a.height*w;
         if(j) {
-          c.strokeStyle='rgba(172,237,255,'+(.53*(1-j/18))+')';
+          c.strokeStyle=(a.gold?'rgba(255,227,157,':'rgba(172,237,255,')+(.53*(1-j/18))+')';
           c.lineWidth=.55+2.4*(1-j/18)**3;
           c.lineTo(bx,by); c.stroke();c.beginPath();
         }
@@ -923,7 +924,7 @@
       c.rotate(Math.atan2(vy,vx));
       const stretch=1+Math.min(.32,v*.00039);
       c.scale(stretch,1/Math.sqrt(stretch));
-      c.shadowColor='#84d9f4'; c.shadowBlur=10;
+      c.shadowColor=a.gold?'#ffc659':'#84d9f4'; c.shadowBlur=10;
       c.drawImage(lens,-r,-r,r*2,r*2);
       c.restore();
     }

@@ -451,7 +451,7 @@ body{background:#191514}
   <button id="forgetTouch" type="button" hidden aria-describedby="memoryHelp">清除摸法记忆</button>
   <p id="memoryHelp" class="sr-only">只在这个浏览器记住常摸的地方、节奏、最近五组暗号、手套上的花样和小柴的喜好。清除会一起重置小柴的习惯，保留贴纸。</p>
   <div id="soundMessage" class="sound-message" aria-hidden="true"></div>
-  <p id="accessibleHelp" class="sr-only">用鼠标或一根手指轻抚头顶、下巴或两侧脸颊。轻点鼻尖松手，小柴会舔鼻子。摸过额头或按住空格一秒后松手，可以在毯子上找到绒团。依次轻点左右脸或额头，等它学完再碰捂眼的小爪，或按空格。它也会先眨眼或点头，轻点同侧脸颊或额头回应它，换一边也可以。也可以轻点耳根、胸口，或用两根手指轻捧两颊。轻点落在毯子上的前爪，看两只柴一起扮鬼脸。慢慢托起再松开，它们会捂眼睛。揉揉脸，碰一下举起的爪子击掌，按住肉垫等它抱住你。键盘可用方向键选择，或按 1 选头顶、2 选下巴、3 选左脸颊、4 选右脸颊，5 选鼻尖，6 或 7 选两耳，8 或 9 选前爪，0 选胸口，再按住空格或回车轻抚，松开停下。Tab 离开互动区。</p>
+  <p id="accessibleHelp" class="sr-only">用鼠标或一根手指轻抚头顶、下巴或两侧脸颊。轻点鼻尖松手，小柴会舔鼻子。摸过额头或按住空格一秒后松手，可以在毯子上找到绒团。依次轻点左右脸或额头，等它学完再碰捂眼的小爪，或按空格。它也会先眨眼或点头，轻点同侧脸颊或额头回应它，换一边也可以。也可以轻点耳根、胸口，或用两根手指轻捧两颊。轻点落在毯子上的前爪，看两只柴一起扮鬼脸。慢慢托起再松开，它们会捂眼睛。碰捂眼的爪背可以换边躲，往下拨开能偷看。键盘再按空格换边，按住空格时按下或上方向键拨开或推回。揉揉脸，碰一下举起的爪子击掌，按住肉垫等它抱住你。键盘可用方向键选择，或按 1 选头顶、2 选下巴、3 选左脸颊、4 选右脸颊，5 选鼻尖，6 或 7 选两耳，8 或 9 选前爪，0 选胸口，再按住空格或回车轻抚，松开停下。Tab 离开互动区。</p>
   <p id="live" class="sr-only" role="status" aria-live="polite"></p>
 </main>
 <dialog id="gift" aria-label="来自小柴的新年笺">
@@ -1076,8 +1076,12 @@ Momo.anatomy = (() => {
     const arc=Math.sin(u*Math.PI),swing=Math.min(1,u*1.27);
     // The same carpus can turn inward to hold the knitted cuff. For this
     // grip the target is an actual point on the mitten, not the orbit.
-    const x=a.x=450+d*102*(1-u)+(a.grasp?a.goalX-450:eyeX-450+d*3)*u+d*(a.grasp?23:42)*arc+a.dx*.65;
-    const y=a.y=(d<0?630:619)*(1-u)+(a.grasp?a.goalY:eyeY+6)*u+(a.grasp?-31:6)*arc+a.dy*.6;
+    const reachX=450+d*102*(1-u)+(a.grasp?a.goalX-450:eyeX-450+d*3)*u+d*(a.grasp?23:42)*arc+a.dx*.65;
+    const reachY=(d<0?630:619)*(1-u)+(a.grasp?a.goalY:eyeY+6)*u+(a.grasp?-31:6)*arc+a.dy*.6;
+    // Guide only the end of the joint chain, within the limits of
+    // the wrist. The elbow and the fur shadows follow the new hand.
+    const x=a.x=a.guide?reachX+a.guide*clamp(a.goalX-reachX,-65,65):reachX;
+    const y=a.y=a.guide?reachY+a.guide*clamp(a.goalY-reachY,-43,43):reachY;
     const curl=clamp(1.74*u,0,1);
     // The toe rolls towards the eye as the heel turns away from us.
     const roll=a.grasp?a.angle*curl:d*(.06+.34*curl+.16*arc)+.54*angle*u+.005*a.dx;
@@ -1086,7 +1090,11 @@ Momo.anatomy = (() => {
     // above the elbow even where the forearm points straight at us.
     const ex=450+d*(106+31*swing+20*arc)+p.x*.29;
     const hinge=602-36*swing+5*p.flex-4*p.scapula;
-    const ey=(hinge+wy+31+Math.hypot(hinge-wy-31,17))*.5;
+    const bend=(hinge+wy+31+Math.hypot(hinge-wy-31,17))*.5;
+    // At the bottom of the arc, roll onto the toes instead of letting
+    // the crook of the elbow project through the soft rug.
+    const limit=596+3*p.flex;
+    const ey=a.grasp?bend:(bend+limit-Math.hypot(bend-limit,11))*.5;
     const length=Math.hypot(wx-ex,wy-ey);
     const dir=Math.atan2(wy-ey,wx-ex);
     const opacity=clamp((u-.03)/.16,0,1);
@@ -1111,7 +1119,12 @@ Momo.anatomy = (() => {
     }
     if(a.duet)draw('elbow',ex-d*21,ey-20,-.49*d,d,1.12);
     draw('elbow',ex-d*8,ey,-.28*d,.99*d,1);
-    draw('stocking',ex,ey,dir,Math.max(.49,(length+6)/118),-d*girth);
+    // When the paw points towards the camera the wrist foreshortens
+    // behind the knuckles. Never extend the pale cuff beyond the toes.
+    const foreshortened=!a.grasp&&length<52;
+    if(foreshortened)c.globalAlpha=opacity*clamp((length-11)/41,0,1);
+    draw('stocking',ex,ey,dir,Math.max(foreshortened?.16:.49,(length+6)/118),-d*girth);
+    c.globalAlpha=opacity;
     c.translate(x,y);c.rotate(roll);
     c.scale((1+.125*u+.056*press)*mitten,(.57+.53*curl-.054*press)*mitten);
     soft(c,2,13,46,23,'#35190b6b',-.12*d,.35);
@@ -6033,13 +6046,14 @@ Momo.felt=(()=>{
   const duet=(()=>{
     const newFace=()=>({time:0,d:0,lean:0,wink:0,hide:0,tongue:0,wave:0,body:0,sway:0,rise:31});
     const mini=newFace(),dog=newFace();
-    const paws=[-1,1].map(d=>({d,x:0,y:0,up:0,press:0,dx:0,dy:0,duet:true}));
+    const paws=[-1,1].map(d=>({d,x:0,y:0,up:0,press:0,dx:0,dy:0,guide:0,goalX:0,goalY:0,duet:true}));
     // A short pose history preserves a hesitation or a tiny reversal in
     // the player's motion, even at a different display refresh rate.
     const trace=Array.from({length:96},newFace);
     const fields=['lean','wink','hide','tongue','wave','body','sway'];
     let turn=null,previous=0,until=0,lastSound=-1000;
     function hush(){
+      for(const arm of paws)arm.guide=0;
       const wasPlaying=!!turn;
       turn=null;
       if(wasPlaying){
@@ -6096,6 +6110,7 @@ Momo.felt=(()=>{
           }
           return;
         }
+        for(const arm of paws)arm.guide=0;
         turn={d,age:0,rest:-1,steer:0,lift:0,peak:0,depth:0,
           count:0,started:false,answered:false,flip:false};
         if(mini.d!==d){
@@ -6126,6 +6141,117 @@ Momo.felt=(()=>{
         t.rest=0;previous=t.flip?0:t.d;until=performance.now()+6400;
       }
     });
+    // Only the paw IN FRONT of an eye can take this grip. A cheek tap
+    // beneath the wrist still starts a sign. The old raised palm and
+    // learned wink sequence own their own hands, sounds and keepsakes.
+    function grab(id,w){
+      if(!turn||turn.rest<0||turn.peek?.id!=null||s.active||!allowed())return false;
+      if(turn.peek?.way==='cancel')return false;
+      const arm=paws[dog.d<0?0:1];
+      if(arm.up<.75||!arm.x)return false;
+      if(w){
+        const u=(w.x-arm.x)/58,v=(w.y-arm.y+10)/47;
+        if(u*u+v*v>1||w.y>397)return false;
+      }else if(s.selected!=='pawL'&&s.selected!=='pawR')return false;
+      Momo.clearLook();
+      turn.peek={id,d:arm.d,ox:w?.x||0,oy:w?.y||0,x:arm.x,y:arm.y,
+        dx:0,dy:0,travel:0,started:performance.now(),age:0,elapsed:0,
+        open:0,way:'touch',from:arm.up,sounded:false};
+      Momo.audio.knit(arm.d,.29);
+      return true;
+    }
+    function pull(id,w){
+      const q=turn?.peek;
+      if(!q||q.id!==id||!w)return;
+      q.dx=clamp(w.x-q.ox,-121,121);
+      q.dy=clamp(w.y-q.oy,-45,174);
+      q.travel=Math.max(q.travel,Math.hypot(q.dx,q.dy));
+    }
+    function loosen(id,release){
+      const q=turn?.peek;
+      if(!q||q.id==null||q.id!==id)return false;
+      q.id=null;
+      q.from=paws[q.d<0?0:1].up;
+      const tap=q.travel<23&&performance.now()-q.started<420;
+      const tucked=q.travel>60&&q.dy<17&&q.dx*q.d<20;
+      q.way=!release?'cancel':tap?'swap':tucked?'tuck':'peek';
+      if(release){
+        previous=q.way==='swap'?-q.d:q.d;
+        until=performance.now()+6400;
+      }else previous=0;
+      return true;
+    }
+    // The toe pads compress under the finger. Pull down OR gently out
+    // to peek. Return along the same arc to cover the eye again.
+    function peek(q,p,h,dt){
+      const held=q.id!=null,swap=q.way==='swap',cancel=q.way==='cancel';
+      const tuck=q.way==='tuck',hand=held||tuck;
+      if(held)q.age+=dt;else q.elapsed+=dt;
+      const r=q.elapsed;
+      const motion=s.reduced?.18:1;
+      const slip=smooth((Math.hypot(Math.max(0,q.dy),Math.max(0,q.d*q.dx)*1.24)-5)/89);
+      const curious=smooth((q.age-.16)/.84)*.27;
+      q.open=ease(q.open,held?Math.max(slip,curious*(1-smooth(q.travel/32))):0,dt,.058);
+      const lift=hand?1-(1-q.from)*(1-smooth((q.age+r)/.21))-
+        clamp(Math.max(0,q.dy)/258+Math.max(0,q.dx*q.d)/690,0,.65)*(held?1:1-smooth(r/.23)):0;
+      // First free the visible eye, then transfer support before raising
+      // the other wrist. The little one anticipates the switch by a beat.
+      const change=swap&&r>.39;
+      const side=change?-q.d:q.d;
+      const down=1-smooth((r-(swap?2.08:1.16))/.55);
+      const u=hand?(lift-.068*q.open)*down:change?smooth((r-.39)/.48)*down:
+        q.from*(1-smooth(r/(cancel?.27:swap?.38:.52)));
+      const amount=held?1:1-smooth((r-(swap?2.28:tuck?1.44:cancel?0:1.05))/(cancel?.32:.77));
+      const gap=held?q.open:1-smooth((u-.59)/.35);
+      const smile=cancel?0:held?q.open:smooth(r/.26)*(1-smooth((r-(swap?.5:.95))/.5));
+      const turnHead=unit(q.dx/85)*amount;
+      const arm=paws[side<0?0:1];
+      arm.up=ease(arm.up,sat(u),dt,held?.039:.046);
+      arm.press=ease(arm.press,arm.up*(held?.96:.59),dt,held?.043:.11);
+      arm.dx=ease(arm.dx,turnHead*11,dt,.079);
+      arm.dy=ease(arm.dy,-4*arm.up,dt,.082);
+      arm.guide=ease(arm.guide,held?1:0,dt,held?.057:.105);
+      if(held){
+        arm.goalX=450+q.d*clamp((q.x-450+q.dx)*q.d,52,172);
+        arm.goalY=clamp(q.y+q.dy,315,557);
+      }
+      const wink=smooth((arm.up-.46)/.37)*(1-gap);
+      dog.d=side;dog.hide=arm.up;
+      dog.wink=ease(dog.wink,wink,dt,.061);
+      dog.lean=ease(dog.lean,amount*(side*(.19-.36*gap)+.22*turnHead),dt,.114);
+      dog.tongue=ease(dog.tongue,smile*amount,dt,.125);
+      h.blink*=1-amount;
+      h.browse+=amount*unit(.62*side+turnHead*.39);
+      h.eyesY+=amount*unit(-.15+.87*gap);
+      h.cock+=dog.lean*41;
+      h.shift+=amount*(turnHead*.52+side*.43);
+      h.fond+=side*dog.wink*1.42;
+      h.tip+=side*(dog.wink*.42-smile*.54);
+      h.lift+=amount*(.23-.65*gap);
+      h.grin+=dog.tongue*.89;
+      h.wag+=motion*smile*.41*Math.sin((q.age+r)*13);
+      h.weight-=side*arm.up*.53;
+      h.sniff=Math.max(h.sniff,gap*amount*.63);
+      if(q.way==='peek'&&r>.21&&r<.35)h.lick=1;
+      const early=swap&&r>.28;
+      const small=held?1-q.open:tuck?down:early?smooth((r-.28)/.34)*down:
+        1-smooth(r/(swap?.26:.38));
+      mini.time+=dt;
+      mini.body=ease(mini.body,amount,dt,.097);
+      if(early)mini.d=-q.d;
+      mini.hide=ease(mini.hide,small,dt,held?.102:.063);
+      mini.wink=ease(mini.wink,smooth((mini.hide-.34)/.55),dt,.051);
+      mini.lean=ease(mini.lean,amount*(mini.d*(.34*small-.16)+.23*turnHead)*(s.reduced?.52:1),dt,.111);
+      mini.sway=ease(mini.sway,turnHead,dt,.14);
+      mini.tongue=ease(mini.tongue,smile*amount,dt,.077);
+      mini.wave=ease(mini.wave,smile*(1-small)*amount,dt,.093);
+      if(!held&&!cancel&&!q.sounded&&r>(swap?.79:.24)){
+        q.sounded=true;
+        if(swap)sound(side,true);else Momo.audio.knit(side,tuck?.24:.53);
+      }
+      if(amount<.001&&!held)hush();
+    }
+
     function follow(t){
       const index=t.count++,n=trace.length,frame=trace[index%n];
       Object.assign(frame,mini);
@@ -6157,7 +6283,10 @@ Momo.felt=(()=>{
     function conduct(t,p,h,dt){
       const d=t.d,held=t.rest<0;
       if(!held)t.rest+=dt;
-      const r=Math.max(t.rest,0);
+      // Give the eye a little longer to meet the finger. Keep the
+      // quick wave and the deliberate wrong-side reply at their old pace.
+      const linger=t.flip?0:smooth((t.depth-.66)/.29)*.32;
+      const r=Math.max(t.rest-linger*smooth((t.rest-.5)/.65),0);
       const height=held?Math.max(t.lift,(1-t.peak)*smooth((t.age-.23)/.53)):t.depth;
       const pace=held?.11:.08+height*.07;
       const emerge=smooth((t.age+.05)/.32);
@@ -6213,6 +6342,11 @@ Momo.felt=(()=>{
           Momo.audio.knit(dog.d,.47);
         }
       }
+      const curious=height*release*smooth((r-.69)/.35);
+      if(!held&&curious>.01){
+        h.browse+=dog.d*curious*.79;
+        h.tip+=dog.d*curious*.37;
+      }
       if(r>(t.flip?2.95:2.65))hush();
     }
     function tick(h,p,dt){
@@ -6222,7 +6356,8 @@ Momo.felt=(()=>{
         if(!turn.started&&turn.age>.105)summon(turn);
         if(turn?.started){
           ball.idle=0;
-          conduct(turn,p,h,dt);
+          if(turn.peek)peek(turn.peek,p,h,dt);
+          else conduct(turn,p,h,dt);
         }
       }
       for(const arm of paws){
@@ -6230,9 +6365,14 @@ Momo.felt=(()=>{
         if(arm.up<.0001)continue;
         const decay=Math.exp(-dt/.074);
         arm.up*=decay;arm.press*=decay;arm.dx*=decay;arm.dy*=decay;
+        arm.guide*=decay;
       }
     }
-    return {mini,dog,arms:paws,stop,yieldToHand,tick,get busy(){return !!turn;}};
+    return {mini,dog,arms:paws,stop,yieldToHand,tick,grab,pull,loosen,
+      get hand(){return turn?.peek?.id??null;},
+      get peeking(){return !!turn?.peek;},
+      get busy(){return !!turn;}};
+
   })();
   function layout(){
     const m=by('scene').getScreenCTM(),w=innerWidth,h=innerHeight;
@@ -7649,7 +7789,7 @@ Momo.highFive=(()=>{
       const nearHand=Math.max(0,q.side*side);
       const rest=q.hush*(.931+.186*nearHand-.28*q.coil*(1-nearHand))+.1*q.intake;
       const target=Math.max(protecting,close+(1-close)*caress,Math.min(1,rest));
-      ease(lid,target,target>p[lid]?(protecting===1?.033:p.accept>.1?.067:.107):(s.active?.206:.35)+side*p.nestSide*.06);
+      ease(lid,target,target>p[lid]?(protecting===1?.033:p.accept>.1?.067:.107):(Momo.felt.duet.peeking?.133:s.active?.206:.35)+side*p.nestSide*.06);
       const ear=(h.pinna*side>0?1:.19)*h.pinna*side+10*h.inhale+3.4*p.visit-6*p.stir+p.head*(7+p.calm*4)+near*11+far*1.3+earCup*11+p.circle*(near*4+far*2)+p.chin*5+p.rest*3+
         rubbed*(18+7*h.flick)+p.doze*13+p.drowsy*6+h.settle*3+p.caution*(9+side*roughSide*4)+Math.max(0,side*h.tip)*14+
         (h.earSide===side?h.ear*14:0)-h.hello*4+h.listen*side*4-Math.max(0,side*p.listen)*6+Math.max(0,-side*p.listen)*4+p.fold*(9+side*p.nestSide*4)+side*p.palmRoll*6+p.scritch*6+side*p.rubSide*5;
@@ -7724,6 +7864,14 @@ Momo.highFive=(()=>{
         const a=Momo.anatomy.pawCenter(p);
         transform='translate('+(a.x-(p.fiveSide<0?337:557))+' '+(a.y-(p.fiveSide<0?635:624))+')';
       }
+      if(Momo.felt.duet.busy&&(s.selected==='pawL'||s.selected==='pawR')){
+        const arms=Momo.felt.duet.arms;
+        const a=arms[0].up>arms[1].up?arms[0]:arms[1];
+        if(a.up>.05&&a.x){
+          const left=s.selected==='pawL';
+          transform='translate('+(a.x-(left?337:557))+' '+(a.y-8-(left?635:624))+')';
+        }
+      }
       ring.setAttribute('transform',transform);
     }
     Momo.festival?.frame(dt,p,h);
@@ -7768,6 +7916,7 @@ Momo.highFive=(()=>{
   const {state:s} = Momo;
   const svg=document.getElementById('scene'), hit=document.getElementById('hitLayer'), stage=document.getElementById('stage');
   const surface=document.getElementById('touchSurface');
+  const duet=Momo.felt.duet;
   const paths=[...hit.querySelectorAll('[data-zone]')].reverse();
   let pointer=null, lastPoint=null, lastClient=null, lastTime=0, key=null;
   let candidate=null, candidateTimer=null, candidateAt=0, partner=null, departed=null;
@@ -7924,6 +8073,7 @@ Momo.highFive=(()=>{
     return Momo.clamp(.81+.38*e.pressure,.82,1.12);
   }
   function release(reason='release') {
+    if(duet.hand!=null)duet.loosen(duet.hand,false);
     const id=pointer;clearPartner();clearAway();primaryTouch=false;
     if(reason!=='drift')departed=null;
     pointer=null; key=null; lastPoint=null; lastClient=null; clearCandidate();
@@ -7936,7 +8086,15 @@ Momo.highFive=(()=>{
     }
     const reentry=departed===event.pointerId;
     if(pointer!==null || key || (!event.isPrimary&&!reentry) || (event.pointerType==='mouse' && (reentry?!(event.buttons&1):event.button!==0)) || s.paused || s.hidden) return;
-    const p=point(event), world=point(event,svg), zone=zoneAt(p,world);
+    if(duet.hand!=null)return;
+    const p=point(event),world=point(event,svg);
+    if(world&&!reentry&&duet.grab(event.pointerId,world)){
+      event.preventDefault();
+      surface.setPointerCapture(event.pointerId);
+      Momo.animation.select(s.selected,false);
+      return;
+    }
+    const zone=zoneAt(p,world);
     if(!zone&&world){
       Momo.highFive.miss(world);
       if(event.isPrimary)departed=event.pointerId;
@@ -7949,6 +8107,9 @@ Momo.highFive=(()=>{
   }
   surface.addEventListener('pointerdown',begin);
   surface.addEventListener('pointermove',event=>{
+    if(duet.hand===event.pointerId){
+      duet.pull(event.pointerId,point(event,svg));return;
+    }
     if(event.pointerId===partner){
       if(!pair(event))clearPartner();
       return;
@@ -7993,6 +8154,10 @@ Momo.highFive=(()=>{
     lastClient={clientX:event.clientX,clientY:event.clientY}; considerRegion(p,world);
   });
   ['pointerup','pointercancel','lostpointercapture'].forEach(type=>surface.addEventListener(type,event=>{
+    if(duet.hand===event.pointerId){
+      if(type==='pointerup')duet.pull(event.pointerId,point(event,svg));
+      duet.loosen(event.pointerId,type==='pointerup');return;
+    }
     if(event.pointerId===partner){clearPartner();return;}
     if(event.pointerId===departed&&type!=='lostpointercapture')departed=null;
     if(event.pointerId===pointer&&type==='pointerup'&&handover())return;
@@ -8047,6 +8212,13 @@ Momo.highFive=(()=>{
   stage.addEventListener('keydown',event=>{
     if(event.target!==stage || event.ctrlKey||event.altKey||event.metaKey) return;
 
+    if(duet.hand!=null){
+      if(typeof duet.hand==='string'&&['ArrowUp','ArrowDown'].includes(event.key)){
+        event.preventDefault();
+        duet.pull(duet.hand,{x:0,y:event.key==='ArrowDown'?108:0});
+      }
+      return;
+    }
     const direct={'8':'pawL','9':'pawR','0':'chest','1':'head','2':'chin','3':'left','4':'right','5':'nose','6':'earL','7':'earR'};
     if(direct[event.key]||event.key.startsWith('Arrow')){
       event.preventDefault();release('switch');
@@ -8058,13 +8230,14 @@ Momo.highFive=(()=>{
     if(Momo.mirror.key(event)){event.preventDefault();return;}
     if(event.code==='Space'||event.code==='Enter'){
       event.preventDefault();if(event.repeat||key||pointer!==null||s.paused)return;
+      if(duet.grab(event.code,null))return;
       s.force=1;
       if(Momo.begin(s.selected,...center[s.selected],'keyboard')) {key=event.code;Momo.animation.select(s.selected,true);}
     }
 
   });
   window.addEventListener('keydown',event=>{if(event.code==='Escape')release('cancel');});
-  stage.addEventListener('keyup',event=>{if(Momo.mirror.key(event)){event.preventDefault();return;}if(event.code===key){event.preventDefault();release('release');}});
+  stage.addEventListener('keyup',event=>{if(duet.loosen(event.code,true)||Momo.mirror.key(event)){event.preventDefault();return;}if(event.code===key){event.preventDefault();release('release');}});
   stage.addEventListener('focus',()=>{if(stage.matches(':focus-visible'))Momo.animation.select(s.selected,true);});
   stage.addEventListener('blur',()=>{release('cancel');Momo.clearLook();Momo.animation.select(s.selected,false);});
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');

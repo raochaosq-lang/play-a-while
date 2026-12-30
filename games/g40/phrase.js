@@ -30,6 +30,9 @@
       this.clock = null;
       this.changed = true;
       this.companion = [];
+      // Reproject a mid-air reply on the next frame after a rotation.
+      this.reproject = () => this.lowerArc();
+      window.addEventListener('resize',this.reproject);
       this.restore();
       this.resize = new ResizeObserver(() => { this.changed = true; });
       this.resize.observe(this.score);
@@ -153,7 +156,7 @@
       }
       event.t = now - this.started + delay;
       event.source = g.sequence;
-      this.visual.falling([]);
+      this.clearShort();
       this.draft.push(event);
       this.last = now + delay;
       // A long stroke is still a performance, never an instruction to
@@ -169,6 +172,7 @@
     }
     discardStroke(sequence) {
       if (!this.recording) return;
+      this.clearShort();
       // A system-cancelled drag must not create an answer or a sticker.
       // Keep completed taps and other fingers, including their timing.
       this.draft = this.draft.filter(event=>event.source!==sequence);
@@ -179,27 +183,61 @@
       this.last = this.started + this.draft.at(-1).t;
       this.update();
     }
-    // A brief touch can stand on its own. One quiet reply is never saved
-    // over an existing piece, looped, or counted towards a sticker.
-    answerShort(now) {
-      const note = this.draft.at(-1);
-      if (!note || note.answered || this.visual.rain.size) return;
-      const remaining = this.last + 1460 - now;
-      if (remaining > LEAD) return;
-      if (remaining > 0) {
-        this.visual.falling([{note,remaining}]);
-        return;
-      }
+    lowerArc() {
+      if (!this.hop) return;
+      this.visual.bed.endArc(this.hop);
+      this.hop = null;
+    }
+    clearShort() {
+      this.lowerArc();
+      this.reply = null;
       this.visual.falling([]);
-      note.answered = true;
-      if (remaining < -140) return;
-      const g = {...note, echo:true, afterglow:true, pan:this.input.gesture(note.id,note.kind).pan};
-      if (this.clock) this.audio.play(note.id,0,g);
-      this.visual.hit(note.id,g);
-      this.pond.ring(note.id,g);
+    }
+    // A tap stands alone. Two nearby taps share one drop, at the player's
+    // interval, unless the first has already had an answer. Start no new
+    // transport: a third finger note can continue the score at any time.
+    answerShort(now) {
+      const last = this.draft.at(-1);
+      const due = this.last + 1460;
+      if (!last || last.answered || due-now > LEAD) return;
+      if (!this.reply) {
+        const first = this.draft[0], gap = last.t-first.t;
+        // A held note may contain an automatic beat. Keep its single
+        // original aftertone instead of adding a second beat on lift.
+        this.reply = !first.answered && first!==last && last.kind!=='rain' && gap<=REST
+          ? [{note:first,at:due},{note:last,at:due+Math.max(0,gap)}]
+          : [{note:last,at:due}];
+      }
+      const [lead,tail] = this.reply, drops = [];
+      const interval = tail && tail.at-lead.at;
+      // Don't whip a droplet across the whole screen for a fast chord.
+      const travel = interval >= 220 && !this.visual.reduced.matches;
+      for (const {note,at} of this.reply) {
+        if (note.answered) continue;
+        const remaining = at-now;
+        if (remaining > 0) {
+          if (travel && note===last) {
+            if (now>=due) {
+              const bed = this.visual.bed;
+              this.hop ||= bed.beginArc(lead.note.id,lead.note,last.id,last);
+              bed.fly(this.hop,1-remaining/interval);
+            }
+          } else if (remaining<=LEAD) drops.push({note,remaining});
+          continue;
+        }
+        note.answered = true;
+        if (remaining < -140) continue;
+        const g = {...note,echo:true,afterglow:true,pan:this.input.gesture(note.id,note.kind).pan};
+        if (this.clock) this.audio.play(note.id,0,g);
+        this.visual.hit(note.id,g);
+        this.pond.ring(note.id,g);
+      }
+      if (!travel) this.lowerArc();
+      if (last.answered) this.clearShort();
+      else this.visual.falling(drops);
     }
     finish() {
-      this.visual.falling([]);
+      this.clearShort();
       this.track = this.draft.sort((a,b)=>a.t-b.t);
       for (const e of this.track) delete e.source;
       this.draft = [];
@@ -213,6 +251,7 @@
       this.start();
     }
     start(resume = false) {
+      this.clearShort();
       this.reopened = false;
       this.undoUntil = 0;
       this.companion = [];
@@ -231,7 +270,7 @@
       this.undoUntil = 0;
       if (!letRing) this.audio.stopEcho();
       this.companion = [];
-      this.visual.falling([]);
+      this.clearShort();
       this.draft = [];
       this.phase = this.track.length && this.mode !== 'free' ? 'done' : 'idle';
       this.update();
@@ -285,6 +324,7 @@
       if (this.recording) {
         const enough = this.mode === 'loop' || this.draft.length >= 3;
         const busy = this.visual.rain.size || this.input.pointers.size;
+        if (busy && this.reply) this.clearShort();
         if (!busy && enough && now - this.last >= REST) this.finish();
         else if (!busy && !enough && now - this.last > 4800) this.cancel();
         else if (!busy && !enough) this.answerShort(now);
@@ -381,7 +421,11 @@
       lane(true,this.recording ? this.draft : upper,HAND);
       lane(false,this.recording ? [] : this.track.filter(e=>!pending(e)),RAIN);
     }
-    destroy() { this.resize.disconnect(); }
+    destroy() {
+      window.removeEventListener('resize',this.reproject);
+      this.lowerArc();
+      this.resize.disconnect();
+    }
   }
   window.RainPiano.Phrase=Phrase;
 })();

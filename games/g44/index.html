@@ -11668,6 +11668,10 @@ class Tray extends Miniature {
       this.w=366;this.h=Math.round(366*clamp(Math.max(w/h,h/w),1,2.45));
       this.keys={x:183,y:this.h*.53};
     }
+    // Keep the original relief and touch coordinates. Only the solid
+    // objects need a square pixel scale when we reopen in a new aspect.
+    const aspect=w*(this.turnView?this.w:this.h)/(h*(this.turnView?this.h:this.w));
+    this.sx=Math.min(1,1/aspect);this.sy=Math.min(1,aspect);
   }
   point(e){
     const r=canvas.getBoundingClientRect(),u=(e.clientX-r.left)/r.width,v=(e.clientY-r.top)/r.height;
@@ -11867,6 +11871,89 @@ function koiSheet(blue){
 class Shore extends Tray{
   // The brush reveals real, individually addressable shells. Borrow
   // just one from the bed and put it back when the crab changes homes.
+  // A hint on real, uncovered shell edges. Do not reveal a buried
+  // shell when the player is deliberately brushing the sand back.
+  lookOut(c){
+    const eye=this.scout;
+    if(!eye || !this.silt || this.crab)return;
+    const p=eye.home,t=this.t-eye.at;
+    const u=this.still?1:smooth(t/.3)*(1-smooth((t-1.98)/.43));
+    if(u<=0 || this.silt[p.centre]<160)return;
+    c.save();c.translate(p.x,p.y);
+    if(this.turnView)c.rotate(PI/2);
+    c.translate(0,p.size*.24+7*u);c.scale(u,u);
+    oval(c,0,5,18,6,'#7134155a');oval(c,0,1,15,7,'#c14724');
+    const blink=this.still?1:1-.94*smooth(1-abs(t-1.23)*11);
+    for(const side of [-1,1]){
+      const x=side*8;
+      c.save();c.translate(x,-3);c.scale(1,blink);
+      oval(c,0,0,6.3,7,'#ffefd0','#7d391b',1.6);
+      const X=side*-.97+(this.still?0:sin(4*t)*1.4);
+      oval(c,X,0,4.75,5.5,'#2c1918');bead(c,X-1,-2.4,1.7,'#fff');c.restore()
+    }
+    c.restore()
+  }
+  // The two crabs pass one pearl. A new tap can turn it back at
+  // any point. Its landing follows the receiving claw as it moves.
+  pass(p){
+    const z=p.pearl;
+    if(!z)return;
+    const relay=z.flight;
+    z.fromX=z.x;z.fromY=z.y;z.toKid=!z.toKid;
+    z.age=0;z.flight=!this.still;
+    z.arc=relay?49:80;
+    p.quiet=false;p.kid.age=0;
+    if(!this.still)p.age=0;
+    if(this.t>=(this.lastToss||0)){
+      this.ring(z.toKid?4:-3,p.x,.45);this.lastToss=this.t+.2
+    }
+  }
+  playCatch(p,dt){
+    const z=p.pearl,kid=p.kid;
+    if(!z || !kid)return;
+    z.age+=dt;
+    const to=z.toKid?kid:p;
+    if(this.still)z.flight=false;
+    const u=z.flight?clamp(z.age/.72):1;
+    const grip=this.spot(to.x,to.y,(to===kid?kid.side*22:41)*this.sx,(to===kid?-12:-19)*this.sy);
+    grip.x=clamp(grip.x,19,this.w-19);grip.y=clamp(grip.y,19,this.h-19);
+    const headroom=this.turnView?this.w-Math.max(z.fromX,grip.x):Math.min(z.fromY,grip.y);
+    const hop=Math.min(z.arc*this.sy,Math.max(0,headroom-25))*4*u*(1-u);
+    z.x=z.fromX+(grip.x-z.fromX)*u+(this.turnView?hop:0);
+    z.y=z.fromY+(grip.y-z.fromY)*u-(this.turnView?0:hop);
+    if(z.flight&&u===1){
+      z.flight=false;to.age=0;
+      if(!p.quiet)this.ring(z.toKid?7:0,to.x,.44)
+    }
+    const pull=z.flight?sin(PI*u):0;
+    p.catch=(z.toKid?0:.85)+pull;
+    kid.catch=(z.toKid?.8:0)+pull;
+    if(z.flight){
+      for(const q of [p,kid]){
+        const dx=z.x-q.x,dy=z.y-q.y;
+        q.lookX=clamp((this.turnView?dy:dx)/44,-1,1);
+        q.lookY=clamp((this.turnView?-dx:dy)/44,-1,1)
+      }
+    }
+  }
+  nacre(c,p){
+    const z=p.pearl;
+    if(!z || !p.kid)return;
+    const r=(z.toKid?10:12)*smooth(p.kid.born);
+    if(r<.3)return;
+    c.save();c.translate(z.x,z.y);
+    if(this.turnView)c.rotate(PI/2);
+    c.scale(this.sx,this.sy);
+    const u=z.flight?sin(PI*clamp(z.age/.72)):0;
+    const off=z.toKid?p.kid:p;
+    if(!z.flight)c.translate(0,-(off===p?1:.52)*off.lift);
+    oval(c,2,5+r*.46,r*.94,r*.45,'#542b1b42');
+    c.scale(r*(1+.16*u),r*(1+.16*u));
+    const g=c.createRadialGradient(-.39,-.56,.01,.03,.1,1.08);
+    for(const [k,v] of [[0,'#fff'],[.27,'#e8fff5'],[.56,'#bcdee5'],[.77,'#afa1c2'],[.93,'#fcd8bd'],[1,'#955f43']])g.addColorStop(k,v);
+    oval(c,0,0,1,1,g,'#916753',.07);oval(c,-.34,-.45,.29,.19,'#fff');
+    oval(c,.41,.51,.2,.083,'#fff3db');c.restore()
+  }
   findShell(x,y){
     if(!this.silt)return;
     const ix=clamp(Math.round(x*ZOOM),0,this.cols-1),iy=clamp(Math.round(y*ZOOM),0,this.rows-1);
@@ -11884,7 +11971,7 @@ class Shore extends Tray{
   }
   aimCrab(x,y,kind){
     const p=this.crab;
-    const margin=kind==='leaf'?98:58;
+    const margin=kind==='leaf'||p.leaf?108:58;
     p.tx=clamp(x,56,this.w-(this.turnView?margin:56));
     p.ty=clamp(y,this.turnView?54:margin,this.h-51);
     for(const s of this.stones){
@@ -11925,18 +12012,33 @@ class Shore extends Tray{
   }
   inviteCrab(x,y){
     const old=this.crab,fort=this.fort;
+    if(old?.kid){
+      const k=old.kid,z=old.pearl;
+      if(hypot(k.x-x,k.y-y)<31 || (z && hypot(z.x-x,z.y-y)<19)){
+        this.pass(old);return
+      }
+    }
     if(old && fort && fort.age>.75){
       const gate=this.spot(fort.x,fort.y,0,-17);
       if(hypot(x-gate.x,y-gate.y)<44){
         const shell=this.shells.find(h=>h.kind===(old.shell.kind+1)%3);
-        old.kid={x:fort.x,y:fort.y,shell,feet:0,born:0,age:0,lookX:0,lookY:0,face:0};
+        old.kid={x:fort.x,y:fort.y,shell,feet:0,born:0,age:0,lookX:0,lookY:0,face:0,
+          side:(this.turnView?old.y>this.h/2:old.x>this.w/2)?-1:1};
+        old.pearl={x:fort.x,y:fort.y,fromX:fort.x,fromY:fort.y,age:0,arc:0,toKid:true};
+        if(!this.taughtCatch){this.hint('轻点小蟹，传珍珠');this.taughtCatch=true}
         this.aimCrab(old.x,old.y,'welcome');
         return
       }
     }
     const shell=this.findShell(x,y);
     if(shell){
-      this.emptyShell(old?.shell);this.emptyShell(shell);
+      this.scout=null;
+      if(old){
+        old.newShell=shell;
+        this.aimCrab(shell.x,shell.y,'moveIn');
+        return
+      }
+      this.emptyShell(shell);
       const p=this.crab={x:shell.x,y:shell.y,shell,feet:0,step:0,leaf:null,
         blink:0,face:0,born:this.still?1:0,lookX:0,lookY:0};
       const off=this.spot(p.x,p.y,(this.turnView?p.y>this.h/2:p.x>this.w/2)?-62:62,-23);
@@ -11952,7 +12054,8 @@ class Shore extends Tray{
       const to=this.spot(leaf.x,leaf.y,0,58);
       this.aimCrab(to.x,to.y,'leaf')
     }else if(hypot(x-old.x,y-old.y)<47){
-      this.aimCrab(old.x,old.y,'peek')
+      this.aimCrab(old.x,old.y,'peek');
+      if(old.pearl && !old.pearl.toKid)this.pass(old)
     }else{
       const home=this.castleSite(x,y,old.shell.kind);
       const dir=(this.turnView?home.y>this.h/2:home.x>this.w/2)?-1:1;
@@ -11963,7 +12066,11 @@ class Shore extends Tray{
   }
   arrive(p){
     p.walking=false;p.age=0;
-    if(p.job==='leaf'){
+    if(p.job==='moveIn'){
+      this.emptyShell(p.shell);this.emptyShell(p.newShell);
+      p.shell=p.newShell;p.newShell=null;
+      if(p.kid && !p.quiet)this.pass(p)
+    }else if(p.job==='leaf'){
       p.leaf=p.pendingLeaf;p.pendingLeaf=null;
     }else if(p.job==='build'){
       this.fort={...p.pendingFort,age:this.still?2:0};
@@ -11989,13 +12096,31 @@ class Shore extends Tray{
     // small, springy gap to the older crab as the player steers it.
     const kid=p.kid;
     if(kid){
-      const side=(this.turnView?p.y>this.h/2:p.x>this.w/2)?-1:1;
-      const to=this.spot(p.x,p.y,side*70,16);
+      // Hysteresis keeps the youngster on its side in tight turns.
+      const pos=this.turnView?p.y:p.x,span=this.turnView?this.h:this.w;
+      if(pos>span-110)kid.side=-1;
+      if(pos<110)kid.side=1;
+      const side=kid.side;
+      const across=side*(this.turnView?kid.y-p.y:kid.x-p.x)<54*this.sx;
+      const y=this.turnView?this.w-p.x:p.y,h=this.turnView?this.w:this.h;
+      const to=this.spot(p.x,p.y,side*83*this.sx,(across?(y>h-97?-62:62):19)*this.sy);
+      // Choose a seat just past the pebble, on the same side of the
+      // larger crab. The spring below rounds the detour on the way in.
+      for(const stone of this.stones){
+        const u=this.turnView?to.y-stone.y:to.x-stone.x;
+        const v=this.turnView?stone.x-to.x:to.y-stone.y;
+        const r=stone.r+28;
+        if(u*u+v*v>=r*r)continue;
+        const sign=y>h-123?-1:1;
+        const off=sign*(Math.sqrt(r*r-u*u)+1)-v;
+        if(this.turnView)to.x-=off;else to.y+=off
+      }
+      to.x=clamp(to.x,34,this.w-34);to.y=clamp(to.y,34,this.h-34);
       const dx=to.x-kid.x,dy=to.y-kid.y,d=hypot(dx,dy);
       const k=still?1:Math.min(1-Math.exp(-dt*5.8),dt*335/Math.max(1,d));
       kid.born=still?1:Math.min(1,kid.born+dt*2);
       kid.walking=!still && d>3;kid.feet+=d*k;kid.x+=dx*k;kid.y+=dy*k;
-      kid.lookX=-side;kid.age=still?3.4:Math.min(3.4,kid.age+dt);
+      kid.lookX=-side;kid.lookY=0;kid.age=still?3.4:Math.min(3.4,kid.age+dt);
     }
     if(!p.walking){
       if(!still && !p.quiet && p.age<.39 && p.age+dt>=.39 && p.job!=='follow')
@@ -12067,6 +12192,7 @@ class Shore extends Tray{
     const t=clamp(f.age/.97);
     this.mould??=[this.turret(51,63,false),this.turret(72,89,true)];
     c.save();c.translate(f.x,f.y);if(this.turnView)c.rotate(PI/2);
+    c.scale(this.sx,this.sy);
     c.save();c.translate(0,9);c.scale(smooth(4*t),smooth(4*t));
     if(!this.dune){
       const mound=this.dune=surface(336,96),g=mound.getContext('2d'),rand=rng(591);
@@ -12104,14 +12230,17 @@ class Shore extends Tray{
     const t=this.still?3.4:p.age,walk=p.walking;
     const jump=walk?0:sin(PI*clamp(t/.45))*10;
     const shy=p.job==='peek'?1-.96*smooth(t/.18)*(1-smooth((t-.35)/.32)):1;
-    const open=smooth(p.born)*shy,step=p.feet*.118;
+    const tuck=p.job==='moveIn'?1-.37*sin(PI*clamp(t/.48)):1;
+    const open=smooth(p.born)*shy*tuck,step=p.feet*.118;
+    p.lift=jump+(walk?3*abs(sin(step)):0);
     const wave=walk?0:sin(t*10)*smooth(1-t/2.8);
     const shell=p.shell;
     c.save();c.translate(p.x,p.y);
     if(this.turnView)c.rotate(PI/2);
+    c.scale(this.sx,this.sy);
     c.lineCap='round';
     oval(c,1,21,44,13,'#4b2a2140');oval(c,0,25,36,8,'#4d201752');
-    c.translate(0,-jump-(walk?3*abs(sin(step)):0));c.rotate(.095*p.face+.038*wave);
+    c.translate(0,-p.lift);c.rotate(.095*p.face+.038*wave);
     c.save();c.scale(open,open);
     for(const side of [-1,1]){
       c.save();c.scale(side,1);
@@ -12148,7 +12277,8 @@ class Shore extends Tray{
     }
     for(const side of [-1,1]){
       c.save();c.scale(side,1);
-      const lift=walk?4*sin(step+side):side===-1&&canopy?3:13+13*wave*side;
+      const catching=p.catch && side===(p.side||1);
+      const lift=catching?17*p.catch:walk?4*sin(step+side):side===-1&&canopy?3:13+13*wave*side;
       strokeSeg(c,19,15,32,17-lift*.44,8,'#b5421d');
       strokeSeg(c,32,17-lift*.44,42,10-lift,6.5,'#ff953e');
       c.translate(43,6-lift);c.rotate(side===1?.43+.24*wave:.14);
@@ -12396,6 +12526,16 @@ class Shore extends Tray{
     this.spill=this.still?null:{x:b.pt.x,y:b.pt.y,age:0,step:0,fill:b.fill};
     this.anim=this.still?0:.81;
     this.grainNote(b.pt.x,.63,b.fill?.65:.8);
+    if(!b.fill && !this.crab){
+      let nearest=Infinity;
+      for(const home of this.shells){
+        const d=hypot(home.x-b.start.x,home.y-b.start.y);
+        if(d<nearest && this.silt[home.centre]>184){
+          this.scout={home,at:this.t};nearest=d
+        }
+      }
+      if(this.scout&&!this.still)this.anim=2.48
+    }
     if(!this.brushed){
       this.brushed=true;b.guided=true;this.hint('轻点贝壳 · 向下铺回')
     }
@@ -12637,7 +12777,7 @@ class Shore extends Tray{
   }
 
   constructor(){
-    super('耙砂','砂庭。滑动理砂，按住再滑抹平，轻点涟漪，石头可以拖动。划出一段停住引泉，继续拖动开河，反扫收水，松手放莲灯。按久一点换软刷，向上扫开贝砂，向下铺回。轻点露出的贝壳叫寄居蟹，点空砂堆城堡，点枫叶撑伞。');
+    super('耙砂','砂庭。滑动理砂，按住再滑抹平，轻点涟漪，石头可以拖动。划出一段停住引泉，继续拖动开河，反扫收水，松手放莲灯。按久一点换软刷，向上扫开贝砂，向下铺回。轻点露出的贝壳叫寄居蟹，点空砂堆城堡，点枫叶撑伞。轻点城门叫出小蟹，点小蟹传珍珠。');
     this.invite='按住等软刷 · 上扫找贝，再点贝壳';this.nextHint='划一笔再停住引泉 · 画圈唤鱼';
   }
   // Undo and returning to the page can stop the one-shot release timer.
@@ -12645,7 +12785,7 @@ class Shore extends Tray{
   get active(){
     return super.active || !!(this.open && !this.still &&
       ((this.fishPath && this.fishPath.age<3.8) || this.river?.sailing || this.river?.drain ||
-        (this.crab && (this.crab.walking || this.crab.age<3.4)) || (this.fort && this.fort.age<3)))
+        (this.crab && (this.crab.walking || this.crab.age<3.4 || this.crab.kid?.age<2.83)) || (this.fort && this.fort.age<3)))
   }
   prepare(){
     if(this.paper)return;
@@ -12691,11 +12831,12 @@ class Shore extends Tray{
     this.waves=[];this.grains=[];this.spill=null;this.lastStep=0;
     // Footprints are part of the drawing, including its undo history.
     if(!this.tracks)this.tracks=[];
+    this.scout=null;
     if(this.crab)this.crab.quiet=true;
     if(this.fishPath)this.fishPath.quiet=true;
   }
   copy(){
-    return {crab:this.crab?{...this.crab,kid:this.crab.kid?{...this.crab.kid}:null}:null,fort:this.fort?{...this.fort}:null,
+    return {crab:this.crab?{...this.crab,pearl:this.crab.pearl?{...this.crab.pearl}:null,kid:this.crab.kid?{...this.crab.kid}:null}:null,fort:this.fort?{...this.fort}:null,
       tracks:this.tracks.slice(),silt:this.silt?.slice(),river:this.copyRiver(),h:this.height.slice(),ink:this.ink.slice(),stones:this.stones.map(s=>[s.x,s.y,s.a]),fish:this.fishPath?{...this.fishPath}:null}
   }
   restore(m){
@@ -12827,7 +12968,7 @@ class Shore extends Tray{
     this.anim=1.05
   }
   touch(b){
-    this.spill=null;
+    this.spill=null;this.scout=null;
     if(this.river?.drain)this.restoreRiver(null);
     this.waves.length=0;this.fishPath=null;
     const {x,y}=b.start;
@@ -12924,6 +13065,12 @@ class Shore extends Tray{
     if(b.loop && !s && b.mode!=='smooth'){
       const R=clamp(b.span*.48,59,128);
       this.fishPath={x:clamp(b.cx,R+18,this.w-R-18),y:clamp(b.cy,R+18,this.h-R-18),r:R,side:b.area>0?1:-1,age:this.still?4:0};
+      // Leave the ring clear for the two fish the player called.
+      const fish=this.fishPath;
+      if(this.crab && hypot(fish.x-this.crab.x,fish.y-this.crab.y)<R+97){
+        const bank=fish.y>this.h*.5?fish.y-R-106:fish.y+R+106;
+        this.aimCrab(this.crab.x,bank,'follow')
+      }
       this.wave(this.fishPath.x,this.fishPath.y,R+32);this.ring(-10,x,.9);this.anim=this.still?0:3.85;
     }else if(s||b.distance<8 && b.mode!=='smooth'){
       this.wave(x,y,s?s.r+73:61);this.ring(s?-14:-7,x,.73);
@@ -12946,6 +13093,7 @@ class Shore extends Tray{
       b.mode='smooth';this.print(b.pt.x,b.pt.y,0,1,true,0);this.ring(-10,b.pt.x,.62);
     }
     this.sink(dt);this.scuttle(b,dt);
+    if(this.crab?.kid)this.playCatch(this.crab,dt);
     if(b && b.mode==='smooth' && b.catchAt==null && b.distance<10 && b.elapsed>.82){
       const p=b.pt;
       if(!b.sifting){
@@ -13028,7 +13176,7 @@ class Shore extends Tray{
   paint(c,live){
     this.flush();c.drawImage(this.paper,0,0,this.w,this.h);
     const b=this.pen;
-    this.shoreLife(c);
+    this.lookOut(c);this.shoreLife(c);
     if(this.river)this.pool(c);
     if(this.fishPath)this.swim(c,this.fishPath);
     for(const s of this.stones){
@@ -13044,7 +13192,7 @@ class Shore extends Tray{
         const scale=.52*smooth(kid.born);c.scale(scale,scale);c.translate(-kid.x,-kid.y);
         this.drawCrab(c,kid);c.restore()
       }
-      this.drawCrab(c,this.crab)
+      this.drawCrab(c,this.crab);this.nacre(c,this.crab)
     }
     for(const v of this.leaves){
       if(v===this.crab?.leaf)continue;

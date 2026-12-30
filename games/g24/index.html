@@ -1651,7 +1651,20 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
     const launch=d.seek?.phase==='leap'?ease((clock-d.seek.start)/.172):1;
     if(!hidden)p.y-=26*(1-b)*(1-d.lie)*launch;
     if(d.seek?.phase==='leap')p.y-=21*d.hop;
+    if(d.seek?.phase==='run'&&d.seek.cross&&!reduced){
+      // Keep the cheek above the near shoulder until the snout has
+      // turned behind it. The neck shortens again before the dive.
+      const reach=ease((-d.depth+.16)/.53)*(1-ease((rear-.49)/.47))*(1-ease((b-.17)/.41));
+      p.x+=yaw*10*reach;p.y-=16*reach;
+    }
     const search=d.seek?.game;
+    const cuddle=d.seek?.cuddle;
+    if(hidden&&cuddle?.reach>.002){
+      const tip=nosePose(p),press=cuddle.reach*cuddle.weight*(reduced?.32:1);
+      const dx=cuddle.x-tip.x-cuddle.side*12;
+      p.x+=clamp(dx,-16,16)*press;
+      p.y+=clamp(cuddle.y-tip.y,-16,13)*press;
+    }
     if(hidden&&search?.reach>.001){
       // The shoulder and neck have turned towards the last rustle.
       // Settle the nose against the loose stem without moving the feet.
@@ -2085,6 +2098,7 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
     else if(peek){x*=1-settle;y=.62-.94*settle;}
     else if(phase==='hiding'){
       y=.48*d.sniff-.33*d.seek.opening+(d.seek.sneak?.vertical||0);
+      if(d.seek.cuddle)y=lerp(y,-.17-.19*d.seek.cuddle.press,d.seek.cuddle.weight);
       const game=d.seek.game;
       if(game)y=lerp(y,.6*game.reach-.27*game.tip+.26*game.pad,game.amount);
     }
@@ -2226,9 +2240,9 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
     c.flow=lerp(c.flow,motion,1-Math.exp(-travel/12));
     c.x=p.x;c.y=p.y;
   }
-  function coatStep(d,dt,social){
+  function coatStep(d,dt,social,peeking=false){
     const c=d.coat;
-    const down=social&&(!d.bond.nap||d.rubStart>d.bond.nap.at||d.lie<.04)&&brush.rubbing&&brush.down&&handAction?.kind==='pet'&&!handAction.outside;
+    const down=peeking||social&&(!d.bond.nap||d.rubStart>d.bond.nap.at||d.lie<.04)&&brush.rubbing&&brush.down&&handAction?.kind==='pet'&&!handAction.outside;
     const active=down&&c.zone!=='paw';
     const gain=(reduced?.32:1)*(1-d.lie*.76)*(1-.9*d.bond.look);
     const hand=active?handAction:null,velocity=hand?Math.exp(-14*Math.max(0,clock-hand.last-.024)):0;
@@ -4619,6 +4633,11 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
     }
     const softPlay=()=>beds.some(b=>b.cup&&clock-b.cup.at<2.58);
     function resizeCups(){
+      // Finger coordinates are in the old courtyard. Rotation cancels
+      // the stroke before rebuilding the coat at the new scale.
+      if(dog?.seek?.cuddle){
+        dog.seek.cuddle=null;dog.coat=newCoat();dog.relax=0;
+      }
       for(const b of beds)if(b.cup){
         if(dog.lookHere===b.cup.look)dog.lookHere=null;
         relax(b);
@@ -5330,11 +5349,98 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
       r.nextLook=clock+.075+.09*Math.random();
       r.giveUp=clock+12;
     }
+    // Once the eyes are clear, remember the actual contact point through
+    // a blink, a duck or a little thumb drift. A stationary hand still
+    // takes the cover and a rake starting on leaves still parts the pile.
     function spotted(p){
       const r=round();
-      if(r.game||!(r.sneak?.up>.46))return false;
+      if(r.game||Math.max(r.sneak?.up||0,r.opening,r.cuddle?.weight||0)<.32)return false;
       const head=headPose();
-      return p.y-head.y<47&&dist(p,head)<78&&underCoat(p.x,p.y,head);
+      return p.y-head.y<42&&dist(p,head)<78&&underCoat(p.x,p.y,head);
+    }
+    function touchPeek(r,p,travel){
+      const a=handAction;
+      if(!a?.spotted||a.kind!=='sweep'||a.bank!==r.side||r.game)return false;
+      const h=headPose(),x=p.x-h.x,y=p.y-h.y;
+      // Leave a little room for the head to lean into a change of direction.
+      a.onFace=Math.hypot(x,y)<(a.onFace?87:74)&&y<52;
+      if(!a.onFace)return false;
+      const d=dog,c=d.coat;
+      if(!a.petted||!r.cuddle){
+        r.cuddle??={weight:0,side:0,close:0,reach:0,glance:0,press:0,turn:0};
+        a.petted=true;a.combed=false;
+        r.cuddle.at=clock;r.cuddle.last=clock;r.cuddle.sighed=false;
+        r.cuddle.after=-20;r.cuddle.fur=0;r.cuddle.hush=0;
+      }
+      const q=r.cuddle;
+      const far=x-9*h.yaw,ear=y< -24&&Math.abs(far)>14;
+      const edge=c.zone==='ear'&&onPatch(d,p)&&y< -15;
+      d.rubArea=ear||edge?'ear':y< -19?'crown':'face';
+      strokeInput(d,h,p,travel,!a.combed);
+      a.combed=true;
+      q.x=p.x;q.y=p.y;
+      q.fur+=travel;
+      const pace=ease((brush.speed-34)/290);
+      if(q.fur>9&&clock-q.last>.074){
+        audio.cue('pet',p.x/W,.28+.29*pace);
+        q.last=clock;q.fur=0;
+      }
+      return true;
+    }
+    function cheekStep(r,b,dt){
+      const q=r.cuddle,d=dog,c=d.coat;
+      if(!q)return;
+      const a=handAction;
+      const stroking=r.phase===hiding&&a?.petted&&a.onFace&&!r.game;
+      coatStep(d,dt,false,stroking);
+      // A slow stroke lets the eyelids settle. After a pause he comes the
+      // last few millimetres to meet the finger with the side of his nose.
+      const age=clock-q.at,still=stroking?clock-a.last:0;
+      const linger=clock-q.after;
+      const leaning=r.phase===hiding&&!r.game&&!a?1-ease((linger-.25)/.58):0;
+      const side=clamp((q.x-b.x-r.facing*26)/45,-1,1);
+      const weight=stroking?1:leaning;
+      const edge=stroking?ease((still-.075)/.27):0;
+      q.weight=smooth(q.weight,weight,stroking?14:9,dt);
+      q.side=smooth(q.side,side,9,dt);
+      q.glance=smooth(q.glance,side*(1-edge),22,dt);
+      q.close=smooth(q.close,weight*ease((age-.043)/.29)*(.84+.15*c.slow),stroking?15:8,dt);
+      q.press=smooth(q.press,edge,12,dt);
+      q.reach=smooth(q.reach,(1-c.ear)*(edge+.72*leaning),11,dt);
+      q.turn=smooth(q.turn,c.tx,13,dt);
+      if(stroking){
+        if(still<.047)q.hush=0;
+        else if(!q.hush&&still>.19){
+          q.hush=clock;audio.cue('sniff',q.x/W,.34);
+        }
+        if(!q.sighed&&age>.77){
+          q.sighed=true;audio.cue('content',q.x/W,.52);
+        }
+      }
+      if(!stroking&&q.weight<.004&&c.press<.003)r.cuddle=null;
+    }
+    function leanIn(d,r,b,head){
+      const q=r.cuddle,c=d.coat;
+      const k=q.weight,m=reduced?.34:1,x=q.side;
+      const tip=1-ease((b.y-q.y-107)/54);
+      const sniff=q.hush?Math.sin(Math.PI*clamp((clock-q.hush)/.24,0,1)):0;
+      const lift=1-tip;
+      d.x=lerp(d.x,b.x+m*(x*15+q.turn*3),k);
+      d.weight=lerp(d.weight,x*.47*m,k);
+      d.bob=lerp(d.bob,-2-m*(16*lift+9*q.press)+3*sniff,k);
+      d.bend=lerp(d.bend,.028+.052*tip,k);
+      d.coil=lerp(d.coil,.26-.11*q.press,k);
+      d.tilt=lerp(d.tilt,m*(x*(.17+.064*q.press-.12*c.ear)+q.turn*.063),k);
+      d.nod=lerp(d.nod,m*(.063*c.top-.064*q.press+.052*sniff),k);
+      d.sniff=lerp(d.sniff,sniff,k);
+      d.gaze=lerp(d.gaze,q.glance,k);
+      d.blink=lerp(d.blink,q.close,k);
+      d.alert=lerp(d.alert,.27,d.relax);
+      d.leftEar=lerp(d.leftEar,.19*q.close+.11*x+.09*c.scratch,k);
+      d.rightEar=lerp(d.rightEar,.19*q.close-.11*x+.09*c.scratch,k);
+      const tail=(.42+.38*c.scratch)*Math.sin(9*(clock-q.at)-.59);
+      d.wag=lerp(d.wag,m*tail*(1-.62*q.press),k);
+      return lerp(head,m*x*(.24+.13*q.reach),k);
     }
     function rustle(r,b,k){
       const earX=r.facing*24+35*k.ear;
@@ -5369,7 +5475,7 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
           Math.abs(brush.x-b.x)>126&&Math.abs(brush.y-b.y)<277){
         a.followed=true;misdirect(r,brush);
       }
-      if(!cover&&!k&&clock>=r.nextLook&&(r.heard||r.looks<2)&&r.progress<1){
+      if(!cover&&!k&&!r.cuddle&&clock>=r.nextLook&&(r.heard||r.looks<2)&&r.progress<1){
         const heard=r.heard,second=r.looks>0;
         const ear=heard?r.aim:second?-r.facing:r.facing;
         const high=second||r.again||heard;
@@ -5445,11 +5551,12 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
     function drift(dt){
       const r=round(),locations=banks();
       if(r.phase===hiding||r.game)playStep(r,locations[r.side],dt);
+      if(r.cuddle)cheekStep(r,locations[r.side],dt);
       if(r.phase===hiding)listenForHand(r,locations[r.side],dt);
       else if(r.phase===free&&r.returnAt)inviteAgain(r);
       const peek=r.sneak;
       const open=r.game?lerp(r.progress,r.game.open,r.game.amount):
-        r.phase===hiding||r.phase==='peek'?Math.max(r.progress,.34*(peek?.up||0)):0;
+        r.phase===hiding||r.phase==='peek'?Math.max(r.progress,.34*(peek?.up||0),.58*(r.cuddle?.weight||0)):0;
       r.opening=reduced?open:smooth(r.opening,open,13,dt);
       const n=Math.max(1,Math.ceil(dt/.014)),step=dt/n;
       for(const b of beds){
@@ -5495,6 +5602,12 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
             const press=(1-ease(Math.abs(dx)/47))*peek.up;
             c.Y=Math.min(c.depth-2,c.Y+press*9-tip*peek.prick*12);
             c.X+=press*(dx<0?-9:9)+tip*peek.ear*peek.prick*4;
+          }
+          if(live&&r.cuddle&&c.depth>=0){
+            const q=r.cuddle,dx=c.x-r.facing*25-q.side*19;
+            const load=q.weight*(1-ease(Math.abs(dx)/46));
+            c.X+=load*(q.turn*5+Math.sign(dx)*6);
+            c.Y=Math.min(c.depth-2,c.Y+load*(8+6*q.press));
           }
           if(live&&r.game&&c.depth>=0){
             const g=r.game;
@@ -5564,7 +5677,7 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
         offer?'把叶冠拖回两耳间':offeredPaw(dog)?'碰一下肉垫':adjusted?'轻拨叶冠到鼻尖':
         dressed&&(w.number<2||w.pieces[0].length)?'从秋装向外甩，抖落叶子':'从叶堆拖到两耳间');
       const waiting=clock-Math.max(r.start,r.wrongAt,r.sniffAt);
-      const show=play||(r.phase===hiding ? !r.game&&!r.sneak&&(r.progress===1||(!r.again||r.progress)&&waiting<5.8&&(r.progress>0||waiting>2.4)) :
+      const show=play||(r.phase===hiding ? !r.game&&!r.sneak&&!r.cuddle&&(r.progress===1||(!r.again||r.progress)&&waiting<5.8&&(r.progress>0||waiting>2.4)) :
         !busy&&!brush.down&&(asking||clock<6&&!touchedGarden||dressed&&!f&&!w.due&&w.number<=3&&after>1.52&&after<4.6));
       $('hint').parentElement.classList.toggle('quiet',!show);
       const key=busy?'回车拨叶　按住 V 藏手　Esc 结束':invitation?'H 躲猫猫':pillow?'按住 V，左右键梳叶':play?'B 传叶球　Shift + B 甩出叶雨':offer?'回车戴上叶冠':offeredPaw(dog)?'回车击掌　H 躲猫猫':'方向键 + 空格扫叶　回车摸头　H 躲猫猫';
@@ -5578,8 +5691,9 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
       tumble.clear();
       // On some return visits he doubles back to the bank he just left.
       // The turn is visible and complete before any search input counts.
-      r.returnAt=0;r.again=again;r.sneak=null;r.recognition=0;r.interrupted=false;
+      r.returnAt=0;r.again=again;r.cuddle=r.sneak=null;r.recognition=0;r.interrupted=false;
       r.feint=!again&&!reduced&&r.count>=2&&r.count%3===2;
+      r.cross=!r.feint&&(again||clock-r.foundAt<7);
       r.side=r.side<0?i:r.feint?r.side:1-r.side;
       const b=banks()[r.side];
       const waking=d.lie>.025||d.chin>.02||d.sleep>.02;
@@ -5621,7 +5735,8 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
       r.wrongAt=-99;r.heard=false;
       const before=r.progress;
       r.progress=Math.min(1,before+value);
-      if(before===0||r.progress===1){
+      const calling=before===0||r.progress===1&&(!handAction||before<1);
+      if(calling&&!handAction?.onFace){
         r.sniffAt=clock;dog.earSide=p.x<dog.x?-1:1;
         audio.cue('peek',dog.x/W,.77);
       }
@@ -5629,7 +5744,7 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
         // Only a completed, player-driven search can enter this phase.
         r.phase='peek';r.start=clock;
         r.notice={x:dog.x-banks()[r.side].x,bob:dog.bob,tilt:dog.tilt,head:dog.headAngle,
-          left:dog.leftEar,right:dog.rightEar};
+          left:dog.leftEar,right:dog.rightEar,blink:dog.blink,nod:dog.nod};
         r.recognition=r.sneak?.up||0;
         r.sneak=null;r.interrupted=false;
       }
@@ -5638,7 +5753,17 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
     function commitSwipe(a,cancel){
       const r=round();
       if(a.search===undefined||r.phase!==hiding)return;
+      const sweep=a.kind==='sweep',time=clock-a.start;
+      // Release, never pointer-down, confirms a find. A quick glancing
+      // touch of visible fur has the same meaning as a tap. Slow strokes
+      // can linger; long rakes still use the original distance threshold.
+      if(a.petted&&r.cuddle){
+        const rest=!cancel&&a.onFace&&time>.32&&r.progress<1;
+        r.cuddle.after=rest?clock:-20;
+        dog.coat.release=rest?clock:-10;
+      }
       if(cancel)r.progress=a.search;
+      else if(sweep&&a.spotted&&a.distance*scale<=43&&time<=.32)uncover(1,brush);
       else if(r.progress===1)uncover(0,brush);
       updateHint();
     }
@@ -5656,6 +5781,7 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
       if(r.phase!==free&&r.phase!==hiding)return;
       if(r.phase===hiding&&handAction&&handAction.search===undefined)return;
       const len=dist(a,b),dx=(b.x-a.x)/len;
+      const coat=r.phase===hiding&&touchPeek(r,b,len);
       for(const [i,c] of banks().entries()){
         const clue=r.phase===hiding&&i===r.side;
         // Clip the stroke against the full skirt, including the exposed ears.
@@ -5669,6 +5795,11 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
         if(!clip(a.x-c.x,b.x-a.x,-113,113))continue;
         if(!clip(a.y-c.y,b.y-a.y,clue?-164:-114,43))continue;
         const touch=(leave-enter)*len;
+        if(coat&&clue){
+          // Keep the classic path length without firing a hail of leaves
+          // through the muzzle on every move over soft fur.
+          uncover(touch/Math.min(82,60/scale),b);continue;
+        }
         const tip={x:lerp(a.x,b.x,leave),y:lerp(a.y,b.y,leave)};
         const press={x:lerp(a.x,b.x,enter),y:lerp(a.y,b.y,enter)};
         compact(beds[i],c,press,tip,.89+.42*ease(speed/340),dx);
@@ -5869,10 +6000,10 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
       const x=r.from.x*W,y=r.from.y*H,tx=r.feint?r.facing*Math.min(119,W*.21):0;
       // A playful sidestep sweeps towards the hand before he wheels
       // away. Both paws and spine follow this curve through the turn.
-      const ty=r.feint?-86:r.again&&!reduced?Math.max(0,Math.min(62,H-63-y,Math.abs(b.x-x)*.31)):0;
+      const ty=r.feint?-86:r.cross&&!reduced?Math.max(0,Math.min(62,H-63-y,Math.abs(b.x-x)*.31)):0;
       const tangent=Math.PI*Math.cos(Math.PI*u),arc=Math.sin(Math.PI*u);
       const f=reduced?ease(u):lerp(ease(u),u*(2-u),.29);
-      const forward=r.again&&!reduced?Math.max(.46,4.26*u*(1-u)+.58*(1-u)):1;
+      const forward=r.cross&&!reduced?Math.max(.46,4.26*u*(1-u)+.58*(1-u)):1;
       const aim=bearing((b.x-x)*forward+tx*tangent,(b.y-y)*forward+ty*tangent);
       return {x:homeX(lerp(x,b.x,f)+tx*arc),y:homeY(lerp(y,b.y,f)+ty*arc),aim};
     }
@@ -5960,6 +6091,7 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
       d.t+=dt;
       if(d.pickup){d.pickup.t+=dt;if(d.pickup.t>=.32)d.pickup=null;}
       d.sniff=Math.sin(Math.PI*clamp(noise/.3,0,1));
+      d.relax=r.cuddle?r.cuddle.close*r.cuddle.weight*.92:0;
       d.lie=smooth(d.lie,0,12,dt);d.drowsy=0;d.alert=.75;
       d.nod=d.tilt=d.weight=d.bob=d.impact=d.coil=d.blink=0;
       d.leftEar=d.rightEar=0;d.wag=reduced?0:.21*Math.sin(t*13);
@@ -5973,7 +6105,7 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
         phase=strides%1;
         hop=reduced?0:Math.sin(Math.PI*phase);
         angle=turnTo(r.from.angle,aim,ease(t/r.duration/.4));
-        const checking=r.again&&!reduced?ease((u-.06)/.19)*(1-ease((u-.29)/.25)):0;
+        const checking=r.cross&&!reduced?ease((u-.06)/.19)*(1-ease((u-.29)/.25)):0;
         // He keeps the player in view through the first change of foot.
         const next=turnTo(aim,clamp(aim,-1.02,1.02),checking);
         head=turnTo(r.from.head,next,ease((t/r.duration-.041)/.21));
@@ -6006,7 +6138,7 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
           r.phase=hiding;r.hideAt=r.start=clock;r.sniffAt=clock;
           r.nextLook=clock+(r.again?1.03:1.45)+Math.random()*.61;
           r.giveUp=clock+13+Math.random()*3;
-          r.heard=false;r.looks=0;
+          r.heard=false;r.looks=0;r.blinkAt=clock+2.1+Math.random();
           scatter(r.side,b,.85);
           stirPile(b,114,.9,137,165);
           audio.cue('pounce',b.x/W,.92);
@@ -6041,13 +6173,27 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
             d.rightEar+=k.ear>0?-.48*k.prick:.17*k.prick;
             d.wag+=move*(.29*k.up+.24*Math.abs(k.prick))*Math.sin(10.7*(clock-k.at)-.91);
           }
+          if(!peek&&!r.game&&!k&&r.opening>.25){
+            // Partly uncovered: keep one eye on the hand without repeating
+            // the whole peek or changing how much the player has cleared.
+            const blink=clock-r.blinkAt;
+            if(blink>.22)r.blinkAt=clock+2.36+Math.random()*2.25;
+            d.blink=Math.sin(Math.PI*clamp(blink/.21,0,1));
+            const rest=1-ease((clock-r.sniffAt-1.34)/1.06);
+            d.tilt=reduced?0:dog.earSide*.107*rest;
+            d.bob+=reduced?0:3.1*d.motion.chest;
+            d.leftEar-=.16*d.blink;d.rightEar+=.17*d.blink;
+          }
+          if(!peek&&!r.game&&r.cuddle)head=leanIn(d,r,b,head);
           if(peek){
             const from=r.notice,relax=1-ease(t/(reduced?.16:.28));
             const push=reduced?0:Math.sin(Math.PI*clamp(t/.43,0,1));
             d.x+=from.x*relax;d.tilt=from.tilt*relax;head=from.head*relax;
+            d.blink=from.blink*relax;
             d.coil+=.43*push;d.bend+=.014*push;
             d.bob=lerp(d.bob,from.bob,relax)+11*push;d.weight=sign*push*.37;
             d.nod=reduced?0:.084*Math.sin(Math.PI*clamp(t/.29,0,1))-.039*ease(t/.31);
+            d.nod=lerp(d.nod,from.nod,relax);
             d.leftEar=from.left*relax+.23*push;d.rightEar=from.right*relax+.18*push;
             d.wag+=sign*.49*push;
           }
@@ -9136,7 +9282,7 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
     }
     // Keep short licks smooth even after the finger leaves the screen.
     const licking=!reduced&&(dog.tongue.age<.64||Math.abs(clock-dog.lickAt)<.18);
-    const moving=dog.seek?.game||dog.seek?.sneak||hideAndSeek.softPlay()||tumble.busy()||(dog.autumn.fetch&&dog.autumn.fetch.phase!=='soil')||clock-dog.autumn.last<1.7||clock-dog.autumn.shake<1.6||dog.lie>.002&&dog.lie<.997||dog.bond.action||dog.bond.ready;
+    const moving=dog.seek?.game||dog.seek?.sneak||dog.seek?.cuddle||hideAndSeek.softPlay()||tumble.busy()||(dog.autumn.fetch&&dog.autumn.fetch.phase!=='soil')||clock-dog.autumn.last<1.7||clock-dog.autumn.shake<1.6||dog.lie>.002&&dog.lie<.997||dog.bond.action||dog.bond.ready;
     const quiet=!licking&&!moving&&clock-dog.lastRub>.54&&activePointer===null&&!keys.size&&activeLeaves===0&&(dog.state==='idle'||dog.seek?.phase==='hiding'&&clock-dog.seek.start>2)&&!dog.pickup&&clock-dog.shakeAt>.75;
     if(quiet&&lastFrame&&now-lastFrame<31){raf=requestAnimationFrame(frame);return;}
     const started=performance.now();

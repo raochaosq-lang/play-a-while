@@ -731,7 +731,12 @@ body #glimmer {
   top:50%;left:50%;transform:translate(-50%,-50%);animation:minnow-lift 5.5s ease-in-out infinite}
 #glimmer span {position:absolute;left:50%;top:100%;transform:translateX(-50%);white-space:nowrap;
   font:500 11px/1.3 system-ui;letter-spacing:.12em;text-shadow:0 1px 3px #00150d,0 0 9px #00150d;pointer-events:none}
-body.played #glimmer:not(:focus-visible) span,body.at-rest #glimmer:not(:focus-visible) span{opacity:0}
+body #glimmer.explored:not(:focus-visible) span,body.at-rest #glimmer:not(:focus-visible) span{opacity:0}
+body.played #glimmer:not(.explored):not(:focus-visible) span{animation:glimmer-hint .55s 3.4s both}
+@media(prefers-reduced-motion:reduce){
+  body.played #glimmer:not(.explored):not(:focus-visible) span{animation:none}
+}
+@keyframes glimmer-hint{from{opacity:1}to{opacity:0}}
 body.at-rest #glimmer:not(:focus-visible),body #glimmer.swimming:not(:focus-visible){opacity:.66}
 body #glimmer.guiding:not(:focus-visible){cursor:grabbing;opacity:.24}
 body.immersive #glimmer,body #glimmer:disabled,body:has(.notice.visible) #glimmer{display:none}
@@ -798,7 +803,7 @@ body #glimmer:focus-visible{outline:1px solid #a7f6ff}
         <div id="fallback" class="fallback" hidden><p id="failure-message">这台设备暂时无法开启流动效果。</p><button id="retry">重新开启</button><p class="small">可尝试用最新版 Safari、Chrome 或 Edge 打开，并开启浏览器的硬件加速。</p></div>
       </div>
     </section>
-    <button id="glimmer" disabled aria-label="萤鱼，轻点重游刚画的路。拖进池里带它们夜游，停一停汇成大鱼。" title="轻点重游，拖动带萤鱼夜游，停一停聚成大鱼">
+    <button id="glimmer" disabled aria-label="萤鱼，轻点重游刚画的路。拖进池里带它们夜游，停一停汇成大鱼。轻抚鱼背，捋弯鱼群，轻点聚散。" title="轻点重游，拖动带萤鱼夜游，停一停聚成大鱼">
       <canvas width="216" height="168" aria-hidden="true"></canvas><span>牵萤鱼</span>
     </button>
     <span id="glimmer-status" class="sr-only" role="status"></span>
@@ -1983,6 +1988,8 @@ body #glimmer:focus-visible{outline:1px solid #a7f6ff}
   // Each pocket has an onset, cavity frequency, weight and decay in seconds.
   // The fish clearing the surface and landing have different air cavities.
   const waterNotes={
+    scaleSweep:[.76,.6,.049,.115,[[.012,242,.52,.093],[.185,366,.41,.082],[.35,486,.27,.06]]],
+    moonBraid:[.65,.57,.045,.19,[[.012,416,.48,.065],[.117,305,.42,.087],[.258,214,.36,.078]]],
     // A small call, two streams, the low reply of the assembled shoal.
     moonCall:[.54,.36,.046,.14,[[.008,397,.46,.046],[.122,581,.36,.068]]],
     moonTide:[1.23,.86,.052,.22,[[.013,300,.51,.077],[.145,453,.32,.066],[.42,645,.22,.048]]],
@@ -2556,7 +2563,7 @@ body #glimmer:focus-visible{outline:1px solid #a7f6ff}
         return;
       }
       const contact=kind==='touch',lift=kind==='lift';
-      const small=stroke||kind==='sip'||kind==='nuzzle'||kind==='pearlTap'||kind==='skimPearl'||contact||lift;
+      const small=stroke||kind==='scaleSweep'||kind==='moonBraid'||kind==='sip'||kind==='nuzzle'||kind==='pearlTap'||kind==='skimPearl'||contact||lift;
       const voices=this._voices.size;
       if(kind==='sip'&&(now-this._lastBead<.232||now-this._lastDrop<.143))return;
       if(lift&&(now-this._lastBead<.106||now-this._lastStroke>.161||
@@ -7406,6 +7413,10 @@ body #glimmer:focus-visible{outline:1px solid #a7f6ff}
             depth=Math.max(depth,.69*smooth((.185-dist)/.093));
           }
         }
+        if(!active&&!this.escort&&this.nightDepth>.55){
+          // Adults still visit the light, but approach underneath the fry.
+          depth=mix(depth,.77,smooth((this.nightDepth-.55)/.45));
+        }
         if(f.dip)depth=mix(depth,.055,f.dip);
         f.depth=still?.25+.073*(f.id%3):mix(f.depth,depth,1-Math.exp(-dt*6));
         const fit=active?clamp((d.twin?1.33:1)*d.r/.256,d.twin?.71:.67,1):this.escort&&!this.aim?.814:1;
@@ -7912,10 +7923,13 @@ body #glimmer:focus-visible{outline:1px solid #a7f6ff}
   }
   // A moving spine, two open lobes and a pair of trailing pectoral fins.
   // Units run from the nose to the narrowest part of the tail.
-  const moonBend=(u,t)=>.048*u*u*sin(2.08*t-5.2*u);
+  function moonBend(u,t,body){
+    const k=16*unit(u),i=Math.min(15,k|0);
+    return .048*u*u*sin(2.08*t-5.2*u)+mix(body.spine[i],body.spine[i+1],k-i);
+  }
   const moonWidth=u=>.023*u+.109*Math.sqrt(Math.max(0,sin(pi*u**.64)))*(1-.23*u*u);
-  function moonSkin(g,t,alpha){
-    const y=moonBend(1,t),w=moonWidth(1);
+  function moonSkin(g,t,alpha,body){
+    const y=moonBend(1,t,body),w=moonWidth(1);
     g.save();g.globalAlpha*=alpha;
     const fin=g.createLinearGradient(.15,0,-.39,0);
     fin.addColorStop(0,'#259aa29a');fin.addColorStop(.38,'#4694bd74');
@@ -7926,8 +7940,8 @@ body #glimmer:focus-visible{outline:1px solid #a7f6ff}
     skin.addColorStop(.69,'#24899287');skin.addColorStop(.91,'#267b9996');skin.addColorStop(1,'#c2ede497');
     // Veined membranes curve independently from the heavier backbone.
     for(const side of [-1,1]){
-      const flick=.045*sin(2.08*t-7.7)+side*.014*sin(t*2.8);
-      const finTip=side*(.187+.024*cos(t*2.07+side*.46))+flick*.4;
+      const flick=.045*sin(2.08*t-7.7)+side*.014*sin(t*2.8)+body.toss;
+      const finTip=side*(.187+.024*cos(t*2.07+side*.46))+flick*.4+body.spin*.27;
       g.fillStyle=fin;g.lineWidth=.00175;g.strokeStyle='#c3ffff84';
       g.beginPath();g.moveTo(-.144,y+side*w);
       g.bezierCurveTo(-.23,y+side*.071,-.256,flick+side*.158,-.386,flick+side*.167);
@@ -7949,12 +7963,30 @@ body #glimmer:focus-visible{outline:1px solid #a7f6ff}
     g.save();g.beginPath();
     for(let i=0;i<=84;i++){
       const side=i<43?-1:1,u=(i<=42?i:84-i)/42;
-      g.lineTo(.344-.5*u,moonBend(u,t)+side*moonWidth(u));
+      g.lineTo(.344-.5*u,moonBend(u,t,body)+side*moonWidth(u));
     }
     g.closePath();g.fillStyle=skin;g.fill();g.strokeStyle='#b0fff897';g.lineWidth=.0021;g.stroke();g.clip();
     halo(g,.28,-.008,.129,'#8ccbbf',.53);
     halo(g,.211,-.044,.065,'#fdb473',.36);
     halo(g,.094,0,.12,'#3ca9e1',.56);
+    // Light passes across the overlapping scales after the finger has
+    // moved on. Clip their highlights to the curved body.
+    if(body.heat>.015){
+      for(let i=0;i<=16;i++){
+        const shine=body.scales[i];
+        if(shine<.014)continue;
+        const u=i/16,x=.344-.5*u,y=moonBend(u,t,body),r=moonWidth(u);
+        halo(g,x,y,.103,'#ffbe58',.38*shine);
+        if(i<2)continue;
+        g.save();g.globalAlpha*=shine;
+        g.strokeStyle='#fff4b9';g.lineWidth=.0021;g.beginPath();
+        for(let j=-3;j<=3;j++){
+          const dy=y+r*(j+(i%2)*.42)*.31;
+          g.moveTo(x+.011,dy-.018);g.quadraticCurveTo(x-.031,dy,x+.011,dy+.018);
+        }
+        g.stroke();g.restore();
+      }
+    }
     // Thin bands of reflected light run through the flexing backbone.
     for(let i=0;i<9;i++){
       const h=(i-4)*.231;
@@ -7962,7 +7994,7 @@ body #glimmer:focus-visible{outline:1px solid #a7f6ff}
       g.beginPath();
       for(let j=0;j<28;j++){
         const u=.3+.69*j/27;
-        g.lineTo(.344-.5*u,moonBend(u,t)+h*moonWidth(u)+.009*sin(t*1.62+u*8+.4*i));
+        g.lineTo(.344-.5*u,moonBend(u,t,body)+h*moonWidth(u)+.009*sin(t*1.62+u*8+.4*i));
       }
       g.stroke();
     }
@@ -7979,14 +8011,14 @@ body #glimmer:focus-visible{outline:1px solid #a7f6ff}
     }
     g.restore();
   }
-  function moonEyes(g,t,alpha){
+  function moonEyes(g,t,alpha,body){
     g.save();g.globalAlpha*=alpha;
     for(const side of [-1,1]){
       const ex=.276,ey=side*.064;
       halo(g,ex,ey,.042,'#ffc970',.61);
       oval(g,ex,ey,.017,.015,'#15495b');
       oval(g,ex+.001,ey,.013,.012,'#ffe092');
-      oval(g,ex+.004,ey+.0015*sin(t),.0097,.0097,'#062436');
+      oval(g,ex+.004-.005*body.heat,ey+.0015*sin(t)+.024*body.spin,.0097,.0097,'#062436');
       oval(g,ex+.007,ey-.005,.0041,.0041,'#fffef2');
     }
     oval(g,.342,0,.0031+.0017*sin(t*3.63),.016,'#ecf6daaf');
@@ -8001,6 +8033,8 @@ body #glimmer:focus-visible{outline:1px solid #a7f6ff}
       this.fry=[];
       this.line=Array.from({length:51},()=>({x:0,y:0,c:0,s:0}));
       this.lengths=new Float64Array(160);
+      this.spine=new Float32Array(17);this.springs=new Float32Array(17);
+      this.scales=new Float32Array(17);
       const seat=(u,h,fin)=>{
         const i=this.fry.length,seed=(i*.618034)%1;
         this.fry.push({u,h,fin,seed,ink:seed<.4?1:seed>.79?2:0,
@@ -8031,7 +8065,12 @@ body #glimmer:focus-visible{outline:1px solid #a7f6ff}
     }
     reset(){this.memory=null;this.end();}
     end(){
-      this.active=this.held=false;this.school.nightDepth=0;
+      this.active=this.held=this.sinking=false;this.school.nightDepth=0;
+      this.contact=null;
+      this.gather=this.curl=this.surge=this.streamPhase=0;
+      this.pivot=0;this.focus=-9;
+      this.toss=this.roll=this.spin=this.heat=0;
+      this.spine.fill(0);this.springs.fill(0);this.scales.fill(0);
       this.button.classList.remove('guiding','swimming');this.say('');
     }
     remember(line){
@@ -8050,7 +8089,10 @@ body #glimmer:focus-visible{outline:1px solid #a7f6ff}
     }
     begin(p,t){
       const here=insideBank(p,.399);
+      this.contact=null;this.sinking=false;this.gather=this.curl=this.surge=0;
+      this.streamPhase=0;this.focus=-9;
       if(!this.active){
+        this.start=t;
         this.mass=this.life=0;
         for(const f of this.fry){
           f.x=here.x+.013*sin(f.beat);f.y=here.y+.013*cos(f.beat);
@@ -8059,7 +8101,7 @@ body #glimmer:focus-visible{outline:1px solid #a7f6ff}
         this.heading=-.46;this.cx=this.cy=.5;
       }
       this.active=this.held=true;this.whole=this.moved=false;
-      this.start=this.then=this.stillAt=t;this.near=false;this.wake=-9;this.until=Infinity;
+      this.then=this.stillAt=t;this.near=false;this.wake=-9;this.until=Infinity;
       this.from=p;this.rest=here;this.raw=[here];
       // At first contact they peek out of the rushes. An undecided
       // finger need not send them racing back from the opposite bank.
@@ -8080,7 +8122,7 @@ body #glimmer:focus-visible{outline:1px solid #a7f6ff}
     }
     release(t){
       if(!this.held)return;
-      this.held=false;this.sail=t;this.until=t+19;
+      this.held=false;this.until=t+19;
       this.button.classList.remove('guiding');this.button.classList.add('swimming');
       this.course();
       if(!this.moved||this.length<.18){
@@ -8119,25 +8161,139 @@ body #glimmer:focus-visible{outline:1px solid #a7f6ff}
           x=px;y=py;
         }
       }
-      for(let i=0;i<51;i++){
+      this.tangents();
+    }
+    tangents(){
+      const line=this.line;
+      for(let i=0;i<=50;i++){
         const a=line[Math.max(0,i-1)],b=line[Math.min(50,i+1)];
         const d=gapOf(a,b)||1;
         line[i].c=(b.x-a.x)/d;line[i].s=(b.y-a.y)/d;
       }
     }
+    // A second touch starts a reversible preview. The normal pond still
+    // owns the complete hand path, including taps, loops, presses and leaps.
     part(p,t,still){
-      this.stir(p,t);
-      this.until=t+15;this.near=false;
-      const r=still?0:.32;
+      if(this.sinking)return;
+      this.px=p.x;this.py=1-p.y;this.wake=t;
+      this.until=t+19;this.near=false;this.contact=null;
       for(const f of this.fry){
         const dx=f.x-this.px,dy=f.y-this.py,d=Math.hypot(dx,dy);
         if(d<.119&&f.visible)this.near=true;
-        const strength=r*smooth(1-d/.3)/(d+.014);
+        const strength=still?0:.32*smooth(1-d/.3)/(d+.014);
         f.vx+=dx*strength;f.vy+=dy*strength;
       }
+      if(!this.near)return;
+      this.focus=t;
+      const h=this.contact={x:this.px,y:this.py,time:t,travel:0,pace:0,body:this.whole,drawn:false};
+      if(!h.body){
+        let best=Infinity;
+        for(let i=0;i<=50;i++){
+          const d=gapOf(this.line[i],h);
+          if(d<best){best=d;h.pivot=i;}
+        }
+        // Copy the curve once. Each excursion, including a return to the
+        // same spot, is measured from this curve, never from the last bend.
+        h.base=this.line.map(q=>({x:q.x,y:q.y}));
+        this.pivot=h.pivot/50;this.curl=this.surge=0;
+      }
     }
-    stir(p,t){this.px=p.x;this.py=1-p.y;this.wake=t;}
+    stir(p,t,stamp){
+      const h=this.contact,x=p.x,y=1-p.y;
+      const step=Math.hypot(x-this.px,y-this.py);
+      this.px=x;this.py=y;this.wake=t;
+      if(!h||this.sinking||step<.00001)return;
+      h.travel+=step;
+      const elapsed=h.stamp==null?t-h.time:(stamp-h.stamp)*.001;
+      h.pace=mix(h.pace,unit(step/Math.max(.005,elapsed)/1.31),.36);
+      h.time=t;h.stamp=stamp;this.focus=t;
+      if(!h.drawn&&h.travel<.018)return;
+      h.drawn=true;
+      if(h.body){
+        const u=unit((.344-(x-this.cx)*this.c-(y-this.cy)*this.s)*2);
+        const side=(y-h.y)*this.c-(x-h.x)*this.s;
+        h.bend=clamp(side*.55,-.064,.064);
+        this.spin=clamp((y-this.cy)*this.c-(x-this.cx)*this.s,-.1,.1);
+        const from=h.u??u;
+        for(let i=0;i<=16;i++){
+          const off=Math.max(0,Math.min(from,u)-i/16,i/16-Math.max(from,u));
+          this.scales[i]=Math.max(this.scales[i],smooth(1-off/.32));
+        }
+        h.u=u;
+        this.say('萤鱼沿着手指翻起金鳞');
+      }else{
+        // Pin a soft length of both lanes. A quick pull also nudges the
+        // outgoing end, while the bank on the other side stays put.
+        const range=clamp(.252/this.length,.19,.52);
+        const stretch=Math.hypot(x-h.x,y-h.y);
+        const force=1/(1+3.4*stretch*stretch);
+        for(let i=0;i<=50;i++){
+          const b=h.base[i],q=this.line[i];
+          const k=force*smooth(1-Math.abs(i-h.pivot)/(50*range));
+          const dx=b.x+(x-h.x)*k-.5,dy=b.y+(y-h.y)*k-.5;
+          const r=Math.min(1,.391/(Math.hypot(dx,dy)||1));
+          q.x=.5+dx*r;q.y=.5+dy*r;
+        }
+        this.tangents();
+        this.say('两队萤鱼在指边会合');
+      }
+    }
+    loosen(t){
+      const h=this.contact;
+      this.contact=null;
+      if(!h?.drawn||this.sinking)return;
+      const speed=h.pace*(1-smooth((t-h.time-.045)/.19));
+      this.focus=t;
+      if(h.body){
+        this.roll=clamp((h.bend*6.4+this.spin*1.2)*(.69+speed),-.4,.4);
+        this.say('大鱼摆尾，金鳞慢慢褪回月色');
+      }else{
+        const tangent=h.base[Math.min(50,h.pivot+1)];
+        const back=h.base[Math.max(0,h.pivot-1)];
+        const cross=(this.py-h.y)*(tangent.x-back.x)-(this.px-h.x)*(tangent.y-back.y);
+        this.surge=Math.sign(cross)*speed*.056;
+        this.memory=this.path=this.line.map(q=>({x:q.x,y:q.y}));
+        this.changed=true;
+        this.say('两队萤鱼沿新的弯道穿梭');
+      }
+      this.until=t+19;
+      this.school.sound.water(h.body?'scaleSweep':'moonBraid',this.px,speed);
+    }
+    // Delayed lateral displacement. Scales, tail membrane and the
+    // individual swimmers read the same 17 samples along the spine.
+    flex(dt,still){
+      const h=this.contact,held=h?.drawn&&h.body;
+      const damp=Math.exp(-dt*2.3);
+      this.roll*=Math.exp(-dt*4.5);
+      if(!held)this.spin*=damp;
+      let heat=0;
+      for(let i=0;i<=16;i++){
+        const u=i/16,z=this.scales[i]*=Math.exp(-dt*(held?.66:1.36));
+        heat=Math.max(heat,z);
+        const near=held?smooth(1-Math.abs(h.u-u)/.55):0;
+        const target=held?h.bend*near+.03*z*sin(3.8*u):0;
+        const ahead=i?this.spine[i-1]:0;
+        const bend=(target*.72+ahead*.28)*smooth((u-.21)/.39);
+        const w=17-6*u,offset=this.spine[i]-bend;
+        const v=this.springs[i]+offset*w,f=Math.exp(-w*dt);
+        this.spine[i]=still?0:bend+(offset+dt*v)*f;
+        this.springs[i]=still?0:(this.springs[i]-v*w*dt)*f;
+      }
+      this.heat=heat;
+      const goal=still?0:clamp(this.spine[16]*1.13+this.roll*.144,-.051,.051);
+      this.toss=mix(this.toss,goal,still?1:1-Math.exp(-dt*10));
+    }
+    // The regular long press still grows its flower at the exact old
+    // time. The last light of the shoal drifts into its petals.
+    sink(t,still){
+      if(still){this.end();return;}
+      if(!this.sinking){
+        this.sinking=true;this.until=t+.67;
+        this.contact=null;this.near=false;this.say('');
+      }
+    }
     tap(t){
+      this.contact=null;
       if(this.active&&this.near){
         this.setWhole(!this.whole);this.until=t+19;return true;
       }
@@ -8166,14 +8322,18 @@ body #glimmer:focus-visible{outline:1px solid #a7f6ff}
       this.cy=mix(this.cy,.5+along*this.s+across*this.c,rate);
     }
     // A travelling bow moves through each group even when the hand stops.
-    current(u,t){return .055*sin(7.2*u-.95*t)*smooth(this.length/.4);}
+    pinch(u){
+      return this.gather*smooth(1-Math.abs(this.pivot-u)/.27);
+    }
+    current(u,t){return .055*sin(7.2*u-.95*t)*smooth(this.length/.4)*(1-.91*this.pinch(u));}
+    drift(u){return this.curl*smooth(1-Math.abs(this.pivot-u)/.36);}
     currents(g,t,alpha){
       if(alpha<.02)return;
       g.save();g.globalAlpha=alpha;g.lineJoin=g.lineCap='round';
       for(const side of [-1,1]){
         g.beginPath();
         for(let i=0;i<51;i++){
-          const p=this.line[i],r=side*this.current(i/50,t);
+          const p=this.line[i],r=side*this.current(i/50,t)+this.drift(i/50);
           g.lineTo(p.x-p.s*r,p.y+p.c*r);
         }
         g.strokeStyle=side>0?'#09263546':'#1322274a';g.lineWidth=.092;g.stroke();
@@ -8186,26 +8346,26 @@ body #glimmer:focus-visible{outline:1px solid #a7f6ff}
     // the ends. The same fry can leave a lane and take their places in a fin.
     swim(f,t,tick,dt,still){
       const seed=f.seed,side=f.ink===1?-1:1;
-      const progress=f.rank+(this.held||still?0:(t-this.sail)*clamp(.14/this.length,.085,.27)*side);
+      const progress=f.rank+this.streamPhase*side;
       const turn=progress*2%2;
       const cycle=turn<0?turn+2:turn;
       const u=1-Math.abs(1-cycle);
       const k=u*50,l=Math.min(49,k|0),a=this.line[l],b=this.line[l+1],blend=k-l;
       const c=mix(a.c,b.c,blend),s=mix(a.s,b.s,blend);
-      const lane=side*this.current(u,tick)+.016*sin(f.beat)+.014*sin(tick+f.beat*1.61)+.017*sin(progress*tau);
+      const lane=side*this.current(u,tick)+this.drift(u)+(.016*sin(f.beat)+.014*sin(tick+f.beat*1.61)+.017*sin(progress*tau))*(1-.47*this.pinch(u));
       let x=mix(a.x,b.x,blend)-s*lane,y=mix(a.y,b.y,blend)+c*lane;
       let ax=c,ay=s;
       if(!this.held&&side*(cycle<1?1:-1)<0){ax=-ax;ay=-ay;}
       if(this.mass>.001){
-        const z=f.u,h=f.h,wave=.045*sin(2.08*tick-7.7)+Math.sign(h)*.014*sin(tick*2.8);
+        const z=f.u,h=f.h,wave=.045*sin(2.08*tick-7.7)+Math.sign(h)*.014*sin(tick*2.8)+this.toss;
         let mx,my;
         if(f.fin===1){
           mx=-.155-z*(.139+.092*Math.abs(h));
-          my=mix(moonBend(1,tick)+.022*h,wave+(.056+.109*z)*h,z);
+          my=mix(moonBend(1,tick,this)+.022*h,wave+(.056+.109*z)*h,z);
         }else if(f.fin===2){
-          mx=.129-z*(.135+.073*Math.abs(h));my=h*(.101+.093*z)+wave*z*.39;
+          mx=.129-z*(.135+.073*Math.abs(h));my=h*(.101+.093*z)+(wave*.39+this.spin*.27)*z;
         }else{
-          mx=.344-.5*z;my=moonBend(z,tick)+h*moonWidth(z);
+          mx=.344-.5*z;my=moonBend(z,tick,this)+h*moonWidth(z);
         }
         mx+=.006*cos(tick*2.44+f.beat);my+=.006*sin(tick*2.21+f.beat);
         const slope=f.fin===1?-.43*h:f.fin===2?-.55*h:.12*h+.18*z*sin(tick*2.08-z*4.5);
@@ -8213,12 +8373,17 @@ body #glimmer:focus-visible{outline:1px solid #a7f6ff}
         y=mix(y,this.cy+mx*this.s+my*this.c,this.mass);
         ax=mix(ax,this.c-this.s*slope,this.mass);ay=mix(ay,this.s+this.c*slope,this.mass);
       }
-      const ripple=still?0:(1-smooth((t-this.wake)/1.21))*(1-.87*this.mass);
+      const ripple=still||this.sinking||this.contact?.drawn?0:(1-smooth((t-this.wake)/1.21))*(1-.87*this.mass);
       if(ripple>0){
         const dx=x-this.px,dy=y-this.py,d=Math.hypot(dx,dy);
         const fanning=ripple*smooth(1-d/.28)/(.035+d);
         x+=fanning*(.082*dx-.052*dy);
         y+=fanning*(.082*dy+.052*dx);
+      }
+      if(this.sinking){
+        const drift=smooth(1-(this.until-t)/.67);
+        x=mix(x,this.px+.085*cos(f.beat),drift);
+        y=mix(y,this.py+.085*sin(f.beat),drift);
       }
       const dx=x-.5,dy=y-.5,d=Math.hypot(dx,dy);
       if(d>.411){
@@ -8247,20 +8412,29 @@ body #glimmer:focus-visible{outline:1px solid #a7f6ff}
         if(!this.moved){this.path=this.journey();this.changed=true;this.course();}
         this.setWhole(true);
       }
-      const fade=still?1:smooth((this.until-t)/2.9);
+      const fade=still?1:smooth((this.until-t)/(this.sinking?.67:2.9));
       this.life=still?1:mix(this.life,1,1-Math.exp(-dt*5.5));
       const light=this.life*fade;
       this.mass=still?+this.whole:mix(this.mass,+this.whole,1-Math.exp(-dt*(this.whole?3.94:6.27)));
-      this.school.nightDepth=light*(.53+.47*this.mass);
+      // Moving a control point changes the length of the curve. Integrate
+      // distance from here on, so a new length cannot rewrite past travel.
+      if(!this.held&&!still)this.streamPhase=(this.streamPhase+dt*clamp(.14/this.length,.085,.27))%1;
+      const pin=this.contact?.drawn&&!this.contact.body;
+      this.gather=mix(this.gather,+!!pin,still?1:1-Math.exp(-dt*(pin?16:6)));
+      this.curl=still?0:mix(this.curl,this.surge,1-Math.exp(-dt*12));
+      this.surge*=Math.exp(-dt*4.2);
+      const focus=1-smooth((t-this.focus-1.45)/1.36);
+      this.school.nightDepth=light*Math.max(.53+.47*this.mass,focus);
       const tick=still?0:age;
       this.steer(tick,dt,still);
-      const solid=smooth((this.mass-.54)/.43);
+      this.flex(dt,still);
+      const solid=smooth((this.mass-.54)/.43)*(this.sinking?fade:1);
       g.save();g.scale(s,s);
       g.save();g.translate(this.cx,this.cy);g.rotate(this.heading);g.globalAlpha=light;
       if(solid>.001){
         halo(g,0,0,.431,'#021933',.84*solid);
         halo(g,.08,0,.253,'#238998',.47*solid);
-        moonSkin(g,tick,solid);
+        moonSkin(g,tick,solid,this);
       }
       g.restore();
       this.currents(g,tick,light*(1-this.mass));
@@ -8275,14 +8449,16 @@ body #glimmer:focus-visible{outline:1px solid #a7f6ff}
         const visible=hero?1:smooth((density+.095-f.depth)/.095);
         f.visible=visible>.1;
         if(!visible)continue;
-        g.globalAlpha=light*visible*start*(hero?1:.7+.29*glint);
+        const glow=this.heat>.012?(f.fin===1?this.scales[16]:f.fin===2?this.scales[8]:this.scales[Math.round(f.u*16)]):0;
+        const gold=glow*this.mass>f.depth*.77+.09;
+        g.globalAlpha=light*visible*start*(gold||hero?1:.7+.29*glint);
         const lead=still?0:this.mass*.066;
-        moonFry(g,this.plate,f.x+lead*f.vx,f.y+lead*f.vy,f.a,span,f.ink,f.beat+tick*15);
+        moonFry(g,this.plate,f.x+lead*f.vx,f.y+lead*f.vy,f.a,span*(1+glow*.21),gold?1:f.ink,f.beat+tick*15);
       }
       g.globalAlpha=light;
       if(solid>.001){
         g.save();g.translate(this.cx,this.cy);g.rotate(this.heading);
-        moonEyes(g,tick,solid);g.restore();
+        moonEyes(g,tick,solid,this);g.restore();
       }
       if(wake>0)waterCircle(g,this.px,this.py,.045+.173*(1-wake),.62*wake);
       g.restore();
@@ -10742,8 +10918,11 @@ class WinterMail{
         }
       }
       if(this.night?.active){
-        if(this.year||this.hold||rill.held||this.koi.shoal.twin?.held)this.night.end();
-        else if(!this.fleet?.show?.launch)this.night.paint(g,s,t,this.motion.matches);
+        if(this.year||rill.held||this.koi.shoal.twin?.held)this.night.end();
+        else if(!this.fleet?.show?.launch){
+          if(this.hold)this.night.sink(t,this.motion.matches);
+          if(this.night.active)this.night.paint(g,s,t,this.motion.matches);
+        }
       }
       this.koi.stream(g,s,t,this.paired);
       if(!document.body.classList.contains('immersive'))this.water.paint(g,s,t,this.motion.matches,!!this.year||!!this.hold,this.koi,this.paired);
@@ -11236,6 +11415,8 @@ window.setupSoundPanel=function setupSoundPanel(sound,notice){
     // A finished trail can be revisited straight away. Allow a leap that
     // is still in the air to land and a lantern photo to finish developing.
     if(fleet.show&&!fleet.show.launch)fleet.show=null;
+    if(performance.now()>=wishUntil)cue('');
+    shoalDock.classList.add('explored');
     koi.aim=null;koi.lights.length=0;
     const p=id===null?{x:.285,y:.766}:nightPoint(x,y);
     nightHand.tip=p;
@@ -11259,9 +11440,9 @@ window.setupSoundPanel=function setupSoundPanel(sound,notice){
     lights.koi.dance=null;
     night.release(lights.time);
     if(night.whole){
-      if(!night.toldPart){night.toldPart=true;dockHint('轻点大鱼，看萤鱼游散');}
+      if(!night.toldPart){night.toldPart=true;dockHint('轻抚鱼背，点一下游散');}
     }else if(!night.toldRest){
-      night.toldRest=true;dockHint('牵萤鱼停一停，它们会聚成大鱼');
+      night.toldRest=true;dockHint('轻捋能拐弯，牵住停一停会聚成大鱼');
     }
     lights.resume();wake();
   }
@@ -11585,6 +11766,7 @@ window.setupSoundPanel=function setupSoundPanel(sound,notice){
       if(school.aim)school.aim.until=Math.min(school.t+.37,school.aim.until);
     }
     lights.koi.ink=null;
+    night.near=false;night.contact=null;
     if(committed&&stroke?.summoned&&!stamped){
       if(!document.body.classList.contains('played-circle')){
         document.body.classList.add('played-circle');
@@ -11716,7 +11898,7 @@ window.setupSoundPanel=function setupSoundPanel(sound,notice){
       queue.push({from:anchor,to:p,length:distance});
       if(queue.length>64)queue.splice(0,queue.length-64);
       if(!stroke.paired&&stroke.dragged){
-        if(night.active)night.stir(p,lights.time);
+        if(night.active)night.stir(p,lights.time,at);
         // Only a short pull starting at the visible dew can steer it.
         // Keep the full raw hand path alive through the whole interaction.
         // Long lines and closed curves always retain their original priority.
@@ -11765,10 +11947,7 @@ window.setupSoundPanel=function setupSoundPanel(sound,notice){
     anchor=p;stroke.at=at;
   }
   function startDab(p,at,pressure=.5,circleKey=false){
-    if(night.active){
-      if(circleKey)night.end();
-      else night.part(p,lights.time,motion.matches);
-    }
+    if(circleKey)night.end();
     const pendingUndo=$('notice').classList.contains('visible')&&!$('undo').hidden?$('notice-text').textContent:null;
     if(lights.mail.note){wishUntil=0;$('letter-status').textContent='';}
     finishTransition();$('notice').classList.remove('visible');cue('');lights.start(p);
@@ -11787,6 +11966,8 @@ window.setupSoundPanel=function setupSoundPanel(sound,notice){
     lights.touch.begin(0,p,lights.time,pressure);
     if(mail){lights.mail.pressed=true;return;}
     stroke.popped=lights.playful&&!stroke.caught&&touchBubble(p,null);
+    if(night.active&&!stroke.popped&&!stroke.caught&&!stroke.dew&&!stroke.busy)
+      night.part(p,lights.time,motion.matches);
     if(!stroke.caught&&!stroke.popped)sound.drop(p.x,p.y,lights.koi.kiss===lights.time?'kiss':'tap',pressure);
     lights.scatter(p,3,.39);
     if(mirror&&Math.abs(p.x-.5)>.04)lights.scatter({x:1-p.x,y:p.y},3,.39);
@@ -11991,7 +12172,10 @@ window.setupSoundPanel=function setupSoundPanel(sound,notice){
         const rill=lights.koi.rill;
         if(rill.held&&!loop&&!lights.koi.river&&!stroke.summoned&&!lights.koi.dance){
           rill.release(lights.time,motion.matches);lights.metRill=true;
-        }else if(!lights.metRill&&!stroke.dew&&!stroke.pendingUndo&&!stroke.busy&&!loop&&!stroke.summoned&&
+        }else if(night.active&&night.contact?.drawn&&!loop&&!stroke.summoned&&!stroke.busy&&
+                 !stroke.dew&&!stroke.popped&&!stroke.caught&&!lights.koi.dance&&!lights.koi.river){
+          night.loosen(lights.time);
+        }else if(!night.active&&!lights.metRill&&!stroke.dew&&!stroke.pendingUndo&&!stroke.busy&&!loop&&!stroke.summoned&&
             !lights.koi.river&&!lights.koi.dance&&!lights.koi.shoal.alive&&!fleet.active&&!lights.year&&!stroke.caught&&
             stroke.path.length>.069&&!document.body.classList.contains('immersive')&&performance.now()>wishUntil){
           lights.metRill=true;cue('来回捋水草，快揉冒清泉',2450);

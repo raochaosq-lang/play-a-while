@@ -8760,6 +8760,8 @@ class Tray extends Miniature {
       this.w=366;this.h=Math.round(366*clamp(Math.max(w/h,h/w),1,2.45));
       this.keys={x:183,y:this.h*.53};
     }
+    const aspect=w*(this.turnView?this.w:this.h)/(h*(this.turnView?this.h:this.w));
+    this.sx=Math.min(1,1/aspect);this.sy=Math.min(1,aspect);
   }
   point(e){
     const r=canvas.getBoundingClientRect(),u=(e.clientX-r.left)/r.width,v=(e.clientY-r.top)/r.height;
@@ -8953,6 +8955,43 @@ function lake(c,w,h,rand){
 class Shore extends Tray{
   // Resample by arc length. The whale, first call, answering call and
   // the folds of the aurora all read the same hand-drawn curve.
+  // Store only the last handspan of the stroke. Two crests propagate
+  // from the local tangent of the channel, even around a reversal.
+  partWater(b,speed){
+    if(this.still || b.shard || b.cracked || b.special || b.distance<6)return;
+    const p=b.pt;
+    const r=this.current??={trail:[]};
+    let k=r.trail.length;
+    const prev=r.trail[k-1];
+    if(prev && hypot(prev.x-p.x,prev.y-p.y)<4)return;
+    if(k>=26)r.trail.shift();
+    const f=2+clamp(speed/620)*6;
+    r.trail.push({x:p.x,y:p.y,w:f,nx:-sin(b.angle),ny:cos(b.angle),at:this.t});
+  }
+  wash(c){
+    const path=this.current?.trail;
+    if(!path || !path.length || this.still)return;
+    const n=path.length-1;
+    if(this.t-path[n].at>.88){this.current=null;return}
+    c.save();c.lineCap='round';c.lineJoin='round';
+    for(const side of [-1,1]){
+      for(let band=0;band<2;band++){
+        let X,Y;
+        for(let j=0;j<=n;j++){
+          const a=path[j],age=(this.t-a.at)/.88;
+          if(age>=1)continue;
+          const d=side*(a.w+3+band*6+age*(15+1.5*a.w));
+          const x=a.x+a.nx*d,y=a.y+a.ny*d;
+          if(X!=null){
+            c.globalAlpha=(1-age)**2*(band?.53:.9);
+            strokeSeg(c,X,Y,x,y,band?1.1:2,'#c1f6fa')
+          }
+          X=x;Y=y;
+        }
+      }
+    }
+    c.restore()
+  }
   scoreLine(b){
     const a=b.path;
     if(hypot(a.at(-1).x-b.pt.x,a.at(-1).y-b.pt.y)>1)a.push(b.pt);
@@ -8968,7 +9007,7 @@ class Shore extends Tray{
     }
     const dx=b.pt.x-b.start.x,dy=b.pt.y-b.start.y;
     const rise=this.turnView?dx:-dy,run=this.turnView?dy:dx;
-    const leap=rise>76 && rise>abs(run)*.6;
+    const leap=(rise>76 || (b.nearBack && b.distance<=94 && rise>56)) && rise>abs(run)*.6;
     return {points,leap,side:leap?(run<0?-1:1):(run<0?1:-1),pace:clamp(b.distance/(1+b.elapsed)/485)}
   }
   // A short, breathy, pitched call rather than a repeating loop. A
@@ -9005,7 +9044,9 @@ class Shore extends Tray{
     src.start()
   }
   endSong(){
-    this.song=null;
+    this.song=null;this.fadeVoices()
+  }
+  fadeVoices(){
     for(const note of this.soundPool)if(note.song){
       const t=note.g.context.currentTime;
       note.g.gain.cancelScheduledValues(t);note.g.gain.setTargetAtTime(0,t,.035);
@@ -9013,10 +9054,21 @@ class Shore extends Tray{
     }
   }
   sing(plan){
-    const path=plan.points,leap=plan.leap;
+    const path=plan.points,leap=plan.leap,previous=this.song;
+    this.fadeVoices();
+    // Two small sky buffers suffice for a transition in either
+    // direction. A tap on the same water uses the current sheet.
+    if(previous && !this.still){
+      const saved=this.sky;
+      this.sky=this.spareSky;this.spareSky=saved
+    }
     const s=this.song={plan,age:0,next:0,cx:0,cy:0,enterX:this.x,enterY:this.y,
       heights:[],turn:this.turnView,phase:0,rise:0,open:0,lift:0,size:0,echo:false};
-    s.priorSide=this.side;
+    s.priorSide=this.side;s.until=4.55;s.lastCall=this.t;
+    if(previous && !this.still){
+      s.carry=previous.open;s.oldX=previous.cx;s.oldY=previous.cy;
+      s.oldCalf=previous.plan.leap?0:previous.open*smooth((previous.phase-.36)/.78)
+    }
     for(const p of path){
       s.cx+=p.x/path.length;s.cy+=p.y/path.length;
       s.heights.push(s.turn?p.x/this.w:1-p.y/this.h)
@@ -9070,8 +9122,12 @@ class Shore extends Tray{
       else{c.fillStyle='#e9feffc9';c.fillRect(u,v,.54+rand(),1.1)}
     }
     const mx=s.plan.side<0?341:163;
+    const span=this.turnView?this.h:this.w,height=this.turnView?this.w:this.h;
+    const ratio=Math.min(595,span*1.38)*h*this.sy/(Math.min(296,height*.69)*w*this.sx);
+    c.save();c.translate(mx,100);c.scale(Math.min(1,1/ratio),Math.min(1,ratio));c.translate(-mx,-100);
     halo(c,mx,100,43,leap?'#ffcfb3':'#bbffff');
     oval(c,mx,100,13,13,grad(c,mx-7,91,mx+7,107,['#fffdf0',leap?'#ffdeaa':'#dcfeff']));
+    c.restore();
     // Three coastlines, displaced by the actual height of the stroke.
     for(let k=0;k<3;k++){
       const y=213+k*8;
@@ -9098,7 +9154,7 @@ class Shore extends Tray{
     if(!s)return;
     if(s.turn!==this.turnView){this.endSong();return}
     s.age+=dt;
-    if(s.age>=4.55){this.song=null;return}
+    if(s.age>=s.until){this.song=null;return}
     const a=s.plan,path=a.points,t=s.age;
     const still=this.still;
     const u=still?.49:smooth((t-.08)/3.94);
@@ -9106,7 +9162,7 @@ class Shore extends Tray{
     const x=path[j].x+(path[j+1].x-path[j].x)*k,y=path[j].y+(path[j+1].y-path[j].y)*k;
     const enter=still?1:smooth(t/.64);
     s.phase=still?1.55:t;
-    s.open=still?1:enter*smooth((4.55-t)/1.06);
+    s.open=still?1:(enter+(s.carry||0)*(1-enter))*smooth((s.until-t)/1.06);
     const jump=a.leap?clamp((s.phase-.39)/2.47):0;
     s.rise=jump;
     s.lift=still?(a.leap?.62:0):sin(PI*jump);
@@ -9119,7 +9175,17 @@ class Shore extends Tray{
     this.x=this.tx=clamp(s.enterX+(px-s.enterX)*enter,marginX,this.w-marginX);
     this.y=this.ty=clamp(s.enterY+(py-s.enterY)*enter,marginY,this.h-marginY);
     // The ice gives way in the order the hand actually swept it.
-    const front=still?48:48*clamp(t/.83);
+    if(this.pen){
+      const pt=this.pen.pt;
+      const tug=clamp(this.pen.distance/68)*.67;
+      const k=still?1:1-Math.exp(-dt*6.8);
+      s.towX??=this.x;s.towY??=this.y;
+      s.towX+=(clamp(pt.x-this.x,-124,124)+this.x-s.towX)*k;
+      s.towY+=(clamp(pt.y-this.y,-124,124)+this.y-s.towY)*k;
+      this.x+=tug*(s.towX-this.x);this.y+=tug*(s.towY-this.y);
+      this.tx=pt.x;this.ty=pt.y
+    }
+    const front=this.pen?-1:still?48:48*clamp(t/.83);
     while(s.next<=front){
       const i=s.next++,p=path[i],r=34+61*sin(i*PI/48)**.68;
       this.scoop(p.x,p.y,r);
@@ -9131,10 +9197,18 @@ class Shore extends Tray{
         const Y=hy-17-(1-u*u)*63-31*(s.heights[i]-.5);
         const R=50+(1-u*u)*51+8*cos(i*1.77);
         if(s.turn)this.scoop(this.w-Y,X,R);
-        else this.scoop(X,Y,R)
+        else this.scoop(X,Y,R);
+        // The calf needs a shallower opening along the near bank,
+        // particularly when the finger barely travelled a thumb width.
+        if(!a.leap && i>0 && i<48 && i%8===0){
+          const near=hy+75-25*(s.heights[i]-.5);
+          const r=69-12*u*u;
+          if(s.turn)this.scoop(this.w-near,X,r);
+          else this.scoop(X,near,r)
+        }
       }
     }
-    if(!s.echo && t>1.08){
+    if(!s.echo && this.t-s.lastCall>1.08){
       s.echo=true;
       if(!a.leap)this.callWhale(s,true)
     }
@@ -9149,7 +9223,8 @@ class Shore extends Tray{
     const yaw=side>0?.16:PI-.16,prior=this.song.priorSide>0?.16:PI-.16;
     m.render(this.still?1.61:this.t+(baby?1.42:.53),pitch,
       prior+(yaw-prior)*smooth(this.song.phase/.61),roll,this.still?0:.82,true);
-    c.drawImage(m.sheet,x-size*.5,y-size*.5,size,size)
+    const w=size*this.sx,h=size*this.sy;
+    c.drawImage(m.sheet,x-w*.5,y-h*.5,w,h)
   }
   atSea(c,s){
     const o=s.open,t=s.phase,w=this.turnView?this.h:this.w,h=this.turnView?this.w:this.h;
@@ -9161,7 +9236,13 @@ class Shore extends Tray{
     const sx=clamp(cx,w*.36,w*.64)-skyW*.5,sy=horizon-skyH*.78;
     c.save();
     if(this.turnView){c.translate(this.w,0);c.rotate(PI/2)}
-    c.globalAlpha=o;c.drawImage(this.sky,sx,sy,skyW,skyH);
+    const mix=s.carry?smooth(t/.52):1;
+    if(mix<1){
+      const ox=this.turnView?s.oldY:s.oldX,oy=this.turnView?this.w-s.oldX:s.oldY;
+      c.globalAlpha=o*(1-mix*mix);
+      c.drawImage(this.spareSky,clamp(ox,w*.36,w*.64)-skyW*.5,clamp(oy-19,h*.39,h-55)-skyH*.78,skyW,skyH)
+    }
+    c.globalAlpha=o*mix;c.drawImage(this.sky,sx,sy,skyW,skyH);
     // Broken reflections on the open channel. Keep the frost on top
     // beyond the waterline instead of washing the whole tray in light.
     for(let i=0;i<47 && o>.02;i++){
@@ -9195,14 +9276,15 @@ class Shore extends Tray{
     }
     c.globalAlpha=.92+o*.08;
     this.singer(c,X,Y,size,side,-.21+(tilt+.21)*o,roll,false);
-    if(!full && o>.028){
-      const phase=this.still?1:smooth((t-.36)/.78);
-      const bx=clamp(x-side*(35+24*sin(t*1.95)),64,w-64);
-      const by=clamp(y+71+6*cos(t*2.15),53,h-46);
+    if((!full || (s.oldCalf && mix<1)) && o>.028){
+      const rise=full?0:smooth((t-.36)/.78);
+      const phase=this.still?1:rise+(s.oldCalf||0)*(1-(full?mix:rise));
+      const bx=clamp(x-side*(35+24*sin(t*1.95)),Math.max(64,cx-68),Math.min(w-64,cx+68));
+      const by=clamp(y+71+5*cos(t*2.15),53,Math.min(h-46,horizon+95));
       c.globalAlpha=phase*o;
       this.singer(c,bx,by,139+7*sin(t*2),side,-.31+.21*sin(t*2.3),.31,true);
       for(let i=0;i<7;i++){
-        const u=(t*.46+i*.14)%1;c.globalAlpha=o*sin(u*PI)*.87;
+        const u=(t*.46+i*.14)%1;c.globalAlpha=phase*o*sin(u*PI)*.87;
         pearl(c,bx+side*31+u*6+sin(t+i)*4,by-43*u,i%3?1.74:3.01)
       }
     }
@@ -9711,7 +9793,7 @@ class Shore extends Tray{
     this.nextHint='按住等冰层剥开 · 再按水面结晶';
   }
   rest(){
-    this.endSong();
+    this.current=null;this.endSong();
     if(this.boat)this.beach();
     this.clearPlates();this.lastPlop=0;
     this.shards=[];this.rings=[];this.blooms=[];
@@ -9929,7 +10011,7 @@ class Shore extends Tray{
     const p=b.pt;
     b.heard=this.song?.plan;
     b.listenX=this.x;b.listenY=this.y;
-    this.endSong();
+    this.current=null;
     // A fresh finger takes priority over any uncommitted split.
     for(let i=this.panels.length-1;i>=0;i--){
       const f=this.panels[i];
@@ -9939,7 +10021,8 @@ class Shore extends Tray{
     b.shard=this.shards.find(s=>s.tall && s.age>.19 && s.age<s.life-.3 && hypot(s.x-p.x,s.y-p.y)<Math.max(10,s.r*.75));
     // Keep old channels available for precise carving. A path must
     // cross the whale, but a tap on open water can replay its song.
-    b.hear=hypot(p.x-this.x,p.y-this.y)<70;
+    const reach=hypot(p.x-this.x,p.y-this.y);
+    b.hear=reach<70;b.nearBack=reach<41;
     this.tx=p.x;this.ty=p.y;
     const skiff=this.boat;
     if(skiff && !b.shard && (hypot(p.x-skiff.x,p.y-skiff.y)<39 ||
@@ -9948,17 +10031,22 @@ class Shore extends Tray{
       b.angle=skiff.angle;
     }
     if(!b.special && !b.shard&&!b.water)this.scoop(p.x,p.y,12);
-    this.ripple(p.x,p.y);void sound.chime('facet',p.x/366);
+    // Contact with an open channel should not cut the sky or a
+    // sustained note. A long press still belongs to the ice tools.
+    if(this.song && (!b.water || b.shard || b.special))this.endSong();
+    this.ripple(p.x,p.y);
+    if(!this.song)void sound.chime('facet',p.x/366);
   }
   trace(b,a,d){
     const p=b.pt,speed=this.speed(b,d),angle=Math.atan2(p.y-a.y,p.x-a.x);
     const r=b.repair?39:b.cracked?55:19+11*clamp(1-speed/920);
     const t=performance.now();
     this.tx=p.x;this.ty=p.y;
-    if(!b.hear){
+    if(!b.nearBack){
       const dx=p.x-a.x,dy=p.y-a.y;
       const t=clamp(((b.listenX-a.x)*dx+(b.listenY-a.y)*dy)/(d*d));
-      b.hear=hypot(a.x+t*dx-b.listenX,a.y+t*dy-b.listenY)<77
+      const reach=hypot(a.x+t*dx-b.listenX,a.y+t*dy-b.listenY);
+      b.hear=b.hear || reach<77;b.nearBack=reach<41
     }
     b.angle=angle;
     b.onIce=this.depthAt(p.x,p.y)<-1;
@@ -9995,11 +10083,37 @@ class Shore extends Tray{
       const dx=s.x-p.x,dy=s.y-p.y,len=hypot(dx,dy)||1;
       if(len<36+s.r){s.vx+=dx/len*29;s.vy+=dy/len*29}
     }
-    this.rub(p.x,speed,b.onIce?(b.cracked?.85:.72):.28)
+    if(b.onIce)this.rub(p.x,speed,b.cracked?.85:.72);
+    else{
+      this.partWater(b,speed);
+      this.rub(p.x,speed,.33,true)
+    }
   }
   release(b){
     this.tide=this.freeze=0;this.anim=8.15;
     const p=b.pt;
+    const length=hypot(p.x-b.start.x,p.y-b.start.y);
+    // A compact stroke directly over the back can be as deliberate
+    // as a long one. Never use an empty stretch of water as a shortcut.
+    const clear=!b.loop&&!b.shard&&!b.cracked&&!b.special&&!b.peel&&!b.repair;
+    const cross=clear && ((b.hear && b.distance>94 && length>74) ||
+      (b.nearBack && b.distance>=64 && length>55));
+    if(cross){b.guided=true;this.sing(this.scoreLine(b));return}
+    if(clear && b.water && b.distance<9 && b.heard){
+      b.guided=true;this.ripple(p.x,p.y);
+      if(this.song && this.song.open>.69){
+        // Replay the phrase without rewinding the swim. If the finger
+        // flutters, let the previous attack speak before accepting another.
+        const s=this.song;
+        if(this.t-s.lastCall>.32){
+          this.fadeVoices();s.lastCall=this.t;s.echo=false;
+          this.callWhale(s,false)
+        }
+        s.until=Math.min(6.7,Math.max(s.until,s.age+2.51));
+      }else this.sing(b.heard);
+      return
+    }
+    if(this.song)this.endSong();
     if(b.peel && (!b.loop||b.repair)){
       this.ripple(p.x,p.y);this.ring(b.repair?2:-12,p.x,.54);
       if(!this.felt){this.felt=true;this.hint(b.repair?'按住厚冰，一片片剥开':'在水面按久一点，霜晶会长回来')}
@@ -10022,14 +10136,6 @@ class Shore extends Tray{
       }
       if(!this.sailed){this.sailed=true;this.hint('轻点换帆，拖住小船再出发')}
       return
-    }
-    if(!b.loop && !b.shard && !b.cracked && !b.special){
-      if(b.hear && b.distance>94 && hypot(p.x-b.start.x,p.y-b.start.y)>74){
-        b.guided=true;this.sing(this.scoreLine(b));return
-      }
-      if(b.water && b.distance<9 && b.heard){
-        b.guided=true;this.ripple(p.x,p.y);this.sing(b.heard);return
-      }
     }
     if(b.loop){
       if(b.peel)this.clearPlates();
@@ -10055,9 +10161,11 @@ class Shore extends Tray{
     const b=this.pen;
     if(b && !b.special && !b.shard && !b.cracked && b.distance>32 && this.dwell(b)>.34)this.rig(b);
     this.glide(dt,b);this.pressIce(b,dt);
+    if(b && this.song && (b.shard || b.special || b.peel || b.cracked))this.endSong();
     if(b&&!b.special&&!b.shard&&!b.cracked&&b.distance<10){
       const p=b.pt;
       if(b.elapsed>.34){
+        if(this.song)this.endSong();
         b.cracked=true;
         if(b.water){
           b.repair=true;b.edge=45;this.scoop(p.x,p.y,47,true);this.lace(p.x,p.y,37);
@@ -10150,6 +10258,7 @@ class Shore extends Tray{
     const theta=-.21+sin(t*1.42)*.15;
     c.save();
     if(this.turnView){c.translate(x,y);c.rotate(PI/2);c.translate(-x,-y)}
+    c.translate(x,y);c.scale(this.sx,this.sy);c.translate(-x,-y);
     c.globalAlpha=.93;
     this.fish(c,x,y-(pod?14:0),span,side,theta,.53);
     if(pod)this.fish(c,x-24*side,y+span*.215,span*.48,side,theta-.093,1.42,true);
@@ -10160,6 +10269,7 @@ class Shore extends Tray{
     }
     c.restore();c.globalAlpha=1;
     }
+    this.wash(c);
     for(const a of this.rings){
       const v=this.still?.53:a.age/1.15;
       oval(c,a.x,a.y,9+105*v,8+95*v,null,'rgba(198,255,254,'+(.57-.55*v)+')',1.26);
