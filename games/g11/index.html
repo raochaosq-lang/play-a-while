@@ -247,6 +247,11 @@ body{background:#191514}
 /* The spare mitten rests on the rug opposite the letter. The actual dog
    and its touch plane keep their original bounds. */
 #woolSpot{position:absolute;left:max(4vw,env(safe-area-inset-left));bottom:max(6.3vh,env(safe-area-inset-bottom));width:clamp(83px,9.5vw,116px);aspect-ratio:1;z-index:3;pointer-events:none}
+#felt{position:absolute;z-index:2;top:0;left:0;touch-action:none;background:transparent;overflow:visible;border:0;padding:0;cursor:grab;border-radius:50%;-webkit-touch-callout:none}
+#felt canvas{position:absolute;pointer-events:none;left:-37.5%;top:-37.5%;width:175%;height:175%}
+#felt:active{cursor:grabbing}
+#felt:focus-visible{outline:2px solid #ffe4bb;outline-offset:6px}
+.app:is(.ceremony,.paused,.loading,.cuddling) #felt{display:none}
 #mitten,#woolIcon{display:block;width:100%;height:100%}
 #mitten{border:0;background:none;padding:0;cursor:grab;touch-action:none;pointer-events:auto;border-radius:40%;color:#ffe3af;-webkit-touch-callout:none}
 #mitten:focus-visible{outline:2px solid currentColor}
@@ -320,7 +325,7 @@ body{background:#191514}
   window.addEventListener('pageshow', sync);
 })();
 </script>
-<script src="../../keepsake.js?v=3ef83742882e" data-game="g11" data-hint="揉揉脸，按住举起的小爪" defer></script>
+<script src="../../keepsake.js?v=e9cfa063ea56" data-game="g11" data-hint="揉揉脸，按住举起的小爪" defer></script>
 </head>
 <body>
 <main class="app loading">
@@ -404,6 +409,10 @@ body{background:#191514}
 <div id="touchSurface" aria-hidden="true"></div></div>
   </div>
   <canvas id="wool" aria-hidden="true" hidden></canvas>
+  <button id="felt" type="button" aria-label="揉揉绒团" aria-describedby="feltHelp" hidden>
+    <canvas width="280" height="280" aria-hidden="true"></canvas>
+  </button>
+  <p id="feltHelp" class="sr-only">按空格揉开绒团，按住一起打盹。左右方向键送到小爪，上键送到鼻尖。按退出键收起。</p>
   <div id="woolSpot"><button id="mitten" type="button" aria-label="递出毛线手套，托住小柴的下巴" aria-describedby="woolHelp">
     <canvas width="276" height="276" aria-hidden="true" id="woolIcon"></canvas>
   </button></div>
@@ -441,7 +450,7 @@ body{background:#191514}
   <button id="forgetTouch" type="button" hidden aria-describedby="memoryHelp">清除摸法记忆</button>
   <p id="memoryHelp" class="sr-only">只在这个浏览器记住常摸的地方、节奏、最近五组暗号、手套上的花样和小柴的喜好。清除会一起重置小柴的习惯，保留贴纸。</p>
   <div id="soundMessage" class="sound-message" aria-hidden="true"></div>
-  <p id="accessibleHelp" class="sr-only">用鼠标或一根手指轻抚头顶、下巴或两侧脸颊。轻点鼻尖松手，小柴会舔鼻子。依次轻点左右脸或额头，等它学完再碰捂眼的小爪，或按空格。它也会先眨眼或点头，轻点同侧脸颊或额头回应它，换一边也可以。也可以轻点耳根、胸口和前爪，或用两根手指轻捧两颊。揉揉脸，碰一下举起的爪子击掌，按住肉垫等它抱住你。键盘可用方向键选择，或按 1 选头顶、2 选下巴、3 选左脸颊、4 选右脸颊，5 选鼻尖，6 或 7 选两耳，8 或 9 选前爪，0 选胸口，再按住空格或回车轻抚，松开停下。Tab 离开互动区。</p>
+  <p id="accessibleHelp" class="sr-only">用鼠标或一根手指轻抚头顶、下巴或两侧脸颊。轻点鼻尖松手，小柴会舔鼻子。摸过额头或按住空格一秒后松手，可以在毯子上找到绒团。依次轻点左右脸或额头，等它学完再碰捂眼的小爪，或按空格。它也会先眨眼或点头，轻点同侧脸颊或额头回应它，换一边也可以。也可以轻点耳根、胸口和前爪，或用两根手指轻捧两颊。揉揉脸，碰一下举起的爪子击掌，按住肉垫等它抱住你。键盘可用方向键选择，或按 1 选头顶、2 选下巴、3 选左脸颊、4 选右脸颊，5 选鼻尖，6 或 7 选两耳，8 或 9 选前爪，0 选胸口，再按住空格或回车轻抚，松开停下。Tab 离开互动区。</p>
   <p id="live" class="sr-only" role="status" aria-live="polite"></p>
 </main>
 <dialog id="gift" aria-label="来自小柴的新年笺">
@@ -2935,9 +2944,71 @@ Momo.groom=(()=>{
     const [u,v,len]=Momo.coat.guide(t.x+px,t.y+py);
     const angle=Math.atan2(v,u)+(rnd()-.5)*.65;
     cells[j*cols+i]={x:t.x+px,y:t.y+py,u:Math.cos(angle),v:Math.sin(angle),len:len*(.65+rnd()*.6),
-      a:0,b:0,bend:0,lay:0,lit:rnd()>.45,tau:.4+rnd()*.48,detail:rnd(),
+      a:0,b:0,bend:0,lay:0,loft:0,lit:rnd()>.45,tau:.4+rnd()*.48,detail:rnd(),
       cream:original.data[pos+2]>122||t.y+py>382};
   }
+  // The border hairs use the actual skull alpha, including its asymmetry.
+  // Each lock remembers which way the hand passed. Its base moves less
+  // than its tip, and neighbouring tips have slightly different damping.
+  const locks=[];
+  for(let i=-36;i<=36;i++){
+    const u=i*3.32,col=Math.round((450+u-t.x)*scale);
+    let j=0;
+    while(j<h&&original.data[4*(j*w+col)+3]<246)j++;
+    if(j<h)locks.push({u,y:t.y+j/scale+4,part:0,tip:0,v:0,loft:0,
+      cycle:Math.sin(i*.37)+Math.sin(i*.163),seed:Math.cos(i*41.4)});
+  }
+  let brushed=false;
+  function crown(dt,held,strength){
+    if(!brushed&&!held)return;
+    brushed=false;
+    const altitude=s.reduced?.32:1;
+    for(const a of locks){
+      const side=(x-450-a.u)/49;
+      const reach=held?Math.max(0,1-side*side-((y-a.y-20)/71)**2):0;
+      const touch=reach*strength;
+      a.part*=Math.exp(-dt/(1.8+.23*a.cycle));
+      a.loft*=Math.exp(-dt/(1.32+.18*a.cycle));
+      if(touch>.012){
+        const k=1-Math.exp(-15*dt*touch);
+        // A down stroke lays the pile flat. The backstroke catches it.
+        a.part+=(dx*.91-side*.32-a.part)*k;
+        const lift=Math.min(1,Math.max(0,-dy+.87*Math.abs(dx)-dy*.16));
+        a.loft+=(altitude*lift-a.loft)*k;
+      }
+      const d=dt*.5;
+      for(let i=0;i<2;i++){
+        a.v+=(330*(a.part-a.tip)-23*a.v)*d;a.tip+=a.v*d;
+      }
+      if(Math.abs(a.tip)+a.loft>.024)brushed=true;
+    }
+  }
+  function guardHairs(c,g){
+    if(!brushed)return;
+    c.save();c.lineCap='round';
+    for(let i=0;i<4;i++){
+      c.lineWidth=[1.56,1.17,.81,.64][i];
+      c.strokeStyle=['#69301d6b','#ac592dac','#e891528c','#ffe3be79'][i];
+      c.beginPath();
+      for(const a of locks){
+        if(Math.abs(a.tip)+a.loft<.09)continue;
+        const h=a.loft*(1+.27*a.cycle),u=a.u;
+        const xx=g.x(u), yy=g.y(u,a.y);
+        const lean=19*a.tip+(a.cycle*4+u*.043)*h;
+        const rise=(.8+18*h)*(.89+.22*a.seed);
+        for(let j=0;j<3;j++){
+          const offset=(j-1)*1.87+a.seed*j+Math.sin(a.u*12.6+i*1.15)*2.38;
+          const end=xx+lean+offset*1.7+(.6-i*.51);
+          const ty=yy-(rise+(a.seed*3-j)*h)*(.68+i*.12)-Math.cos(13.4*u+j)*2.1;
+          c.moveTo(xx+offset,yy+1.8+a.seed*j);
+          c.quadraticCurveTo(xx+lean*.15+offset,yy-rise*.82,end,ty);
+        }
+      }
+      c.stroke();
+    }
+    c.restore();
+  }
+
   const guard=[[],[]];
   for(const d of [-1,1]){
     const edge=guard[d<0?0:1];
@@ -3051,12 +3122,14 @@ Momo.groom=(()=>{
     const smooth=1-Math.exp(-dt/.071);
     dx+=(clamp(s.vx/170,-1,1)*fresh-dx)*smooth;
     dy+=(clamp(s.vy/170,-1,1)*fresh-dy)*smooth;
+    crown(dt,held,strength);
     tiles[0].enabled=tiles[1].enabled=false;
     depress(tiles[0],x,y,dx*6-clamp((x-450)/152,-1,1)*5.8,dy*6+clamp((360-y)/101,-1,1)*5.2,compression);
     for(const tuft of moving){
       const decay=Math.exp(-dt/tuft.tau);
       tuft.a*=decay;tuft.b*=decay;tuft.lay*=decay*decay;
-      if(tuft.a**2+tuft.b**2+tuft.lay**2<.0036)moving.delete(tuft);
+      tuft.loft*=decay**.62;
+      if(tuft.a**2+tuft.b**2+tuft.lay**2+tuft.loft**2<.0036)moving.delete(tuft);
     }
     if(!held){connected=false;return;}
     const len=connected?Math.hypot(x-lastX,y-lastY):0;
@@ -3095,22 +3168,27 @@ Momo.groom=(()=>{
         tu.a+=(strength*(drag*dx+ax*.78-dy*part*.76)-tu.a)*f;
         tu.b+=(strength*(drag*dy+ay*.78+dx*part*.76)-tu.b)*f;
         tu.lay+=(q*strength*(.42+.58*speed)-tu.lay)*f;
+        // The direction of a stroke matters even after a fingertip lifts.
+        // Friction against the grain raises the guard hairs. Reversing
+        // while they are still up gently combs the same strip flat.
+        const acrossNap=clamp(-dx*tu.u-dy*tu.v,-1,1);
+        tu.loft+=(acrossNap*strength-tu.loft)*f*speed;
         moving.add(tu);
       }
     }
   }
   const groups=Array.from({length:16},()=>[]);
-  const sheen=[.058,.123,.193,.267];
+  const sheen=[.071,.152,.243,.358];
   const shades=['#835031','#ffeed3','#9c5632','#fbc174'];
   function draw(ctx,g,p){
-    fringe(ctx,g,p);
+    guardHairs(ctx,g);fringe(ctx,g,p);
     if(!moving.size)return;
     const budget=Momo.display.busy,heavy=moving.size>1300;
     const density=budget?(heavy?.31:.55):(heavy?.7:1);
     for(const f of moving){
       if(f.detail>density)continue;
-      const n=Math.min(1,Math.sqrt(f.a*f.a+f.b*f.b)+f.lay*.56);
-      const raised=clamp(-f.a*f.u-f.b*f.v,0,1);
+      const n=Math.min(1,Math.sqrt(f.a*f.a+f.b*f.b)+f.lay*.56+Math.abs(f.loft)*.76);
+      const raised=clamp(f.loft-f.a*f.u-f.b*f.v,0,1);
       const intensity=n*(.74+.26*raised);
       if(intensity<.064)continue;
       const i=Math.min(3,Math.floor(intensity*4.6));
@@ -3129,9 +3207,9 @@ Momo.groom=(()=>{
       for(const f of group){
         const n=f.bend,u=f.x-450;
         const x=g.x(u),y=g.y(u,f.y);
-        const len=f.len*(1+.21*f.lay);
-        const tx=len*(f.u*(1-.49*n)+f.a*.79);
-        const ty=len*(f.v*(1-.49*n)+f.b*.79);
+        const len=f.len*(1+.21*f.lay+.29*Math.abs(f.loft));
+        const tx=len*(f.u*(1-.49*n-f.loft*.6)+f.a*.85-f.v*.41*f.loft);
+        const ty=len*(f.v*(1-.49*n-f.loft*.6)+f.b*.85+f.u*.41*f.loft);
         ctx.moveTo(x,y);
         if(budget)ctx.lineTo(x+tx,y+ty);
         else ctx.quadraticCurveTo(x+f.u*len*.39+tx*.18,y+f.v*len*.39+ty*.18,x+tx,y+ty);
@@ -4040,7 +4118,7 @@ Momo.behavior=(()=>{
       interrupted();cancel();beat=clock+random(3.5,5);
     }
     wasNear=near;
-    const occupied=s.active||near||Momo.mitten?.busy||Momo.mirror.busy||Momo.highFive?.engaged||Momo.festival?.busy||p.drowsy>.17;
+    const occupied=s.active||near||Momo.felt?.playing||Momo.mitten?.busy||Momo.mirror.busy||Momo.highFive?.engaged||Momo.festival?.busy||p.drowsy>.17;
     if(occupied){
       lastVisit=clock;
       if(!s.active&&action&&action.kind!=='nap'&&(!(action.memory||action.want)||!near||Momo.festival?.busy))cancel();
@@ -5378,6 +5456,517 @@ Momo.mitten=(()=>{
 })();
 
 
+// A thumb-sized handful of loose undercoat. It lives on the rug, below
+// the old paw targets. All pressure and travel are in CSS pixels.
+Momo.felt=(()=>{
+  'use strict';
+  const {state:s,clamp}=Momo,{soft,oval,ramp,path}=Momo.paint;
+  const by=id=>document.getElementById(id);
+  const btn=by('felt'),c=btn.firstElementChild.getContext('2d');
+  const sat=v=>clamp(v,0,1),smooth=v=>sat(v)**2*(3-2*sat(v));
+  const ease=(v,to,dt,t)=>v+(to-v)*(1-Math.exp(-dt/t));
+  const mix=(a,b,k)=>a+(b-a)*k;
+  const unit=x=>clamp(x,-1,1),PI=Math.PI;
+  let seed=9701;
+  const rand=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296);
+  let fleece,mask,ear,foot,loose;
+  function bake(draw){
+    const img=document.createElement('canvas');img.width=img.height=240;
+    const ctx=img.getContext('2d');ctx.scale(2,2);ctx.translate(60,60);
+    ctx.lineCap='round';draw(ctx);return img;
+  }
+  // Follow projected normals around a convex bundle. Loops are long and
+  // loose on the outside, fine and short in the felted core.
+  function fiber(b,rx,ry,light,total,shag=1){
+    for(let i=0;i<total;i++){
+      const theta=rand()*2*PI,k=Math.sqrt(rand());
+      const u=Math.cos(theta)*k,v=Math.sin(theta)*k;
+      const depth=Math.sqrt(1-k*k),x=rx*u,y=ry*v;
+      const lum=-.48*u-.6*v+.54*depth;
+      const len=(1.8+rand()*3.7)*(.56+k*k*.8)*shag;
+      const t=theta+(rand()-.5)*2.3+Math.sin(theta*6+k*9)*.68;
+      const dx=len*Math.cos(t),dy=len*Math.sin(t);
+      const bright=rand()<.5+lum*.22;
+      b.strokeStyle=bright?(light?'#fffbe6':'#ffdf9a'):(light?'#78402b':'#622916');
+      if(u>.62&&v<.26&&rand()>.46)b.strokeStyle='#e9ecff';
+      b.lineWidth=.36+rand()*.69;
+      b.globalAlpha=(bright?.22:.16)*(.53+rand())*(k>.955?1.35:.83);
+      b.beginPath();b.moveTo(x,y);
+      b.quadraticCurveTo(x+.42*dx+dy*.61,y+.49*dy-dx*.61,x+dx,y+dy);
+      b.stroke();
+    }
+    b.globalAlpha=1;
+  }
+  function puff(b,x,y,rx,ry,light,total,shag=1){
+    b.save();b.translate(x,y);
+    const g=b.createRadialGradient(-.39*rx,-.54*ry,0,-.11*rx,-.14*ry,rx*1.16);
+    const colors=light?['#fff8df','#f9d9ac','#d9aa7f','#ad7350','#64351e']:
+      ['#ffcf87','#e89a50','#be672e','#8e4525','#492218'];
+    colors.forEach((v,i)=>g.addColorStop(i*.25,v));
+    oval(b,0,0,rx,ry,g);soft(b,rx*.64,-ry*.48,rx*.43,ry*.67,'#dddfff72',-.64);
+    fiber(b,rx,ry,light,total,shag);b.restore();
+  }
+  function textures(){
+    if(fleece)return;
+    fleece=bake(b=>puff(b,0,0,39,35,false,2900));
+    loose=bake(b=>{
+      puff(b,-1,2,39,38,true,1950,1.29);
+      for(let i=0;i<7;i++){
+        const t=i*2.4,k=i*4.7;
+        soft(b,k*Math.cos(t),k*Math.sin(t),20,18,'#a95827a3');
+      }
+      fiber(b,37,36,false,1400,1.8);
+    });
+    ear=bake(b=>{
+      path(b,'M-15 6 Q-12 -19 -1 -25 Q4 -29 12 3 Q5 12 -15 6',
+        ramp(b,-10,-22,7,4,'#ffcc88','#d68243','#824326'));
+      path(b,'M-10 3 Q-6 -13 -1 -18 Q3 -16 7 1 Z',
+        ramp(b,-1,-20,-1,4,'#8d4024','#b06442','#f1b780'));
+      for(let i=0;i<390;i++){
+        const y=rand()*27-23,x=(rand()-.54)*(y+26)*.91;
+        b.strokeStyle=i%2?'#ffefbb6f':'#672b174c';b.lineWidth=.71;
+        b.beginPath();b.moveTo(x,y);b.lineTo(x-x*.12+rand()*1.5-1,y-1-rand()*3);b.stroke();
+      }
+    });
+    foot=bake(b=>{
+      puff(b,0,0,11,8.8,true,200,.5);
+      for(const d of [-1,1])soft(b,d*3.4,5,1.4,4,'#682c1f9f',d*-.16);
+    });
+    mask=bake(b=>{
+      for(const d of [-1,1]){
+        soft(b,d*18,10,25,21,'#fff0cabb');
+        soft(b,d*16,-13,9,4.5,'#ffe7bbc8',-.16*d,.2);
+        soft(b,d*16,-2,10.6,9.8,'#4f200dd1');
+      }
+      b.save();b.translate(0,14);b.scale(1,.54);
+      puff(b,0,0,34,32,true,880,.78);b.restore();
+      soft(b,0,12,22,14,'#682e1cda');
+      for(const d of [-1,1])puff(b,d*6.6,10,10.2,8.8,true,158,.52);
+      path(b,'M-9 16 Q-5 19 0 15 Q5 19 9 16 M0 15 L0 11',null,'#502619',1.38);
+      path(b,'M-7 7 C-8 1 8 1 7 7 Q4 12 0 12 Q-4 12 -7 7',
+        ramp(b,-1,3,1,12,'#61504b','#211612','#140d09'));
+      oval(b,-2.2,5.1,2.3,1,'#ffe6c694',-.16);
+    });
+  }
+  const patch=(img,x=0,y=0)=>c.drawImage(img,x-60,y-60,120,120);
+  function eye(d,shut,look){
+    c.save();c.translate(16*d,-2);
+    const opened=sat(1-shut);
+    if(opened>.04){
+      c.scale(1,.12+.88*opened);
+      oval(c,0,0,5.2,5.4,'#271109');
+      oval(c,look,-.55,4.66,4.88,ramp(c,0,-4,0,5,'#281917','#0d0908','#87492b'));
+      oval(c,look-1.52,-2.21,1.58,1.71,'#fff7d9');
+      oval(c,look+2.11,1.15,.65,.65,'#edf2ff93');
+    }else path(c,'M-5 -1 Q0 3 5 -1',null,'#441d11',1.98);
+    c.restore();
+  }
+  function draw(p){
+    const b=ball;
+    const a=smooth(b.shape),z=1-.13*b.nose,nap=b.nap;
+    const r=L.r,contact=sat(1-(L.y-b.y)/(r*1.72));
+    const flatten=b.squish,free=1-a;
+    const width=z*(1+.197*flatten+.13*nap),height=z*(1-.32*flatten-.143*nap);
+    const rise=3*flatten+5*nap;
+    c.setTransform(2,0,0,2,140,140);c.clearRect(-70,-70,140,140);
+    if(contact>.01){
+      c.globalAlpha=contact;
+      soft(c,6,38,61,14,'#180907bd',.03,.21);
+      soft(c,1,35,44,9,'#120907cd',0,.3);
+      c.globalAlpha=1;
+    }
+    c.save();
+    if(1-contact>.03){
+      c.globalAlpha=(1-contact)*(.45+.35*b.nose);
+      soft(c,4,8,54,48,'#210d08b8',0,.29);c.globalAlpha=1;
+    }
+    // One fuzzy ear lifts with the last bounce, then disappears back
+    // into the ball. The player's touch is what unfolds the rest.
+    if(!s.reduced&&a<.05&&b.peek>.01){
+      c.save();c.translate(19*b.side,-17-8*b.peek);
+      c.rotate(b.side*(.52+.4*(1-b.peek)));
+      c.scale(b.side*.9,.18+.83*b.peek);patch(ear);c.restore();
+    }
+    c.translate(0,rise+3*flatten-2*b.kick);
+    c.rotate(b.roll*free+b.tilt*a);
+    c.scale(width,height);
+    if(a>.01){
+      for(const d of [-1,1]){
+        const up=smooth((b.shape-(d===b.side?.05:.18))*1.86);
+        c.save();c.translate(d*(19+5*up),-10-13*up);
+        c.rotate(d*(.81-.44*up+.54*nap-.37*b.kick)+b.tilt*.81);
+        c.scale(d,.28+.88*up);patch(ear);c.restore();
+      }
+    }
+    patch(fleece);
+    if(free>.004){
+      c.globalAlpha=free;patch(loose);c.globalAlpha=1;
+    }
+    if(a>.004){
+      c.save();c.translate(b.look*4,1.7*b.nose+3*flatten);
+      c.globalAlpha=a;
+      patch(mask);
+      for(const d of [-1,1]){
+        const blink=d<0?p.lidLeft:p.lidRight;
+        const shut=Math.max(nap,b.nose,b.press*.94,b.echo*blink);
+        eye(d,shut,b.look*.74);
+      }
+      const tongue=smooth(b.kiss);
+      if(tongue>.02){
+        c.translate(0,17);c.scale(.96,tongue);
+        path(c,'M-4 0 Q-3 12 3 7 Q5 5 4 0 Z',ramp(c,-1,1,0,8,'#9b3b35','#e48074','#ffb39b'));
+      }
+      c.restore();
+    }
+    c.restore();
+    if(a>.02){
+      for(const d of [-1,1]){
+        const lift=Math.max(d===b.side?b.kick:0,d===p.fiveSide?b.echo*p.high:0)*a;
+        c.save();c.globalAlpha=a;
+        c.translate(d*(19+flatten*4+lift*9),31+nap*2-lift*17);
+        c.rotate(d*lift*.72);c.scale(.53+.47*a,.53+.47*a);
+        patch(foot);
+        if(lift>.2){
+          c.globalAlpha=lift;oval(c,0,1,4.4,3.2,'#763d30');
+          for(let i=-1;i<=1;i++)oval(c,i*4,-3.5+Math.abs(i),1.37,1.8,'#904e43');
+        }
+        c.restore();
+      }
+    }
+    // The movable target is smaller than the canvas (fur and shadow
+    // overflow), so it never eats taps intended for the dog or mitten.
+    const travel=s.reduced?0:b.flight;
+    const k=(1-.69*travel)*(1-.08*b.nose);
+    btn.style.transform='translate3d('+(b.x-r)+'px,'+(b.y-r)+'px,0) scale('+k+')';
+    btn.style.opacity=String(sat((b.age-.03)*6)*sat((32-b.idle)*.86));
+  }
+  let ball=null,L=null,brush=null,tickle=0;
+  const signs=['head','earL','earR','left','right'];
+  const blocked=()=>s.paused||s.hidden||Momo.mitten.busy||Momo.festival?.busy||by('gift').open;
+  function layout(){
+    const m=by('scene').getScreenCTM(),w=innerWidth,h=innerHeight;
+    if(!m||!m.a)return null;
+    const x=m.e+450*m.a,feet=m.f+681*m.d;
+    const r=clamp(63*m.a,29,54);
+    const room=h-feet;
+    // Keep both old objects and all five paw hit areas completely free.
+    // On a low, wide display use the empty rug beside the puppy.
+    if(room<r*2.2+37&&w>h){
+      return {m,x:clamp(x-219*m.a-r,r+7,w-r-7),y:Math.min(h-r-12,feet-8),
+        r:Math.min(36,r),w,h};
+    }
+    return {m,x,y:Math.min(h-r-35,feet+r+clamp(room*.12,9,31)),r,w,h};
+  }
+  function putAway(){
+    brush=ball=null;btn.hidden=true;
+  }
+  function rest(){
+    if(!ball)return;
+    Object.assign(ball,{x:L.x,y:L.y,hand:null,fetch:null,flight:0,age:2,idle:2,peek:0,
+      vx:0,vy:0,tilt:0,roll:0,swivel:0,nap:0,squish:0,ds:0,press:0,kick:0,
+      nose:0,near:false,kiss:0,reply:4,awake:0});
+    btn.style.pointerEvents='';draw(Momo.pose);
+  }
+  function gather(q){
+    L=layout();
+    if(!L)return;
+    textures();
+    const m=L.m;
+    const side=q.x>450?1:-1;
+    const first=s.reduced?0:1;
+    ball={side,age:0,idle:0,flight:first,awake:0,shape:0,formed:false,look:0,
+      hand:null,fetch:null,near:false,reply:4,press:0,nap:0,kick:0,kiss:0,nose:0,
+      echo:0,peek:0,tilt:0,squish:0,ds:0,roll:0,swivel:0,vy:0,vx:0,
+      x:mix(L.x,m.e+q.x*m.a,first),y:mix(L.y,m.f+q.y*m.d,first)};
+    ball.fromX=ball.x;ball.fromY=ball.y;
+    btn.style.width=btn.style.height=L.r*2+'px';
+    btn.setAttribute('aria-label','揉揉这团绒毛，或推向小柴');
+    btn.style.pointerEvents='none';draw(Momo.pose);btn.hidden=false;
+  }
+  // Observe an actual combing stroke after the original wink recognizer
+  // has decided. No tap, failed sign, catch or cancelled stroke makes wool.
+  Momo.on((type,why)=>{
+    if(type==='begin'){
+      if(ball&&(ball.hand||ball.fetch))rest();
+      if(ball){
+        ball.awake=0;
+        if(ball.formed){
+          ball.idle=0;ball.echo=1;
+        }
+      }
+      brush=signs.includes(s.zone)?{x:s.worldX,y:s.worldY,length:0,zone:s.zone,key:s.source==='keyboard'}:null;
+    }
+    if(type==='visibility'||type==='pause'){brush=null;rest();return;}
+    if(!brush)return;
+    if(s.second||!signs.includes(s.zone)){brush=null;return;}
+    if(type==='move'){
+      const step=Math.hypot(s.worldX-brush.x,s.worldY-brush.y);
+      brush.length+=Math.min(65,step);brush.x=s.worldX;brush.y=s.worldY;
+      if(brush.zone.startsWith('ear')&&step>2)tickle=s.ear;
+    }
+    if(type==='end'){
+      const q=brush;brush=null;
+      const comb=q.length>=(q.zone==='head'?83:64)||q.key&&performance.now()-s.startedAt>660;
+      if(!comb||why!=='release'||blocked()||Momo.mirror.phase!=='idle'||Momo.highFive.phase==='hug')return;
+      if(!ball)gather(q);
+      else if(!ball.hand&&!ball.fetch&&!ball.flight){
+        ball.idle=0;ball.ds+=2;ball.echo=1;ball.kick=.49;
+        ball.side=q.x<450?-1:1;
+      }
+    }
+  });
+  function form(b){
+    if(b.formed)return;
+    b.formed=true;b.roll=unit(b.roll)*.35;
+    btn.setAttribute('aria-label','小小柴。按住一起打盹，送到鼻尖贴贴，推向爪子玩接球');
+    b.ds-=3.5;
+  }
+  function take(id,x,y){
+    const b=ball;
+    if(!b||b.hand||s.active||blocked())return;
+    if(Momo.mirror.busy)Momo.mirror.stop();
+    if(Momo.highFive.engaged)Momo.highFive.stop();
+    Momo.clearLook();by('hint').classList.add('gone');
+    b.hand={id,x,y,ox:b.x-x,oy:b.y-y,age:0,still:0,dx:0,dy:0,vx:0,vy:0,at:performance.now(),path:0,last:0};
+    b.flight=0;b.idle=0;b.awake=2;b.reply=4;b.fetch=null;
+    b.ds+=4.2;b.vx=b.vy=b.swivel=0;
+    Momo.audio.knit(b.side,.47);
+  }
+  function move(x,y){
+    const h=ball.hand,now=performance.now(),dt=Math.max(10,now-h.at)*.001;
+    const dx=x-h.x,dy=y-h.y,d=Math.hypot(dx,dy);
+    if(!d)return;
+    h.dx+=dx;h.dy+=dy;h.path+=d;
+    h.vx=ease(h.vx,dx/dt,dt,.068);h.vy=ease(h.vy,dy/dt,dt,.068);
+    h.at=now;h.x=x;h.y=y;
+    if(d>1.7)h.still=0;
+    if(h.path-h.last>L.r*1.24){
+      h.last=h.path;
+      Momo.audio.knit(unit((x-L.x)/(L.r*2)),sat(d/dt/650)*.61);
+    }
+  }
+  function offer(b){
+    b.fetch=null;b.reply=0;b.kiss=1;b.awake=2.2;
+    b.vy=-L.r*(s.reduced?.7:2.1);b.vx=(L.x-b.x)*1.04;
+    b.ds+=2.7;b.kick=.86;b.nap=0;
+    Momo.audio.knit(b.side,.38);
+  }
+  function end(){
+    const b=ball,h=b.hand,r=L.r;
+    b.hand=null;b.idle=0;
+    // Roll down over the soft edge of the rug to tuck the ears back.
+    // This can be repeated without petting again or waiting for a timer.
+    if(b.formed&&h.dy>r*.95&&h.dy>Math.abs(h.dx)*.86){
+      b.formed=false;b.echo=b.nap=b.kick=b.kiss=0;b.reply=4;
+      b.ds=2.75;b.age=1.02;b.roll=.3*b.side;b.awake=.55;
+      btn.setAttribute('aria-label','揉揉这团绒毛，或推向小柴');
+      Momo.audio.knit(b.side,.58);return;
+    }
+    b.ds-=4;
+    const fresh=sat(1-(performance.now()-h.at)/180);
+    const vx=unit(h.vx*fresh/(r*11)),vy=unit(h.vy*fresh/(r*10));
+    const lift=-h.dy/r;
+    const returnPass=lift>.85||lift>.43&&vy<-.46;
+    if(b.near){form(b);offer(b);return;}
+    if(returnPass){
+      const side=Math.abs(h.x-L.w/2)>r*.41?Math.sign(h.x-L.w/2):Math.abs(vx)>.15?Math.sign(vx):b.side;
+      b.side=side;b.awake=2.3;
+      b.fetch={side,age:0,fromX:b.x,fromY:b.y,hit:false};
+      b.nap=0;
+      return;
+    }
+    form(b);
+    b.awake=2;b.echo=1;b.kick=.92;
+    b.vx=vx*r*(s.reduced?1.2:6);b.vy=-(.6+Math.abs(vx)*1.8+sat(1-h.age*2)*3.6)*r*(s.reduced?.12:1);
+    b.swivel=vx*4;b.side=Math.abs(h.dx)>9?Math.sign(h.dx):-b.side;
+    Momo.audio.knit(b.side,.28);
+  }
+  btn.addEventListener('pointerdown',e=>{
+    if(!e.isPrimary||e.button!==0)return;
+    e.preventDefault();take(e.pointerId,e.clientX,e.clientY);
+    if(ball?.hand?.id===e.pointerId)btn.setPointerCapture(e.pointerId);
+  });
+  btn.addEventListener('pointermove',e=>{
+    if(e.pointerId===ball?.hand?.id)move(e.clientX,e.clientY);
+  });
+  for(const type of ['pointerup','lostpointercapture','pointercancel']){
+    btn.addEventListener(type,e=>{
+      if(e.pointerId!==ball?.hand?.id)return;
+      if(type==='pointerup')end();else rest();
+    });
+  }
+  btn.addEventListener('keydown',e=>{
+    if(!ball||![' ','Enter','ArrowUp','ArrowRight','ArrowLeft','Escape'].includes(e.key))return;
+    e.preventDefault();
+    if(e.key==='Escape'){putAway();return;}
+    if(e.repeat||ball.hand)return;
+    take('key',ball.x,ball.y);
+    if(!ball.hand||!e.key.startsWith('Arrow'))return;
+    if(e.key==='ArrowUp')ball.near=true;
+    else{ball.hand.x=L.w/2+(e.key==='ArrowLeft'?-1:1)*L.r;ball.hand.dy=-2*L.r;}
+    end();
+  });
+  btn.addEventListener('keyup',e=>{
+    if(ball?.hand?.id==='key'&&(e.key===' '||e.key==='Enter')){e.preventDefault();end();}
+  });
+  btn.addEventListener('click',e=>{
+    if(e.detail===0&&ball&&!ball.hand){take('key',ball.x,ball.y);if(ball.hand)end();}
+  });
+  btn.addEventListener('blur',()=>{if(ball?.hand?.id==='key')rest();});
+  btn.addEventListener('contextmenu',e=>e.preventDefault());
+  window.addEventListener('blur',()=>{brush=null;rest();});
+  window.addEventListener('resize',()=>{
+    if(!ball)return;
+    L=layout();if(!L){putAway();return;}
+    btn.style.width=btn.style.height=L.r*2+'px';rest();
+  });
+  function carry(b,p,dt){
+    const f=b.hand,r=L.r,m=L.m;
+    f.age+=dt;f.still+=dt;
+    const y=clamp(f.y+f.oy,m.f+265*m.d,L.y+r*.48);
+    const limit=r+smooth((y-L.y+r*1.11)/r)*r*.93;
+    const x=clamp(f.x+f.ox,limit,L.w-limit);
+    const g=Momo.headModel.geometry(p);
+    const a=p.tilt*PI/180,u=(g.noseX-450)*p.sx,v=(g.noseY-470)*p.sy;
+    const nx=m.e+(450+p.x+u*Math.cos(a)-v*Math.sin(a))*m.a;
+    const ny=m.f+(470+p.y+u*Math.sin(a)+v*Math.cos(a))*m.d;
+    const d=Math.hypot(x-nx,y-ny-r*.39)/r;
+    const sniff=d<(b.near?2:1.6)&&f.dy<-r*.64;
+    if(sniff&&!b.near){b.ds+=1.7;Momo.audio.knit(b.side,.4);}
+    b.near=sniff;
+    const pinch=sniff?smooth((2.12-d)/.87):0;
+    const prev=b.x;
+    b.x=ease(b.x,mix(x,nx+unit((x-nx)/r)*r*.54,pinch),dt,.034);
+    b.y=ease(b.y,mix(y,ny+r*1.14,pinch),dt,.038);
+    b.roll+=unit((b.x-prev)/r)*.77;
+    b.swivel=unit((b.x-prev)/r/dt/7);
+    if(f.path>r*.86&&Math.abs(f.dy)<r||f.still>.33||sniff)form(b);
+    b.nap=ease(b.nap,sniff?0:smooth((f.still-.31)/.61),dt,.125);
+    b.awake=2;b.idle=0;
+  }
+  function chase(b,p,dt){
+    const f=b.fetch,r=L.r,m=L.m;
+    f.age+=dt;
+    // Raise the nearer forefoot through the same wrist and shoulder
+    // joints as the ordinary high five. Only the toy can bat it back.
+    const up=smooth(f.age/.245)*(1-smooth((f.age-.51)/.28));
+    if(p.high<.12)p.fiveSide=f.side;
+    if(p.fiveSide===f.side){
+      p.high=Math.max(p.high,up*(s.reduced?.48:.91));
+      p.padX-=f.side*dt*33*up;
+    }
+    const paw=Momo.anatomy.pawCenter(p,f.side);
+    const impact=smooth((f.age-.29)/.072)*(1-smooth((f.age-.43)/.155));
+    if(!f.hit){
+      const x=m.e+paw.x*m.a-r*.12*f.side;
+      const y=m.f+paw.y*m.d+r*.86;
+      const u=smooth(f.age/.345);
+      b.x=mix(f.fromX,x,u);
+      b.y=mix(f.fromY,y,u)-r*.47*Math.sin(PI*u)*(s.reduced?0:1);
+      b.roll+=dt*3*f.side;
+      if(f.age>=.345){
+        f.hit=true;b.ds+=5.8;b.kick=1;
+        Momo.audio.knit(f.side,.74,true);
+      }
+    }
+    if(f.hit&&f.age<.5){
+      b.y+=dt*r*1.5;
+      p.padPress=Math.max(p.padPress,impact*.84);
+    }else if(f.hit){
+      b.fetch=null;
+      b.vx=clamp((L.x-b.x)*1.35-f.side*r*.92,-r*6.3,r*6.3);
+      b.vy=r*.73;b.swivel=-f.side*3.1;b.ds-=3.5;
+      b.kick=1;b.echo=1;form(b);
+    }
+  }
+  function physics(b,dt){
+    const r=L.r;
+    const n=Math.ceil(dt*100),step=dt/n;
+    for(let i=0;i<n;i++){
+      if(!b.hand&&!b.fetch&&!b.flight){
+        b.vy+=r*26*step;
+        b.x+=b.vx*step;b.y+=b.vy*step;
+        const edge=clamp(b.x,r,L.w-r);
+        if(b.x!==edge){b.vx*=-.32;b.x=edge;}
+        if(b.y>=L.y){
+          if(b.vy>r*2.1){
+            b.ds+=Math.min(5,b.vy/r*.73);b.kick=.7;
+            Momo.audio.knit(unit((b.x-L.x)/r),.42);
+          }
+          if(b.vy>r*2.1)b.vx*=.43;
+          b.y=L.y;b.vy=b.vy<r*2.1||s.reduced?0:-b.vy*.34;
+          b.vx+=((L.x-b.x)*28-9.1*b.vx)*step;
+          b.roll+=b.vx/r*step;
+        }
+      }
+      const pressure=b.hand?(b.near?.19:.55-.31*b.nap):0;
+      b.ds+=((pressure-b.squish)*291-17*b.ds)*step;
+      b.squish=clamp(b.squish+b.ds*step,-.41,.93);
+    }
+  }
+  // The visitor can tuck the wool under the puppy's nose, or just
+  // rest a thumb. Let the eyes lead the head and the ears follow.
+  function react(b,p,h,dt){
+    const x=unit((b.x-L.w/2)/(2.55*L.r));
+    const snooze=Math.max(b.nap,.65*b.nose);
+    const curious=smooth(b.awake/.85);
+    const clap=b.fetch?.hit?1:b.kick;
+    h.browse=x*.91*curious;h.eyesY=curious*(.88-.58*b.nose);
+    h.cock+=curious*(x*9+b.side*b.nose*6);
+    h.tip+=clap*b.side*.81;
+    h.droop+=curious*(.74+.41*snooze);
+    h.soft+=snooze*.97;h.grin+=.58*clap+.24*b.nose;
+    h.wag+=curious*Math.sin(h.time*14)*(.42*clap+.27*b.nose);
+    h.sniff=Math.max(h.sniff,b.nose*(.58+.42*Math.sin(h.time*17)));
+    h.sigh=Math.max(h.sigh,b.nap*.68);
+    h.lick=Math.max(h.lick,b.reply<.19?1:0);
+  }
+  function tick(h,p,dt){
+    if(Math.abs(tickle)>.014){
+      if(s.active&&s.ear){h.tip+=tickle*.82;h.soft+=Math.abs(tickle)*.14;}
+      tickle*=Math.exp(-dt/.19);
+    }
+    const b=ball;
+    if(!b)return;
+    if(blocked()){putAway();return;}
+    b.age+=dt;
+    if(!b.hand)b.idle=Math.min(document.activeElement===btn?28:33,b.idle+dt);
+    if(b.idle>32){putAway();return;}
+    if(b.idle>7&&b.idle<30&&b.echo<.04&&!b.fetch&&!b.hand)return;
+    const r=L.r;
+    b.awake=Math.max(0,b.awake-dt);b.reply+=dt;
+    b.kick*=Math.exp(-dt/.26);b.echo*=Math.exp(-dt/1.88);
+    b.nose=ease(b.nose,b.hand&&b.near?1:0,dt,.12);
+    b.kiss=ease(b.kiss,b.reply<1.32?1:0,dt,.17);
+    b.press=ease(b.press,b.hand?1:0,dt,.14);
+    if(!b.hand){b.nap*=Math.exp(-dt/.43);b.near=false;b.swivel*=Math.exp(-dt/.19);}
+    b.shape=sat(b.shape+dt*(b.formed?2.54:-3.13));
+    const peek=b.age-1.22;
+    b.peek=b.formed?0:smooth(peek/.21)*(1-smooth((peek-.57)/.39));
+    if(b.formed&&(s.active||Momo.highFive.engaged))b.echo=ease(b.echo,1,dt,.09);
+    if(b.flight){
+      const u=sat(b.age/.76);
+      b.flight=1-u;
+      // Sweep outside the cheek before falling onto the rug.
+      const arc=Math.sin(PI*u),t=smooth(u);
+      b.x=clamp(mix(b.fromX,L.x,t)+b.side*arc*r*2.53,r,L.w-r);
+      b.y=mix(b.fromY,L.y,u*u)-arc*r*.54;
+      b.roll=b.side*2.46*u;
+      if(!b.flight)b.vy=r*9;
+    }else if(b.hand)carry(b,p,dt);
+    else if(b.fetch)chase(b,p,dt);
+    physics(b,dt);
+    if(!s.active&&!Momo.highFive.engaged&&!Momo.mirror.busy&&b.awake>0)react(b,p,h,dt);
+    const sway=unit(b.vx/r*.17+b.swivel*.36);
+    b.look=ease(b.look,unit((L.w/2-b.x)/(r*1.7)),dt,.092);
+    const motion=s.reduced?.16:1;
+    b.tilt=ease(b.tilt,motion*(sway*.63+b.side*(b.kick*.41+b.nap*.28)+b.echo*p.tilt*.016),dt,.086);
+    if(b.age>.14&&btn.style.pointerEvents&&(!b.flight||b.flight<.19))btn.style.pointerEvents='';
+    draw(p);
+  }
+  return {tick,get playing(){return !!ball&&(ball.awake>0||ball.flight>0||ball.idle<1.7);}};
+})();
+
 // Local touch history belongs to the current hand, never to a score or save.
 // Track curvature from equal-distance chords, independent of event frequency.
 Momo.contact=(()=>{
@@ -6305,14 +6894,14 @@ Momo.highFive=(()=>{
     if(s.paused||s.hidden){last=0;return;}
     // Return to full cadence on the first input or expression. Quiet breathing
     // can run at half cadence on a 60 Hz display.
-    if(last && !Momo.mitten.busy && !Momo.mirror.busy && !Momo.highFive.engaged && !s.active && (!s.hovering||now-s.lookedAt>3000) && p.touch<.01 && (Momo.habit.kind==='quiet'||
+    if(last && !Momo.felt.playing && !Momo.mitten.busy && !Momo.mirror.busy && !Momo.highFive.engaged && !s.active && (!s.hovering||now-s.lookedAt>3000) && p.touch<.01 && (Momo.habit.kind==='quiet'||
       (Momo.habit.kind==='nap'&&p.fold>.97&&p.stir<.03&&Math.abs(p.listen)<.06))
       && Momo.mouth.lap.age>1.1 && Momo.habit.blink===0 && p.offerL+p.offerR<.025 && Math.abs(p.skyLook)<.03 && now-last<30){
       raf=requestAnimationFrame(frame);return;
     }
     dt=last?clamp((now-last)/1000,0,.055):1/60;last=now;
     linger-=dt;lookAfter-=dt;
-    const near=s.hovering&&!s.active&&!Momo.mitten.busy&&now-s.lookedAt<5600;
+    const near=s.hovering&&!s.active&&!Momo.felt.playing&&!Momo.mitten.busy&&now-s.lookedAt<5600;
     const motion=s.reduced?.145:1;
     hand(now);
     if(s.active)Momo.familiar.sample(dt);
@@ -6322,6 +6911,7 @@ Momo.highFive=(()=>{
     Momo.contact.tick(p,h,dt,now,motion);
     Momo.company.tick(dt,h,p,near,motion);
     Momo.highFive.tick(dt,h,p,motion);
+    Momo.felt.tick(h,p,dt);
     Momo.vision.welcome(p,h,dt,motion);
     balance(h,motion);
     Momo.anatomy.bendToes(p,dt);
@@ -6340,7 +6930,7 @@ Momo.highFive=(()=>{
     }
     Momo.festival?.frame(dt,p,h);
     Momo.winter.frame(dt,p,h);
-    Momo.display.sample(dt,s.active||Momo.mitten.busy||Momo.mirror.busy||Momo.highFive.engaged||p.touch>.25);
+    Momo.display.sample(dt,s.active||Momo.felt.playing||Momo.mitten.busy||Momo.mirror.busy||Momo.highFive.engaged||p.touch>.25);
     Momo.groom.tick(dt,p);
     Momo.display.draw(p,h);
     Momo.letter.frame(p,h);

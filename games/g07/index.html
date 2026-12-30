@@ -572,18 +572,18 @@ dialog p,#mix-panel p{color:#e7dfde}
     background: rgba(21, 34, 58, .92); color: white;
     font: 500 14px/1.5 system-ui, sans-serif; letter-spacing: normal;
   }
-#nightlight{
+#mitten,#nightlight{
   position:absolute; margin:-32px 0 0 -22px; transform:none; z-index:2;
   width:44px;height:64px;background:none;border:0;padding:0;
   box-shadow:none;cursor:grab;touch-action:none;user-select:none;
   -webkit-touch-callout:none;-webkit-user-select:none;overflow:visible;
   color:#ffdfad;text-shadow:0 1px 4px #130b03,0 0 6px #211008;
 }
-#nightlight canvas{display:block;position:absolute;width:54px;height:64.8px;left:-5px;top:-1px;pointer-events:none;transition:transform .32s,opacity .33s}
-#nightlight span{position:absolute;left:0;bottom:-4px;width:100%;font:500 12px/16px var(--serif);letter-spacing:1px;pointer-events:none}
-#nightlight[aria-pressed=true] canvas{transform:translateY(-5px);opacity:.65}
-#nightlight:active{cursor:grabbing}
-@media(prefers-reduced-motion:reduce){#nightlight canvas{transition:none}}
+#mitten canvas,#nightlight canvas{display:block;position:absolute;width:54px;height:64.8px;left:-5px;top:-1px;pointer-events:none;transition:transform .32s,opacity .33s}
+#mitten span,#nightlight span{position:absolute;left:0;bottom:-4px;width:100%;font:500 12px/16px var(--serif);letter-spacing:1px;pointer-events:none}
+#mitten[aria-pressed=true] canvas,#nightlight[aria-pressed=true] canvas{transform:translateY(-5px);opacity:.65}
+#mitten:active,#nightlight:active{cursor:grabbing}
+@media(prefers-reduced-motion:reduce){#mitten canvas,#nightlight canvas{transition:none}}
 </style>
 <script>
 (() => {
@@ -618,7 +618,7 @@ dialog p,#mix-panel p{color:#e7dfde}
   window.addEventListener('pageshow', sync);
 })();
 </script>
-<script src="../../keepsake.js?v=3ef83742882e" data-game="g07" data-hint="拖动球里的金星，松手让狐狸接住" defer></script>
+<script src="../../keepsake.js?v=e9cfa063ea56" data-game="g07" data-hint="拖动球里的金星，松手让狐狸接住" defer></script>
 </head>
 <body>
   <main class="experience">
@@ -659,6 +659,9 @@ dialog p,#mix-panel p{color:#e7dfde}
         <canvas id="scene" width="600" height="640" aria-hidden="true"></canvas>
         <svg id="fallback" viewBox="0 0 600 640" aria-hidden="true" hidden></svg>
       </div>
+      <button id="mitten" type="button" hidden aria-label="揉雪，戴上手套陪狐狸踩雪" aria-pressed="false" title="点手套揉雪 · 点底座回去">
+        <canvas width="198" height="198" aria-hidden="true" style="width:60px;height:60px;left:-8px;top:0"></canvas><span>揉雪</span>
+      </button>
       <button id="nightlight" type="button" hidden aria-pressed="false" aria-label="提灯，拖进球里，或轻点后再选位置" title="提灯入雪 · 点灯后选择位置，或直接拖进球里">
         <canvas width="180" height="216" aria-hidden="true"></canvas><span>提灯</span>
       </button>
@@ -3557,6 +3560,26 @@ dialog p,#mix-panel p{color:#e7dfde}
       if(!this._allow('knock',.66))return;
       this._play(this._foley('wood'),.94,.034,0,-.1);
       this._play(this._foley('wood'),1.04,.025,.16,-.08);
+    }
+    dig(x,action,speed,force=.5){
+      if(!this.settings.fx||!this._allow(action?'packed':'fresh',action?.22:.085))return;
+      const pan=(x-300)/290;
+      if(action===0){
+        const v=Math.sqrt(unit(speed));
+        this._play(this._foley('powder'),.42+.35*v,.013+.012*force,0,pan,.29-.065*v,0,true);
+        if(v>.43)this._play(this.grains(true),.68+.27*v,.007+.006*v,.027,pan,.18,0,true);
+      }else if(action===1){
+        this._play(this._foley('step'),.82,.023,0,pan);
+        this._play(this._foley('rub'),.86,.013,.034,pan);
+      }else if(action===2){
+        this._play(this._foley('powder'),.78,.018,0,pan,.37,0,true);
+      }else if(action===3){
+        this._play(this._foley('rub'),.74,.024,.021,pan);
+        this._note(3,.016,.1,pan,true);this._note(1,.012,.34,pan*.46,true);
+      }else{
+        this._play(this.grains(true),.68,.021,.016,pan,.39,0,true);
+        this._play(this._foley('powder'),.51,.026,0,pan,.54,0,true);
+      }
     }
     lantern(stage,kind,x){
       if(!this.settings.fx||!this._allow('light-'+stage,stage===0?.31:.24))return;
@@ -8316,6 +8339,7 @@ dialog p,#mix-panel p{color:#e7dfde}
           return;
         }
       }
+      if(companion?.drift)p=companion.drift;
       this.visiblePose=p;
       if (this.fetch) tracks(ctx,this.fetch);
       ctx.save();
@@ -8384,7 +8408,7 @@ dialog p,#mix-panel p{color:#e7dfde}
         powder(ctx,this.dusting.age - .54,p.x + 3,y + 3,16);
       }
       if (this.fetch) throwEffects(ctx,this.fetch,ballAt(this.fetch));
-      else if (this.parked) drawBall(ctx,this.parked,this.parked.x,ground,this.keepsake);
+      else if (this.parked&&!companion?.drift) drawBall(ctx,this.parked,this.parked.x,ground,this.keepsake);
       const roll=companion?.roll;
       if(roll?.amount>0){
         const c=Fox.rollingBall(roll.last,roll.amount);
@@ -8409,6 +8433,7 @@ dialog p,#mix-panel p{color:#e7dfde}
       if (this.playing && this.trick===5) juggle(ctx,this.age);
     }
   }
+  Fox.inDrift=nestPose;
   Fox.restScale=restScale;
   P.Fox = Fox;
   // Portrait lens. Reproject the village fox's actual coat, including
@@ -11820,6 +11845,8 @@ dialog p,#mix-panel p{color:#e7dfde}
       state.party?.sky(ctx);
       state.star.sky(ctx,state,background);
       this.rearGlass(ctx);
+      const drift=state.drift?.open?state.drift:null;
+      if(drift)drift.village(ctx);
       if(state.light<.999){ctx.drawImage(this.cache[0],0,0,P.W,P.H);}
       if(state.light>.001){ctx.globalAlpha=state.light;ctx.drawImage(this.cache[1],0,0,P.W,P.H);ctx.globalAlpha=1;}
       const rack=state.door?.depth||state.fox?.chase?.flight||0;
@@ -11847,15 +11874,16 @@ dialog p,#mix-panel p{color:#e7dfde}
       // Keep an open letter in the foreground as on the resting scene.
       const nearFox=state.fox?.chase?.flight>0&&!state.visitor?.letter;
       const visitorVisible=state.party?.mode==='snow'||state.party?.mode==='mist';
-      if(visitorVisible&&nearFox)state.visitor?.draw(ctx,state.reduced,background);
+      if(visitorVisible&&(nearFox||drift))state.visitor?.draw(ctx,state.reduced,background);
+      if(drift)drift.field(ctx);
       const atGate=state.door?.active;
       if(!atGate||state.door.phase==='back'&&state.door.time>=(state.reduced?.29:1.52))state.fox?.draw(ctx,state.light,{
-        lantern:state.lights?.pose,time:state.clock||0,reduced:state.reduced,leanRender:this.economy&&!background,
+        drift:drift?.pose,lantern:state.lights?.pose,time:state.clock||0,reduced:state.reduced,leanRender:this.economy&&!background,
         butterfly:state.butterfly,target:state.fox.gaze.weight?state.fox.gaze:null,roll:state.bank?.roll,press:background?null:state.press,festive:state.party?.visited&&state.party.phase!=='mix'
       });
       if(state.star.night&&!state.reduced)state.star.spray(ctx,true);
       // A short curl of chimney smoke after the fire is lit.
-      if(state.smoke>0&&state.light>.1&&!state.reduced){
+      if(!drift&&state.smoke>0&&state.light>.1&&!state.reduced){
         ctx.save();ctx.globalAlpha=state.light;
         for(let j=0;j<8;j++){
           const k=(state.smoke-j*.21)/3.7;
@@ -11865,7 +11893,7 @@ dialog p,#mix-panel p{color:#e7dfde}
         }
         ctx.restore();
       }
-      if(visitorVisible&&!nearFox)state.visitor?.draw(ctx,state.reduced,background);
+      if(visitorVisible&&!nearFox&&!drift)state.visitor?.draw(ctx,state.reduced,background);
       if(this.photo&&state.light<.98){
         ctx.save();ctx.globalAlpha=(1-state.light)*.29;
         circle(ctx,300,269,206);ctx.clip();
@@ -11876,6 +11904,7 @@ dialog p,#mix-panel p{color:#e7dfde}
         ctx.fillStyle=this.twilight;ctx.fillRect(90,255,420,220);ctx.restore();
       }
       this.snow(ctx,snow,state);
+      if(drift)drift.surface(ctx);
       state.lights?.surface(ctx);
       if(atGate)state.door.drawFox(ctx,this.economy&&!background);
       ctx.drawImage(this.glassCache,0,0,P.W,P.H);
@@ -11904,11 +11933,11 @@ dialog p,#mix-panel p{color:#e7dfde}
       }
       state.star.reflection(ctx,state);
       if(!atGate&&state.party?.mode==='snow'&&!state.sheltered&&!state.visitor.letter&&!state.fox.fetch)
-        if(!state.lights?.busy)state.star.draw(ctx,state,background);
+        if(!drift&&!state.lights?.busy)state.star.draw(ctx,state,background);
       state.quiet?.draw(ctx,state);
       state.frost?.draw(ctx,state);
       state.butterfly?.draw(ctx,state.fox);
-      if(!state.lights?.busy&&state.door&&(!background||state.door.token))state.door.drawSurface(ctx,state);
+      if(!drift&&!state.lights?.busy&&state.door&&(!background||state.door.token))state.door.drawSurface(ctx,state);
       // A restrained trace on the glass makes the quiet hold discoverable.
       // It follows the finger, not the snow, and never covers the miniature.
       if(state.contact&&state.calm>.001){
@@ -12615,6 +12644,629 @@ dialog p,#mix-panel p{color:#e7dfde}
   P.WinterLights=WinterLights;
 })();
 </script>
+<script>
+(() => {
+  'use strict';
+  const P=window.Palm,{sin,cos,PI,abs,hypot,sqrt}=Math;
+  const clamp=P.clamp,unit=x=>clamp(x,0,1),mix=(a,b,u)=>a+(b-a)*u;
+  const ease=x=>{const u=unit(x);return u*u*(3-2*u);};
+  const phase=(x,a,b)=>ease((x-a)/(b-a));
+  const distance=(a,b)=>hypot(a.x-b.x,a.y-b.y);
+  const disc=(c,x,y,w,h,color,a=0)=>{
+    c.beginPath();c.ellipse(x,y,w,h,a,0,PI*2);c.fillStyle=color;c.fill();
+  };
+  const shade=(c,x,y,dx,dy,...inks)=>{
+    const g=c.createLinearGradient(x,y,dx,dy);
+    inks.forEach((ink,i)=>g.addColorStop(i/(inks.length-1),ink));return g;
+  };
+  // A small hand-knit wool mitten on a drift of loose snow.
+  function mitten(c){
+    const r=P.seeded(252);
+    c.save();c.scale(3,3);c.translate(33,31);
+    P.glow(c,0,18,32,'#110a15',.94,.24);
+    for(let i=0;i<92;i++){
+      const x=r()*42-21,y=17+7*r()-7*cos(x*.064);
+      const w=1.5+3.36*r();
+      disc(c,x,y,w,w*.5,shade(c,x,y-3,x,y+2,'#fff8df','#bfcee4','#53526c'));
+    }
+    c.rotate(-.28);
+    const yarn=new Path2D('M-15 13Q-16 10 -15 5L-15 -10C-14 -30 10 -29 11 -12L11 -3C18 -13 29 -5 16 5L10 13Z');
+    c.fillStyle=shade(c,-14,-10,13,5,'#ffce85','#cb4f32','#a52114','#ef6b42','#941913');
+    c.fill(yarn);c.strokeStyle='#ffdfab';c.lineWidth=.79;c.stroke(yarn);
+    c.save();c.clip(yarn);
+    for(let j=0;j<17;j++)for(let i=-7;i<9;i++){
+      const x=i*3.44,y=j*2.45-25;
+      c.beginPath();c.moveTo(x-1.3,y);c.lineTo(x,y+1.8);c.lineTo(x+1.3,y);
+      c.strokeStyle=r()>.5?'#ffb18497':'#40111477';c.stroke();
+    }
+    c.translate(-2,-6);c.strokeStyle='#ffecca';c.lineWidth=1.41;c.lineCap='round';
+    for(let i=0;i<6;i++){
+      c.rotate(PI/3);c.beginPath();c.moveTo(0,0);c.lineTo(0,-8);
+      c.moveTo(-2.3,-6.4);c.lineTo(0,-4.36);c.lineTo(2.3,-6.4);c.stroke();
+    }
+    c.restore();
+    for(let j=-15;j<=12;j+=2){
+      disc(c,j,13,2.62,4+r()*2,shade(c,j,9,j,18,'#ffedc7','#fff9f4','#9b827d'));
+      for(let i=0;i<7;i++)disc(c,j+r()*2,8+r()*7,.32,1.64,'#fff4d4bd',-.43+r());
+    }
+    c.restore();
+  }
+
+  // Local height field in the glass. A stroke compresses the core and
+  // banks the displaced powder at the sides. Only dirty slopes are relit.
+  const X0=90,Y0=204,W=280,H=174,U=1.5;
+  const horizon=x=>242-0.00064*(x-300)**2+4*sin(.031*x)+1.1*cos(.07*x);
+  const slope=(x,y)=>unit((y-horizon(x))/210);
+  class SnowRelief{
+    constructor(){
+      const tile=this.tile=document.createElement('canvas');
+      tile.width=W;tile.height=H;
+      const c=this.pen=tile.getContext('2d');
+      this.image=c.createImageData(W,H);
+      const n=W*H;
+      this.height=new Float32Array(n);
+      this.deposited=new Float32Array(n);this.clock=0;this.lastFill=0;
+      this.grain=new Float32Array(n);
+      this.light=new Float32Array(n);
+      this.bounce=new Float32Array(n);
+      const r=P.seeded(362);
+      for(let j=0;j<H;j++)for(let i=0;i<W;i++){
+        const x=X0+i*U,y=Y0+j*U,id=j*W+i;
+        const from=y-horizon(x),depth=unit(from/210);
+        const dale=5*cos(x*.069+y*.037)+2*sin(x*.154-y*.066)+3*sin(y*.12+x*.045);
+        const fall=1-.22*depth-.16*((x-300)/201)**2;
+        const glitter=r()**29*44;
+        this.grain[id]=(r()-.5)*23+glitter+dale;
+        this.light[id]=(207+14*cos(x*.034+y*.018)+dale)*fall-18*unit((from-144)/54);
+        const lamp=(x-274+sin(y*.054)*12)/(37+.15*Math.max(0,from));
+        this.bounce[id]=Math.exp(-lamp*lamp-Math.max(0,from)/96)*.93+.06;
+        this.image.data[id*4+3]=255*unit((from+2.6*r())/4);
+      }
+      this.invalidate(0,0,W,H);
+      this.repaint();
+      this.soft=document.createElement('canvas');this.soft.width=W;this.soft.height=H;
+      this.soft.getContext('2d').drawImage(tile,0,0);
+    }
+    invalidate(x,y,w,h){
+      this.left=Math.min(this.left??W,Math.max(1,x|0));
+      this.top=Math.min(this.top??H,Math.max(1,y|0));
+      this.right=Math.max(this.right??0,Math.min(W-1,Math.ceil(x+w)));
+      this.bottom=Math.max(this.bottom??0,Math.min(H-1,Math.ceil(y+h)));
+    }
+    repaint(){
+      const L=this.left,T=this.top,R=this.right,B=this.bottom;
+      if(R<=L||B<=T)return;
+      const d=this.image.data,z=this.height;
+      for(let j=T;j<B;j++){
+        for(let i=L;i<R;i++){
+          const m=j*W+i,h=z[m];
+          // Gradients in local surface space. Moonlight at the upper left,
+          // soft tungsten reflected from the cabin. Deep snow reveals ice.
+          const dx=(z[m+1]-z[m-1])*.32,dy=(z[m+W]-z[m-W])*.51;
+          const normal=(dx*.63+dy*.77+.63)/sqrt(1+dx*dx+dy*dy);
+          const ridge=clamp(h,-14,11);
+          const glitter=this.grain[m],warm=this.bounce[m];
+          const v=this.light[m]+glitter*(1+.34*unit(h*.35))+ridge*2.61+57*(normal-.62);
+          const ice=unit((-h-9.5)*.121),shadow=unit(-h*.12);
+          const vein=ice*(12*sin(i*.143+j*.063)+12*sin(i*.174-j*.183)+15);
+          const light=warm*unit(1-shadow*.92);
+          const q=m*4;
+          d[q]=v-18+75*light-12*shadow-15*ice;
+          d[q+1]=v+4+26*light+4*shadow+ice*27+vein*.72;
+          d[q+2]=v+34-22*light+15*shadow+ice*34+vein*.74;
+        }
+      }
+      this.pen.putImageData(this.image,0,0,L,T,R-L,B-T);
+      this.left=W;this.right=0;this.top=H;this.bottom=0;
+    }
+    heightAt(x,y){
+      const i=clamp((x-X0)/U,1,W-2),j=clamp((y-Y0)/U,1,H-2);
+      const m=(j|0)*W+(i|0),u=i%1,v=j%1,h=this.height;
+      return mix(mix(h[m],h[m+1],u),mix(h[m+W],h[m+W+1],u),v);
+    }
+    press(x,y,r,strength,limit,dx=0,dy=0,lip=.39,aspect=.78){
+      const cx=(x-X0)/U,cy=(y-Y0)/U;
+      const a=r/U,b=a*aspect,edge=1.51;
+      const left=Math.max(1,Math.floor(cx-a*edge)),right=Math.min(W-1,Math.ceil(cx+a*edge));
+      const top=Math.max(1,Math.floor(cy-b*edge)),bottom=Math.min(H-1,Math.ceil(cy+b*edge));
+      const z=this.height;
+      let cut=0,weight=0;
+      for(let j=top;j<bottom;j++)for(let i=left;i<right;i++){
+        const u=(i-cx)/a,v=(j-cy)/b,d=u*u+v*v;
+        if(d>2.15)continue;
+        const m=j*W+i;
+        if(d<1){
+          const removed=Math.min(strength*(1-d)*(1-.38*d),Math.max(0,z[m]+limit));
+          z[m]-=removed;cut+=removed;this.deposited[m]=this.clock;
+        }else{
+          const q=(d-1)*.87;
+          weight+=q*(1-q)*Math.max(0,1+dx*u+dy*v);
+        }
+      }
+      if(weight&&cut>0){
+        const mass=Math.min(6,cut*lip/weight);
+        for(let j=top;j<bottom;j++)for(let i=left;i<right;i++){
+          const u=(i-cx)/a,v=(j-cy)/b,d=u*u+v*v;
+          if(d<=1||d>2.15)continue;
+          const m=j*W+i,q=(d-1)*.87;
+          this.deposited[m]=this.clock;
+          z[m]=Math.min(11,z[m]+mass*q*(1-q)*Math.max(0,1+dx*u+dy*v));
+        }
+      }
+      this.invalidate(left-2,top-2,right-left+4,bottom-top+4);
+    }
+    stamp(x,y,r,turn,depth){
+      const cs=cos(turn),sn=sin(turn);
+      const toe=(dx,dy,size,h)=>{
+        const u=dx*r,v=dy*r;
+        this.press(x+u*cs-v*sn,y+(v*cs+u*sn)*.83,size*r,h,h+5,0,0,.24,.81);
+      };
+      for(let j=0;j<4;j++)toe((j-1.5)*.61,abs(j-1.5)>.7?-.55:-.98,.326,depth*1.31);
+      toe(0,.41,.78,depth);
+      for(const s of [-1,1])toe(s*.39,.55,.42,depth*.47);
+    }
+    // Old paths soften even if the player never lifts their finger. Only
+    // snow left undisturbed for a few seconds receives a new covering.
+    age(time){
+      this.clock=time;
+      if(time-this.lastFill<.136)return;
+      const dt=Math.min(time-this.lastFill,.4);
+      this.lastFill=time;
+      const z=this.height,elapsed=this.deposited,decay=Math.exp(-dt*.47);
+      let left=W,top=H,right=0,bottom=0;
+      for(let i=0;i<z.length;i++){
+        if(!z[i]||time-elapsed[i]<2.41)continue;
+        z[i]=abs(z[i])<.13?0:z[i]*decay;
+        const x=i%W,y=(i/W)|0;
+        left=Math.min(left,x);right=Math.max(right,x);
+        top=Math.min(top,y);bottom=Math.max(bottom,y);
+      }
+      if(right>=left)this.invalidate(left-2,top-2,right-left+4,bottom-top+4);
+    }
+    // Settle into the inside of the loop; keep the outer bank raised.
+    hollow(x,y,r){
+      const z=this.height,h=r*.58;
+      for(let j=0;j<H;j++){
+        const v=(Y0+j*U-y)/h;if(abs(v)>1.4)continue;
+        for(let i=0;i<W;i++){
+          const u=(X0+i*U-x)/r,q=sqrt(u*u+v*v);
+          if(q>1.4)continue;
+          const id=j*W+i,bowl=7.45*Math.exp(-((q-.84)**2)*21)-6.76*unit(1-1.28*q*q);
+          z[id]=mix(z[id],bowl,1-phase(q,.67,1.36));this.deposited[id]=this.clock;
+        }
+      }
+      this.invalidate(0,0,W,H);
+    }
+    refill(){
+      this.height.fill(0);
+      this.pen.clearRect(0,0,W,H);this.pen.drawImage(this.soft,0,0);this.dirty=false;
+    }
+    draw(c,age){
+      if(age>=22){
+        if(this.dirty){
+          this.refill();
+        }
+        c.drawImage(this.soft,X0,Y0,W*U,H*U);return;
+      }
+      this.dirty=true;
+      this.repaint();c.drawImage(this.tile,X0,Y0,W*U,H*U);
+      if(age>11){c.save();c.globalAlpha*=phase(age,11,22);c.drawImage(this.soft,X0,Y0,W*U,H*U);c.restore();}
+    }
+    settle(age){
+      if(age<=11)return;
+      const fade=1-phase(age,11,22),h=this.height;
+      for(let i=0;i<h.length;i++)h[i]*=fade;
+      this.invalidate(0,0,W,H);
+    }
+  }
+  const road=p=>{
+    const y=clamp(p.y,246,439),r=sqrt(190*190-(y-269)**2);
+    return {x:clamp(p.x,300-r,300+r),y};
+  };
+  const pulse=(t,start,end)=>sin(PI*unit((t-start)/(end-start)))**2;
+  const startHint='推推雪，狐狸会跟来 · 点底座回去';
+  const again='慢慢推，画个圈，或扫天空铺新雪';
+  // A loop has to contain a bed, not just return to the start of a swipe.
+  function bed(path){
+    if(path.length<8)return null;
+    const first=path[0],last=path[path.length-1];
+    let l=first.x,r=l,t=first.y,b=t,area=0;
+    for(let i=1;i<path.length;i++){
+      const a=path[i-1],p=path[i];
+      area+=(a.x-first.x)*(p.y-first.y)-(p.x-first.x)*(a.y-first.y);
+      l=Math.min(l,p.x);r=Math.max(r,p.x);t=Math.min(t,p.y);b=Math.max(b,p.y);
+    }
+    const w=r-l,h=b-t;
+    if(w<66||h<54||abs(area)<w*h*.89||distance(first,last)>clamp(.4*Math.max(w,h),35,78))return null;
+    return {x:clamp((l+r)/2,196,404),y:clamp((t+b)/2+8,282,396),r:clamp(.46*w,52,82)};
+  }
+  function driftPoint(p){
+    const y=clamp(p.y,265,421),edge=Math.min(135,sqrt(183**2-(y-269)**2));
+    return {x:clamp(p.x,300-edge,300+edge),y};
+  }
+  class SnowPlay{
+    constructor(button,sound,hint,snow){
+      this.snow=snow;
+      this.button=button;this.sound=sound;this.hint=hint;
+      this.open=false;this.focus=0;this.time=0;this.id=null;this.age=0;this.fresh=0;
+      this.crumbs=[];this.trail=[];
+      this.random=P.seeded(112);
+      const pen=button.querySelector('canvas').getContext('2d');
+      this.enabled=!!pen;
+      if(pen)mitten(pen);
+    }
+    get moving(){
+      return this.open&&(this.focus<1||this.bounce||this.reacting||this.fresh||this.trail.length||
+        this.curl!==Number(!!this.nest)||this.crumbs.length||this.age<1.8);
+    }
+    enter(reduced){
+      if(this.open)return;
+      this.map??=new SnowRelief();
+      this.map.refill();this.map.lastFill=this.map.clock=0;
+      this.button.setAttribute('aria-pressed','true');
+      this.button.setAttribute('aria-label','收起手套，回到木屋');
+      this.button.querySelector('span').textContent='收起';
+      this.open=true;this.still=reduced;this.focus=reduced?1:0;
+      this.x=334;this.y=309;this.aim={x:286,y:323};this.look=-1;
+      this.bounce=this.nest=this.gesture=this.pose=null;
+      this.curl=this.time=this.run=this.age=this.touchDepth=0;
+      this.angle=-1;this.reacting=0;this.wakeAfter=0;this.fresh=0;this.feet=this.stepNo=0;
+      for(let i=0;i<5;i++){
+        const u=(i+1)/6;
+        this.map.stamp(280+48*u+(i%2?6:-5)-7*sin(PI*u),240+66*u,5.1+1.42*u,2.77,6);
+      }
+      this.hint(startHint);this.sound.snowStep(.35,.46);
+    }
+    close(){
+      if(!this.open)return;
+      this.open=false;this.focus=0;this.gesture=this.id=this.pose=this.bounce=this.nest=null;
+      this.trail.length=this.crumbs.length=0;
+      this.button.setAttribute('aria-pressed','false');
+      this.button.setAttribute('aria-label','揉雪，戴上手套陪狐狸踩雪');
+      this.button.querySelector('span').textContent='揉雪';
+    }
+    cancel(){
+      if(!this.open)return;
+      this.id=this.gesture=this.bounce=null;
+      this.trail.length=this.crumbs.length=0;this.run=0;
+      this.aim={x:this.x-20,y:this.y};
+      this.reacting=0;this.touchDepth=0;this.hint(startHint);
+    }
+    spray(p,n,speed,dx=0){
+      if(this.still)return;
+      const r=this.random;
+      for(let i=0;i<n&&this.crumbs.length<52;i++){
+        const k=i%5?1:1.6;
+        this.crumbs.push({x:p.x+(r()-.5)*12,y:p.y+5*r(),vx:dx+(r()-.5)*speed*2,
+          vy:(r()-.46)*speed*.54,lift:1,vz:(.44+r()*.69)*speed,size:(.86+1.94*r())*k});
+      }
+    }
+    begin(p,ms,force){
+      if(p.y<218){
+        this.gesture={sky:true,first:p,last:p};
+        this.hint('扫过天空，给雪地铺一层新雪');
+        return;
+      }
+      if(this.fresh){this.map.refill();this.fresh=0;}
+      this.reacting=0;
+      if(this.bounce){
+        this.wakeAfter=Math.max(this.wakeAfter,this.pose?.lift||0);this.bounce=null;
+      }
+      this.nest=null;this.trail.length=0;this.map.settle(this.age);this.age=0;
+      const q=road(p);
+      this.gesture={first:q,last:q,ms,speed:0,length:0,rest:0,path:[q],pressed:false,force:force||.5};
+      this.aim=q;this.trail.push(driftPoint(q));
+      this.map.press(q.x,q.y,15,4,8);
+      this.spray(q,5,54);this.sound.snowStep(q.x/600,.45);
+      this.hint('按一按，或快划一下再松手');
+    }
+    move(p,ms,force){
+      const g=this.gesture;if(!g)return;
+      if(g.sky){g.last={x:clamp(p.x,100,500),y:p.y};return;}
+      const q=road(p),last=g.last,d=distance(last,q);
+      if(d<1.68)return;
+      const dt=clamp(ms-g.ms,6,126);
+      const speed=Math.min(1650,d*1000/dt);
+      g.speed=mix(g.speed,speed,1-Math.exp(-dt/42));
+      g.length+=d;g.rest=0;g.force=force||.5;
+      const dx=(q.x-last.x)/d,dy=(q.y-last.y)/d;
+      const n=Math.ceil(d/5),v=unit(g.speed/820);
+      const wide=15.5+4.5*g.force+2*v;
+      // Integrate by travelled distance rather than by the number of events.
+      for(let i=1;i<=n;i++){
+        const x=mix(last.x,q.x,i/n),y=mix(last.y,q.y,i/n);
+        const r=wide*(.85+.26*slope(x,y));
+        this.map.press(x,y,r,d/n*(.37+.20*g.force),16,dx*.68,dy*.68,.45);
+      }
+      if(!this.still&&g.length>6)this.spray(q,Math.min(4,Math.ceil(d*.16)),48+66*v,dx*28);
+      if(distance(g.path[g.path.length-1],q)>=5){g.path.push(q);if(g.path.length>168)g.path.splice(1,1);}
+      if(!this.trail.length||distance(this.trail[this.trail.length-1],q)>9)this.trail.push(driftPoint(q));
+      if(this.trail.length>32)this.trail.shift();
+      if(g.pressed&&d>4){g.pressed=false;this.reacting=0;}
+      g.ms=ms;g.last=q;this.aim=q;this.age=0;
+      this.sound.dig(q.x,0,v,g.force);
+    }
+    stamp(g){
+      g.pressed=true;const p=g.last;
+      this.map.hollow(p.x,p.y,49);this.map.stamp(p.x,p.y,30,clamp((p.x-300)*.0023,-.26,.26),11);
+      this.spray(p,12,83);this.sound.dig(p.x,1,.7);
+      this.side=p.x>300?-1:1;
+      this.trail.length=0;
+      this.trail.push(driftPoint({x:p.x+this.side*65,y:p.y+12}));
+      this.reacting=.99;this.hint('等它也踩一脚 · 画个圈让它歇歇');
+    }
+    finish(ms){
+      const g=this.gesture;if(!g)return;
+      this.gesture=null;this.age=0;
+      if(g.sky){
+        this.fresh=.001;
+        if(!this.still)this.snow.billow(g.last.x<g.first.x?-1:1,.68);
+        this.sound.dig(g.last.x,4,.8);this.hint('新雪落下来了 · 点底座回去');
+        return;
+      }
+      const nest=bed(g.path),q=g.last;
+      const v=g.speed*Math.exp(-Math.max(0,ms-g.ms-27)/102);
+      if(nest){
+        this.reacting=0;this.nest=nest;this.aim=nest;this.trail.length=0;this.trail.push(nest);
+        this.map.hollow(nest.x,nest.y,nest.r);
+        this.sound.dig(nest.x,3,.66);
+        this.hint('它蜷进了你画的雪窝 · 轻碰唤醒');
+      }else if(g.length>73&&v>380&&!g.pressed){
+        const goal=driftPoint(q);
+        this.trail.length=0;
+        this.bounce={x:this.x,y:this.y,to:goal,t:0,landed:false,power:unit(v/1050)};
+        this.sound.dig(q.x,2,.7);this.hint('狐狸扑进了雪里 · 试试慢慢绕个圈');
+      }else if(!g.pressed){
+        if(g.length<12)this.stamp(g);
+        else this.hint(again);
+      }
+    }
+    land(b){
+      b.landed=true;
+      const p=b.to;this.age=0;
+      this.map.press(p.x,p.y,34,10,16,0,0,.71);
+      for(const s of [-1,1])this.map.stamp(p.x+s*12,p.y+4,9,.32*s,12);
+      this.spray(p,40,141+32*b.power);this.sound.paw(p.x,1,1,true);
+      this.sound.dig(p.x,4,1);
+    }
+    step(dt){
+      dt=Math.min(dt,.067);this.time+=dt;this.age+=dt;
+      if(this.fresh){
+        this.fresh+=dt*(this.still?4:1.11);
+        if(this.fresh>=1){this.map.refill();this.fresh=0;}
+      }
+      if(this.age<11)this.map.age(this.time);
+      const g=this.gesture;
+      if(g&&!g.sky){
+        g.rest+=dt;
+        if(!g.pressed&&g.rest>.52)this.stamp(g);
+      }
+      this.focus=this.still?1:phase(this.time,0,.54);
+      for(let i=this.crumbs.length-1;i>=0;i--){
+        const a=this.crumbs[i];
+        a.x+=a.vx*dt;a.y+=a.vy*dt;a.lift+=dt*(a.vz-192*dt);a.vz-=384*dt;
+        if(a.lift<=0){
+          if(a.size>3)this.map.press(a.x,a.y,a.size*1.3,2,4);
+          this.crumbs[i]=this.crumbs[this.crumbs.length-1];this.crumbs.pop();
+        }
+      }
+      this.follow(dt);
+    }
+    follow(dt){
+      const b=this.bounce,track=this.trail,still=this.still;
+      let lift=0,charge=0,air=0,pounce=0,reach=0;
+      const x=this.x,y=this.y;
+      if(b){
+        b.t+=dt*(still?1.7:1);
+        const ramp=phase(b.t,.1,.66);
+        this.x=mix(b.x,b.to.x,ramp);this.y=mix(b.y,b.to.y,ramp);
+        if(!still){
+          const u=unit((b.t-.1)/.56);
+          air=4*u*(1-u);lift=air*(47+22*b.power);
+          charge=pulse(b.t,0,.18)+pulse(b.t,.58,.93);
+          pounce=pulse(b.t,.41,.92);reach=pulse(b.t,.23,.72);
+        }
+        if(b.t>=.66&&!b.landed)this.land(b);
+        if(b.t>=1.16)this.bounce=null;
+      }else if(track.length){
+        // Fox follows bends, with room for the fingertip. The last few
+        // lengths of a stroke slow down as it brings its nose alongside.
+        let left=dt*(still?315:172+Math.min(track.length,11)*14);
+        const stand=this.nest||this.reacting?0:23;
+        while(track.length&&left>0){
+          const aim=track[0],dx=aim.x-this.x,dy=aim.y-this.y,len=hypot(dx,dy);
+          const travel=Math.min(left,len-(track.length===1?stand:0));
+          if(travel>.02){this.x+=dx*travel/len;this.y+=dy*travel/len;left-=travel;}
+          if(travel<.03||len<=travel+.06)track.shift();else break;
+        }
+      }
+      const dx=this.x-x,dy=this.y-y,step=hypot(dx,dy);
+      const speed=unit(step/(dt*240+.1));
+      const t=still?0:this.time,sign=abs(dx)>.38?Math.sign(dx):this.aim.x>this.x+10?1:this.aim.x<this.x-10?-1:this.look;
+      this.look=sign;
+      this.angle=mix(this.angle,sign,1-Math.exp(-dt*14));
+      const turn=this.angle>0?1:-1;
+      this.run=mix(this.run,speed,1-Math.exp(-dt*13));
+      if(this.run<.005)this.run=0;
+      const gait=still?0:this.run*(1-air);
+      const stride=23+10*slope(this.x,this.y);
+      this.feet+=step/stride;const beat=2*PI*this.feet;
+      if(!b&&step>.12&&Math.floor(this.feet)>this.stepNo){
+        const side=this.stepNo%2?1:-1;
+        const px=this.x-9*turn,py=this.y+3.62*side;
+        this.map.stamp(px,py,7.6,turn*1.14,9);
+        this.sound.paw(px,speed,side);
+        this.spray({x:px,y:py},2,49,-turn*39);
+      }
+      this.stepNo=Math.floor(this.feet);
+      // Wait until the paws are beside the large print, lift the wrist,
+      // press, then retreat one stride to uncover the matching impression.
+      const before=this.reacting;
+      if(before<=.44||!track.length)this.reacting=Math.max(0,before-dt);
+      if(this.reacting<.44&&before>=.44){
+        const px=this.x-this.side*22;
+        this.map.stamp(px,this.y+2,13,-this.side*.25,12);
+        this.sound.snowStep(px/600,.67);
+        this.trail.push(driftPoint({x:this.x+this.side*12,y:this.y-31}));
+        this.hint('一大一小，两枚爪印 · 画个圈让它歇歇');
+      }
+      const rest=!!this.nest&&!track.length;
+      this.curl=clamp(this.curl+dt*(rest?1.51:-3.79),0,1);
+      const s=this.focus,k=slope(this.x,this.y),breath=sin(t*2.52+.43*sin(t*.81));
+      const sniff=still?0:pulse(this.reacting,.21,.71);
+      const load=clamp(-this.map.heightAt(this.x,this.y)*.25,-2,4);
+      this.touchDepth=mix(this.touchDepth,load,1-Math.exp(-dt*20));
+      this.wakeAfter=Math.max(0,this.wakeAfter-dt*287);
+      const hind=.5-.5*cos(beat);
+      const attentive=phase(this.age,.18,.91)*(1-this.curl);
+      const p=this.pose={
+        x:mix(355,this.x,s),y:mix(411,this.y+this.touchDepth,s),
+        close:mix(P.Fox.restScale,1.73+1.05*k+.21*air,s),
+        lift:s*(lift+gait*2.42*hind+this.wakeAfter),gait,beat,flight:air,reverse:turn===1,
+        foreshorten:1-ease(abs(this.angle)),squash:.21*charge-.058*air+.075*gait*cos(beat),
+        lean:turn*(gait*.097+air*.12-.17*pounce),reach,drive:reach,load:charge,tuck:pounce,
+        wave:still?0:.73*pulse(this.reacting,.44,.86),
+        offer:still?0:.76*pulse(this.reacting,.29,.63),
+        tilt:.034*sin(3*t)+.12*air-.23*pounce-.19*sniff,
+        look:-1.56*sniff-1.7*gait,nod:.46*breath+4.41*sniff+3.21*pounce,
+        blink:still?0:Math.max(charge*.75,pulse(t%4.73,2.33,2.62)),
+        inhale:.61*breath,sample:sniff,sniff:.23+.51*gait+.45*air-.17*attentive,
+        flick:.084*sin(t*4.1)+.2*sniff,tail:-.12+.16*sin(t*4)+gait*.15*sin(beat*.53),
+        gazeX:clamp((this.aim.x-this.x)*turn*-.015,-1.3,1.3),gazeY:clamp((this.aim.y-this.y+18)*.025,-1,1.3),
+        happy:attentive*.21,sparkle:.21+.31*attentive
+      };
+      p.sniff=unit(p.sniff);
+      if(this.curl>0)p.close+=.32*this.curl;
+      if(this.curl>0)this.pose=P.Fox.inDrift(p,this.curl,t);
+    }
+    // The miniature recedes as the foreground opens up. Keep cabin, tree
+    // ornaments and the snowman together on their original ground plane.
+    village(c){
+      const s=this.focus,k=1-.31*s;
+      c.save();c.beginPath();c.arc(300,269,205.5,0,2*PI);c.clip();
+      c.translate(300,411-s*166);c.scale(k,k);c.translate(-300,-411);
+    }
+    field(c){
+      c.restore();
+      const s=this.focus;
+      if(s<.001)return;
+      c.save();c.beginPath();c.arc(300,269,205.5,0,2*PI);c.clip();
+      if(!this.fringe)this.fringe=edgePines();
+      c.globalAlpha*=s;
+      c.drawImage(this.fringe,90,79,420,197);
+      c.save();c.translate(0,166*(1-s));this.map.draw(c,this.age);c.restore();
+      if(this.fresh){
+        c.save();c.globalAlpha*=ease(this.fresh);
+        c.drawImage(this.map.soft,X0,Y0,W*U,H*U);
+        c.restore();
+      }
+      const q=this.pose;
+      if(q){
+        P.glow(c,q.x,q.y+1,18*q.close,'#263a61',.58*(1-.86*q.flight),.245);
+        if(this.curl>0){
+          const nest=this.nest,rad=nest?nest.r:55;
+          P.glow(c,q.x,q.y-9,rad,'#fff5cf',.47*this.curl,.54);
+        }
+        if(this.gesture){
+          const p=this.gesture.last;
+          P.glow(c,p.x,p.y,38,'#c4ffff',.28,.7);
+        }
+      }
+      c.restore();
+    }
+    surface(c){
+      const q=this.pose;if(!q)return;
+      c.save();c.beginPath();c.arc(300,269,205.5,0,2*PI);c.clip();
+      c.globalAlpha*=this.focus;
+      const fold=this.curl;
+      if(fold>.03){
+        const x=q.x,y=q.y;
+        c.save();c.globalAlpha*=fold;
+        // Snow bank in front of the resting paws, with a low cutout for
+        // the tail. The lip stays put as the chest fills and empties.
+        c.translate(x,y);
+        c.scale(q.close/2.26,q.close/2.26);
+        c.drawImage(this.lip??=snowLip(),-65,-17,130,40);
+        if(!this.still){
+          const f=(this.time*.35)%1;
+          P.glow(c,-24*(q.reverse?-1:1),-18-f*17,9+11*f,'#fcf7ef',.53*sin(PI*f),.72);
+        }
+        c.restore();
+      }
+      for(const a of this.crumbs){
+        const r=a.size,y=a.y-a.lift;
+        disc(c,a.x,a.y,r*.98,r*.34,'#4156833d');
+        disc(c,a.x,y,r,r*.84,'#afcbe5');
+        disc(c,a.x-r*.17,y-r*.2,r*.84,r*.57,'#f9fdff');
+      }
+      c.restore();
+    }
+  }
+  function snowLip(){
+    const tile=document.createElement('canvas'),r=P.seeded(214);
+    tile.width=260;tile.height=80;
+    const c=tile.getContext('2d');c.scale(2,2);c.translate(65,17);
+    for(let j=0;j<480;j++){
+      const x=r()*106-53,f=x/53,y=3-10*f*f+(r()-.3)*6;
+      c.globalAlpha=(1-.78*f*f)*.43;
+      disc(c,x,y,2+r()*8,1+r()*5,shade(c,x,y-3,x,y+6,'#ffffff','#d3e2f2','#89a1ce22'),-.36*f);
+    }
+    for(let i=0;i<275;i++){
+      const x=r()*106-53,f=x/53,y=1-9*f*f+(r()-.55)*9;
+      c.globalAlpha=.76*(1-f*f);
+      disc(c,x,y,.36+r()*1.16,.27+r()*.92,i%4?'#ffffff':'#a2b4ca');
+    }
+    return tile;
+  }
+  // Irregular, overlapping tiers of snowy boughs along the outside of
+  // the lens, baked on first entry. Tungsten only reaches their tips.
+  function edgePines(){
+    const tile=document.createElement('canvas');tile.width=840;tile.height=394;
+    const c=tile.getContext('2d'),random=P.seeded(4148);
+    c.scale(2,2);c.translate(-90,-79);
+    for(const sign of [-1,1]){
+      c.save();c.translate(300,0);c.scale(sign,1);
+      const bg=shade(c,93,0,173,0,'#10233600','#122846de','#091930');
+      c.fillStyle=bg;c.fillRect(93,65,140,209);
+      for(const [x,h,base,w] of [[176,114+9*sign,234,41],[146,131-14*sign,231,37],[192,98+7*sign,233,38],[119,81-5*sign,240,27]]){
+        c.save();c.translate(x,base-h);
+        c.fillStyle='#332b36';c.fillRect(-1.8,3,3.6,h);
+        const count=Math.floor(h*.13);
+        for(let j=0;j<count;j++){
+          const f=j/count,breadth=w*(.09+.88*f)*(.79+random()*.39);
+          for(let k=0;k<8;k++){
+            const angle=k*.784+j*4.21+random()*.29;
+            const z=sin(angle),edge=cos(angle)*breadth*(1+random()*.33);
+            const y=h*f,end=y+(.52+random()*.79)*h*.125+z*breadth*.15;
+            c.save();c.translate(0,y);c.rotate(Math.atan2(end-y,edge));
+            const len=hypot(edge,end-y);
+            for(let j=0;j<10;j++){
+              const a=random()*len;
+              c.strokeStyle=j%2?'#11233c':'#283958';c.lineWidth=.52+random();
+              c.beginPath();c.moveTo(a,0);c.lineTo(a+5,random()*9-4);c.stroke();
+            }
+            const upper=end-y>0?Math.sign(edge):1;
+            const colour=shade(c,0,3*upper,0,-3*upper,'#081424','#152441','#607497',z<0?'#9baad9':'#ede7d8');
+            for(let m=0;m<12;m++){
+              const u=m/12;
+              disc(c,u*len,(random()-.66)*3.8,1.4+random()*2.41,.89+random()*1.63,colour);
+            }
+            c.restore();
+          }
+        }
+        for(let j=0;j<12;j++){
+          const u=.18+random()*.73,dx=cos(u*22)*w*u,y=h*u;
+          P.glow(c,dx,y,7,'#ffaf58',.65);disc(c,dx,y,1.18,1.15,'#ffecbb');
+        }
+        c.restore();
+      }
+      c.restore();
+    }
+    return tile;
+  }
+  P.SnowPlay=SnowPlay;
+})();
+</script>
   <script>(() => {
   'use strict';
   const P=window.Palm,$=id=>document.getElementById(id);
@@ -12686,10 +13338,89 @@ dialog p,#mix-panel p{color:#e7dfde}
     const dx=landscape?-174*k-27:Math.min(174*k+27,stage.width*.5-25);
     desk.style.left=(box.left-stage.left+box.width*.5+dx)+'px';
     desk.style.top=Math.min(stage.height-40,box.top-stage.top+518*k)+'px';
+    const mx=landscape?dx-58:-dx;
+    mitten.style.left=(box.left-stage.left+box.width*.5+mx)+'px';
+    mitten.style.top=desk.style.top;
   }
   const canLight=()=>lights.enabled&&party.mode==='snow'&&renderer.mode==='canvas'&&
     !door.active&&!sheltered&&!visitor.letter&&!state.fox.fetch&&!state.fox.playing&&
     !state.butterfly&&star.phase==='idle';
+  const mitten=$('mitten'),drift=state.drift=new P.SnowPlay(mitten,sound,hint,snow);
+  const canDig=()=>drift.enabled&&canLight()&&!lights.busy;
+  function leaveDrift(){
+    if(!drift.open)return;
+    drift.close();state.fox.visiblePose=state.fox.pose;
+    if(canLight())starHint();
+    wake();
+  }
+  function openDrift(){
+    if(drift.open||active||keyHold||!canDig())return;
+    tools(false);attend();drift.enter(state.reduced);wake();
+  }
+  function drifter(e){
+    const fromDesk=e.currentTarget===mitten,start=e.type==='pointerdown';
+    if(!fromDesk&&!drift.open)return;
+    if(!start&&drift.id!==e.pointerId)return;
+    const p=objectLocal(local(e.clientX,e.clientY));
+    const inside=Math.hypot(p.x-300,p.y-269)<209;
+    if(start){
+      if(!e.isPrimary||e.button!==0||keyHold||active||drift.id!==null)return;
+      if(fromDesk&&drift.open){leaveDrift();return;}
+      if(!fromDesk&&p.y>465){leaveDrift();e.stopImmediatePropagation();return;}
+      if(fromDesk)openDrift();
+      if(!drift.open)return;
+      e.currentTarget.setPointerCapture(e.pointerId);drift.id=e.pointerId;
+      if(!fromDesk&&inside)drift.begin(p,e.timeStamp,e.pressure);
+    }else if(e.type==='pointermove'){
+      if(drift.gesture)drift.move(p,e.timeStamp,e.pressure);
+      else if(inside)drift.begin(p,e.timeStamp,e.pressure);
+    }else if(e.type==='pointerup'){
+      if(drift.gesture){
+        drift.move(p,e.timeStamp,e.pressure);
+        drift.finish(e.timeStamp);
+      }
+      drift.id=null;
+    }else drift.cancel();
+    if(e.cancelable)e.preventDefault();
+    e.stopImmediatePropagation();wake();
+  }
+  for(const node of [mitten,interaction]){
+    for(const type of ['pointerdown','pointermove','pointerup','pointercancel','lostpointercapture'])
+      node.addEventListener(type,drifter,true);
+  }
+  mitten.addEventListener('click',e=>{
+    if(e.detail!==0)return;
+    if(drift.open){leaveDrift();return;}
+    openDrift();
+    if(drift.open){interaction.focus({preventScroll:true});hint('方向键推雪，回车印爪，Esc 回去');}
+  });
+  document.addEventListener('pointerdown',e=>{
+    if(drift.open&&e.isPrimary&&!e.target.closest('#interaction,#mitten,#save,#audio,#mix,#mix-panel'))leaveDrift();
+  },true);
+  let cursor={x:297,y:355};
+  document.addEventListener('keydown',e=>{
+    if(!drift.open)return;
+    if(e.key==='Escape'){leaveDrift();e.preventDefault();return;}
+    if(e.target!==interaction||drift.id!==null)return;
+    const dx=Number(e.key==='ArrowRight')-Number(e.key==='ArrowLeft');
+    const dy=Number(e.key==='ArrowDown')-Number(e.key==='ArrowUp');
+    if(!dx&&!dy&&e.code!=='Enter'&&e.code!=='Space'){
+      if(!e.repeat&&e.code.startsWith('Key'))leaveDrift();return;
+    }
+    e.stopImmediatePropagation();e.preventDefault();
+    if(!drift.gesture)drift.begin(cursor,e.timeStamp,.5);
+    if(dx||dy){
+      cursor={x:P.clamp(cursor.x+dx*20,162,438),y:P.clamp(cursor.y+dy*21,262,416)};
+      drift.move(cursor,e.timeStamp,.5);
+    }
+    wake();
+  },true);
+  document.addEventListener('keyup',e=>{
+    if(!drift.open||!drift.gesture||drift.id!==null)return;
+    if(e.key.startsWith('Arrow')||e.code==='Space'||e.code==='Enter'){
+      drift.finish(e.timeStamp);e.preventDefault();e.stopImmediatePropagation();wake();
+    }
+  },true);
   function leaveLights(){
     if(!lights.busy)return;
     lights.close();
@@ -13271,7 +14002,7 @@ dialog p,#mix-panel p{color:#e7dfde}
       if(document.hidden)return;
       experience.classList.add('watching');
       // Let the first snow/build hint finish before inviting a new player back.
-      if(!lights.busy&&!door.active&&!active&&!keyHold&&!call.isConnected&&!party.spark&&!sheltered&&
+      if(!drift.open&&!lights.busy&&!door.active&&!active&&!keyHold&&!call.isConnected&&!party.spark&&!sheltered&&
          !visitor.letter&&!state.fox.fetch&&!document.querySelector('dialog[open]')&&
          star.phase==='idle'&&party.mode==='snow'&&renderer.mode==='canvas')starHint();
     },3500);
@@ -13923,7 +14654,7 @@ dialog p,#mix-panel p{color:#e7dfde}
   interaction.addEventListener('pointercancel',e=>{if(active?.id===e.pointerId)finish(false);});
   interaction.addEventListener('lostpointercapture',e=>{if(active?.id===e.pointerId)finish(false);});
   interaction.addEventListener('pointerleave',()=>interaction.classList.remove('over-window'));
-  function cancelInput(){leaveLights();if(keyHold)freeWings(false);if(party.ready&&keyHold){party.charge=0;sound.stopSong();updateMode();}restHint();gentleRecovery=false;keyHold=false;keyHeldTime=0;finish(false);wake();}
+  function cancelInput(){drift.cancel();leaveLights();if(keyHold)freeWings(false);if(party.ready&&keyHold){party.charge=0;sound.stopSong();updateMode();}restHint();gentleRecovery=false;keyHold=false;keyHeldTime=0;finish(false);wake();}
   window.addEventListener('blur',cancelInput);
   // Space provides the same quiet hold for keyboard users; Enter lifts a
   // small patch of snow. Repeated keydown events cannot create extra impulses.
@@ -14050,7 +14781,7 @@ dialog p,#mix-panel p{color:#e7dfde}
   new ResizeObserver(resize).observe(interaction);
   window.addEventListener('resize',resize);
   media.addEventListener('change',e=>{
-    star.reset();
+    leaveDrift();star.reset();
     homeFox();bank.clear();state.butterfly=null;state.reduced=e.matches;if(state.reduced&&mist.flight){mist.flight=null;syncUndo();}state.fox.nest(sheltered,state.reduced);state.frost.clearSky();state.frost.flurry=[];syncGuide();cancelInput();pulseTime=0;
     if(party.mode==='snow')starHint();
     if(party.mode!=='snow'){
@@ -14402,6 +15133,12 @@ dialog p,#mix-panel p{color:#e7dfde}
     snow.step(dt*state.pace,state.reduced);
     if(party.mode==='snow'&&!sheltered)sound.settle(snow.deposited,snow.moment);
     if(lights.step(elapsed,state,canLight(),snow)&&canLight())starHint();
+    const available=canDig();
+    if(mitten.hidden===available)mitten.hidden=!available;
+    if(drift.open){
+      if(!available)leaveDrift();
+      else drift.step(elapsed);
+    }
     renderer.frame(snow,state);frameCount++;
     if(lights.show)lights.capture(canvas,state);
     if(lit){
@@ -14418,14 +15155,17 @@ dialog p,#mix-panel p{color:#e7dfde}
     const busy=(!state.finger&&!star.signal&&state.fox.gaze.weight>0)||party.moving||bank.moving||quiet.moving||visitor.moving||(party.mode==='mist'&&mist.moving)||(active?.fox&&!active.window&&!active.held&&active.maxDistance<=active.threshold&&(party.card||party.mode==='snow'))||(state.showGift&&state.gift.moving)||state.man.moving||state.smoke>0||state.meteor||state.fox.moving||state.frost.moving||state.blend<1||waitingForHold||pulseTime>0||state.tap||poseMoving||state.calm!==Number(calm)||state.pace!==paceGoal||state.light!==goal;
     const swinging=Math.abs(mount.air)+Math.abs(mount.swing)+Math.abs(mount.speed)+Math.abs(mount.airSpeed)+Math.abs(mount.flow)+Math.abs(mount.ripple)>.001;
     const wingMoving=state.butterfly&&!(state.reduced&&flying&&state.butterfly.opacity===1);
-    const moving=lights.show||lights.pointer||door.active||busy||swinging||wingMoving||star.moving||snow.particles.some(p=>!p.rest||snow.time-(p.landedAt??-10)<1);
+    const moving=drift.moving||lights.show||lights.pointer||door.active||busy||swinging||wingMoving||star.moving||snow.particles.some(p=>!p.rest||snow.time-(p.landedAt??-10)<1);
     // Once the shower settles, the curtain can drift at half rate.
     // Any gesture or active physics gets the normal schedule immediately.
     const gliding=star.phase==='night'&&!state.reduced&&star.time>3.5&&star.time<15&&
       !busy&&!state.butterfly&&!active&&!keyHold&&
       snow.particles.every(p=>p.rest||p.vx*p.vx+p.vy*p.vy+p.vz*p.vz<6);
     const perched=flying&&state.butterfly?.hush>.97&&snow.stir<.03&&!busy&&!swinging;
-    if(lights.show&&(state.reduced||lights.show.hand&&lights.show.care>.96)){
+    if(drift.open&&state.reduced&&drift.moving){
+      clearTimeout(ambientTimer);
+      ambientTimer=setTimeout(()=>{if(!hidden&&!raf&&drift.open)raf=requestAnimationFrame(frame);},28);
+    }else if(lights.show&&(state.reduced||lights.show.hand&&lights.show.care>.96)){
       clearTimeout(ambientTimer);
       ambientTimer=setTimeout(()=>{if(!hidden&&!raf&&lights.show)raf=requestAnimationFrame(frame);},state.reduced?46:15);
     }else if(perched){

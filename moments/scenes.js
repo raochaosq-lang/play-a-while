@@ -173,7 +173,7 @@
     const item = shots[at];
     const invited = variation !== null && item.guides?.[variation];
     try { history.replaceState(history.state, '', '#' + item.id + (invited ? '/' + variation : '')) } catch {}
-    document.title = item.name + ' · 随手玩一会儿 6.0';
+    document.title = item.name + ' · 随手玩一会儿 7.0';
     document.documentElement.style.setProperty('--wash', item.color);
     $('#title').textContent = item.name + (invited ? (showAlbum ? ' · 我的瞬间' : ' · 朋友的玩法') : '');
     $('#headline').textContent = invited ? item.variants[variation] : item.headline;

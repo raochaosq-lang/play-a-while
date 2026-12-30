@@ -9,6 +9,7 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%23e9efec'/%3E%3Cpath d='M32 10C27 21 16 30 16 40a16 16 0 0032 0c0-10-11-19-16-30z' fill='%235e8580'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="pond.css?v=9a29af2655cd">
 <link rel="stylesheet" href="voyage.css?v=6935fc4fa5a1">
+  <link rel="stylesheet" href="rill.css?v=be946d9f89af">
 <style data-arcade-gestures>
   /* Suppress double-tap zoom, keeping each game's more specific touch rules. */
   * { touch-action: manipulation }
@@ -55,7 +56,7 @@
   window.addEventListener('pageshow', sync);
 })();
 </script>
-<script src="../../keepsake.js?v=3ef83742882e" data-game="g40" data-hint="弹三声，停一下，等雨回唱三声" defer></script>
+<script src="../../keepsake.js?v=e9cfa063ea56" data-game="g40" data-hint="弹三声，停一下，等雨回唱三声" defer></script>
 </head>
 <body data-sound="off" data-phase="idle">
   <div class="page">
@@ -65,6 +66,9 @@
     <canvas id="night" aria-hidden="true" hidden></canvas>
     <button id="skiff" aria-label="纸船作曲" hidden>
       <canvas width="164" height="104" aria-hidden="true"></canvas><span>写首曲</span>
+    </button>
+    <button type="button" id="reed" hidden aria-label="拨雨帘，和游鱼合奏">
+      <canvas width="196" height="118" aria-hidden="true"></canvas><span>拨雨帘</span>
     </button>
     <header class="masthead">
       <h1>
@@ -127,6 +131,17 @@
       <p class="sr-only" id="keyboard-help">数字键 1 到 8 弹奏，8 是高音 Do。也可用方向键选择，回车或空格弹奏。按住连奏，上滑加快。回唱时，按住拖到别的琴石可让水珠往返弹奏。按住 Shift 依次按两个数字可连接琴石，Escape 收雨。青色是你，金色是雨。停下听雨滴回应。三声起会记住旋律，最长八秒。回唱时跟弹会开花，原曲不变。当前标签页可再听最近一段。循环叠奏会把新音加入下一圈，可以逐圈撤回。切到自由弹奏可以停下。</p>
       <p class="sr-only" id="notice" role="status"></p>
     </main>
+    <section id="rill" hidden aria-label="游鱼雨帘">
+      <canvas id="silk" aria-hidden="true"></canvas>
+      <div id="strings" role="group" aria-label="横拨琴弦，向回拨可合奏，上下拉调节快慢"></div>
+      <button type="button" id="azure" class="fry" aria-label="收起青鱼的旋律" hidden></button>
+      <button type="button" id="amber" class="fry" aria-label="收起金鱼的旋律" hidden></button>
+      <div class="rill-controls">
+        <button type="button" id="fold" aria-label="回到原来的琴石">回琴</button>
+        <span id="current" role="status"></span>
+        <button type="button" id="quiet" aria-label="收起整片雨帘的声音">收雨</button>
+      </div>
+    </section>
   </div>
   <noscript>请在浏览器中开启 JavaScript，再轻触琴石。</noscript>
 <script>
@@ -959,6 +974,7 @@
       try { if (this.stage.hasPointerCapture(id)) this.stage.releasePointerCapture(id); } catch (_) {}
     }
     keyDown(e) {
+      if (this.rill?.open) return;
       if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing || e.composedPath?.().some(n=>n.tagName==='DIALOG')) return;
       if (this.band?.keyboard(e)) return;
       if (/^[1-8]$/.test(e.key) && !e.target.matches('input:not([type=range]),textarea,[contenteditable]')) {
@@ -1285,6 +1301,8 @@
 <script src="ensemble.js?v=30dd83e84c84"></script>
 <script src="tide.js?v=33590f3da44e"></script>
 <script src="voyage.js?v=4d84f9d889fa"></script>
+<script src="reeds.js?v=8e88c9a6e17a"></script>
+<script src="rill.js?v=61ddf1f14dad"></script>
 <script src="phrase.js?v=319e9d403be0"></script>
 <script>
 (() => {
@@ -1314,7 +1332,7 @@
   const visual = new RainPiano.StoneVisual(buttons);
   const controller = new AbortController();
   const bind = (el, type, fn, options = {}) => el.addEventListener(type, fn, { ...options, signal: controller.signal });
-  let input, phrase, pond, band, voyage;
+  let input, phrase, pond, band, voyage, rill;
   let pending = [];
   const soundKey = 'play-a-while/g40/sound';
   function rememberSound() {
@@ -1402,6 +1420,11 @@
   }
   if(RainPiano.Voyage && RainPiano.Tide) {
     voyage = new RainPiano.Voyage({input,audio,visual,pond,phrase,band,bind});
+  }
+  if(RainPiano.Rill && RainPiano.Reeds) {
+    // Optional artwork must never block the original sound and keys.
+    try { rill=new RainPiano.Rill({audio,input,visual,pond,phrase,band,bind}); }
+    catch { document.getElementById('reed').hidden=true; }
   }
   try {
     const pref = JSON.parse(localStorage.getItem(soundKey));
@@ -1503,7 +1526,8 @@
   bind(document.getElementById('undo'),'click',()=>phrase.undo());
   const pause = () => {
     input.reset(true); band?.pause(); visual.reset();
-    if(voyage?.open) voyage.interrupt();
+    if(rill?.open) rill.interrupt();
+    else if(voyage?.open) voyage.interrupt();
     else phrase.pause();
     audio.dropString();
     audio.park();
@@ -1512,10 +1536,11 @@
   bind(window, 'blur', pause);
   bind(document, 'visibilitychange', () => { if (document.hidden) pause(); });
   bind(window, 'pagehide', pause);
-  bind(document.querySelector('#home-link'), 'click', e => { e.preventDefault(); input.focusStone(0); });
+  bind(document.querySelector('#home-link'), 'click', e => { e.preventDefault(); if(rill?.open) rill.exit(); else input.focusStone(0); });
   let frame, lastFrame = 0;
   function render(now) {
     frame = requestAnimationFrame(render);
+    if (rill?.open) { if(!document.hidden) rill.frame(performance.now()); return; }
     if (document.hidden || now - lastFrame < (phrase.playing || pond.bed.active || visual.rain.size || band?.active || voyage?.live ? 8 : 31)) return;
     lastFrame = now;
     if (visual.rain.size) visual.rainStep(performance.now());

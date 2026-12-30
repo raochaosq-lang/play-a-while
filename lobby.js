@@ -76,14 +76,82 @@ const additions = {
   "把右下角的鱼灯拖进水里画圈"
  ]
 };
+// Find the specific new interaction without obscuring classic hints.
+const toys={
+ "g11": [
+  "绒团小小柴 横着摸过额头，再揉揉落下的绒团 揉一揉 小毛球 梳子 梳毛 绒毛 毛毡 小小柴 绒团 揉毛",
+  "横着摸过额头，再揉揉落下的绒团"
+ ],
+ "g13": [
+  "小鸭泡泡滑梯 从浴盆右边的泡泡划到小鸭 揉一揉 泡泡眼镜 泡泡链 小鸭 泡泡滑梯",
+  "从浴盆右边的泡泡划到小鸭"
+ ],
+ "g35": [
+  "裱花皂 削一刀，点左下裱花，按住挤花 揉一揉 裱花 花嘴 挤花 抹刀 皂花",
+  "削一刀，点左下裱花，按住挤花"
+ ],
+ "g25": [
+  "小柴抱被窝 点格子毯盖好，轻提毯面 揉一揉 提毯 掖被子 肉垫 蹬脚 抱被子 格子毯",
+  "点格子毯盖好，轻提毯面"
+ ],
+ "g44": [
+  "锦鲤砂庭 点「砂鲸」右下的木耙，在砂上轻划 划几下 耙砂 沙耙 耙沙 抚平 禅庭 沙纹 沙子 锦鲤 木耙 砂纹 画圈",
+  "点「砂鲸」右下的木耙，在砂上轻划"
+ ],
+ "g08": [
+  "掌心鱼群 按住池心水面，等小鱼围住花 划几下 花瓣 莲花 露珠 喂鱼 鱼群",
+  "按住池心水面，等小鱼围住花"
+ ],
+ "g51": [
+  "云朵蛙梦 把天上的云拖到草地或小溪上 划几下 下雨 雨云 浇花 小蛙 青蛙 荷叶 荷花 向日葵 云朵 泡泡蛙",
+  "把天上的云拖到草地或小溪上"
+ ],
+ "g24": [
+  "小柴接叶球 在叶堆上画个小圈，轻放给小柴 划几下 揉叶球 树叶球 抛球 叶球 落叶球",
+  "在叶堆上画个小圈，轻放给小柴"
+ ],
+ "g40": [
+  "游鱼雨帘 点右边「拨雨帘」，横拨一串雨珠 听一听 金鱼 青鱼 雨帘 水滴 合奏 调速 弹雨 旋律",
+  "点右边「拨雨帘」，横拨一串雨珠"
+ ],
+ "g41": [
+  "风里牵蝶 按住铃下水滴，往下拉再左右划 听一听 蝴蝶 晶坠 双蝶 湖面 风铃 牵蝶",
+  "按住铃下水滴，往下拉再左右划"
+ ],
+ "g44-2": [
+  "鲸游冰窗 点「冰河」右下的冰镐，划开薄霜 听一听 划冰 凿冰 冰面 刮霜 切冰 碎冰 浮冰 冰刷 冰镐 霜花 小鲸",
+  "点「冰河」右下的冰镐，划开薄霜"
+ ],
+ "g37": [
+  "流苏珠链 点左下牵珠链，拖一颗再轻放 听一听 珠花 手串 磁力 花芯 牵珠链",
+  "点左下牵珠链，拖一颗再轻放"
+ ],
+ "doudou": [
+  "豆豆拔河 在客厅里拉住绳圈，左右晃一晃 陪它玩 拔河 麻绳 绳结 牵绳",
+  "在客厅里拉住绳圈，左右晃一晃"
+ ],
+ "g19": [
+  "小柴蹦蹦鼓 点脚边的小鼓，按住再松手 陪它玩 弹鼓 颠球 花式 接力 折返球 蹦蹦鼓 小鼓 大鼓",
+  "点脚边的小鼓，按住再松手"
+ ],
+ "g39": [
+  "双爪弹珠 点盘外的猫爪珠，斜划碰彩珠 陪它玩 对拨 玻璃猫爪 弹珠 对打 回球",
+  "点盘外的猫爪珠，斜划碰彩珠"
+ ],
+ "g07": [
+  "狐狸的雪窝 点桌边红手套，在雪地里推一推 陪它玩 压雪 推雪 雪道 狐狸 雪地 足迹",
+  "点桌边红手套，在雪地里推一推"
+ ]
+};
 const terms=classicTerms.map((old,i)=>{
  const id=items[i].id;
- return old+normal(additions[id][0]+(id==='g44'?additions['g44-2'][0]:''));
+ return old+normal(additions[id][0]+toys[id][0]+(id==='g44'?additions['g44-2'][0]+toys['g44-2'][0]:''));
 });
-const isIce=tokens=>tokens.some(t=>t.length>1&&normal(additions['g44-2'][0]).includes(t)&&!normal(additions.g44[0]).includes(t));
+const isIce=tokens=>tokens.some(t=>t.length>1&&normal(additions['g44-2'][0]+toys['g44-2'][0]).includes(t)&&!normal(additions.g44[0]+toys.g44[0]).includes(t));
 function resultHint(game,tokens,snow){
  const key=game.id==='g44'&&snow?'g44-2':game.id;
  const [keywords,intro]=additions[key];
+ if(tokens.some(t=>t.length>1&&normal(toys[key][0]).includes(t)&&!normal(keywords).includes(t)))return toys[key][1];
  if(intro&&tokens.some(t=>t.length>1&&normal(keywords).includes(t)))return intro;
  return game.id==='g44'?sandLabel(snow):returnHints.get(key)||originalHints.get(key);
 }
@@ -528,7 +596,7 @@ const Pocket = (() => {
       pic?.remove();
       door.querySelector('svg').style.display=row?'none':'';
       if (url) URL.revokeObjectURL(url);
-      label.textContent=row?'看我的作品':'来看看 16 种新玩法';
+      label.textContent=row?'看我的作品':'看作品和玩法';
       if (!row) return;
       const image=new Image();
       image.alt='';

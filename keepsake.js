@@ -421,6 +421,17 @@ const Pocket = (() => {
         : lastSaved ? '无法保存记录 · 看实玩示范' : '看看实玩示范';
       hall.after(moment);
       links.push(moment);
+      // The optional toy chooser is a round trip, without changing normal game links.
+      if (location.hash === '#relax' && !classic) {
+        const another = document.createElement('a');
+        another.href = new URL('relax/#after-' + key,home).href;
+        another.textContent = '换一款';
+        another.style.cssText = 'background:#0c736c;color:#fff';
+        const nav=ui.querySelector('nav');
+        nav.style.gridTemplateColumns='repeat(3,minmax(0,1fr))';
+        nav.prepend(another);
+        links.push(another);
+      }
       addProjectorLink(ui.querySelector("nav"),links,box);
       if (window !== window.top) for (const link of links) link.target = '_top';
       const dismiss = () => {
