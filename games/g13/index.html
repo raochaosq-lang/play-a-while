@@ -439,7 +439,7 @@ button:active{transform:translateY(2px) scale(.975)}
           可以从下方直接拖工具到柴柴身上，搓泡泡或冲水。花洒也可以轻冲浴盆两侧的水面。把小鸭拖到鼻尖松手，或放在头顶，轻点小鸭会跳，甩水时跳回浴盆。也可以摸摸鼻尖和耳朵。键盘用 Tab
           进入画面，方向键移动操作点，按住空格使用工具。数字 1 选海绵，数字 2
           选花洒，数字 3 选毛巾。按住空格擦一会儿，松开吹干。擦到最后向上、横向或向下，可以换发型。
-          用海绵从浴盆右边的泡泡拖到小鸭或鼻尖，按住空格配合方向键也能拖动。头顶横揉做王冠，向上拉兔耳，斜拉奶油卷。按 R 甩给小鸭，拖回头顶还给柴柴。轻点前爪或按 P 键来回传泡泡。把泡泡轻放在小鸭或爪上，让它们帮忙接住。长按爪爪再松开，可以让柴柴用鼻尖顶出爪印泡泡。R 甩水，Escape
+          用海绵从浴盆右边的泡泡拖到小鸭或鼻尖，按住空格配合方向键也能拖动。画到一半停住，原路退回就能改线。划到小鸭立即松手坐滑梯，停一停套上泳圈，再往上提或向下压，松手让它漂浮或弹跳。头顶横揉做王冠，向上拉兔耳，斜拉奶油卷。按 R 甩给小鸭，拖回头顶还给柴柴。轻点前爪或按 P 键来回传泡泡。把泡泡轻放在小鸭或爪上，让它们帮忙接住。长按爪爪再松开，可以让柴柴用鼻尖顶出爪印泡泡。R 甩水，Escape
           停止操作。按住厚泡再松开，可以挤出透明泡泡。轻放水面会弹起。轻点泡泡，或移到泡泡上按空格点破。
         </p>
       </section>
@@ -6862,6 +6862,38 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     if (Math.abs(groom.dx) > Math.abs(groom.dy)) return "wave";
     return groom.dy > .15 ? "lion" : "heart";
   }
+  // Accumulate a true sweep of the cloth before the next squeeze.
+  // Tiny direction changes in a resting finger never trigger a beat.
+  function foldStroke(p,dx,dy,len,speed){
+    const a=state.active,t=state.time;
+    if(!a || a.tapOnly || len<.5 || a.form?.stretched)return;
+    const b=a.foldBeat ||= {last:-2,x:0,y:0,total:0,beat:-2,count:0};
+    if(t-b.last>.49){b.x=0;b.y=0;b.total=0}
+    b.last=t;
+    const d=Math.hypot(b.x,b.y);
+    if(b.total>36 && d>21 && (b.x*dx+b.y*dy)<-.48*d*len){
+      if(t-b.beat>.245) {
+        b.strength=.48+.52*clamp(speed);
+        b.beat=t;b.count++;b.side=b.x/d;b.up=b.y/d;
+        if(t-life.flick>.38){
+          life.side=Math.sign(p.x-400)||1;life.flick=t;
+        }
+        if(a.tool==="towel"){
+          if(groom.soak>.08)audio.plip?.(p.x,groom.soak);
+          else audio.squeeze?.(p.x,.19*b.strength);
+        } else audio.squeeze?.(p.x,.47*b.strength);
+      }
+      b.total=b.x=b.y=0;
+    }
+    const retain=Math.exp(-len/74);
+    b.x=b.x*retain+dx;b.y=b.y*retain+dy;b.total+=len;
+  }
+  function foldLoad(){
+    const b=state.active?.foldBeat;
+    if(!b?.count)return 0;
+    const age=state.time-b.beat;
+    return b.strength*(reduced?.33:1)*(pulse(age,.19)-.44*pulse(age-.185,.22));
+  }
   function towelStroke(from, to, dt, sampleTime) {
     const dx = to.x - from.x, dy = to.y - from.y;
     const length = Math.hypot(dx, dy);
@@ -6885,6 +6917,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
       groom.dx = lerp(groom.dx, dx / length, follow);
       groom.dy = lerp(groom.dy, dy / length, follow);
       state.stroke = strokeFeedback(dx, dy, length, sampleTime);
+      foldStroke(to,dx,dy,length,state.stroke.speed);
     }
     const before = groom.work;
     groom.work = clamp(before + travel / 154 + dt / 1.9);
@@ -7045,6 +7078,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
         metrics.deposits++;
         if (feedback) {
           state.stroke = feedback;
+          if(!lastHit.blocked)foldStroke(to,dx,dy,distance,feedback.speed);
           // Preserve brief fast passes that start and end between two frames.
           // One noisy 1px sample should never startle the pup.
           const a = state.active;
@@ -7277,6 +7311,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     if(!waitForAir)beginContact(p,fromTray);
   }
   function beginContact(p,fromTray) {
+    if(!fromTray && trail.recapture(state.active,p))return;
     const bubble=!fromTray && bubbleAt(p);
     const toy=!fromTray && duckAt(p) && (!onCrown() || state.tool==="sponge");
     state.active.tapOnly=!!(bubble || toy);
@@ -7497,6 +7532,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
       if(bubble?.print!=null && toeAt(bubble,state.keyPoint)>=0)pluck(bubble,toeAt(bubble,state.keyPoint));
       else if (bubble && bubble===rally.ball && rally.mode!=="float")pat(rally.side,0);
       else if (bubble) popBubble(bubble);
+      else if(trail.recapture(state.active,state.keyPoint))state.pointer={...state.keyPoint};
       else if (duckAt(state.keyPoint)) startDip(state.keyPoint,true);
       else if(trail.begin(state.active,state.keyPoint))state.pointer={...state.keyPoint};
       else if (state.tool==="sponge" && waterAt(state.keyPoint) && !hit(state.keyPoint,"sponge"))startDip(state.keyPoint,false);
@@ -7964,6 +8000,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
   function updateDuckFlight(dt) {
     const f=duck.flight;
     if (!f || f.mode==="hand") return;
+    if(f.mode==="floatie"){trail.bob(f,dt);return}
     if(f.mode==="surf"){trail.ride(f,dt);return}
     if(f.mode==="perch"){balanceDuck(f,dt);return}
     const t=state.time-f.start;
@@ -8032,6 +8069,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
   function drawLiftedDuck(c) {
     const f=duck.flight;
     if (!f) return;
+    if(f.mode==="floatie" || (f.ring && state.time-f.start<.23))return trail.drawRing(c,f);
     c.save(); c.translate(f.x,f.y); c.scale(f.dir*f.scale,f.scale);
     if(f.mode==="surf")trail.board(c,f);
     dog.glow(c,0,14,38,17,"#82431776");
@@ -8248,7 +8286,12 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
   function drawHeldTowel(c,v) {
     c.translate(v.origin.x,v.origin.y);
     c.rotate(v.rotation);
-    const load = v.press + state.feel.speed * .13;
+    const beat=foldLoad();
+    const load = v.press + state.feel.speed * .13 + .129*beat;
+    if(beat){
+      const b=state.active.foldBeat;
+      c.translate(7*b.side*beat,6*b.up*beat);c.rotate(.16*b.side*beat);
+    }
     const fold = v.fold || 0;
     c.scale((1+.30*load)*(1-.30*fold), (1-load)*(1-.22*fold));
     dog.glow(c,3,14,75,58,"#66311cd4");
@@ -9397,8 +9440,21 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
       }
       c.translate(v.origin.x, v.origin.y);
       c.rotate(v.rotation || -0.22);
-      c.scale(1 + state.feel.speed * .05 + v.press * .37, 1 - v.press);
+      const beat=foldLoad();
+      if(beat){
+        const b=state.active.foldBeat;
+        c.translate(7*b.side*beat,6*b.up*beat);
+        c.rotate(b.side*beat*.19);
+      }
+      c.scale(1 + state.feel.speed * .05 + v.press * .37 + .148*beat, 1 - v.press - .17*beat);
       drawSponge(c, 0.8);
+      if(beat>0){
+        const s=state.active.foldBeat.side;
+        const x=s*26,y=-14+state.active.foldBeat.up*11;
+        pile(c,x,y,14*beat,7*beat,1);
+        orb(c,0,x-5,y-9,7*beat);
+        orb(c,2,x+7,y-6,5*beat);
+      }
     } else if (v.kind === "towel") drawHeldTowel(c,v);
     else drawShower(c, v.point, v.flow, v);
     c.restore();
@@ -10106,7 +10162,8 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
   // separately so a fast swipe and a slow, wavy stroke keep their own shape.
   function makeBubbleTrail(){
     const rootX=565,rootY=438,limit=24;
-    const chain=[], counters={draws:0,pops:0,rides:0,landings:0,specs:0,winks:0};
+    const chain=[], counters={draws:0,pops:0,rides:0,landings:0,specs:0,winks:0,
+      reels:0,hoops:0,catches:0,floats:0,skips:0,bounces:0,punctures:0,returns:0};
     const lens=[{off:-10},{off:-10}];
     let bloom=-10, guide=false, seen=0, born=-20, until=0, lastTone=-1;
     let rootPress=0, turn=0, freeAt=0, lastWave=-10;
@@ -10151,7 +10208,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
           (Math.abs(p.x-400)<118 && p.y<305))return null;
       for(let i=chain.length-1;i>=0;i--){
         const b=chain[i];
-        if(b.open && b.r>6 && (p.x-b.x)**2+(p.y-b.y)**2<(b.r+8)**2)return b;
+        if(b.open && !b.shed && b.r>6 && (p.x-b.x)**2+(p.y-b.y)**2<(b.r+8)**2)return b;
       }
       return null;
     }
@@ -10204,6 +10261,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
       if(!root && !b)return false;
       // Unrelated bath strokes can pass through the raft. Only a fresh
       // touch on the foam has the right to start a new line.
+      if(root && floating() && duck.flight.phase!=="home")phase(duck.flight,"home");
       if(root && surfing()){
         // A second sweep can start before the old ride is over. Let the
         // duck glide home independently while a new line is drawn.
@@ -10214,7 +10272,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
       used();
       a.tapOnly=true;state.toolVisual.alpha=0;
       a.trail={start:state.time,x:p.x,y:p.y,fromX:p.x,fromY:p.y,
-        last:state.time,from:b||null,drag:false,speed:0};
+        last:state.time,from:b||null,drag:false,speed:0,returning:comingHome()};
       if(root){
         if(waterAt(p) && !hit(p,"sponge"))startDip(p,false);
         else {water.push(rootX,50);addRipple(rootX,452,.51)}
@@ -10231,6 +10289,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     // newest bubble always follows the fingertip, including sparse events.
     function extend(p,h){
       const x=clamp(p.x,187,612), y=clamp(p.y,160,448);
+      if(h.braked)wind(h,x,y);
       const last=chain[chain.length-2], tip=chain[chain.length-1];
       let dx=x-last.px,dy=y-last.py,d=Math.hypot(dx,dy);
       const step=34-7*clamp(h.speed/730);
@@ -10253,7 +10312,14 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
           b=cell(b.px,b.py,radius);
         }
       }
-      b.px=x;b.py=y;b.x=x;b.y=y;b.full=radius+3;
+      b.px=x;b.py=y;b.x=x;b.full=radius+3;
+      if(d>step)h.braked=false;
+      // Preview sits just above the thumb. Keep the physical input points
+      // for the eventual slide, including sharp corners and low scoops.
+      b.y=y-preview(x,y);
+    }
+    function preview(x,y){
+      return 31*smooth((x-271)/55)*smooth((y-215)/80);
     }
     function sweep(h,p){
       // Distance to the swept finger segment rather than only the latest
@@ -10267,6 +10333,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     }
     function move(a,p){
       const h=a.trail,t=state.time;
+      if(h.buoy)return pull(h,p,t);
       const d=Math.hypot(p.x-h.x,p.y-h.y);
       if(Math.hypot(p.x-h.fromX,p.y-h.fromY)>Math.max(10,6/view.scale)){
         if(!h.drag){
@@ -10302,10 +10369,14 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     }
     function noseNear(p){
       const q=toLocal("head",p.x,p.y);
-      return Math.hypot(q.x-pose.landmarks.nx,q.y-pose.landmarks.ny)<66;
+      if(Math.hypot(q.x-pose.landmarks.nx,q.y-pose.landmarks.ny)<66)return true;
+      // The pup turns sharply to track the toy. During that single return
+      // stroke accept the resting muzzle too, as it swings back to centre.
+      return p.returning && state.time-p.start<1.12 && Math.hypot(p.x-400,p.y-262)<48;
     }
     function duckNear(p){
-      return (!duck.flight || duck.flight.mode==="back" && duck.flight.surfReturn) && Math.hypot(p.x-duck.x,p.y-duck.y+21)<86;
+      return (!duck.flight || comingHome() || duck.flight.mode==="back" && duck.flight.surfReturn) &&
+        Math.hypot(p.x-duck.x,p.y-duck.y+21)<86;
     }
     function bloomCloud(held){
       const big=clamp(held/.87);
@@ -10319,6 +10390,327 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
       audio.squeeze?.(rootX,.44+.3*big);
       hint(1,"轻戳，或划过整串泡泡");
     }
+    // Keep the physical ribbon as the route. A pause arms a reversible
+    // spool; only crossing the preceding segment backwards pays it in.
+    function wind(h,x,y){
+      while(h.braked && chain.length>2){
+        const n=chain.length;
+        const a=chain[n-3],b=chain[n-2],dx=b.px-a.px,dy=b.py-a.py;
+        const length=Math.hypot(dx,dy);
+        const mx=x-b.px,my=y-b.py;
+        if(length<1 || mx*dx+my*dy> -length*1.5 || Math.abs(mx*dy-my*dx)>length*24)break;
+        chain.pop();
+        b.force=-3.2; b.vx*=.38; b.vy*=.38;
+        counters.reels++;
+        tone(b.x,13,true);
+      }
+    }
+    const floating=()=>duck.flight?.mode==="floatie";
+    // Returning to the bath is a visual tail, never a lock on the next
+    // gesture. The new route may take over before the last landing.
+    const comingHome=()=>floating() && duck.flight.phase==="home";
+    function watchTip(h,t){
+      if(!h || h.from || !h.drag || h.buoy || chain.length<3)return;
+      // A restless thumb can wander a little without resetting the timer.
+      if(h.pause==null || Math.hypot(h.restX-h.x,h.restY-h.y)>11){
+        h.pause=t;h.restX=h.x;h.restY=h.y;
+      }
+      if(t-h.pause<.21)return;
+      if(!duckNear(h) || caps.trip){
+        h.braked=true;
+        if(!(seen&32) && !noseNear(h))hint(32,"沿原路退回，能重画这一段");
+        return;
+      }
+      if(t-h.pause<.29)return;
+      const a=state.active;
+      a.water=null;
+      h.buoy=true;h.grabX=h.x;h.grabY=h.y;h.last=t;
+      const arriving=comingHome()?duck.flight:null;
+      duck.flight={mode:"floatie",phase:"grip",start:t,at:t,
+        x:arriving?.x??duck.x,y:arriving?.y??(duck.y-22),
+        scale:1.1,dir:1,angle:0,vx:0,vy:0,film:0,press:0,splash:-10,beats:0,
+        launchX:h.x,launchY:h.y,blink:-10};
+      duck.offered=false;
+      state.curiosity=duck.flight;state.curiousUntil=t+5;
+      counters.hoops++;
+      life.side=-1;life.flick=t;play.enjoy=play.rub=t;
+      addRipple(duck.x,452,.7);water.push(duck.x,75);
+      audio.squeeze?.(duck.x,.48);
+      hint(64,"向上托着飘，向下压着弹");
+      notice("小鸭套上泳圈了。上提或下压再松手，也可以直接松手走滑梯。");
+    }
+    function recapture(a,p){
+      if(!floating() || a.fromTray || a.tool!=="sponge" || state.shake)return false;
+      const f=duck.flight, t=state.time;
+      if(f.phase==="grip")return false;
+      // A bobbing ring sometimes crosses the pump. Let a new stroke
+      // start there even while the toy covers its centre.
+      if(atRoot(p))return begin(a,p);
+      if(Math.hypot(p.x-f.x,p.y-f.y-5)>Math.max(49+f.film*25,23/view.scale))return false;
+      // Preserve the point under the thumb during the handover, including
+      // a catch on the rim. Gradually lift the toy clear when moving.
+      a.trail={start:t,last:t,x:p.x,y:p.y,grabX:p.x,grabY:p.y,
+        dx:f.x-p.x,dy:f.y-p.y,buoy:true,again:true,drag:true,moved:false};
+      a.tapOnly=true;state.toolVisual.alpha=0;
+      f.at=t;f.phase="grip";f.vx=f.vy=0;f.blink=t;
+      counters.catches++;
+      tone(f.x,21,false);
+      used();
+      return true;
+    }
+    function pull(h,p,t){
+      const f=duck.flight;
+      if(!floating())return;
+      const dt=clamp(t-h.last,.014,.12);
+      f.vx=lerp(f.vx,clamp((p.x-h.x)/dt,-820,820),.46);
+      f.vy=lerp(f.vy,clamp((p.y-h.y)/dt,-820,820),.46);
+      if(!h.moved && Math.hypot(p.x-h.grabX,p.y-h.grabY)>17){
+        h.moved=true;h.at=t;
+      }
+      h.x=p.x;h.y=p.y;h.last=t;
+    }
+    function phase(f,name){
+      f.phase=name;f.at=state.time;f.x0=f.x;f.y0=f.y;f.film0=f.film;
+    }
+    function releaseRing(h,released){
+      if(!floating())return;
+      const f=duck.flight,t=state.time;
+      if(!released){
+        if(!h.again)chain.length=0;
+        if(cueUntil>t)cueUntil=t||.01;
+        duck.flight=null;state.curiousUntil=t;
+        return;
+      }
+      if(!h.again && !h.moved){
+        // Dwelling need not change the familiar destination.
+        counters.draws++;until=t+7.4;freeAt=t;
+        surf(h);
+        return;
+      }
+      if(!h.again){
+        counters.draws++;
+        // Release tension progressively back towards the hand pump.
+        until=t+.44;freeAt=t;
+        for(let i=0;i<chain.length;i++){
+          const b=chain[i];
+          b.px=b.x;b.py=b.y;
+          b.vx=clamp(b.vx*.2+(rootX-b.x)*.85,-290,290);
+          b.vy=clamp(b.vy*.2+(rootY-b.y)*.79,-240,240);
+          b.shed=t+.22+.22*(1-i/chain.length);
+        }
+      }
+      const still=Math.exp(-Math.max(0,t-h.last-.04)*12);
+      const vx=f.vx*still,vy=f.vy*still;
+      const up=h.y<380 || (vy< -260 && h.y<430);
+      const pin=h.again && !h.moved && t-h.start<.28 && f.film>.43;
+      if(pin){
+        pop({x:f.x,y:f.y,r:68,open:true,phase:2});
+        f.film=0;counters.punctures++;
+      }
+      f.beats=0;
+      f.power=clamp(.18+Math.max(0,h.y-413)/128+Math.abs(vy)/1850+Math.abs(vx)/2200);
+      f.wind=clamp(vx*.22,-126,126);
+      if(up && !pin){
+        phase(f,"sky");
+        f.top=clamp(Math.min(h.y-82,f.y-38)+Math.min(0,vy*.09),120,274);
+        // A released bubble sails around the face, never across both eyes.
+        f.side=f.x<400?-1:1;
+        const margin=f.side<0?235:565;
+        f.coast=lerp(f.x,margin,.78*smooth((f.top-98)/89));
+        audio.foil?.(f.x,34,false);
+        counters.floats++;
+        hint(128,"再抓一下，或戳破大泡泡");
+      }else{
+        phase(f,"skip");
+        f.drop=f.y<371 || pin;
+        f.amp=f.drop?0:28+f.power*66;
+        f.span=f.drop?.24+clamp((416-f.y)/380)*.36:.39+.24*f.power;
+        const dir=Math.abs(vx)>130 ? Math.sign(vx) : f.x<400?1:-1;
+        f.speed=dir*(158+134*f.power+Math.abs(vx)*.12);
+        if(!f.drop)splash(f);
+        counters.skips++;
+      }
+    }
+    function splash(f){
+      const amp=.49+.31*f.power;
+      water.push(f.x,116*amp);addRipple(f.x,452,amp);
+      f.splash=f.blink=state.time;
+      f.impactX=f.x;f.impactPower=amp;
+      audio.paddle?.(f.x,amp*.79);
+      play.rub=play.enjoy=life.flick=state.time;
+      life.side=play.cheek=f.x<400?-1:1;play.fur=.86;
+    }
+    function bob(f,dt){
+      const t=state.time,age=t-f.at, h=state.active?.trail;
+      const k=reduced?.28:1;
+      let film=0, load=0, tilt=0;
+      if(f.phase==="grip"){
+        if(!h?.buoy){duck.flight=null;return}
+        const travel=Math.hypot(h.x-h.grabX,h.y-h.grabY);
+        const u=h.moved?smooth((t-h.at+.028)/.19)*smooth(travel/112):0;
+        const dx=h.again?lerp(h.dx,0,u):0;
+        const dy=h.again?lerp(h.dy,-72,u):-66;
+        const x=clamp(h.x+dx,211,589),y=clamp(h.y+dy,110,423);
+        f.x=followAt(f.x,x,25,dt);
+        f.y=followAt(f.y,y,age<.16?15:24,dt);
+        tilt=clamp((x-f.x)*.013,-.39,.39);
+        load=smooth((f.y-365)/57);
+        film=smooth((323-f.y)/87);
+        if(load>.56 && t-f.splash>.4 && f.press<.56){
+          f.impactPower=.37;f.impactX=f.x;
+          water.push(f.x,55);addRipple(f.x,453,.38);
+          audio.squeeze?.(f.x,.32);
+          f.splash=t;
+        }
+      }else if(f.phase==="sky"){
+        const u=clamp(age/2.35),rise=smooth(age/.81);
+        const lift=lerp(f.y0,f.top,rise);
+        const arc=4*u*(1-u);
+        f.x=clamp(lerp(f.x0,f.coast,rise)+k*(f.side*14+f.wind*.33)*arc,229,571);
+        f.y=lift+k*10*Math.sin(9*u)*arc;
+        film=1;tilt=k*.18*Math.sin(age*5);
+        if(u>=1)phase(f,"home");
+      }else if(f.phase==="skip"){
+        const u=clamp(age/f.span);
+        f.x+=dt*f.speed*(reduced?.55:1);
+        if(f.x>575 || f.x<225){
+          f.x=clamp(f.x,225,575);
+          if(f.speed*(f.x-400)>0)f.speed*=-.86;
+        }
+        f.y=lerp(f.y0,411,f.drop?u*u:u)-4*u*(1-u)*k*f.amp;
+        tilt=clamp(f.speed/650,-.45,.45)*(2*u-1);
+        load=smooth((u-.85)/.15);
+        if(u>=1){
+          splash(f);counters.bounces++;
+          f.beats++;
+          if(!f.drop && (f.beats>=3 || f.amp<36))phase(f,"home");
+          else{
+            phase(f,"skip");
+            f.amp=f.drop?66:f.amp*.62;
+            f.drop=false;f.span=.28+f.amp*.0025;
+            f.speed*=.86;
+          }
+        }
+      }else{
+        const u=clamp(age/.73);
+        f.x=lerp(f.x0,duck.x,smooth(u));
+        f.y=lerp(f.y0,duck.y-22,u*u)-k*36*4*u*(1-u);
+        film=f.film0*(1-smooth(u));
+        if(u>=1){
+          duck.flight=null;duck.velocity=114;
+          addRipple(duck.x,451,.78);water.push(duck.x,70);
+          audio.paddle?.(duck.x,.41);
+          state.curiosity=duck;state.curiousUntil=t+.86;
+          counters.returns++;
+          return;
+        }
+      }
+      f.film=followAt(f.film,film,12,dt);
+      f.press=followAt(f.press,load,17,dt);
+      f.angle=followAt(f.angle,k*tilt,15,dt);
+      f.scale=1.1+.24*smooth((t-f.start)/.29)*(f.phase==="home"?1-smooth(age/.69):1);
+    }
+    // Bake the two sides of a rolled vinyl tube once. Each cross section
+    // follows the depth of the rim; the duck sits in the opening between.
+    const rings=[];
+    function ringHalf(front){
+      return sprite(96,58,c=>{
+        const cream=[[0,"#fdf7df"],[.26,"#fffdef"],[.66,"#faebd2"],[1,"#b48365"]];
+        const coral=[[0,"#f9b086"],[.25,"#ff8a65"],[.59,"#f55941"],[1,"#a12b22"]];
+        for(let i=0;i<=136;i++){
+          const theta=(i/136-.5)*Math.PI,x=Math.sin(theta)*31;
+          const z=Math.cos(theta)*(front?1:-1);
+          const y=z*10,r=9.6+z*1.45;
+          const stripe=Math.abs(Math.sin(theta*3))>.73;
+          const key=x*.072;
+          const ink=linear(c,x-key*.38,y-r,x+1,y+r,stripe?cream:coral);
+          ellipse(c,x,y,r,r,ink);
+          ellipse(c,x-1,y-r*.58,r*.78,1.25,"#fff0ca55");
+          ellipse(c,x,y+r*.38,r*.84,.42,"#7e462338");
+        }
+        if(front){
+          strokePath(c,"M-36 1Q-31 10 -7 12Q19 14 33 5","#fff9cb99",.75);
+          strokePath(c,"M-32-5Q-28 0 -16 1.8M7 3L13 2.5","#fffdecda",1.48);
+          ellipse(c,-25,-.4,2.3,1.2,"#fffdfa");
+        }
+      });
+    }
+    function ringSize(f){
+      const age=state.time-f.start;
+      return f.ring!=null ? f.ring*(1-smooth(age/.23)) :
+        smooth(age/.22)*(f.phase==="home"?1-smooth((state.time-f.at-.46)/.27):1);
+    }
+    function drawRing(c,f){
+      const t=state.time,age=t-f.start,last=t-f.splash,u=ringSize(f);
+      const k=reduced?.18:1;
+      const bend=f.press+.38*k*pulse(last,.21)-.16*k*pulse(last-.2,.28);
+      const size=f.scale, width=.47+.53*u;
+      const flap=pulse(t-f.blink,.29)+.4*f.film*(1+Math.sin(age*10));
+      const radius=59+2*k*Math.sin(age*4);
+      // A small water lip stays where the tube struck, rather than
+      // following the duck into the air. Gravity folds it back into the tub.
+      if(f.impactPower && last>=0 && last<.39){
+        const progress=last/.39,lift=4*progress*(1-progress)*k*f.impactPower;
+        c.save();c.translate(f.impactX,450);
+        c.globalAlpha*=1-smooth((progress-.26)/.74);
+        for(const side of sides){
+          c.save();c.scale(side,1);
+          const edge=38+25*progress,rise=42*lift;
+          c.beginPath();c.moveTo(11,1);
+          c.quadraticCurveTo(26,1,edge,-rise*.71);
+          c.quadraticCurveTo(edge-4,-rise*.2,edge+14,1);
+          c.fillStyle="#c4f9ff91";c.fill();
+          c.strokeStyle="#fffaddd9";c.lineWidth=1.3;c.stroke();
+          orb(c,0,edge+2,-rise*.86,5,6);
+          orb(c,0,edge+11,-rise*1.35,3.45,3.7);
+          pile(c,edge-7,-1,17,6,0);
+          c.restore();
+        }
+        c.restore();
+      }
+      c.save();c.translate(f.x,f.y);
+      const near=smooth((f.y-338)/80);
+      if(near) {
+        c.save();c.globalAlpha*=near;
+        dog.glow(c,0,452-f.y,62,10,"#194b5796");
+        ellipse(c,0,451-f.y,58,6,"#d3ffff72");
+        c.restore();
+      }
+      c.rotate(f.angle);
+      c.scale(size,size);
+      for(let front=0;front<2;front++){
+        c.save();
+        c.globalAlpha*=u;
+        c.translate(0,11+bend*2);
+        c.scale(width*(1+bend*.13),width*(1-.33*bend));
+        drawSprite(c,rings[front] ||= ringHalf(front));
+        c.restore();
+        if(!front){
+          dog.glow(c,-1,14,31,10,"#6a271aa9");
+          c.save();c.translate(0,4*bend);c.rotate(.34*f.angle-.046*k*flap);
+          c.scale(1+.085*bend,1-.11*bend);
+          paintDuck(c,-1,{push:0,flap,shut:pulse(t-f.blink,.19)});
+          crownOnDuck(c);
+          c.restore();
+        }
+      }
+      if(u>.01){
+        c.save();c.globalAlpha*=u;
+        const wobble=1.8*k*Math.sin(9*age);
+        pile(c,-32,18+wobble,11,5,0);orb(c,1,-36,14+wobble,4.3);
+        orb(c,0,-29,16+wobble,3.3);orb(c,1,30,19-wobble,5.2);orb(c,0,25,22,2.9);
+        c.restore();
+      }
+      if(f.film>.01){
+        c.save();c.globalAlpha*=f.film;
+        const r=(.62+.38*f.film)*radius;
+        glass(c,0,0,1,r*(1+f.angle*.11),r*(1-f.angle*.11));
+        glass(c,2,-.65*r,.78*r,8,8);orb(c,2,-.48*r,.89*r,4);
+        orb(c,0,.82*r,-.55*r,5);
+        c.restore();
+      }
+      c.restore();
+    }
     function finish(a,release){
       const h=a?.trail;
       if(!h){
@@ -10326,6 +10718,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
             state.pointer && state.time-born<=11)touchGlass(state.pointer,a.tool);
         return;
       }
+      if(h.buoy)return releaseRing(h,release);
       const t=state.time,held=t-h.start;
       if(!release){
         if(!h.from){until=t+.2;freeAt=t}
@@ -10348,7 +10741,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
       }else if(duckNear(h) && !caps.trip){
         a.water=null;
         surf(h);
-      }else if(noseNear(h) && !duck.flight){
+      }else if(noseNear(h) && (!duck.flight || comingHome())){
         a.water=null;
         dress();
       }else{
@@ -10375,9 +10768,17 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
         if(next)length+=Math.max(8,Math.hypot(a.px-next.px,a.py-next.py));
         a.at=length;
       }
+      const fromRing=floating()?duck.flight:null;
       duck.flight={mode:"surf",x:duck.x,y:duck.y-22,scale:1.1,dir:1,angle:0,
         distance:0,length,speed:clamp(151+.16*h.speed,150,284),start:t,index:chain.length-1};
       duck.offered=false;
+      if(fromRing){
+        // Deflate into the slide from the actual airborne position.
+        const s=duck.flight,f=fromRing;
+        s.y=s.rampY=f.y;s.x=s.rampX=f.x;s.scale=s.rampScale=f.scale;
+        s.ring=ringSize(f);s.press=f.press;s.splash=s.blink=-10;
+        s.film=s.film0=f.film;
+      }
       water.push(duck.x,110);addRipple(duck.x,453,1);
       audio.paddle?.(duck.x,.58);
       play.fur=.98;play.rub=play.enjoy=t;
@@ -10385,7 +10786,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
       state.curiosity=duck.flight;state.curiousUntil=t+3;
       counters.rides++;
       notice("小鸭跳上了你画的泡泡滑梯。");
-      hint(8,"画个弯，或把泡泡送到鼻尖");
+      hint(8,"下次在小鸭身上停一停");
     }
     function surfing(){return duck.flight?.mode==="surf"}
     function ride(f,dt){
@@ -10425,8 +10826,12 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
         catcher(smooth(1-remaining/121),0);
       }
       f.x=lerp(a.px,b.px,u);
-      f.y=lerp(duck.y-22,crest,start);
-      f.scale=1.1+start*(.33+.09*k*Math.sin(Math.PI*u));
+      if(f.rampX!=null){
+        f.x=lerp(f.rampX,f.x,start);
+        f.film=f.film0*(1-start);
+      }
+      f.y=lerp(f.rampY??(duck.y-22),crest,start);
+      f.scale=lerp(f.rampScale??1.1,1.43+.09*k*Math.sin(Math.PI*u),start);
       f.angle=followAt(f.angle,k*(slope*.51-.12),13,dt);
       if(Math.abs(b.px-a.px)>12)f.dir=b.px<a.px?-1:1;
       for(const q of route){
@@ -10484,7 +10889,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     }
     function face(){
       const t=state.time, f=pose.expression;
-      if(surfing() && !lap){
+      if((surfing() || floating()) && !lap){
         const a=duck.flight;
         const joy=smooth((t-a.start)/.33);
         f.joy=f.smile=lerp(f.smile,.94,joy);
@@ -10492,7 +10897,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
         f.jaw=lerp(f.jaw,.48+.31*pant,joy);
         f.loll=.81*joy; f.flop=4*Math.sin(t*7);
         f.gx=lerp(f.gx,clamp((a.x-pose.head.x)*.03,-4.2,4.2),joy);
-        f.gy=lerp(f.gy,2.3,joy);
+        f.gy=lerp(f.gy,floating()?clamp((a.y-pose.head.y)*.021,-2.5,2.3):2.3,joy);
       }
       if(t-born>12)return;
       for(let i=0;i<2;i++){
@@ -10541,9 +10946,10 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
       if(!guide && t>5.24){
         guide=true;
         if(!state.used && !state.active && !cueUntil && state.tool==="sponge" && !state.shake)
-          cue("试试从右边泡泡划到小鸭",3.85);
+          cue("从右边泡泡划到小鸭，停一停",3.85);
       }
       const h=state.active?.trail;
+      watchTip(h,t);
       const pumping=h && !h.from && !h.drag;
       rootPress=followAt(rootPress,+!!pumping,16,dt);
       face();
@@ -10563,6 +10969,13 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
       const ride=surfing() && !duck.flight.jump;
       const count=chain.length;
       const k=reduced?.08:1;
+      const drawing=h && h.drag && !h.from && !h.buoy;
+      const tow=h?.buoy && !h.again && floating()?duck.flight:null;
+      for(let i=0;i<count;i++){
+        const b=chain[i],u=smooth((i-count+4)/3);
+        b.offset=drawing?preview(b.px,b.py)*u:0;
+        b.tug=tow?smooth((i/count-.34)/.63)*smooth((t-tow.start)/.24):0;
+      }
       const step=Math.max(1,Math.ceil(dt*95));
       dt/=step;
       for(let n=0;n<step;n++){
@@ -10570,14 +10983,14 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
           const b=chain[i];
           if(!b.open)continue;
           const age=t-b.born, squeeze=h?.from===b && !h.drag;
-          const r=smooth(age/.14)*(h||ride?1:smooth((until-t)/.48));
+          const r=smooth(age/.14)*(b.shed?smooth((b.shed-t)/.23):h||ride?1:smooth((until-t)/.48));
           b.r=b.full*r*(1+k*.096*pulse(age-.06,.25));
           const weight=squeeze?.47:ride?b.load*.45:0;
           b.force+=((weight-b.squish)*492-20*b.force)*dt;
           b.squish=clamp(b.squish+b.force*dt,-.24,.57);
           const drift=ride || h ? 0:smooth((t-freeAt)/1.7)*k;
-          const px=b.px+drift*7*Math.sin(b.phase+t*1.7);
-          const py=b.py-drift*13+drift*6*Math.cos(b.phase+t*1.4);
+          const px=b.px+drift*7*Math.sin(b.phase+t*1.7)+(tow?b.tug*(tow.x-tow.launchX):0);
+          const py=b.py-drift*13+drift*6*Math.cos(b.phase+t*1.4)-b.offset+(tow?b.tug*(tow.y+37-tow.launchY):0);
           const lag=h && i===count-1?469:212;
           b.vx+=((px-b.x)*lag-18*b.vx)*dt;
           b.vy+=((py-b.y+(ride?b.load*12:0))*lag-b.vy*18)*dt;
@@ -10626,6 +11039,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
         const b=chain[i],a=i?chain[i-1]:null;
         if(!b.open || b.r<.9)continue;
         const x=b.x,y=b.y;
+        if(!duck.flight && h && !h.from && h.drag && Math.hypot(x-duck.x,y-duck.y+21)<43)continue;
         const w=b.r*(1+b.squish*.59),d=b.r*(1-b.squish);
         if(a && a.open && a.r>2){
           const dx=x-a.x,dy=y-a.y,l=Math.max(1,Math.hypot(dx,dy));
@@ -10668,7 +11082,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
       c.restore();
     }
     function reset(){
-      if(surfing())duck.flight=null;
+      if(surfing() || floating())duck.flight=null;
       for(const l of lens){l.off=l.wink=-10}
       chain.length=0;born=-20;rootPress=0;
     }
@@ -10677,7 +11091,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
         glasses:lens.filter(l=>state.time<l.off).length,
         cells:chain.filter(b=>b.open && b.r>3).map(b=>({x:b.x,y:b.y,r:b.r,pressure:b.squish}))};
     }
-    return {begin,move,finish,ride,surfing,update,atRoot,atCell,tapPoint,draw,glasses,touchGlass,board,reset,stats};
+    return {begin,move,finish,ride,surfing,bob,drawRing,recapture,update,atRoot,atCell,tapPoint,draw,glasses,touchGlass,board,reset,stats};
   }
   const trail=makeBubbleTrail();
 
@@ -10957,7 +11371,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
       ? {
         id: state.active.id,
         tool: state.active.tool,
-        hold: state.active.hold, sculpt: state.active.sculpt, travel: state.active.sculptTravel,
+        folds:state.active.foldBeat?.count||0, hold: state.active.hold, sculpt: state.active.sculpt, travel: state.active.sculptTravel,
         tapOnly: state.active.tapOnly, bubbleId:state.active.heldBubble?.b.id,
       }
       : null,

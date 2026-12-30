@@ -763,7 +763,7 @@ body #carp-lamp:focus-visible{outline:1px solid #ffe7a5}
     </aside>
     <section class="stage" aria-label="锦鲤池">
       <div class="plate">
-        <canvas id="pool" tabindex="0" role="application" aria-label="流光水面。轻点引鱼，画一条直线、弧线或 S 形，松手让锦鲤沿线跃起。画圈开花，拖花心带鱼群游动，牵鱼松手放花瓣。按住开花，带小鱼慢游，轻扫让它们跃起，松手绽放。点荷叶喂露。方向键移动，空格拨水，回车唤鱼。" aria-describedby="keyboard-help shoal-status"></canvas>
+        <canvas id="pool" tabindex="0" role="application" aria-label="流光水面。轻点引鱼，画一条直线、弧线或 S 形，松手让锦鲤沿线跃起。画圈开花，拖花心带鱼群游动，牵鱼松手放花瓣。按住开花，带小鱼慢游，轻扫让它们跃起，松手绽放。点荷叶喂露。短拖露珠引出两队鱼，松手衔回，快甩打水漂。方向键移动，空格拨水，回车唤鱼。" aria-describedby="keyboard-help shoal-status"></canvas>
         <span id="shoal-status" class="sr-only"></span>
         <canvas id="soft-water" aria-hidden="true" hidden></canvas>
         <canvas id="glow" aria-hidden="true"></canvas>
@@ -1967,6 +1967,10 @@ body #carp-lamp:focus-visible{outline:1px solid #ffe7a5}
     nuzzle:[.395,.41,.044,.18,[[.006,368,.58,.031],[.082,562,.41,.036]]],
     skimFry:[.52,.79,.061,.59,[[.014,270,.51,.05],[.048,392,.4,.043],[.126,512,.26,.039]]],
     finfall:[.44,.56,.053,.53,[[.006,438,.49,.029],[.057,336,.51,.044],[.139,245,.39,.038]]],
+    cradle:[.41,.35,.042,.19,[[.01,302,.55,.036],[.117,432,.41,.042]]],
+    skimPearl:[.46,.36,.053,.42,[[.005,311,.48,.045],[.06,479,.4,.039],[.143,521,.37,.028]]],
+    pearlTap:[.36,.32,.037,.14,[[.007,431,.55,.026],[.063,548,.42,.032]]],
+    pearlHome:[.67,.72,.051,.17,[[.007,528,.44,.052],[.127,392,.45,.057],[.257,293,.5,.072]]],
     nectar:[.56,.5,.061,.28,[[.008,336,.47,.044],[.095,506,.42,.047],[.187,649,.31,.037]]],
     sip:  [.37,.59,.055,.18,[[.004,485,.69,.032],[.068,821,.37,.027]]],
     catch:[.48,.34,.062,.30,[[.005,376,.74,.042],[.081,575,.44,.036],[.146,783,.26,.032]]],
@@ -2465,7 +2469,7 @@ body #carp-lamp:focus-visible{outline:1px solid #ffe7a5}
       const [,gap,level]=waterNotes[kind],now=this._ctx.currentTime;
       const stroke=kind==='skim'||kind==='roll'||kind==='eddy'||kind==='bead';
       const contact=kind==='touch',lift=kind==='lift';
-      const small=stroke||kind==='sip'||kind==='nuzzle'||contact||lift;
+      const small=stroke||kind==='sip'||kind==='nuzzle'||kind==='pearlTap'||kind==='skimPearl'||contact||lift;
       const voices=this._voices.size;
       if(kind==='sip'&&(now-this._lastBead<.232||now-this._lastDrop<.143))return;
       if(lift&&(now-this._lastBead<.106||now-this._lastStroke>.161||
@@ -5742,6 +5746,335 @@ body #carp-lamp:focus-visible{outline:1px solid #ffe7a5}
     g.restore();
   }
 
+  // Two capillary waves, steered from the leaf. All positions are in the
+  // same top-down pool space as the fish, including mirrored contacts.
+  class TwinDew {
+    constructor(shoal,contact,t){
+      this.s=shoal;
+      this.l=shoal.leaf;
+      this.start=t;
+      this.pair=[this.side(-1),this.side(1)];
+      this.rings=[];this.grasp(contact,t);
+    }
+    side(sign){
+      const l=this.l;
+      return {sign,x:l.x,y:l.y-.005,h:0,fish:[],glint:sign<0?'#ffbc55':'#77eedb'};
+    }
+    grasp(contact,t){
+      this.flip=contact.flip;
+      this.sorted=false;
+      this.control=contact;
+      this.held=true;
+      this.l.bloom=null;
+      this.s.drops.length=0;
+      this.s.until=t+10.5;
+      for(const b of this.pair){
+        // Project an interrupted arc onto the contact plane before
+        // resuming. A re-grip on the bead keeps the old thumb offset.
+        b.x+=.27*b.h;b.y-=b.h;
+        b.ox=b.x;b.oy=b.y;
+        b.vx=b.vy=b.h=0;b.landed=b.home=b.picked=null;b.lead=null;
+        b.fish.length=0;
+      }
+      for(let i=0;i<this.s.life;i++){
+        const f=this.s.fry[i];f.pearl=null;
+        this.pair[f.coat===1?1:0].fish.push(f);
+      }
+      this.s.describe('露珠分成金银两颗，轻拖能带两队鱼转弯。');
+    }
+    pull(p,still){
+      const dx=(p.x-this.control.x)*(this.flip?-1:1),dy=this.control.y-p.y;
+      const d=Math.hypot(dx,dy);
+      // Reversing through the centre closes the two streams before exchanging
+      // their sides. Small rolls of the finger barely change the bearing.
+      if(d>.012||this.angle==null)this.angle=Math.atan2(dy,dx);
+      this.tension=unit(d/.185);
+      const grip=smooth(d/.103),spread=(.071+.123*grip)*smooth(d/.047);
+      const x=this.l.x+dx*.9,y=this.l.y+dy*.9;
+      const reach=spread*(this.s.mirror?.76:1);
+      for(const b of this.pair){
+        if(this.control.side){
+          const weight=b.sign===this.control.side?1:.46;
+          b.gx=b.ox+dx*weight;b.gy=b.oy+dy*weight;
+        }else{
+          b.gx=x-b.sign*sin(this.angle)*reach;b.gy=y+b.sign*cos(this.angle)*reach;
+        }
+      }
+      // Shift the whole pair against the shore so neither pocket gets
+      // trapped beneath the thumb when pulling tangentially at the rim.
+      for(let pass=0;pass<2;pass++){
+        for(const b of this.pair){
+          const u=b.gx-.5,v=b.gy-.5,r=Math.hypot(u,v);
+          if(r<=.354)continue;
+          const w=1-.354/r;
+          for(const other of this.pair){other.gx-=u*w;other.gy-=v*w;}
+        }
+      }
+      for(const b of this.pair){
+        if(!this.sorted){
+          const bearing=f=>Math.atan2(f.y-b.gy,f.x-b.gx);
+          b.fish.sort((a,c)=>bearing(a)-bearing(c));
+          b.spin=bearing(b.fish[0]);
+          if(!still){
+            b.x=mix(b.ox,b.gx,.36);b.y=mix(b.oy,b.gy,.36);
+          }
+        }
+      }
+      this.sorted=true;
+    }
+    letGo(launch,t,still){
+      this.held=false;this.releasedAim=this.s.school.aim;
+      // A quick snap casts forwards. A paused release coasts only a little
+      // and lets the nearest two fish take over without a second gesture.
+      const skipping=launch.power>.055;
+      const speed=.48+.91*Math.sqrt(launch.power);
+      for(const b of this.pair){
+        const a=Math.atan2(-launch.y,launch.x*(this.flip?-1:1))+b.sign*.36;
+        b.vx=skipping?speed*cos(a):0;
+        b.vy=skipping?speed*sin(a):0;
+        b.hops=skipping?2+(launch.power>.43?1:0):0;
+        b.lift=.052+.045*launch.power;b.hop=0;b.phase=0;b.span=.251+.052*launch.power+.027*b.sign;
+        if(still){
+          const d=skipping?.137:0;
+          const q=insideBank({x:b.gx+d*cos(a),y:b.gy+d*sin(a)},.372);
+          b.x=q.x;b.y=q.y;b.hops=0;
+        }
+        if(!b.hops)b.landed=t;
+        if(!still)this.touch(b,t,.85);
+      }
+      this.s.until=t+10.5;
+      this.s.describe(skipping?(still?'露珠散到两边，两队小鱼追了上去。':'金银露珠打起水漂，小鱼分头去追。'):'露珠停在水上，等小鱼来接。');
+      this.s.school.sound?.water(skipping?'skimPearl':'cradle',this.l.x,.35+.5*launch.power);
+    }
+    touch(b,t,energy){
+      const s=this.s;
+      if(s.impulses.length<6)s.impulses.push({x:b.x,y:1-b.y,vx:0,vy:0,radius:.032,amount:0,color:[0,0,0],ripple:.006*energy});
+      if(this.rings.length<14)this.rings.push({x:b.x,y:b.y,t,energy});
+    }
+    cast(b,t,dt){
+      b.x+=dt*b.vx;b.y+=dt*b.vy;
+      // Lose the normal component against the bank; retain the glide.
+      const x=b.x-.5,y=b.y-.5,r=Math.hypot(x,y);
+      if(r>.386){
+        const nx=x/r,ny=y/r,step=Math.max(0,b.vx*nx+b.vy*ny);
+        b.x=.5+.386*nx;b.y=.5+.386*ny;
+        b.vx-=1.74*step*nx;b.vy-=1.74*step*ny;
+      }
+      b.phase+=dt/b.span;
+      if(b.phase>=1){
+        b.phase-=1;b.hop++;
+        this.touch(b,t,1-.12*b.hop);
+        b.vx*=.61;b.vy*=.61;b.span*=.78;
+        if(b.hop===b.hops){
+          b.landed=t;b.h=b.vx=b.vy=0;
+          this.s.school.sound?.water('pearlTap',b.x,.35);
+          return;
+        }
+      }
+      b.h=b.lift*(.54**b.hop)*4*b.phase*(1-b.phase);
+    }
+    // A bead waits at the surface until a real mouth reaches it. It then
+    // follows the head through the banked turn, sinking into the leaf's cup.
+    fetch(b,t,dt,still){
+      const l=this.l;
+      if(b.home!=null){
+        const u=still?1:smooth((t-b.home)/.285);
+        b.x=mix(b.ox,l.x,u);b.y=mix(b.oy,l.y-.008,u);
+        b.h=still?0:.04*u*(1-u)*4;
+        return;
+      }
+      if(!b.lead){
+        let best=Infinity;
+        for(const f of b.fish){
+          const dx=b.x-f.x,dy=b.y-f.y;
+          const cost=Math.hypot(dx,dy)-.04*(dx*cos(f.a)+dy*sin(f.a));
+          if(cost<best){best=cost;b.lead=f;}
+        }
+      }
+      const f=b.lead,px=f.x+.019*cos(f.a),py=f.y+.019*sin(f.a);
+      if(b.picked==null){
+        const ease=1-Math.exp(-dt*(.91+6*smooth((t-b.landed-.53)/.49)));
+        b.x=mix(b.x,px,ease);b.y=mix(b.y,py,ease);
+        if(t-b.landed<.104||Math.hypot(px-b.x,py-b.y)>.037&&!still)return;
+        b.picked=t;b.ox=b.x;b.oy=b.y;
+        if(!still)this.touch(b,t,.48);
+        this.s.describe('小鱼衔住了露珠，正游回小荷叶。');
+        this.s.school.sound?.water('pearlTap',px,.33);
+      }
+      const u=still?1:smooth((t-b.picked)/.113);
+      b.x=mix(b.ox,px,u);b.y=mix(b.oy,py,u);
+      if(t-b.picked>.128&&(still||Math.hypot(px-l.x,py-l.y)<.079)){
+        b.home=t;b.ox=b.x;b.oy=b.y;
+        if(!still)this.touch(b,t,.76);
+      }
+    }
+    update(t,dt,still){
+      const s=this.s;
+      while(this.rings.length&&t-this.rings[0].t>.81)this.rings.shift();
+      if(this.held){
+        s.until=t+10.5;
+        if(s.school.aim)s.school.aim.until=t+.85;
+      }
+      for(const b of this.pair){
+        if(this.held){
+          if(still){
+            b.x=b.gx;b.y=b.gy;b.vx=b.vy=0;
+          }else{
+            // Analytic critical damping keeps a tight grip at 30 and 60 Hz.
+            const c=28,e=Math.exp(-c*dt);
+            const x=b.x-b.gx,y=b.y-b.gy,vx=b.vx+c*x,vy=b.vy+c*y;
+            b.x=b.gx+(x+vx*dt)*e;b.y=b.gy+(y+vy*dt)*e;
+            b.vx=(b.vx-c*dt*vx)*e;b.vy=(b.vy-c*dt*vy)*e;
+          }
+        }else if(b.landed==null&&!still)this.cast(b,t,dt);
+        else{
+          if(b.landed==null){b.h=0;b.landed=t;}
+          this.fetch(b,t,dt,still);
+        }
+        if(!still)b.spin+=b.sign*dt*(1.25+.99*this.tension);
+        // Swimming slots run in opposing eddies, then stream toward home.
+        for(let i=0;i<b.fish.length;i++){
+          const f=b.fish[i],a=b.spin+tau*i/b.fish.length;
+          const radius=(b.sign===1?.101:.123)*(.83+.17*this.tension)+.006*sin(f.id*3+b.spin);
+          f.gx=b.x+radius*cos(a);f.gy=b.y+radius*sin(a);
+          if(b.lead===f&&b.home==null){
+            const loaded=b.picked!=null;
+            f.gx=loaded?this.l.x:b.x;f.gy=loaded?this.l.y:b.y;
+          }
+          if(still)f.a=a+b.sign*pi*.5;
+        }
+      }
+      const a=this.pair[0].home,b=this.pair[1].home;
+      if(a!=null&&b!=null&&t-Math.max(a,b)>(still?.13:.26)){
+        this.l.spill=-9;this.l.bloom=t;
+        s.twin=null;s.until=t+10.5;
+        s.describe('两颗露珠汇在叶心，开出一朵小睡莲。还可以轻拖花心再来。');
+        s.school.sound?.water('pearlHome',this.l.x,.56);
+      }
+    }
+    // Ripples sit below the fish. The lip rides over them, so a turning
+    // fish can slip through the flow without a line across its back.
+    under(g,t,still){
+      if(still)return;
+      for(const w of this.rings){
+        const u=(t-w.t)/.77;
+        if(u<0||u>=1)continue;
+        waterCircle(g,w.x,w.y,.013+.128*(2-u)*u*w.energy,(1-u)*w.energy);
+        if(u>.46)continue;
+        for(let i=0;i<4;i++){
+          const a=w.x+i*2.34,d=(.027+.157*u)*w.energy;
+          const x=w.x+d*cos(a),y=w.y+d*sin(a);
+          dew(g,x,y-.079*sin(u*pi/.46)*w.energy,.0075*(1-u*2));
+        }
+      }
+      for(const b of this.pair){
+        if(b.home!=null)continue;
+        g.save();g.translate(b.x,b.y);
+        if(this.held){
+          // Taper the two wakes; the outer curl follows the trailing fin.
+          g.scale(1,.94);g.rotate(b.spin);
+          for(let i=0;i<2;i++){
+            const r=(b.sign===1?.075:.088)+.003*sin(t*3+i);
+            g.rotate(pi);
+            g.beginPath();g.moveTo(.73*r,0);
+            g.bezierCurveTo(.78*r,-.39*r,.2*r,-1.16*r,-.71*r,-.64*r);
+            g.bezierCurveTo(.07*r,-.94*r,.69*r,-.42*r,.73*r,0);
+            g.fillStyle=b.glint+'7d';g.fill();
+            g.beginPath();g.moveTo(.67*r,-.23*r);
+            g.quadraticCurveTo(.44*r,-.83*r,-.32*r,-.75*r);
+            g.lineWidth=.002;g.strokeStyle='#fffff4bd';g.stroke();
+            dew(g,-.52*r,-.697*r,.0038);dew(g,-.715*r,-.64*r,.0024);
+          }
+        }else if(b.h>.003){
+          oval(g,0,0,.033,.025,'#021e22a3');
+          oval(g,-.009,.006,.015,.007,b.glint+'64');
+        }
+        g.restore();
+      }
+    }
+    paint(g,t,still){
+      for(const b of this.pair){
+        const inMouth=b.picked!=null,fly=b.h>.001&&!still;
+        const enter=still?1:.46+.54*smooth((t-this.start)/.163);
+        const r=(inMouth?.021:.032)*enter*(1+2*b.h);
+        const speed=Math.hypot(b.vx,b.vy);
+        const squash=still?0:Math.min(.24,speed*.17);
+        const a=Math.atan2(b.vy,b.vx);
+        const x=b.x+(fly?.27*b.h:0),y=b.y-(fly?b.h:0);
+        if(fly&&b.home==null){
+          for(let i=1;i<=3;i++){
+            const d=r*(1+.47*i);
+            dew(g,x-d*cos(a),y-d*sin(a)+.006*i,.014-.003*i);
+          }
+        }
+        if(!still&&this.held){
+          const dx=b.x-this.l.x,dy=b.y-this.l.y;
+          const dist=Math.hypot(dx,dy);
+          if(dist>.01){
+            // A narrowing capillary neck detaches as soon as the gap opens.
+            const u=smooth((dist-.062)/.087);
+            if(u<1){
+              g.save();g.translate(this.l.x,this.l.y);g.rotate(Math.atan2(dy,dx));
+              g.scale(dist,r*(1-u));
+              g.beginPath();g.moveTo(0,-.67);
+              g.bezierCurveTo(.45,-.13,.59,-.08,1,-.87);
+              g.lineTo(1,.84);g.bezierCurveTo(.59,.13,.49,.18,0,.61);g.closePath();
+              g.fillStyle=b.glint+'ae';g.fill();g.restore();
+            }
+          }
+        }
+        const tint=b.sign<0?'#f8ab38':'#64ede8',rim=b.sign<0?'#fff5ac':'#e1fffa';
+        halo(g,x,y,r*2.82,tint,.53);
+        g.save();g.translate(x,y);g.rotate(a);g.scale(r*(1+squash),r*(1-squash));g.rotate(-a);
+        const light=g.createRadialGradient(.13,.1,.07,0,0,1);
+        light.addColorStop(0,b.glint+'a6');light.addColorStop(.43,tint+'e8');
+        light.addColorStop(.78,b.sign<0?'#8f4810d9':'#0c5e67cf');
+        light.addColorStop(.94,b.glint);light.addColorStop(1,rim);
+        oval(g,0,0,1,.98,light);
+        // Inverted bank and a narrow inner waterline below the reflection.
+        g.beginPath();g.moveTo(-.93,0);g.quadraticCurveTo(-.74,.51,-.49,.23);
+        g.bezierCurveTo(-.46,.52,.07,.17,.38,.35);
+        g.quadraticCurveTo(.61,.51,.9,.02);g.quadraticCurveTo(.64,.79,-.03,.76);
+        g.quadraticCurveTo(-.73,.79,-.93,0);
+        g.fillStyle='#12383279';g.fill();
+        oval(g,-.14,-.28,.63,.41,'#ffffff3b',-.43);
+        g.beginPath();g.arc(0,0,.795,.44,1.65);g.strokeStyle=rim;g.lineWidth=.137;g.stroke();
+        oval(g,-.35,-.5,.325,.153,'#fff',-.67);
+        oval(g,.042,-.731,.098,.061,'#fff');
+        oval(g,.32,.55,.193,.081,'#fffff3',-.38);
+        g.restore();
+      }
+    }
+  }
+  // A cupped water lily holds the reunited drops, still ready to tap or pull.
+  function pearlLily(g,age,still){
+    const u=still?1:smooth(age/.65);
+    if(!u)return;
+    g.save();g.translate(0,-.007);g.scale(.089*u,.08*u);
+    oval(g,0,.08,.98,.95,'#14190d54');
+    for(let i=0;i<14;i++){
+      const inner=i>=7;
+      g.save();g.rotate(2.4+i*tau/7+(inner?.45:0)+.076*sin(i*5));
+      const r=(inner?.71:1.063)+.052*cos(i*3.4);
+      g.scale(r*(.72+.28*u),r);
+      const p=g.createLinearGradient(0,0,.09,-1);
+      p.addColorStop(0,'#d68544');p.addColorStop(.39,inner?'#ffdead':'#e99e8a');
+      p.addColorStop(.77,'#fff8df');p.addColorStop(1,inner?'#ffe6e2':'#f98994');
+      g.beginPath();g.moveTo(0,.06);
+      g.bezierCurveTo(-.26,-.23,-.28,-.61,0,-1);
+      g.bezierCurveTo(.19,-.74,.44,-.41,0,.06);g.fillStyle=p;g.fill();
+      g.beginPath();g.moveTo(0,.06);g.bezierCurveTo(.19,-.16,.35,-.6,0,-1);
+      g.quadraticCurveTo(.09,-.69,0,.06);g.fillStyle='#bc49583b';g.fill();
+      g.lineWidth=.019;g.strokeStyle='#a957396c';g.stroke();
+      g.beginPath();g.moveTo(0,-.1);g.quadraticCurveTo(.034,-.54,0,-.91);
+      g.lineWidth=.033;g.strokeStyle='#fffbe0a8';g.stroke();
+      g.restore();
+    }
+    oval(g,0,0,.379,.375,'#bc641d');
+    for(let j=0;j<15;j++)oval(g,.354*cos(j*tau/15),.354*sin(j*tau/15),.049,.069,j%3?'#fff694':'#e6a334',j*tau/15);
+    g.restore();
+  }
+
   class FingerShoal {
     constructor(school){
       this.school=school;
@@ -5760,7 +6093,7 @@ body #carp-lamp:focus-visible{outline:1px solid #ffe7a5}
     }
     end(){
       if(!this.alive)return;
-      this.held=this.alive=false;this.leaf=null;
+      this.held=this.alive=false;this.leaf=null;this.twin=null;
       this.drops.length=this.impulses.length=0;this.describe('');
       if(this.school.aim)delete this.school.aim.visitor;
     }
@@ -5768,7 +6101,7 @@ body #carp-lamp:focus-visible{outline:1px solid #ffe7a5}
       const wasHere=this.alive&&this.mirror===mirror;
       this.mirror=mirror;this.life=mirror?7:13;
       this.held=this.alive=true;
-      this.start=this.t=t;this.leaf=null;this.lap=this.stream=this.rush=this.charge=0;
+      this.start=this.t=t;this.leaf=null;this.twin=null;this.lap=this.stream=this.rush=this.charge=0;
       this.ordered=false;
       this.x=this.px=p.x;this.y=this.py=1-p.y;
       this.here=this.next=t;this.swish=this.sip=-10;
@@ -5909,9 +6242,33 @@ body #carp-lamp:focus-visible{outline:1px solid #ffe7a5}
       if(seed){
         if(!this.blade)this.blade=lilyBlade();
         this.leaf={x:q.x,y:q.y,start:t,spill:-9,tilt:0};
-        this.describe('小荷叶托着露珠，点一下可以喂小鱼。');
+        this.describe('小荷叶托着露珠，轻点喂鱼，短拖露珠带鱼转弯。');
       }else this.describe('');
       this.x=q.x;this.y=q.y;
+    }
+    reachDew(p,t){
+      const l=this.leaf;
+      if(!l||this.held||t-l.spill<.64||t>this.until-.42)return null;
+      const copies=this.mirror&&Math.abs(this.x-.5)>.065?2:1;
+      for(let i=0;i<copies;i++){
+        const x=i?1-p.x:p.x,y=1-p.y;
+        const pad=Math.hypot(x-l.x,y-l.y)<.099;
+        const bead=!pad&&this.twin?.pair.find(b=>Math.hypot(x-b.x-.27*b.h,y-b.y+b.h)<.084);
+        if(pad||bead)return {x:p.x,y:p.y,leaf:l,flip:!!i,side:bead?.sign};
+      }
+      return null;
+    }
+    pullDew(contact,p,t,still){
+      if(contact.leaf!==this.leaf)return;
+      if(!this.twin)this.twin=new TwinDew(this,contact,t);
+      else if(!this.twin.held)this.twin.grasp(contact,t);
+      this.twin.pull(p,still);
+    }
+    unhook(){
+      if(!this.twin?.held)return;
+      this.twin=null;
+      this.until=this.t+9;
+      this.describe('小荷叶托着露珠，点一下可以喂小鱼。');
     }
     spill(p,t,still){
       const l=this.leaf;
@@ -5919,6 +6276,7 @@ body #carp-lamp:focus-visible{outline:1px solid #ffe7a5}
       const flip=this.mirror&&(p.x-.5)*(l.x-.5)<0;
       const dx=(flip?1-p.x:p.x)-l.x,dy=1-p.y-l.y;
       if(Math.hypot(dx,dy)>.113)return false;
+      this.twin=null;l.bloom=null;
       const a=Math.hypot(dx,dy)>.016?Math.atan2(dy,dx):t*2.44;
       this.drops.length=0;
       for(let i=0;i<this.life;i++)this.fry[i].pearl=null;
@@ -5951,6 +6309,7 @@ body #carp-lamp:focus-visible{outline:1px solid #ffe7a5}
       if(this.held&&aim&&!aim.home)this.hand(t,dt,aim,still);
       else if(this.held||t>=this.until){this.end();return;}
       const flock=this.fry;
+      this.twin?.update(t,dt,still);
       if(!this.held)this.stream*=Math.exp(-dt*5);
       if(!still)this.lap+=dt*this.turn*(.864+.23*cos(t*2));
       for(let i=0;i<this.life;i++){
@@ -5960,8 +6319,11 @@ body #carp-lamp:focus-visible{outline:1px solid #ffe7a5}
         const a=this.lap+tau*(i+.096*sin(wave))/this.life;
         const drift=this.held?0:smooth((t-this.startDrift)/.75);
         const r=.168+.039*(i%3)+.017*sin(wave*1.38)+drift*.045;
-        f.gx=this.x+cos(a)*r;f.gy=this.y+sin(a)*r;
-        if(this.stream>.01&&this.count>1)this.trailTarget(f);
+        if(!this.twin){
+          f.gx=this.x+cos(a)*r;f.gy=this.y+sin(a)*r;
+          if(this.stream>.01&&this.count>1)this.trailTarget(f);
+        }
+        const lead=this.twin?.pair[f.coat===1?1:0].lead===f;
         const b=f.pearl;
         if(b&&b.hit<0&&t-b.start<2){
           f.gx=b.x;f.gy=b.y;
@@ -5974,13 +6336,13 @@ body #carp-lamp:focus-visible{outline:1px solid #ffe7a5}
             this.describe('小鱼衔住了露珠，等荷叶再沾满水。');
           }
         }else f.pearl=null;
-        const scatter=smooth((.78-(t-this.swish))/.35);
+        const scatter=this.twin?0:smooth((.78-(t-this.swish))/.35);
         if(scatter&&f.ex!=null){
           f.gx=mix(f.gx,f.ex,scatter);f.gy=mix(f.gy,f.ey,scatter);
         }
         if(still){
           const k=Math.min(1,.402/(Math.hypot(f.gx-.5,f.gy-.5)||1));
-          f.x=.5+(f.gx-.5)*k;f.y=.5+(f.gy-.5)*k;f.a=a+pi*.5;
+          f.x=.5+(f.gx-.5)*k;f.y=.5+(f.gy-.5)*k;if(!this.twin)f.a=a+pi*.5;
           f.yaw=f.h=0;continue;
         }
         f.h=0;
@@ -6009,7 +6371,7 @@ body #carp-lamp:focus-visible{outline:1px solid #ffe7a5}
           const d2=u*u+v*v;
           if(d2>.009)continue;
           const d=Math.sqrt(d2)||.001;
-          const push=1.6*Math.max(0,.067-d)/d;
+          const push=(lead?.22:1.6)*Math.max(0,.067-d)/d;
           dx+=u*push+.004*cos(other.a);dy+=v*push+.004*sin(other.a);
         }
         let shade=0;
@@ -6022,18 +6384,20 @@ body #carp-lamp:focus-visible{outline:1px solid #ffe7a5}
             const gap=Math.sqrt(u*u+v*v)||.001;
             if(gap>.139)continue;
             const contact=width*(k===2?.76:1.13);
-            const push=Math.max(0,contact+.036-gap)/gap*(b?.44:1.15);
+            const push=Math.max(0,contact+.036-gap)/gap*(lead?.08:this.twin?.46:b?.44:1.15);
             dx+=u*push;dy+=v*push;
             shade=Math.max(shade,smooth((contact+.022-gap)/.028));
           }
         }
-        f.shade=mix(f.shade,shade,1-Math.exp(-dt*16));
+        f.shade=mix(f.shade,lead?0:this.twin?.56*shade:shade,1-Math.exp(-dt*16));
         const radius=Math.hypot(f.x-.5,f.y-.5);
-        const bank=smooth((radius-.359)/.078);
+        const bank=smooth((radius-(lead?.382:.359))/.078);
         dx-=(f.x-.5)*bank*.86;dy-=(f.y-.5)*bank*.86;
         const turn=short(Math.atan2(dy,dx)-f.a);
-        const thrust=clamp(Math.hypot(dx,dy)*(b?7:5),.085,b?.72:.59);
-        f.yaw=mix(f.yaw,clamp(turn*11,-11,11),1-Math.exp(-dt*14));
+        const thrust=this.twin?clamp(Math.hypot(dx,dy)*9,.106,lead?.91:.81)
+          :clamp(Math.hypot(dx,dy)*(b?7:5),.085,b?.72:.59);
+        const steer=this.twin?15:11;
+        f.yaw=mix(f.yaw,clamp(turn*steer,-steer,steer),1-Math.exp(-dt*(this.twin?19:14)));
         f.a+=f.yaw*dt;
         const speed=thrust*(1-.76*smooth(Math.abs(turn)/2.34));
         f.v=mix(f.v,speed,1-Math.exp(-dt*8));
@@ -6074,6 +6438,12 @@ body #carp-lamp:focus-visible{outline:1px solid #ffe7a5}
       const breath=still?0:sin(t*2.71);
       const wash=still?0:Math.sin(t*1.74)*.005;
       g.save();g.translate(l.x+wash-.016*dip*cos(l.tilt),l.y+.006*breath-.016*dip*sin(l.tilt));
+      if(this.twin&&!still){
+        const d=this.twin;
+        const pull=d.held?d.tension:0;
+        g.rotate(.116*pull*sin(d.angle));
+        g.translate(.012*pull*cos(d.angle),.012*pull*sin(d.angle));
+      }
       g.scale(open,open*(1-.067*dip));
       const blade=(x,y,r,a)=>{
         g.save();g.translate(x,y);g.rotate(a);
@@ -6085,7 +6455,8 @@ body #carp-lamp:focus-visible{outline:1px solid #ffe7a5}
       blade(.004,-.006,.069,.64-.27*dip+.053*breath);
       dew(g,.034,.018,.0058);dew(g,-.036,.048,.0081);
       dew(g,-.027,-.029,.0068);
-      const r=.024*smooth((u-.16)/.84);
+      if(l.bloom!=null)pearlLily(g,t-l.bloom,still);
+      const r=this.twin?0:.024*smooth((u-.16)/.84);
       if(r>.0005){
         const dx=.012*cos(l.tilt)*dip+.003*breath,dy=-.008+.015*sin(l.tilt)*dip;
         halo(g,dx,dy,.054,'#fff7bd',.54);
@@ -6112,6 +6483,7 @@ body #carp-lamp:focus-visible{outline:1px solid #ffe7a5}
       if(flipped){g.translate(1,0);g.scale(-1,1);}
       const opacity=this.held||still?1:smooth((this.until-t)/1.29);
       g.globalAlpha=opacity;
+      this.twin?.under(g,t,still);
       for(let k=0;k<this.life;k++){
         const f=this.fry[k];
         const v=this.old||still?1:smooth((age-.025*k)/.55);
@@ -6136,6 +6508,7 @@ body #carp-lamp:focus-visible{outline:1px solid #ffe7a5}
         if(r>.001)dew(g,this.sx,this.sy-.047*u,r);
       }
       if(this.leaf)this.paintLeaf(g,t,still);
+      this.twin?.paint(g,t,still);
       g.restore();
       if(!flipped&&this.mirror&&Math.abs(this.x-.5)>.065)this.paint(g,s,t,still,true);
     }
@@ -6362,6 +6735,14 @@ body #carp-lamp:focus-visible{outline:1px solid #ffe7a5}
       }
     }
     seek(f,t,mirror){
+      const duet=this.shoal?.twin;
+      // A fresh tap can call the adult koi away immediately. The fry
+      // finish the handover independently of the new light in the water.
+      if(duet&&!mirror&&(duet.held||duet.releasedAim===this.aim)){
+        const l=duet.l;
+        const a=duet.angle+pi+(f.id===1?1:f.id===2?-1:0)*1.48;
+        return insideBank({x:l.x+.224*cos(a),y:l.y+.224*sin(a)},.36);
+      }
       if(this.shoal?.held&&!mirror)return this.shoal.adult(f,t);
       const aim=this.aim;
       // Followers take successively earlier points of the actual stroke.
@@ -10129,6 +10510,7 @@ window.setupSoundPanel=function setupSoundPanel(sound,notice){
     stroke.summoned=false;
   }
   function stopInput(committed=false){
+    lights.koi.shoal.unhook();
     if(lampHand)releaseLamp(false);
     // Live loops can bloom before lift. Only a completed gesture may earn
     // a sticker (a system interruption or pointercancel must never earn one).
@@ -10218,6 +10600,7 @@ window.setupSoundPanel=function setupSoundPanel(sound,notice){
 
   function enqueue(p,at=performance.now()){
     if(!stroke)return;
+    if(!inPool(p)&&stroke.dew){stroke.dew=null;lights.koi.shoal.unhook();}
     if(stroke.mail){
       if(Math.hypot(p.x-stroke.first.x,p.y-stroke.first.y)*size<=10)return;
       stroke.mail=false;lights.mail.pressed=false;stroke.dragged=true;
@@ -10267,11 +10650,23 @@ window.setupSoundPanel=function setupSoundPanel(sound,notice){
       queue.push({from:anchor,to:p,length:distance});
       if(queue.length>64)queue.splice(0,queue.length-64);
       if(!stroke.paired&&stroke.dragged){
-        if(!stroke.carried&&!stroke.busy&&!stroke.summoned)lights.koi.ink=stroke.path;
+        // Only a short pull starting at the visible dew can steer it.
+        // Keep the full raw hand path alive through the whole interaction.
+        // Long lines and closed curves always retain their original priority.
+        const shoal=lights.koi.shoal;
+        if(stroke.dew){
+          const d=Math.hypot(p.x-stroke.first.x,p.y-stroke.first.y);
+          if(stroke.carried||stroke.busy||stroke.summoned||stroke.turned||!shoal.leaf||
+             d>.303){
+            shoal.unhook();stroke.dew=null;
+          }else if(shoal.twin?.held||d>.018)shoal.pullDew(stroke.dew,p,lights.time,motion.matches);
+        }
+        if(!shoal.twin?.held&&!stroke.carried&&!stroke.busy&&!stroke.summoned)lights.koi.ink=stroke.path;
         const turn=stroke.path.loop(true);
         lights.touch.guide=stroke.path.guide;
         if(turn){
-          endCharge();stroke.carried=false;stroke.turned=true;
+          endCharge();
+          shoal.unhook();stroke.dew=null;stroke.carried=false;stroke.turned=true;
           wakeOfHand(p,null,turn);
           lights.koi.dance.seam={x:p.x,y:1-p.y,slack:Math.max(.064,turn.r*.36)};
           stroke.path=new HandPath(p,at,size);
@@ -10307,6 +10702,8 @@ window.setupSoundPanel=function setupSoundPanel(sound,notice){
     anchor=p;strokeSpeed=0;dabPending=!boat&&!mail;dabPoint={...p};phase+=.24;
     stroke={mail,pressure,busy:!!lights.koi.dance,first:p,origin:p,at,since:at,boat,recent:[{...p,at}],pendingUndo,dragged:false,path:new HandPath(p,at,size),carried:false,
       caught:!boat&&!mail&&lights.wishStar(p),pulse:0};
+    if(!boat&&!mail&&!circleKey&&!stroke.busy&&!stroke.caught&&!fleet.active)
+      stroke.dew=lights.koi.shoal.reachDew(p,lights.time);
     if(boat){
       lights.rest.boat.grab(p,at/1000);lights.resume();return;
     }
@@ -10319,6 +10716,7 @@ window.setupSoundPanel=function setupSoundPanel(sound,notice){
   }
   function charge(now){
     if(!stroke||!anchor||stroke.boat||stroke.mail||stroke.carried||stroke.paired||stroke.turned)return;
+    if(lights.koi.shoal.twin?.held)return;
     const dance=lights.koi.dance;
     const movingLotus=dance?.carry||(dance?.tow&&dance.tow.released==null);
     if(dance?.carry||movingLotus&&stroke.dragged)return;
@@ -10365,6 +10763,10 @@ window.setupSoundPanel=function setupSoundPanel(sound,notice){
     inject(jets);lastPush=now;
     if(primaryTouch)tactile(10);
     lights.release(p,mirror);
+    if(lights.koi.shoal.leaf&&!lights.toldDew&&!stroke.pendingUndo&&
+       !document.body.classList.contains('immersive')&&performance.now()>=wishUntil){
+      lights.toldDew=true;cue('点露珠喂鱼，轻拖再甩一甩',2900);
+    }
   }
   function openFlowers(now){
     for(const bloom of blossoms){
@@ -10496,10 +10898,15 @@ window.setupSoundPanel=function setupSoundPanel(sound,notice){
         }
       }else{
         const loop=stroke.path.loop();
+        const shoal=lights.koi.shoal;
         if(!loop&&!stroke.busy&&!stroke.summoned&&!lights.koi.dance&&
            lights.koi.follow(stroke.path,lights.time,mirror,launch,motion.matches)){
           lights.resume();
           if(primaryTouch)tactile(6);
+        }
+        if(shoal.twin?.held){
+          if(loop||lights.koi.river)shoal.unhook();
+          else shoal.twin.letGo(launch,lights.time,motion.matches);
         }
         wakeOfHand(anchor,launch,loop);
       }
@@ -10533,6 +10940,7 @@ window.setupSoundPanel=function setupSoundPanel(sound,notice){
     if(!primaryTouch||partner||!anchor||!stroke||stroke.boat||event.pointerType!=='touch')return;
     try{canvas.setPointerCapture(event.pointerId);}catch(_){return;}
     endCharge();
+    lights.koi.shoal.unhook();stroke.dew=null;
     stroke.mail=false;lights.mail.pressed=false;
     abandonLoop();
     lights.koi.ink=null;stroke.busy=true;

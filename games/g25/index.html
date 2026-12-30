@@ -3879,7 +3879,7 @@ window.Shiba = (() => {
         g.putImageData(buf,0,0);soles[i]=tex;
         return tex;
     }
-    function holdFoot(c,p,f,offer,grip){
+    function holdFoot(c,p,f,offer,grip,load=null){
         const k=p.roll;
         if(k<.75){
             c.save();c.globalAlpha*=1-smooth((k-.37)/.38);
@@ -3893,30 +3893,41 @@ window.Shiba = (() => {
         c.scale(.88+.13*k,.58+.48*k);
         c.globalAlpha*=smooth((k-.08)/.29);
         furNode(c,'sole',0,0,1.05,arch);
-        c.drawImage(padMaterial(true),-5.64,2.74-4.2*arch,11.28,9.23*arch);
+        const heel=load?.contact||0,spread=5.64+.84*heel;
+        c.drawImage(padMaterial(true),-spread,2.74-4.2*arch+heel*.24,2*spread,9.23*arch-heel*.72);
         const pad=padMaterial(false);
         for(let i=-1.5;i<2;i++){
-            const x=i*4.62*(1-.13*flex),y=-5.73+i*i*1.55+.68*flex;
+            const force=load?load.pads[i+1.5]:0;
+            const x=i*4.62*(1-.13*flex+.14*force)+force*(load?.lean||0)*.49;
+            const y=-5.73+i*i*1.55+.68*flex+.86*force;
             c.save();c.translate(x,y);c.rotate(i*.23-f*.12*flex);
-            const w=2.04+.33*flex,h=2.71-.41*flex;
+            const w=2.04+.33*flex+.48*force,h=2.71-.41*flex-.72*force;
             shadow(c,0,.51,3.4,4,.7);
             c.drawImage(pad,-w,-h,2*w,2*h);
+            if(force>.025){
+                c.save();c.globalAlpha*=clamp(force);
+                ellipse(c,0,0,w,h,'#f486767a');
+                ellipse(c,-.38,-h*.46,w*.52,.23,'#ffc79996');
+                c.restore();
+            }
             path(c,'M-.83 -3.1Q-.32 -5.26 .15 -5.5Q.88 -4.65 .69 -3.5Z',shade(c,-5.6,-3.1,'#efce9d','#554338','#2a17148b'));
             c.restore();
         }
         c.restore();
     }
-    function sock(c,x,y,t,flex,angle){
+    function sock(c,x,y,t,flex,angle,load,rim){
         // The pale hind leg twists toward the viewer. The toe fan unfolds
         // last and always flexes around its own metatarsal pad.
         if(NookStock.ready)muscle(c,'wrist',x-16,-15,9,x,y,30,9.4,38,8,8);
         else stocking(c,x-16,-13,x,y,9.2,8,false,false);
         c.save();c.translate(x,y);c.rotate(angle);
         const roll=.72+.28*t;
-        c.scale(1.07+.41*t+.08*flex,1.18+.31*t);
+        const extend=.24*rim+.33*load.reach;
+        c.scale(1.07+.41*t+.08*flex+extend+.11*load.contact,
+                1.18+.31*t+extend+.1*load.push-.1*load.contact);
         c.rotate(-1.02);
         const sole={x:-1-1.5*roll,y:3.83*roll,lift:0,load:.1,roll,flex};
-        if(NookStock.ready)holdFoot(c,sole,1,0,flex);
+        if(NookStock.ready)holdFoot(c,sole,1,0,flex,load);
         else paw(c,sole,1,false,0,roll,flex);
         c.globalCompositeOperation='screen';
         ellipse(c,0,0,11,10,wash(c,0,-3,13,'#ffb27345','#ffebb100'));
@@ -4342,7 +4353,12 @@ window.Shiba = (() => {
             shadow(c,r.hx+2*d.facing,r.hy+30.1,26,3,.3*r.rest);
             face(c,d,r);
         }
+        if(d.tucked&&nap?.seam.hood>.03)nap.seam.cowl(c,d,r,Math.min(nap.cradle.tuck,nap.seam.hood));
         if(d.tucked)nap?.cradle.front(c,d,r);
+        if(d.tucked&&nap?.seam.present){
+            c.save();c.scale(d.facing<0?-1:1,1);c.translate(0,r.base);
+            nap.seam.tag(c,nap.quilt,nap.night);c.restore();
+        }
         const offered=r.feet[3];
         if(offered.roll){
             if(NookStock.ready)holdFoot(c,offered,d.facing,d.pawOffer,.78*d.squeeze+.18*(d.toePress||0)+.14*(d.kneading||0));
@@ -4730,6 +4746,17 @@ window.NookAudio = (() => {
             if(t-(this.lastShot.get(name) ?? -30)<gap) return false;
             this.lastShot.set(name,t);
             return true;
+        }
+        pad(x,pressure,rebound){
+            if(!this.cue('sole',.131))return;
+            const f=TAU*(rebound?172:198+x*28),surface=softBand(369,1.3);
+            const duration=rebound?.32:.22;
+            this.sample(duration,this.pan+x*.13,t=>{
+                const u=t/duration;
+                const ring=gate(t,.012,duration*.156)*Math.sin(f*t*(1-.105*u));
+                const hush=gate(t,.008,duration*.21)*surface();
+                return (.58+.34*pressure)*(.026*ring+.019*hush);
+            },this.pan,softRate);
         }
         nest(action,x,level) {
             // Dry cotton first, then a softer yielding sound from the
@@ -10021,6 +10048,292 @@ window.NookNap=(()=>{
     // A row of masses across the free edge. The edge is stitched: adjacent
     // points couple to one another, but the label follows the hand directly.
     const cols=34,rows=14,tagU=11/cols;
+    // The moon is sewn to the lower welt. Lift to roll the lining up,
+    // turn towards the head to wrap it, or take the corner back down.
+    // The grip is relative; a second stroke can continue a short thumb arc.
+    class Turnback {
+        constructor(nap){
+            this.nap=nap; this.w=nap.w;
+            this.reset();
+            nap.hem.addEventListener('keydown',e=>{
+                if(!nap.on||e.metaKey||e.ctrlKey||e.altKey||e.repeat||nap.corner||
+                    nap.input.drag||nap.input.pet||!['PageUp','PageDown','Home'].includes(e.key))return;
+                e.preventDefault();
+                this.x=e.key==='PageDown'?72:0;
+                this.y=e.key==='Home'?0:78;
+                this.settle(false);
+                nap.wake();
+            });
+        }
+        reset(){
+            this.x=this.y=this.fixedX=this.fixedY=0;
+            this.u=this.v=this.du=this.dv=0;
+            this.depth=this.roll=this.hood=this.swing=0;
+            this.hold=false;this.changed=-20;
+        }
+        get busy(){return this.hold||this.w.clock-this.changed<1.25}
+        get present(){return this.depth>.001}
+        start(h){
+            this.hold=true;
+            h.fromX=this.fixedX;h.fromY=this.fixedY;
+            h.lastX=h.lastY=h.peakX=h.peakY=0;
+            this.nap.cradle.seen=true;
+            this.w.audio.nest('loft',-.28,.69);
+        }
+        local(e){
+            const w=this.w,d=w.dog,p=this.nap.input.position(e);
+            return [(p.x-d.x)*w.fw/w.ds*(d.facing<0?-1:1),
+                    (p.y-d.y)*w.fh/w.ds+(d.supportHeight||0)];
+        }
+        drag(h,dx,dy,e){
+            const scale=clamp(h.size,.74,1.29);
+            const x=dx/scale*(this.w.dog.facing<0?-1:1),y=-dy/scale;
+            const step=hypot(x-h.lastX,y-h.lastY);
+            // Lose excess travel at the end of the pleat. Even a swipe
+            // from offscreen starts to unwind at the first reversal.
+            h.fromX=clamp(h.fromX+x-h.lastX,-44,87);
+            h.fromY=clamp(h.fromY+y-h.lastY,-6,94);
+            this.y=max(0,h.fromY);
+            this.x=h.fromX;
+            h.lastX=x;h.lastY=y;
+            this.changed=this.w.clock;
+            // Bending back over the paw transfers grip to its pads.
+            // Keep the arch open on the way down, including slow strokes.
+            if(this.x<16&&this.y>=h.peakY){
+                h.peakX=this.x; h.peakY=this.y;
+            }
+            if(h.peakY>40&&h.fromY<h.peakY-8){
+                const [px,py]=this.local(e);
+                if(px>-48&&px< -5&&py>-61&&py<16){
+                    this.x=h.peakX;this.y=h.peakY;
+                    if(py>-31){
+                        h.mode='foot';
+                        this.w.audio.endRub();
+                        this.nap.cradle.start(px,py,e.pressure,true);
+                        return;
+                    }
+                }
+            }
+            if(step>.3){
+                const energy=min(.64,.11+step*.038);
+                this.w.audio.rub('blanket',energy,0,this.x-54);
+                this.nap.cradle.pulse(this.x-57,energy*25);
+            }
+        }
+        settle(cancel){
+            this.hold=false;
+            this.changed=this.w.clock;
+            if(cancel){
+                this.x=this.fixedX;this.y=this.fixedY;
+                this.du=this.dv=0;
+            }else{
+                if(this.y<15){this.x=this.y=0}
+                else this.y=clamp(this.y*.94+1.7,22,90);
+                this.fixedX=this.x;this.fixedY=this.y;
+                const s=this.w.clock,d=this.w.dog;
+                d.snugAt=s+.19;d.exhaleAt=s+.13;
+                this.w.audio.nest('settle',this.x>33?.13:-.32,.84);
+            }
+            this.w.audio.endRub();
+        }
+        tick(dt){
+            if(!this.nap.on)return;
+            if(this.nap.pull>0)this.changed=this.w.clock;
+            if(!this.busy&&this.u===this.x&&this.v===this.y)return;
+            // A light fold leads the thumb. On release, the extra layer of
+            // batting takes the last bit of velocity and settles into place.
+            const rate=this.hold?32:15,rest=Math.exp(-dt*rate);
+            const ex=this.u-this.x,ey=this.v-this.y;
+            const bx=this.du+ex*rate,by=this.dv+ey*rate;
+            this.u=this.x+(ex+bx*dt)*rest;this.v=this.y+(ey+by*dt)*rest;
+            this.du=(this.du-bx*dt*rate)*rest;this.dv=(this.dv-by*dt*rate)*rest;
+            if(this.w.reduced||abs(ex)+abs(ey)+abs(this.du)+abs(this.dv)<.002){
+                this.u=this.x;this.v=this.y;this.du=this.dv=0;
+            }
+            const height=clamp(this.v/84)*(1-smooth((this.nap.pull-.08)/.58)),cross=smooth((this.u-9)/51);
+            this.depth=height;
+            const edge=smooth(height*2.44);
+            this.roll=(.52+.48*height)*edge*(1-cross);
+            this.hood=(.59+.41*height)*edge*cross;
+            this.swing=clamp(this.u/53,-1,1)*edge;
+        }
+        // The tag has a single contact point for painting, hit testing,
+        // and the original crescent which lifts off the blanket at night.
+        anchor(q){
+            const pin=q.at(tagU,1);
+            if(!this.present)return pin;
+            const {roll,hood,swing}=this;
+            pin[0]=mix(pin[0],-24+3*swing,hood)+5*roll*swing;
+            pin[1]=mix(pin[1]-6.9*roll,-49-14*this.depth,hood);
+            return pin;
+        }
+        // Local cross-section of the lining as the free edge rolls over.
+        // The returned curl and its underside share the grid with the checks.
+        welt(c,q,light){
+            const a=this.roll;
+            if(a<.04)return;
+            c.save();c.globalAlpha*=smooth(a*3);
+            const hem=new Path2D();
+            const w=6.5+11.4*a;
+            const edge=q.nodes;
+            for(let i=0;i<=cols;i++){
+                const p=edge[i][rows];
+                const u=i/cols,m=max(0,1-(u-.43)**2*3.3);
+                const y=p.y-.42*w*m;
+                hem.lineTo(p.x,y);
+            }
+            const trim=(size,color)=>{
+                c.strokeStyle=color;c.lineWidth=size;c.stroke(hem);
+            };
+            c.lineJoin=c.lineCap='round';
+            c.save();c.translate(0,-3);trim(w+3,'#4b282644');c.restore();
+            trim(w+1,'#723f29');trim(w,'#efc392');trim(w-2,'#944733');
+            const dye=c.createLinearGradient(edge[0][rows].x,0,edge[cols][rows].x,0);
+            dye.addColorStop(0,'#a35c44');dye.addColorStop(.28,'#e99762');
+            dye.addColorStop(.52,'#b66041');dye.addColorStop(.76,'#883824');dye.addColorStop(1,'#bf8056');
+            trim(w-4,'#b95b3b');trim(w-5,dye);
+            c.save();c.translate(0,-w*.21);trim(2.2,'#ffe1b4bd');c.restore();
+            c.save();c.translate(0,w*.32);trim(2,'#7b3b2e87');c.restore();
+            // Cables curve with the ridge instead of staying screen vertical.
+            for(let i=1;i<cols;i++){
+                const p=edge[i][rows],r=edge[i+1][rows],l=edge[i-1][rows];
+                const y=p.y-w*.42*max(0,1-(i/cols-.43)**2*3.3);
+                c.save();c.translate(p.x,y);c.rotate(.68*Math.atan2(r.y-l.y,r.x-l.x));
+                const up=w*.22;
+                c.beginPath();c.moveTo(-1.5,-up);c.quadraticCurveTo(1.7,-.2,-1,up);
+                c.strokeStyle='#6b303596';c.lineWidth=1.65;c.stroke();
+                c.translate(.84,-.4);
+                c.strokeStyle=i%6<3?'#ffe7bb':'#ffd399a6';c.lineWidth=1.15;c.stroke();
+                c.restore();
+            }
+            c.restore();
+        }
+        cowl(c,d,r,level){
+            if(level<.035)return;
+            c.save();
+            const side=d.facing<0?-1:1;
+            c.scale(side,1);c.translate(side*r.hx,r.hy-4);
+            c.rotate(r.pitch*side*.4);
+            const a=smooth(level*1.28),k=this.depth;
+            const spread=.81+.19*a;
+            c.globalAlpha*=smooth(level*4);
+            c.scale(spread,spread);
+            const start=2.53,end=start+4.43*a;
+            const line=(v,from=start,to=end,n=48)=>{
+                const path=new Path2D();
+                for(let i=0;i<=n;i++)path.lineTo(...at(mix(from,to,i/n),v));
+                return path;
+            };
+            // The lifted corner goes over the nearer ear first. Each ear
+            // supports one ridge, even when the head turns under the cloth.
+            const at=(angle,v)=>{
+                const u=angle-1.5*PI,ear=abs(u)-.58;
+                const bulge=Math.exp(-ear*ear*24)*v;
+                const rib=cos(18*angle+v)*.62+sin(11*angle-1.6*v)*.63;
+                const x=cos(angle)*(mix(52-6*k,64,v)+rib+bulge*5);
+                const y=sin(angle)*(mix(45-9*k,61,v)+rib+bulge*(14+(d.reduced?0:4*(u>0?d.flickR:d.flickL))));
+                return [x,y];
+            };
+            const inside=line(0),outside=line(1);
+            const rim=new Path2D(inside);
+            for(let i=0;i<=48;i++)rim.lineTo(...at(mix(end,start,i/48),1));
+            rim.closePath();
+            const edge=(p,size,color)=>{c.strokeStyle=color;c.lineWidth=size;c.stroke(p)};
+            c.lineJoin=c.lineCap='round';
+            edge(inside,18,'#3e201f35');edge(inside,12,'#411c2597');
+            c.fillStyle=shade(c,-70,29,'#fff1cb','#f8e2b6','#f2cca3','#c98d65');
+            c.fill(rim);
+            c.save();c.clip(rim);
+            for(let j=0;j<15;j++){
+                const theta=start+j*.33;
+                if(theta>end)break;
+                edge(line(.5,theta,theta+.06,4),31,'#905f4917');
+                if(j%2===0)edge(line(.49,theta-.058,theta+.018,4),24,'#af773a1a');
+            }
+            for(let j=0;j<35;j++){
+                const theta=start+.146*j;
+                if(theta>end)break;
+                const p=new Path2D();
+                p.moveTo(...at(theta-.04,-.23));
+                p.quadraticCurveTo(...at(theta+.042,.51),...at(theta,1.25));
+                edge(p,j%2?1.23:4.7,j%2?'#aa483477':'#39729473');
+                c.save();c.translate(1.3,-.06);edge(p,.82,'#fff3d6cb');c.restore();
+            }
+            edge(line(.71),5,'#2d6c9070');edge(line(.84),1.26,'#96462f83');
+            edge(line(.36),1.6,'#9c57488c');edge(line(.5),1.23,'#fffedf');
+            c.save();c.scale(.9,1.23);wool(c,1.08);c.restore();
+            c.restore();
+            edge(outside,1.86,'#784a31a3');edge(outside,1.07,'#fff3be');
+            edge(inside,12.5,'#71382b7d');edge(inside,10.3,'#a55134');
+            edge(inside,7.7,'#f6c28b');edge(inside,6.5,'#fce6bf');
+            c.setLineDash([1.3,1.9]);edge(inside,6.74,'#ffeccd');c.setLineDash([]);
+            edge(line(.16),1.25,'#fffcdf');
+            edge(line(.987),.69,'#fffad3b8');
+            c.restore();
+        }
+        tag(c,q,light){
+            const [x,y]=this.anchor(q);
+            c.save();c.translate(x,y);
+            c.rotate(clamp(-q.edge[11].x*.024+.27*this.swing,-.48,.48));
+            shadow(c,0,5,19,14,.64);tab(c,0,0,1.08,light);c.restore();
+        }
+        status(){
+            return {grip:this.hold,height:this.depth,rolled:this.roll,hood:this.hood,
+                savedHeight:this.fixedY,angle:this.fixedX};
+        }
+    }
+    // Four small springs share the heel load. Dragging across the paw
+    // transfers compression to the next digit before the first springs back.
+    class PawPress {
+        constructor(){
+            this.pads=new Float32Array(4);
+            this.velocity=new Float32Array(4);
+            this.reset();
+        }
+        reset(){
+            this.pads.fill(0);this.velocity.fill(0);
+            this.push=this.reach=this.lean=this.contact=0;
+            this.at=-30;this.strongest=-1;this.release=-30;
+        }
+        tick(play,dt){
+            const {w,hand:h}=play,t=w.clock,held=!!h?.pad;
+            if(held)this.at=t;
+            if(!held&&t-this.at>1.28){
+                if(this.strongest!==-1||this.reach)this.reset();
+                return;
+            }
+            const x=held?clamp((h.x+24)/19,-1,1):0;
+            const y=held?clamp((h.y-2)/19,-1,1):0;
+            const rise=held?min(1,h.pressure*(.68+.25*play.squeeze+.28*abs(y))):0;
+            const follow=(a,b,rate)=>w.reduced?b:mix(a,b,1-Math.exp(-rate*dt));
+            const hit=held?clamp(Math.round(1.5+1.54*x),0,3):-1;
+            if(hit!==this.strongest){
+                if(held&&this.strongest>=0&&t-this.release>.142){
+                    w.audio.pad(x,abs(y),false);
+                    this.release=t;
+                }
+                this.strongest=hit;
+            }
+            const n=max(1,Math.ceil(dt*110)),step=dt/n;
+            for(let i=0;i<4;i++){
+                const dx=(i-1.5)*.586-x;
+                const goal=rise*(.15+.88/(1+dx*dx*8.2));
+                if(w.reduced){this.pads[i]=goal;this.velocity[i]=0;continue}
+                let z=this.pads[i],v=this.velocity[i];
+                for(let j=0;j<n;j++){
+                    const rate=goal>z?31:18;
+                    v+=step*((goal-z)*rate*rate-1.13*rate*v);
+                    z=clamp(z+v*step,-.18,1.09);
+                }
+                this.velocity[i]=v;this.pads[i]=z;
+            }
+            this.lean=follow(this.lean,x,24);
+            this.contact=follow(this.contact,rise,19);
+            this.reach=follow(this.reach,held?1:0,held?15:5.1);
+            this.push=follow(this.push,y,18);
+        }
+    }
+
     // A hand can lift the filled part of the quilt, without taking over
     // the pull tab, the moon by the front paw or the uncovered face.
     class Cradle {
@@ -10029,11 +10342,12 @@ window.NookNap=(()=>{
             this.w=nap.w;
             this.wave=new Float32Array(cols+1);
             this.speed=new Float32Array(cols+1);
+            this.sole=new PawPress();
             this.lip=new Float32Array(29);
             this.seen=false;
             this.clear();
             const b=nap.hem;
-            b.setAttribute('aria-keyshortcuts','ArrowLeft ArrowRight ArrowUp ArrowDown');
+            b.setAttribute('aria-keyshortcuts','ArrowLeft ArrowRight ArrowUp ArrowDown PageUp PageDown Home');
             b.addEventListener('keydown',e=>{
                 if(!nap.on||e.repeat||e.ctrlKey||e.metaKey||e.altKey||nap.input.pet||nap.corner||
                     !['ArrowUp','ArrowRight','ArrowDown','ArrowLeft'].includes(e.key))return;
@@ -10051,6 +10365,7 @@ window.NookNap=(()=>{
         }
         clear(){
             this.wave.fill(0);this.speed.fill(0);
+            this.sole.reset();
             this.hand=null;this.lift=this.tuck=this.paw=this.squeeze=this.curl=this.hug=this.press=0;
             this.left=this.right=this.depth=this.grab=this.billow=this.turn=0;
             this.homeX=-45;this.homeY=-40;
@@ -10063,6 +10378,12 @@ window.NookNap=(()=>{
             return !!(this.hand||this.lift||this.tuck||this.paw||this.hug||this.press||this.curl||this.squeeze||this.turn||
                 this.billow||this.w.clock-this.touchAt<1.35);
         }
+        get moving(){
+            if(this.hand)return this.w.clock-this.hand.still<2.6;
+            if(!this.nap.seam.present)return this.active;
+            // The settled folds ride the same quiet clock as breathing.
+            return this.w.clock-max(this.offAt,this.touchAt,this.sole.at)<2.72;
+        }
         contact(x,y,initial,force){
             const {w,nap}=this;
             if(!nap.on||nap.corner||nap.flying<.53||nap.input.moonRun.busy)return;
@@ -10073,9 +10394,9 @@ window.NookNap=(()=>{
                 this.start(x,y,force);
             }else if(this.hand&&!this.hand.key)this.track(x,y);
         }
-        start(x,y,force){
+        start(x,y,force,fromLabel=false){
             const {w}=this,t=w.clock;
-            const pad=this.paw>.28&&x>-46&&x< -3&&y> -35;
+            const pad=fromLabel||(this.paw>.28&&x>-48&&x< -3&&y> -35);
             this.hand={x,y,dx:0,dy:0,still:t,pad,travel:0,
                 pressure:clamp(.67+.46*(force||.5),.67,1.1)};
             this.touchAt=t;
@@ -10146,6 +10467,7 @@ window.NookNap=(()=>{
                 return;
             }
             this.offAt=t;
+            if(h.pad)w.audio.pad(this.sole.lean,this.sole.contact,true);
             this.left=max(this.left,this.lift*.92);
             this.pawUntil=-20;
             this.pulse(this.homeX,41+21*this.left);
@@ -10171,10 +10493,11 @@ window.NookNap=(()=>{
                 if(this.active)this.clear();
                 return;
             }
-            if(nap.corner?.mode==='pull'){if(this.active)this.clear();return}
+            if(nap.corner?.mode==='pull'&&!nap.seam.present){if(this.active)this.clear();return}
             const age=t-nap.start-nap.duration;
             const invite=!quiet&&!this.seen&&age>0&&age<1.8?.31*dip(age,1.8):0;
-            if(!this.active&&!invite&&t-this.offAt>2.82)return;
+            const seam=nap.seam;
+            if(!this.active&&!invite&&!seam.present&&t-this.offAt>2.82)return;
             const fade=(a,k)=>1-smooth((t-this.offAt-a)/k);
             const settle=(value,target,rate)=>{
                 const q=quiet?target:mix(value,target,1-Math.exp(-rate*dt));
@@ -10183,17 +10506,20 @@ window.NookNap=(()=>{
             const stay=h?t-h.still:0;
             const dig=h&&h.travel<11?smooth((stay-.25)/.69):0;
             const keep=h?1:fade(.63,1.53),hold=h?1:fade(.94,1.64);
-            const up=max(this.left*keep,invite,dig*.61);
-            const tuck=this.right*hold;
-            const still=h?smooth((stay-.08)/.57):fade(.38,1.42);
+            // A temporary stroke can override the resting fold; the
+            // material remembers its crease when that stroke is released.
+            const flat=this.right*hold,open=max(this.left*keep,dig*.61);
+            const up=max(open,seam.present?0:invite,seam.roll*(1-flat));
+            const tuck=max(flat,seam.hood*(1-open));
+            const still=h?smooth((stay-.08)/.57):max(fade(.38,1.42),seam.hood*.85);
             const touch=h?h.pressure:1-smooth((t-this.touchAt)/.35);
             this.press=settle(this.press,touch,h?24:10);
             if(h){
                 this.homeX=settle(this.homeX,clamp(h.x,-92,5),28);
                 this.homeY=settle(this.homeY,clamp(h.y,-81,1),28);
             }
-            this.turn=settle(this.turn,this.grab*keep,18);
-            this.billow=settle(this.billow,this.depth*max(keep,hold),17);
+            this.turn=settle(this.turn,mix(seam.swing*.52,this.grab,keep),18);
+            this.billow=settle(this.billow,mix(seam.hood*(1.4*seam.depth-.84),this.depth,max(keep,hold)),17);
             this.lift=settle(this.lift,up,h?22:11);
             this.tuck=settle(this.tuck,tuck,h?20:9.6);
             if(this.lift>.39&&t-this.upAt>1.53&&this.raised!==true){
@@ -10221,10 +10547,13 @@ window.NookNap=(()=>{
             const peek=smooth((ageAtLip-.4)/.48)*(1-smooth((ageAtLip-1.46)/.94));
             d.quiltPeek=settle(d.quiltPeek,quiet?0:peek*this.hug,15);
             d.pocket=this.curl*(quiet?.41:1);d.pocketLift=this.lift*(quiet?.32:1);
-            if(!quiet)this.evolve(dt);
+            this.sole.tick(this,dt);
+            if(!quiet&&this.moving)this.evolve(dt);
+            else if(this.hand||seam.busy)this.wave.fill(0);
         }
         warp(q){
             const {lift,tuck,turn,press,homeX,homeY}=this;
+            const roll=min(lift,this.nap.seam.roll);
             // The lower hem arches over the hock. Above it, a narrower
             // crease forks towards the hand and the two ends stay weighted.
             const grip=clamp((homeX+96)/119,.12,.84);
@@ -10233,6 +10562,8 @@ window.NookNap=(()=>{
                 const u=i/cols;
                 const aperture=Math.exp(-((u-hem)**2)*19);
                 const span=Math.exp(-((u-grip)**2)*18);
+                const gather=roll&&roll*Math.exp(-((u-.32-.11*turn)**2)*10);
+                const pocket=roll&&roll*(5+8*this.sole.reach)*Math.exp(-((u-.62-.052*turn)**2)*26);
                 const ridge=lift*(.62+.38*span);
                 const pleat=sin(27*u+2*turn)*ridge;
                 const trail=this.w.reduced?0:this.wave[i];
@@ -10245,6 +10576,11 @@ window.NookNap=(()=>{
                     p.x+=tension+lift*.82*pleat-tuck*(1.96*aperture*arch+25*u**3*(1-v)**2);
                     p.y+=3.7*touch-dome-corrugation+tuck*(17*u**4*(1-a)-3.1);
                     p.z+=4.7*ridge-6.4*touch+1.3*corrugation+5.16*tuck*u*arch;
+                    if(gather){
+                        p.y-=gather*(6*a+12*arch)+pocket*arch;
+                        p.z+=gather*(13*arch-5*a);
+                        p.x+=gather*(.31-u)*15*a;
+                    }
                 }
             }
             // At the steep rear corner a quick reversal can turn a
@@ -10265,20 +10601,22 @@ window.NookNap=(()=>{
         }
         status(){
             return {held:!!this.hand,raised:this.lift,lapel:this.tuck,stretch:this.paw,
-                toe:this.squeeze,embrace:this.hug,gripping:!!this.hand?.pad};
+                toe:this.squeeze,embrace:this.hug,gripping:!!this.hand?.pad,
+                pads:Array.from(this.sole.pads),push:this.sole.push,seam:this.nap.seam.status()};
         }
         under(c){
             if(this.paw<.018)return;
-            const t=this.paw,z=this.squeeze;
-            const reach=-32+8*t+(3.4+2.3*this.spread)*this.turn;
-            const y=-3+6.2*t-2.1*z+2.8*this.spread;
+            const t=this.paw,z=this.squeeze,p=this.sole;
+            const rim=this.nap.seam.roll;
+            const reach=-32+8*t+(3.4+2.3*this.spread)*this.turn+4*p.lean;
+            const y=-3+6.2*t-2.1*z+2.8*this.spread-5*rim-3.4*p.reach+5*p.push;
             c.save();
             c.globalAlpha*=smooth(t*4);
             shadow(c,reach,6.5,21,6.9,.82*t);
             shadow(c,reach-5,4,26,10,.6*t);
             // The sock is attached behind the hem. Its tip rolls forward
             // into the opening and spreads under the pressure of a finger.
-            Shiba.sock(c,reach,y,t,z,-.47+.39*t+.35*this.turn-.11*z);
+            Shiba.sock(c,reach,y,t,z,-.47+.39*t+.23*this.turn-.11*z+.14*p.lean,p,rim);
             c.restore();
         }
         front(c,d,r){
@@ -10290,7 +10628,7 @@ window.NookNap=(()=>{
             const nose=r.noseX*side;
             const [joint,ridge]=this.nap.quilt.at(.462,0);
             const x0=joint,x1=14+(73+.24*(nose-44))*a,width=x1-x0;
-            const loft=a*(23.3+8*this.billow-1.15*this.curl)+(d.reduced?0:1.74*d.breath*a);
+            const loft=a*(23.3+8*this.billow-1.15*this.curl-9.25*this.nap.seam.hood)+(d.reduced?0:1.74*d.breath*a);
             const rise=smooth((a-.05)/.65);
             const hold=.92-.161*hand;
             const line=this.lip;
@@ -10563,10 +10901,8 @@ window.NookNap=(()=>{
         c.strokeStyle=shade(c,-65,12,'#fff6db','#dbad86','#fff4d1','#ecc79d');c.lineWidth=11;c.stroke(edge);
         c.strokeStyle='#ab6f50';c.lineWidth=.96;c.setLineDash([1.7,2]);c.stroke(edge);c.setLineDash([]);
         nap.stitches(c,side);
-        const [x,y]=q.at(tagU,1);
-        c.save();c.translate(x,y);
-        c.rotate(clamp(-q.edge[11].x*.024,-.38,.38));
-        shadow(c,0,5,19,14,.64);tab(c,0,0,1.08,light);c.restore();
+        if(nap.seam.present)nap.seam.welt(c,q,light);
+        else nap.seam.tag(c,q,light);
         if(d.backRub>.03&&!d.reduced){
             c.globalAlpha*=d.backRub;
             shadow(c,d.touchX*side,d.touchY,20,11,.6);
@@ -10990,6 +11326,7 @@ window.NookNap=(()=>{
             this.trail=[];this.wake=wake;
             this.sewn=new Map();this.parcels=[];this.nextDream=0;
             this.quilt=new Quilt();this.quilt.fit(w.dog,0,w.reduced);
+            this.seam=new Turnback(this);
             this.cradle=new Cradle(this);
             this.pull=0;this.corner=null;this.starLink=0;this.flightScale=1;
             this.traces=[];
@@ -11037,7 +11374,7 @@ window.NookNap=(()=>{
             window.addEventListener('blur',()=>this.release());
             document.addEventListener('visibilitychange',()=>{if(document.hidden)this.release();});
         }
-        // An inward stroke starting on the red label belongs to the dog.
+        // A level inward stroke starting on the red label still pets the dog.
         // Pulling down peels the quilt back and can be reversed before release.
         bindHem(){
             const {hem,input,w}=this;
@@ -11066,6 +11403,22 @@ window.NookNap=(()=>{
                         input.strokeAt(e,true);
                         w.petHolding=true;
                     }
+                }
+                // A tap or a downward peel is exactly as before. Activate
+                // the reverse fold only after a deliberate upward lift.
+                if(h.mode==='foot'){
+                    this.cradle.track(...this.seam.local(e));
+                    return;
+                }
+                if(h.covered&&this.on&&h.mode!=='turnback'&&-dy>max(12,min(20,12*h.size))&&-dy>.53*abs(dx)){
+                    if(h.mode==='pet'&&input.pet)input.finishPet(true);
+                    if(h.mode==='pull'){this.pull=0;w.audio.endRub()}
+                    h.mode='turnback';
+                    this.seam.start(h);
+                }
+                if(h.mode==='turnback'){
+                    this.seam.drag(h,dx,dy,e);
+                    return;
                 }
                 if(h.mode==='pull'){
                     const previous=this.pull;
@@ -11100,6 +11453,8 @@ window.NookNap=(()=>{
             if(!h)return;
             this.corner=null;
             if(h.mode==='pet')this.input.finishPet(cancel);
+            if(h.mode==='foot')this.cradle.letGo(cancel);
+            if(h.mode==='foot'||h.mode==='turnback')this.seam.settle(cancel);
             if(h.mode==='pull')this.w.audio.endRub();
             if(this.hem.hasPointerCapture(h.id))this.hem.releasePointerCapture(h.id);
         }
@@ -11151,7 +11506,8 @@ window.NookNap=(()=>{
         }
         release(){
             this.cancelHem();
-            this.cradle.clear();
+            if(this.seam.present)this.cradle.letGo(true);
+            else this.cradle.clear();
             const id=this.grip?.id;this.grip=null;
             if(id!=null&&this.whale.hasPointerCapture(id))this.whale.releasePointerCapture(id);
         }
@@ -11170,7 +11526,7 @@ window.NookNap=(()=>{
         }
         get busy(){
             const t=this.w.clock;
-            if(this.on&&this.cradle.active&&(!this.cradle.hand||t-this.cradle.hand.still<2.6))return true;
+            if(this.on&&(this.seam.busy||this.cradle.moving))return true;
             if(this.w.reduced)return !!(this.grip||this.corner||this.on&&this.reveal<1||
                 t-this.end<1.24||t-this.leap<.19||t-this.switchAt<.86);
             if(!this.on)return t-this.end<2.12;
@@ -11223,6 +11579,7 @@ window.NookNap=(()=>{
             this.inFlight=from?.unfold||0;
             this.releaseTilt=from?.tilt||0;
             this.duration=w.reduced ? .16 : from ? .49-.16*this.inFlight : .77;
+            this.seam.reset();
             this.cradle.clear();
             this.quilt.drop(this.fromHand,w.reduced);
             d.tuckYawnAt=w.clock+this.duration*.78+.18;
@@ -11233,7 +11590,7 @@ window.NookNap=(()=>{
             this.sewn.clear();this.parcels.length=0;this.traces.length=0;this.lastGift=null;
             this.starAt=this.switchAt=this.leap=-100;
             w.audio.fold(this.duration,!!from);
-            this.story.textContent='被子盖好啦。轻提毯面，或推向脸颊。聚焦被角时按上键或右键也可以。';
+            this.story.textContent='被子盖好啦。轻提毯面，或推向脸颊。用月亮布标向上卷或向脸颊掖住。聚焦布标，按上下翻页键可卷起或围住，Home 键铺平。';
             if(this.fold.matches(':focus-visible')&&!this.fold.classList.contains('pointer-focus')){
                 this.hem.hidden=false;this.hem.focus({preventScroll:true});
             }
@@ -11243,6 +11600,8 @@ window.NookNap=(()=>{
             if(!this.on)return;
             const {w}=this;
             this.release();this.returnFold=clamp(this.flying);this.on=w.dog.tucked=false;
+            this.seam.reset();
+            this.cradle.clear();
             this.end=w.clock;this.dim=this.night;this.fading=this.reveal;this.trail.length=0;
             this.parcels.length=0;this.traces.length=0;
             this.returnPull=this.pull;
@@ -11362,6 +11721,7 @@ window.NookNap=(()=>{
             const {w}=this,t=w.clock,d=w.dog;
             const age=t-this.start;
             if(this.on&&(d.state!=='rest'||w.pendingLayout||this.letter.phase>=0))this.open();
+            this.seam.tick(dt);
             this.cradle.tick(dt);
             if(this.on){
                 const hand=w.petHolding&&d.pet>.12;
@@ -11439,7 +11799,7 @@ window.NookNap=(()=>{
             const obscured=this.reveal>.28;
             for(const b of this.background)if(b.disabled!==obscured)b.disabled=obscured;
             const g=this.geometry(),{k,dx,dy,s}=g;
-            const [hx,hy]=on?this.quilt.at(tagU,1):[-55,23];
+            const [hx,hy]=on?this.seam.anchor(this.quilt):[-55,23];
             const hemX=dx+Math.sign(w.dog.facing)*hx*s;
             const place=(b,show,x,y,width,height)=>{
                 if(b.hidden===show)b.hidden=!show;
@@ -11467,7 +11827,7 @@ window.NookNap=(()=>{
                 this.seenCues??=new Set();
                 if(cue&&!this.seenCues.has(cue)){
                     this.seenCues.add(cue);
-                    this.hint.textContent=cue==='cradle'?'轻提毯面，或推向脸颊':cue==='dream'?'碰一碰鲸鱼和月亮':cue==='nose'?'摸摸脸，停一停':'从前爪往上划，牵出小柴的梦';
+                    this.hint.textContent=cue==='cradle'?'轻提毯面，或拎起月亮布标':cue==='dream'?'碰一碰鲸鱼和月亮':cue==='nose'?'摸摸脸，停一停':'从前爪往上划，牵出小柴的梦';
                     this.cueEnd=w.clock+4.8;
                 }else this.cueEnd=0;
             }
@@ -11584,7 +11944,7 @@ window.NookNap=(()=>{
             c.save();c.lineCap=c.lineJoin='round';
             const pulse=w.reduced ? .6 : d.breath;
             if(this.on&&this.flying>.92&&reveal<1&&!this.previousSky&&!this.corner){
-                const [tx,ty]=this.quilt.at(tagU,1);
+                const [tx,ty]=this.seam.anchor(this.quilt);
                 const fromX=dx+tx*s*Math.sign(d.facing),fromY=dy+(ty-(d.supportHeight||0))*s;
                 const age=now-this.start-this.duration*.78;
                 const drive=smooth((age-.11+this.assist*.8)/3.42);

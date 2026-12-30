@@ -32,6 +32,7 @@
       this.hands=new Map();
       this.parts=[null,null];this.beads=[];this.rings=[];
       this.art=new RainPiano.Reeds(this.pond);
+      if(RainPiano.Moonbow)this.bow=new RainPiano.Moonbow(this);
       const {bind}=opts;
       this.nodes=keys.map((id,k)=>{
         const b=document.createElement('button');
@@ -54,6 +55,7 @@
       bind(window,'keydown',e=>{
         if(!this.open || e.ctrlKey || e.metaKey || e.altKey || e.isComposing ||
           e.composedPath().some(el=>el.tagName==='DIALOG'))return;
+        if(e.defaultPrevented)return;
         const k=this.nodes.indexOf(e.target);
         if(e.key==='Escape'){e.preventDefault();this.exit();}
         if(/^[1-8]$/.test(e.key) && !e.repeat){e.preventDefault();this.key(+e.key-1);}
@@ -114,6 +116,7 @@
     }
     fit(){
       this.art.fit(this);
+      this.bow?.fit();
       this.reduced=this.visual.reduced.matches;
       this.last=0;
     }
@@ -132,6 +135,7 @@
     interrupt(){this.clear(true);}
     clear(hard=false){
       for(const id of this.hands.keys())this.cancel(id);
+      this.bow?.reset();
       this.parts.fill(null);this.beads.length=0;this.rings.length=0;
       this.speed=0;this.pair=0;this.lastPluck=0;this.showRingsAt=0;
       if(hard){
@@ -139,7 +143,7 @@
         this.art.reset(this);
       }
       // With an intentional stop let the already sounding notes decay.
-      this.update();this.cue('横拨雨珠，听一串水声');
+      this.update();
     }
     cue(line){
       if($('current').textContent!==line)$('current').textContent=line;
@@ -155,7 +159,7 @@
       if(count<2){this.pair=0;this.showRingsAt=0;}
       if(count===2)this.cue('上推放慢，下拉加快');
       else if(count===1)this.cue(this.parts[0]?'往左拨，唤一尾金鱼':'往右拨，唤一尾青鱼');
-      else this.cue('横拨雨珠，听一串水声');
+      else this.cue(this.bow?'横拨雨珠 · 也可划月弓':'横拨雨珠，听一串水声');
       this.last=Math.min(this.last||0,performance.now()-32);
     }
     hush(i){
@@ -175,6 +179,7 @@
     down(e){
       if(e.button!==0 || this.hands.size>=4 || !this.open)return;
       e.preventDefault();this.wake();
+      if(this.bow)this.bow.flight=null;
       this.cancel(e.pointerId);
       try{this.surface.setPointerCapture(e.pointerId);}catch{}
       const x=e.clientX,y=e.clientY,k=this.at(x);
@@ -255,6 +260,7 @@
       this.releaseKey(id);
       const h=this.hands.get(id);if(!h)return;
       this.hands.delete(id);
+      if(h.bow){this.bow.abort(h);this.update();return;}
       if(h.kind==='stretch')this.speed=h.speed;
       if(h.drop){
         if(h.drop.anchor)this.beads=this.beads.filter(d=>d!==h.drop);
@@ -325,8 +331,9 @@
         x:b.x,y:b.y,level:touch?level*.43:level,owner});
     }
     step(now,dt){
+      this.bow?.tick(now);
       for(const h of this.hands.values()){
-        if(h.kind==='catch' || now<h.next)continue;
+        if(h.bow || h.kind==='catch' || now<h.next)continue;
         this.release(h.k,h.i,now,.64,false,null,0,h);
         h.next=now+475/(1+this.speed*.44);
       }
@@ -349,7 +356,7 @@
           // Wait in silence for a late edit. Cancel, explicit dismissal
           // and leaving the page must still be free to end the part.
           let held=false;
-          for(const h of this.hands.values())if(h.drop?.track===p){held=true;break;}
+          for(const h of this.hands.values())if(h.drop?.track===p || h.pick?.track===p){held=true;break;}
           if(!held)this.hush(i);
           continue;
         }
@@ -394,12 +401,13 @@
       }
     }
     frame(now){
-      const live=!!(this.beads.length || this.hands.size || this.rings.length || this.parts[0] || this.parts[1]);
+      const live=!!(this.bow?.live || this.beads.length || this.hands.size || this.rings.length || this.parts[0] || this.parts[1]);
       const dt=now-this.last;
       if(dt<(live?11:this.reduced?100:40))return;
       this.last=now;
       this.step(now,Math.min(96,dt));
       this.art.paint(this,now,Math.min(40,dt)*.001);
+      this.bow?.paint(this.art.c,now);
     }
   }
   RainPiano.Rill=Rill;

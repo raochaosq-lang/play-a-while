@@ -152,16 +152,34 @@
     details.scrollTop=0;
   }
   for(const el of stills)el.onclick=()=>enlarge(el.getAttribute('aria-pressed')==='true'?null:el);
-  $('#peek').onclick=()=>{
+  const names = {7:'自在玩',8:'手感',9:'解压',10:'好心情'};
+  const editions = $('#editions');
+  // Keep the controls still while loading the selected pair of photos.
+  function explain(row){
     enlarge(null);
-    $('#detailName').textContent=current.title;
-    $('#how').textContent=current.how;
-    $('#second').textContent=current.second;
+    for(const button of editions.children){
+      button.setAttribute('aria-pressed',Number(button.value)===row.volume);
+    }
+    $('#detailName').textContent=row.title;
+    $('#how').textContent=row.how;
+    $('#second').textContent=row.second;
     $$('#shots img').forEach((img,i)=>{
       img.hidden=false;
       img.onerror=()=>{img.parentElement.hidden=true};
-      img.src=current.shots[i];
+      img.src=row.shots[i];
     });
+  }
+  $('#peek').onclick=()=>{
+    const controls=[current,...current.past].map(row=>{
+      const button=document.createElement('button');
+      button.value=row.volume;
+      button.textContent=names[row.volume];
+      button.setAttribute('aria-label',names[row.volume]+'，'+row.title);
+      button.onclick=()=>explain(row);
+      return button;
+    });
+    editions.replaceChildren(...controls);
+    explain(current);
     details.showModal();details.scrollTop=0;
   };
   $('#start').onclick=()=>details.close();

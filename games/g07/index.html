@@ -3561,6 +3561,13 @@ dialog p,#mix-panel p{color:#e7dfde}
       this._play(this._foley('wood'),.94,.034,0,-.1);
       this._play(this._foley('wood'),1.04,.025,.16,-.08);
     }
+    sculpt(x,house,pair){
+      if(!this.settings.fx||!this._allow('fold',.52))return;
+      const pan=(x-300)/290;
+      this._play(this._foley(house?'wood':'rub'),house?1.18:.96,.015,0,pan);
+      this._note(house?1:4,.016,.023,pan,true);
+      this._note(pair?6:house?3:5,.011,house?.24:.145,pan*.58,true);
+    }
     dig(x,action,speed,force=.5){
       if(!this.settings.fx||!this._allow(action?'packed':'fresh',action?.22:.085))return;
       const pan=(x-300)/290;
@@ -8339,6 +8346,7 @@ dialog p,#mix-panel p{color:#e7dfde}
           return;
         }
       }
+      if(companion?.drift?.inHouse)return;
       if(companion?.drift)p=companion.drift;
       this.visiblePose=p;
       if (this.fetch) tracks(ctx,this.fetch);
@@ -8433,6 +8441,7 @@ dialog p,#mix-panel p{color:#e7dfde}
       if (this.playing && this.trick===5) juggle(ctx,this.age);
     }
   }
+  Fox.atDoor=glassHead;
   Fox.inDrift=nestPose;
   Fox.restScale=restScale;
   P.Fox = Fox;
@@ -12794,6 +12803,25 @@ dialog p,#mix-panel p{color:#e7dfde}
         }
       }
       this.invalidate(left-2,top-2,right-left+4,bottom-top+4);
+      return cut;
+    }
+    // Spread only the available loose powder into the return track. This
+    // compact kernel integrates to pi*a*b/3. Keep the unused mass on the lip.
+    deposit(x,y,r,amount){
+      if(amount<.5)return 0;
+      const cx=(x-X0)/U,cy=(y-Y0)/U,a=r/U,b=.78*a;
+      const l=Math.max(1,Math.floor(cx-a)),t=Math.max(1,Math.floor(cy-b));
+      const right=Math.min(W-1,Math.ceil(cx+a)),bottom=Math.min(H-1,Math.ceil(cy+b));
+      let left=amount;
+      const h=3*amount/(PI*a*b);
+      for(let j=t;j<bottom;j++)for(let i=l;i<right;i++){
+        const d=1-((i-cx)/a)**2-((j-cy)/b)**2;
+        if(d<=0)continue;
+        const m=j*W+i,v=Math.max(0,Math.min(left,h*d*d,8-this.height[m]));
+        this.height[m]+=v;left-=v;this.deposited[m]=this.clock;
+      }
+      this.invalidate(l-2,t-2,right-l+4,bottom-t+4);
+      return amount-left;
     }
     stamp(x,y,r,turn,depth){
       const cs=cos(turn),sn=sin(turn);
@@ -12864,8 +12892,8 @@ dialog p,#mix-panel p{color:#e7dfde}
     return {x:clamp(p.x,300-r,300+r),y};
   };
   const pulse=(t,start,end)=>sin(PI*unit((t-start)/(end-start)))**2;
-  const startHint='推推雪，狐狸会跟来 · 点底座回去';
-  const again='慢慢推，画个圈，或扫天空铺新雪';
+  const startHint='来回搓雪，狐狸会跟来 · 点底座回去';
+  const again='慢慢推，横搓雪兔，竖搓雪屋';
   // A loop has to contain a bed, not just return to the start of a swipe.
   function bed(path){
     if(path.length<8)return null;
@@ -12884,19 +12912,453 @@ dialog p,#mix-panel p{color:#e7dfde}
     const y=clamp(p.y,265,421),edge=Math.min(135,sqrt(183**2-(y-269)**2));
     return {x:clamp(p.x,300-edge,300+edge),y};
   }
+  // The same displaced powder can be packed round or arched over a hollow.
+  // Bake granular snow and the brick courses once, animate the parts that bend.
+  const snowTiles=new Map();
+  function frostTile(key,paint){
+    if(snowTiles.has(key))return snowTiles.get(key);
+    const t=document.createElement('canvas');t.width=336;t.height=260;
+    const c=t.getContext('2d',{willReadFrequently:true});
+    c.scale(2,2);c.translate(84,109);paint(c);
+    const image=c.getImageData(0,0,t.width,t.height),d=image.data,r=P.seeded(446);
+    for(let j=0;j<d.length;j+=4)if(d[j+3]){
+      const v=(r()-.51)*29+32*r()**32;
+      d[j]+=v;d[j+1]+=v;d[j+2]+=v;
+    }
+    c.putImageData(image,0,0);snowTiles.set(key,t);return t;
+  }
+  function mote(c,x,y,r,...colors){
+    const g=c.createRadialGradient(x,y,0,x,y,r);
+    colors.forEach((v,i)=>g.addColorStop(i/(colors.length-1),v));return g;
+  }
+  function curve(c,x,y,b,h,m,n,color,w){
+    c.beginPath();c.moveTo(x,y);c.quadraticCurveTo(b,h,m,n);
+    c.lineWidth=w;c.strokeStyle=color;c.stroke();
+  }
+  function heap(c,x,y,w,h){
+    const r=P.seeded(392);
+    const color=mote(c,x-w*.29,y-h*.68,w*1.33,'#fff9de','#f3faff','#bdd5ed','#6889b0');
+    disc(c,x,y,w,h,color);
+    for(let i=0;i<140;i++){
+      const t=i*2.4,u=.93+r()*.07;
+      disc(c,x+cos(t)*w*u,y+sin(t)*h*u,r()*1.71+.41,r()*1.01+.52,color);
+    }
+    disc(c,x,y+h*.63,w*.72,h*.22,'#5f83ad22');
+  }
+  function mound(c){
+    heap(c,0,-10,35,12);
+    heap(c,-5,-18,24,14);heap(c,16,-12,15,9);heap(c,-23,-9,13,9);
+    heap(c,2,-25,14,9);heap(c,-9,-5,11,5);
+  }
+  function hare(c){
+    heap(c,32,-21,11,11);
+    heap(c,7,-19,28,21);
+    heap(c,-13,-27,21,19.4);
+    for(const x of [-25,-6]){
+      disc(c,x,-28,3.33,3.35,'#703528');
+      disc(c,x,-28.4,2.71,2.71,mote(c,x-1,-29,4,'#fbac53','#cb2c15','#761c20'));
+      disc(c,x,-28,1.61,1.86,'#442221');
+      disc(c,x-1,-29.5,.92,.86,'#fff6d8');
+    }
+    disc(c,-16,-22,9,5.4,'#edf1f5');
+    disc(c,-17,-23,2.54,1.9,'#442724');
+    curve(c,-17,-22,-17,-18,-20.5,-19,'#6a4b39',.83);
+    curve(c,-17,-22,-16,-18,-13.1,-19,'#6a4b39',.83);
+    for(const j of [-1,1])for(let i=0;i<3;i++)
+      curve(c,-17+6*j,-21+i,-17+j*16,-23+3*i,-17+j*20,-24+3*i,'#f7fcffa6',.83);
+    heap(c,-22,-3,8,5.3);heap(c,-4,-3,8,4.91);
+    curve(c,-26,-13,-12,-5,2,-14,'#7e2c22',4);
+    curve(c,-25,-14,-12,-6,2,-15,'#e45634',2.65);
+    disc(c,-12,-9.1,3.4,3.4,mote(c,-13,-10,4,'#fff49f','#ffae36','#853d17'));
+  }
+  function leaf(c,x,a,s){
+    c.save();c.translate(x,-38);c.rotate(a);c.scale(1,s);
+    c.beginPath();c.moveTo(0,3);c.bezierCurveTo(-12,-7,-9,-26,-1,-41);
+    c.bezierCurveTo(8,-26,12,-8,0,3);
+    c.fillStyle=shade(c,-7,-33,7,-19,'#c1dcb4','#4d9065','#1c4c41','#8faf63');c.fill();
+    c.strokeStyle='#486d54';c.lineWidth=.9;c.stroke();
+    curve(c,0,0,1,-19,-1,-38,'#c7d995',.81);
+    for(let i=0;i<6;i++){
+      const y=-3-i*4.72;
+      for(const j of [-1,1])curve(c,0,y,j*4,y-2,j*(6-i*.32),y-7,'#d8e976a1',.59);
+    }
+    curve(c,-3,1,-10,-17,-3,-34,'#eafaff',1.76);
+    for(let j=0;j<6;j++)disc(c,-6,-11-j*2.88,1+j%2,.85,'#fff');
+    c.restore();
+  }
+  const opening='M-30 1L-30 -33C-30 -75 30 -75 30 -33L30 1Z';
+  function house(c){
+    const r=P.seeded(10062);
+    c.save();c.beginPath();
+    c.moveTo(-69,-5);c.bezierCurveTo(-73,-55,-45,-91,-2,-91);
+    c.bezierCurveTo(45,-92,74,-56,69,-5);c.quadraticCurveTo(0,7,-69,-5);
+    c.fillStyle=mote(c,-23,-76,109,'#fff9e5','#e3f3fe','#99bddc','#496d9a');c.fill();c.clip();
+    // Stagger meridians on latitude rings and undercut each block.
+    const coord=(f,u)=>{
+      const w=72*sqrt(Math.max(0,1-f*f));
+      return [w*sin(u),-12-77*f+9*cos(u)*w/72];
+    };
+    for(let j=0;j<5;j++){
+      const f=j*.193,d=4+j%2;
+      c.beginPath();
+      for(let i=0;i<=42;i++)c.lineTo(...coord(f,(i/42-.5)*PI));
+      c.lineWidth=2.3;c.strokeStyle='#537ca676';c.stroke();
+      c.translate(0,1.39);c.lineWidth=1.15;c.strokeStyle='#fffbdfd4';c.stroke();c.translate(0,-1.39);
+      for(let i=-d;i<d;i++){
+        const u=(i+(j%2)*.58)*PI/d;
+        if(abs(u)>1.62)continue;
+        const a=coord(f,u),b=coord(f+.197,u);
+        curve(c,...a,(a[0]+b[0])/2+sin(u),a[1]-6,...b,'#456f956e',2.17);
+        curve(c,a[0]-1,a[1],(a[0]+b[0])/2-1,a[1]-6,b[0]-1,b[1],'#f5fcffd6',.94);
+      }
+    }
+    c.restore();
+    heap(c,-3,-85,28,5.4);
+    for(let j=0;j<47;j++){
+      const x=r()*52-29,y=-87+abs(x)*.056+r()*2;
+      disc(c,x,y,r()*5+1,r()*3+1,shade(c,x,y-4,x,y+4,'#fff9ef','#daeafc'));
+    }
+    for(const j of [-1,1]){
+      const x=j*52;
+      disc(c,x,-36,6.94,10.68,'#3c526d');
+      disc(c,x,-36,4.91,8.78,'#fa9e39');
+      disc(c,x,-36,3.81,7.34,'#fff8b5');
+      P.glow(c,x,-36,24,'#ffc150',.66);
+      curve(c,x-5,-36,x,-37,x+5,-36,'#814730',1.21);
+    }
+    const door=new Path2D(opening);
+    c.fillStyle=mote(c,0,-20,56,'#ad5027','#5d3022','#2b2430','#182435');c.fill(door);
+    c.strokeStyle='#4c5872';c.lineWidth=10;c.stroke(door);
+    c.strokeStyle='#ffc478';c.lineWidth=2.21;c.stroke(door);
+    // Individual voussoirs around the opening stand proud of the dome.
+    for(let j=-3;j<=13;j++){
+      const a=PI*clamp(j/10,0,1);
+      const x=-37*cos(a),y=-31-37*sin(a)+Math.max(-j,j-10,0)*10;
+      c.save();c.translate(x,y);c.rotate(a-PI*.5);
+      c.beginPath();c.moveTo(-4,7);c.lineTo(-6,-5);c.quadraticCurveTo(0,-9,6,-5);c.lineTo(5,7);c.closePath();
+      c.fillStyle=shade(c,-4,-6,3,8,'#fffcdb','#daf0ff','#77a6bd');c.fill();
+      c.lineWidth=.72;c.strokeStyle='#7396b9';c.stroke();c.restore();
+    }
+    for(let i=0;i<61;i++){
+      const x=(i%2?1:-1)*(33+r()*33);
+      disc(c,x,-2-r()*3,2+r()*6,1+r()*3,shade(c,x,-8,x,0,'#fffef3','#bdd2e8'));
+    }
+    for(const s of [-1,1])for(let j=0;j<6;j++){
+      const x=s*(26+j*6),y=-62+j*1.3;
+      curve(c,x-s*3,y-1,x,y+4,x+s*4,y+1,'#143d37',1.29);
+      disc(c,x,y+4,1.6,1.9,j%2?'#ffe098':'#d9512a');
+    }
+  }
+  const paintTile=(c,key,fn)=>c.drawImage(frostTile(key,fn),-84,-109,168,130);
+  function chamber(c,o,t){
+    const v=o.peek,lean=o.tilt,reach=o.nudge;
+    P.glow(c,0,1,76,'#ffb245',.62,.28);
+    paintTile(c,2,house);
+    P.glow(c,0,-27,41,'#ffad53',.54+.08*sin(t*2));
+    if(v<.003)return;
+    c.save();c.clip(o.opening??=new Path2D(opening));
+    const breathe=sin(2.42*t+.11*sin(t)),side=o.gaze;
+    const head=o.head??={};
+    head.k=2.29+.15*reach;head.x=1.46*sin(t*1.43)+(2.6+5.4*reach)*side;
+    head.y=13-41*v+1.13*breathe+o.press*6.1-3.2*reach;
+    head.phase=t*2.39;head.tilt=-.09*side+.086*sin(2*t)-.61*lean;
+    head.yaw=clamp(-side*(.14+.086*Number(o.friend)+.11*reach)+.055*sin(1.5*t)+lean,-.4,.4);
+    head.sniffIn=.16*breathe+.45*o.press;head.breath=breathe;head.exhale=.2*breathe;
+    head.sightX=.55*side;head.sightY=.54+.13*breathe;
+    head.groom=head.contact=o.press;head.touchX=head.x;head.touchY=head.y;
+    head.squint=.028*sin(2*t);head.dilate=.61+.12*breathe;
+    head.blink=Math.max(.86*o.press,.58*reach,pulse(t%4.15,3.26,3.54));
+    head.comb=lean;head.earLoad=.04+.18*o.press;
+    head.listenL=.21*pulse(t%4,1.33,1.96);head.listenR=.15*pulse(t%4,1.62,2.14);
+    head.flick=.06*breathe;head.sniff=0;
+    disc(c,head.x,head.y+21,17,11,'#f3dcc1');
+    P.Fox.atDoor(c,head);c.restore();
+    // The wrists rest on the sill. One reaches through the arch toward
+    // the visitor; the little bounce starts on contact with the paw.
+    c.save();c.globalAlpha*=v;
+    for(const s of [-1,1]){
+      const u=s===o.side?reach:0,px=s*(14+20*u),py=-4-9*u+o.press;
+      disc(c,14*s,0,10,2.4,'#46292573');
+      c.lineCap='round';
+      curve(c,14*s,-8,18*s,-5-13*u,px,py,shade(c,0,-12,0,1,'#8c573c','#382728','#2e2022'),11);
+      disc(c,px,py,7.6,5.2,mote(c,px-2,py-4,9,'#896348','#55392f','#211821'));
+      for(let j=-1;j<=1;j++){
+        disc(c,px+j*4,py+1.7,2.16,2.52,'#3c2926');
+        disc(c,px+j*4,py+3.72,1.6,.73,'#c4d2e7');
+      }
+    }
+    c.restore();
+    P.glow(c,0,-14,26,'#ffc767',.14+.18*reach);
+  }
+  const hopHeight=(o,still)=>still?0:26*pulse(o.hop,0,.56);
+  function figure(c,o,time,still){
+    const t=still?0:time,open=o.grow;
+    const k=o.scale*(.46+.54*open),p=o.press;
+    const jump=hopHeight(o,still);
+    c.save();c.translate(o.x+o.lagX,o.y+o.lagY);
+    P.glow(c,0,1,(o.den?94:65)*k,'#1c365c',.71-jump*.014,.17);
+    disc(c,0,0,(o.den?65:35)*k,5*k,'#2547713c');
+    c.translate(0,-jump);
+    c.scale(k*(1+.1*p),k*(1-.18*p));
+    c.rotate(o.tilt);
+    if(open<1){
+      c.save();c.scale(1+(o.den?.9:.12)*open,1+.49*open);
+      paintTile(c,0,mound);c.restore();
+    }
+    if(open>.005){
+      c.save();c.globalAlpha*=open;
+      if(o.den)chamber(c,o,t);
+      else{
+        c.scale(-o.side,1);
+        const wag=.31*pulse(o.hop,.14,.72)+.077*sin(t*3);
+        leaf(c,-19,-.37-wag+.24*p,open);leaf(c,-6,.37+wag-.12*p,open);
+        paintTile(c,1,hare);
+      }
+      c.restore();
+    }
+    c.restore();
+  }
+  // Loose powder rides the leading edge of the fingertip. A straight return
+  // stroke folds it over the furrow. Curves, loops and flicks still have their
+  // own recognisers, and the shape is only committed on pointer-up.
+  function seat(o,x,y){
+    o.y=clamp(y,o.den?306:286,405);
+    const w=Math.min(125,sqrt(197**2-(o.y-269)**2)-(o.den?58:38));
+    o.x=clamp(x,300-w,300+w);
+  }
+  function toy(den,x,y,load){
+    const o={den,hop:1,scale:.78+.28*load,lagX:0,lagY:0,gaze:0,nudge:0,grow:0,tilt:0,press:.21,peek:0,friend:false,side:x<300?1:-1};
+    seat(o,x,y);return o;
+  }
+  // Ears and the dome can project above the snow line. A touch on those
+  // silhouettes must never be interpreted as a request for fresh snow.
+  function hit(o,p,still){
+    if(!o)return false;
+    const x=(p.x-o.x-o.lagX)/o.scale;
+    const y=(o.y+o.lagY-hopHeight(o,still)-p.y)/o.scale;
+    if(o.den)return (x/69)**2+((y-36)/55)**2<1||(abs(x)<32&&y>=76&&y<=101);
+    const side=x*o.side;
+    return (x/47)**2+((y-26)/44)**2<1||(y>=34&&y<=87&&side>-26&&side<48);
+  }
+  class SnowFold{
+    pickAt(p){
+      const still=this.game.still;
+      return hit(this.hare,p,still)?this.hare:hit(this.den,p,still)?this.den:null;
+    }
+    constructor(game){this.game=game;this.reset();}
+    reset(){
+      this.hare=this.den=this.visit=this.loose=null;
+    }
+    get moving(){
+      return !!this.loose||!!(this.visit&&this.visit.age<1.51);
+    }
+    interrupt(g){
+      const a=this.game;
+      if(g?.pick){
+        Object.assign(g.pick,g.home);
+        if(g.pick.peek){a.x=g.home.x;a.y=g.home.y-9;}
+      }
+      this.loose=null;
+      if(this.visit){
+        // Only a fox already behind the arch can stay in the doorway on
+        // interruption. Never materialise a second face if its run was cut.
+        if(!this.visit.o.peek)this.leave();
+        else{this.visit.arrived=true;this.visit.age=1.51;}
+      }
+    }
+    start(g,p,pick){
+      const a=this.game,l=this.loose;
+      this.loose=null;
+      if(pick){
+        g.pick=pick;g.home={x:pick.x,y:pick.y,tilt:0,press:0,side:pick.side};
+        g.offsetX=pick.x-p.x;g.offsetY=pick.y-p.y;
+        if(!this.den?.peek)this.leave();
+        else this.den.nudge=0;
+        pick.press=.35;pick.hop=1;pick.toX=pick.toY=null;
+        a.sound.dig(pick.x,1,.6);
+        a.hint(pick.den?'挪一挪雪屋 · 扫天空铺新雪':this.den?.peek?'带雪兔往门边挪挪':'拖着雪兔走，狐狸会来闻一闻');
+        return;
+      }
+      this.leave();
+      g.pressure=g.force;g.dx=g.dy=g.scoop=g.turn=0;
+      g.root=g.apex=g.first;g.span=g.out=0;
+      if(l&&distance(g.first,l.tip)<32){
+        g.root=l.root;g.apex=l.tip;g.span=l.span;g.out=l.span;
+        g.scoop=l.scoop*(1-phase(l.age,2.3,4));
+        g.dx=l.dx;g.dy=l.dy;
+      }
+    }
+    leave(){
+      this.visit=null;
+      if(this.den){this.den.peek=this.den.nudge=this.den.gaze=0;this.den.friend=false;}
+    }
+    carry(g,q,dx,dy,d,v){
+      const a=this.game,o=g.pick;
+      const x=o.x,y=o.y;
+      seat(o,q.x+g.offsetX,q.y+g.offsetY);
+      o.tilt=a.still?0:mix(o.tilt,dx*v*(o.den?.085:.23),.43);
+      o.press=Math.min(.8,.14+.25*g.force+.22*v);
+      // Scrape a broad shallow track with the weight of the base.
+      const travel=hypot(o.x-x,o.y-y),n=Math.ceil(travel/8);
+      for(let i=1;i<=n;i++)a.map.press(mix(x,o.x,i/n),mix(y,o.y,i/n),o.den?39:24,travel/n*.14,7,dx*.41,dy*.41,.62,.45);
+      if(travel>1){
+        a.spray(o,Math.min(3,Math.ceil(d*.1)),36+26*v,dx*18);
+        a.sound.dig(o.x,0,.8*v,g.force);
+      }
+      if(!o.den&&this.den?.peek){
+        if(abs(o.x-this.den.x)>11)o.side=o.x<this.den.x?1:-1;
+        return;
+      }
+      if(!o.peek){
+        a.aim=o;
+        const side=o.x<300?1:-1;
+        a.trail.length=0;a.trail.push(driftPoint({x:o.x+side*86,y:o.y-12}));
+      }else{a.x=o.x;a.y=o.y-9;}
+    }
+    roll(g,q,dx,dy,d,dt,v){
+      const turn=unit((1-dx*g.dx-dy*g.dy)*.5);
+      g.turn=Math.max(turn,g.turn*Math.exp(-d*.043));
+      const follow=1-Math.exp(-d*.143);
+      g.dx=mix(g.dx,dx,follow);g.dy=mix(g.dy,dy,follow);
+      g.pressure=mix(g.pressure,unit(.76*g.force+.24*(1-v)+.23*turn),1-Math.exp(-dt*.026));
+      const span=distance(q,g.root);
+      if(!g.form&&span>g.span){
+        g.span=span;g.apex=q;g.out=g.length;
+      }
+      const w=g.span;
+      if(w<46||w<.8*g.out)return 0;
+      const ux=(g.apex.x-g.root.x)/w,uy=(g.apex.y-g.root.y)/w;
+      const ax=g.apex.x-q.x,ay=g.apex.y-q.y;
+      const back=ax*ux+ay*uy,cross=abs(ax*uy-ay*ux);
+      if(!g.form&&back>26&&cross<Math.min(36,.39*w)&&dx*ux+dy*uy<-.52){
+        const den=abs(uy)>abs(ux);
+        const fill=.53*unit(g.scoop/8300)+.31*unit(w/172)+.16*g.pressure;
+        const o=g.form=toy(den,(g.root.x+g.apex.x)/2,(g.root.y+g.apex.y)/2+7,fill);
+        if(!this.game.still){
+          o.lagX=clamp(q.x-ux*12-o.x,-66,66);
+          o.lagY=clamp(q.y-uy*10-o.y,-49,49);
+        }
+        o.grow=.12;
+        this.game.hint(den?'松手，让狐狸钻进雪屋':'松手，看看狐狸和雪兔');
+        this.game.sound.dig(q.x,1,.7);
+      }
+      if(g.form){
+        g.form.tilt=this.game.still?0:g.dx*v*.082;
+        g.form.scale=Math.min(1.09,g.form.scale+d*.00039*(.38+g.pressure));
+      }
+      return phase(back,2,22)*(1-phase(cross,18,44))*unit(-dx*ux-dy*uy);
+    }
+    finish(g,v){
+      const a=this.game,o=g.pick||g.form;
+      if(!o){
+        if(g.span>=46&&g.span>.8*g.out&&distance(g.last,g.apex)<18&&g.scoop>350&&!g.pressed&&v<380){
+          this.loose={root:g.root,tip:g.apex,span:g.span,dx:g.dx,dy:g.dy,scoop:g.scoop,age:0};
+        }
+        return false;
+      }
+      if(o.den)this.den=o;else this.hare=o;
+      a.reacting=0;a.trail.length=0;
+      const h=this.hare,b=this.den;
+      const pair=!!h&&!!b&&abs(h.y-b.y)<60&&abs(h.x-b.x)<91;
+      if(pair){
+        b.side=h.x<b.x?-1:1;
+        if(abs(b.x+64*b.side-300)>111)b.side*=-1;
+        h.side=-b.side;
+        h.toY=Math.min(b.y+15,405);
+        const edge=Math.min(125,sqrt(197**2-(h.toY-269)**2)-38);
+        h.toX=clamp(b.x+64*b.side,300-edge,300+edge);
+      }else if(h)h.side=h.x<300?1:-1;
+      if(b)b.friend=pair;
+      const target=pair?b:o;
+      if(!target.den)this.leave();
+      const goal=target.den?{x:target.x,y:target.y-9}:{x:o.x+o.side*77,y:o.y+13};
+      a.trail.push(driftPoint(goal));a.aim=target;
+      this.visit={o:target,age:0,paired:pair,arrived:false};
+      a.map.press(o.x,o.y,o.den?48:32,4,9,0,0,.43,.35);
+      a.spray(o,9,58);a.sound.dig(o.x,1,.5);
+      a.hint(pair?'一起看雪了 · 扫过天空铺新雪':o.den?
+        h?'狐狸钻进了雪屋 · 把雪兔送到门口吧':'狐狸钻进了雪屋 · 横着来回搓雪兔':b?'拖着雪兔到雪屋门口试试':'雪兔有了 · 旁边竖着来回推，垒间雪屋');
+      return true;
+    }
+    step(dt){
+      const a=this.game,g=a.gesture,b=this.den,h=this.hare,f=this.visit;
+      if(this.loose&&(this.loose.age+=dt)>4)this.loose=null;
+      const easeIn=1-Math.exp(-dt*15);
+      if(g?.form)this.settle(g.form,dt,easeIn,g);
+      if(h)this.settle(h,dt,easeIn,g);
+      if(b)this.settle(b,dt,easeIn,g);
+      if(!f)return;
+      const p=a.pose;
+      if(f.o.den&&distance(a,f.o)<25){
+        p.inHouse=true;
+        const look=h?clamp((h.x-b.x)/65,-1,1):b.x>300?-.47:.47;
+        b.gaze=mix(b.gaze,look,a.still?1:easeIn*.75);
+        if(g?.pick)return;
+      }
+      if(a.trail.length)return;
+      f.age+=dt;
+      const t=f.age;
+      if(f.o.den){
+        b.peek=a.still?1:Math.max(b.peek,phase(t,.05,.59));
+        b.nudge=f.paired&&!a.still?pulse(t,.08,.85):0;
+      }else if(!a.still){
+        const sniff=pulse(t,.04,.77)+.38*pulse(t,.81,1.35);
+        p.sample=sniff;p.tilt-=.17*sniff;p.look-=1.2*sniff;
+        p.nod+=6.05*sniff;p.sniff+=.51*sniff;p.tail+=.19*sniff;
+        p.blink=Math.max(p.blink,.64*pulse(t,.43,.67));
+        h.press+=.025*sniff;
+      }
+      if(!f.arrived&&t>.41){
+        f.arrived=true;a.sound.sculpt(f.o.x,f.o.den,f.paired);
+        if(!f.o.den||f.paired){h.hop=0;a.spray(h,9,57);}
+      }
+    }
+    settle(o,dt,f,g){
+      const held=g?.pick===o||g?.form===o;
+      o.lagX*=1-f;o.lagY*=1-f;
+      o.grow=Math.min(1,o.grow+dt*(this.game.still?9:3.17));
+      o.press=mix(o.press,held?.18+.49*g.force:0,f);
+      o.tilt*=1-.62*f;
+      o.hop=Math.min(1,o.hop+dt);
+      if(o.toX!=null&&!held){
+        seat(o,mix(o.x,o.toX,f),mix(o.y,o.toY,f));
+        if(abs(o.x-o.toX)<.7&&abs(o.y-o.toY)<.7)o.toX=o.toY=null;
+      }
+    }
+    paint(c,front){
+      const a=this.game,g=a.gesture,b=this.den,h=this.hare;
+      // A travelling fox can pass in front of a sculpture. At the doorway
+      // it walks behind the snow blocks and is clipped by the opening.
+      if(b&&(a.y<=b.y+4||g?.pick===b||this.visit?.o===b)===front)
+        figure(c,b,a.time,a.still);
+      if(h&&(a.y<=h.y+6||g?.pick===h||this.visit?.o===h||b?.friend)===front)
+        figure(c,h,a.time,a.still);
+      if(!front)return;
+      if(g?.form){figure(c,g.form,a.time,a.still);return;}
+      const m=g&&!g.sky&&!g.pick?g:this.loose;
+      if(!m||m.scoop<60||m.pressed)return;
+      const p=m.last||m.tip;
+      const k=(.18+.78*sqrt(unit(m.scoop/4800)))*(1-phase(m.age||0,2.3,4));
+      if(k<.02)return;
+      c.save();c.translate(p.x+23*m.dx,p.y+16*m.dy+1);
+      c.scale(k*(1+.19*abs(m.dy)),k*(.83+.32*(m.turn||0)));
+      P.glow(c,0,0,43,'#335784',.63,.25);
+      paintTile(c,0,mound);c.restore();
+    }
+  }
   class SnowPlay{
     constructor(button,sound,hint,snow){
       this.snow=snow;
       this.button=button;this.sound=sound;this.hint=hint;
       this.open=false;this.focus=0;this.time=0;this.id=null;this.age=0;this.fresh=0;
-      this.crumbs=[];this.trail=[];
+      this.crumbs=[];this.trail=[];this.fold=new SnowFold(this);
       this.random=P.seeded(112);
       const pen=button.querySelector('canvas').getContext('2d');
       this.enabled=!!pen;
       if(pen)mitten(pen);
     }
     get moving(){
-      return this.open&&(this.focus<1||this.bounce||this.reacting||this.fresh||this.trail.length||
+      return this.open&&(this.fold.moving||this.focus<1||this.bounce||this.reacting||this.fresh||this.trail.length||
         this.curl!==Number(!!this.nest)||this.crumbs.length||this.age<1.8);
     }
     enter(reduced){
@@ -12920,13 +13382,14 @@ dialog p,#mix-panel p{color:#e7dfde}
     close(){
       if(!this.open)return;
       this.open=false;this.focus=0;this.gesture=this.id=this.pose=this.bounce=this.nest=null;
-      this.trail.length=this.crumbs.length=0;
+      this.fold.reset();this.trail.length=this.crumbs.length=0;
       this.button.setAttribute('aria-pressed','false');
       this.button.setAttribute('aria-label','揉雪，戴上手套陪狐狸踩雪');
       this.button.querySelector('span').textContent='揉雪';
     }
     cancel(){
       if(!this.open)return;
+      this.fold.interrupt(this.gesture);
       this.id=this.gesture=this.bounce=null;
       this.trail.length=this.crumbs.length=0;this.run=0;
       this.aim={x:this.x-20,y:this.y};
@@ -12942,7 +13405,8 @@ dialog p,#mix-panel p{color:#e7dfde}
       }
     }
     begin(p,ms,force){
-      if(p.y<218){
+      const pick=this.fold.pickAt(p);
+      if(!pick&&p.y<218){
         this.gesture={sky:true,first:p,last:p};
         this.hint('扫过天空，给雪地铺一层新雪');
         return;
@@ -12953,17 +13417,19 @@ dialog p,#mix-panel p{color:#e7dfde}
         this.wakeAfter=Math.max(this.wakeAfter,this.pose?.lift||0);this.bounce=null;
       }
       this.nest=null;this.trail.length=0;this.map.settle(this.age);this.age=0;
-      const q=road(p);
+      const q=pick?p:road(p);
       this.gesture={first:q,last:q,ms,speed:0,length:0,rest:0,path:[q],pressed:false,force:force||.5};
+      this.fold.start(this.gesture,p,pick);
+      if(this.gesture.pick)return;
       this.aim=q;this.trail.push(driftPoint(q));
       this.map.press(q.x,q.y,15,4,8);
       this.spray(q,5,54);this.sound.snowStep(q.x/600,.45);
-      this.hint('按一按，或快划一下再松手');
+      this.hint('横着来回搓雪兔，竖着搓雪屋');
     }
     move(p,ms,force){
       const g=this.gesture;if(!g)return;
       if(g.sky){g.last={x:clamp(p.x,100,500),y:p.y};return;}
-      const q=road(p),last=g.last,d=distance(last,q);
+      const q=g.pick?p:road(p),last=g.last,d=distance(last,q);
       if(d<1.68)return;
       const dt=clamp(ms-g.ms,6,126);
       const speed=Math.min(1650,d*1000/dt);
@@ -12971,12 +13437,18 @@ dialog p,#mix-panel p{color:#e7dfde}
       g.length+=d;g.rest=0;g.force=force||.5;
       const dx=(q.x-last.x)/d,dy=(q.y-last.y)/d;
       const n=Math.ceil(d/5),v=unit(g.speed/820);
-      const wide=15.5+4.5*g.force+2*v;
+      if(g.pick){
+        this.fold.carry(g,q,dx,dy,d,v);g.ms=ms;g.last=q;this.age=0;return;
+      }
+      const back=this.fold.roll(g,q,dx,dy,d,dt,v);
+      const wide=14.9+5.8*g.pressure+1.8*v+3*g.turn;
       // Integrate by travelled distance rather than by the number of events.
       for(let i=1;i<=n;i++){
         const x=mix(last.x,q.x,i/n),y=mix(last.y,q.y,i/n);
         const r=wide*(.85+.26*slope(x,y));
-        this.map.press(x,y,r,d/n*(.37+.20*g.force),16,dx*.68,dy*.68,.45);
+        const cut=this.map.press(x,y,r,d/n*(.30+.34*g.pressure)*(1-.85*back),16,dx*.68,dy*.68,.43);
+        g.scoop=Math.min(8700,g.scoop+cut*.48);
+        if(back>.03)g.scoop-=this.map.deposit(x,y,r*1.14,Math.min(g.scoop,d/n*68*back));
       }
       if(!this.still&&g.length>6)this.spray(q,Math.min(4,Math.ceil(d*.16)),48+66*v,dx*28);
       if(distance(g.path[g.path.length-1],q)>=5){g.path.push(q);if(g.path.length>168)g.path.splice(1,1);}
@@ -12999,7 +13471,7 @@ dialog p,#mix-panel p{color:#e7dfde}
       const g=this.gesture;if(!g)return;
       this.gesture=null;this.age=0;
       if(g.sky){
-        this.fresh=.001;
+        this.fold.reset();this.fresh=.001;
         if(!this.still)this.snow.billow(g.last.x<g.first.x?-1:1,.68);
         this.sound.dig(g.last.x,4,.8);this.hint('新雪落下来了 · 点底座回去');
         return;
@@ -13011,7 +13483,8 @@ dialog p,#mix-panel p{color:#e7dfde}
         this.map.hollow(nest.x,nest.y,nest.r);
         this.sound.dig(nest.x,3,.66);
         this.hint('它蜷进了你画的雪窝 · 轻碰唤醒');
-      }else if(g.length>73&&v>380&&!g.pressed){
+      }else if(this.fold.finish(g,v))return;
+      else if(g.length>73&&v>380&&!g.pressed){
         const goal=driftPoint(q);
         this.trail.length=0;
         this.bounce={x:this.x,y:this.y,to:goal,t:0,landed:false,power:unit(v/1050)};
@@ -13039,7 +13512,7 @@ dialog p,#mix-panel p{color:#e7dfde}
       const g=this.gesture;
       if(g&&!g.sky){
         g.rest+=dt;
-        if(!g.pressed&&g.rest>.52)this.stamp(g);
+        if(!g.pressed&&!g.pick&&!g.form&&g.rest>.52)this.stamp(g);
       }
       this.focus=this.still?1:phase(this.time,0,.54);
       for(let i=this.crumbs.length-1;i>=0;i--){
@@ -13050,7 +13523,7 @@ dialog p,#mix-panel p{color:#e7dfde}
           this.crumbs[i]=this.crumbs[this.crumbs.length-1];this.crumbs.pop();
         }
       }
-      this.follow(dt);
+      this.follow(dt);this.fold.step(dt);
     }
     follow(dt){
       const b=this.bounce,track=this.trail,still=this.still;
@@ -13072,7 +13545,7 @@ dialog p,#mix-panel p{color:#e7dfde}
         // Fox follows bends, with room for the fingertip. The last few
         // lengths of a stroke slow down as it brings its nose alongside.
         let left=dt*(still?315:172+Math.min(track.length,11)*14);
-        const stand=this.nest||this.reacting?0:23;
+        const stand=this.fold.visit||this.nest||this.reacting?0:23;
         while(track.length&&left>0){
           const aim=track[0],dx=aim.x-this.x,dy=aim.y-this.y,len=hypot(dx,dy);
           const travel=Math.min(left,len-(track.length===1?stand:0));
@@ -13161,7 +13634,8 @@ dialog p,#mix-panel p{color:#e7dfde}
         c.restore();
       }
       const q=this.pose;
-      if(q){
+      this.fold.paint(c,false);
+      if(q&&!q.inHouse){
         P.glow(c,q.x,q.y+1,18*q.close,'#263a61',.58*(1-.86*q.flight),.245);
         if(this.curl>0){
           const nest=this.nest,rad=nest?nest.r:55;
@@ -13193,6 +13667,7 @@ dialog p,#mix-panel p{color:#e7dfde}
         }
         c.restore();
       }
+      this.fold.paint(c,true);
       for(const a of this.crumbs){
         const r=a.size,y=a.y-a.lift;
         disc(c,a.x,a.y,r*.98,r*.34,'#4156833d');

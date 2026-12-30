@@ -8764,7 +8764,9 @@ class Tray extends Miniature {
   point(e){
     const r=canvas.getBoundingClientRect(),u=(e.clientX-r.left)/r.width,v=(e.clientY-r.top)/r.height;
     return {x:clamp(this.turnView?1-v:u)*this.w,y:clamp(this.turnView?u:v)*this.h,
-      inside:u>=0&&u<1&&v>=0&&v<1};
+      // A final fingertip may straddle the rim. A deliberate exit or
+      // a system cancel still rolls the whole stroke back.
+      inside:u*r.width>=-22&&(u-1)*r.width<=22&&v*r.height>=-22&&(v-1)*r.height<=22};
   }
   stepKey(code){
     const dx=(code==='ArrowRight')-(code==='ArrowLeft'),dy=(code==='ArrowDown')-(code==='ArrowUp');
@@ -8804,7 +8806,7 @@ class Tray extends Miniature {
       if(this.past.length>4)this.past.shift();
       this.past.push(this.backup);this.future.length=0;
       this.release(b);
-      if(++this.serial===1&&!b.loop)this.hint(this.nextHint);
+      if(++this.serial===1&&!b.loop&&!b.special)this.hint(this.nextHint);
     }else{
       this.quiet();this.restore(this.backup)
     }
@@ -8855,7 +8857,13 @@ class Tray extends Miniature {
   }
   hush(){this.stopRub();super.hush()}
   quiet(){super.quiet();this.hint('');this.rest()}
+  dwell(b){
+    return b.anchor?b.elapsed-b.pause:0
+  }
   speed(b,d){
+    if(!b.anchor || hypot(b.pt.x-b.anchor.x,b.pt.y-b.anchor.y)>5.4){
+      b.anchor=b.pt;b.pause=b.elapsed
+    }
     const t=performance.now(),dt=clamp((t-b.time)/1000,.009,.118);
     b.time=t;b.speed+=(clamp(d/dt,0,1200)-b.speed)*(1-Math.exp(-dt*25));
     return b.speed
@@ -8934,11 +8942,228 @@ function lake(c,w,h,rand){
   c.restore()
 }
 class Shore extends Tray{
+  // Steer at the tow line. Lateral motion tensions it, a pause takes
+  // the wind out of the sails, and a flick lets the hull run free.
+  beach(){
+    const s=this.boat;
+    s.vx=s.vy=s.heel=s.turn=0;s.rise=1;s.tink=s.wash=0
+  }
+  rig(b){
+    const p=b.pt;
+    b.special=true;
+    const s=this.boat={x:p.x,y:p.y,vx:0,vy:0,angle:b.angle,turn:0,heel:0,
+      run:0,ice:false,fold:cos(b.angle-(this.turnView?PI/2:0)),rise:this.still?1:0,since:0};
+    this.scoop(p.x,p.y,41);this.ripple(p.x,p.y);
+    this.ring(-11,p.x,.77);void sound.chime('seed',p.x/366);
+    this.tow(s,p,1);s.run=0;
+  }
+  invert(s){
+    s.ice=!s.ice;s.run=0;s.turn=0;
+    this.ripple(s.x,s.y);this.ring(s.ice?1:-9,s.x,.72);
+    void sound.chime(s.ice?'seed':'thaw',s.x/366);
+  }
+  tow(s,p,amount){
+    // Leave room above the thumb even in a rotated, very short view.
+    const offset=this.turnView?1:0;
+    const x=clamp(p.x+offset*45,39,this.w-(offset?72:39));
+    const y=clamp(p.y-(1-offset)*45,offset?39:72,this.h-39);
+    this.keel(s,s.x+(x-s.x)*amount,s.y+(y-s.y)*amount)
+  }
+  steer(b,a,d,speed,angle){
+    const s=this.boat;
+    if(b.distance<8)return;
+    // Use the displacement across several touch samples, rather than
+    // flipping the sail on one jittery event near a sharp bend.
+    const u=cos(angle),v=sin(angle),back=u*cos(s.angle)+v*sin(s.angle);
+    if(back<-.63 && s.run>41 && !b.flipped){
+      s.turn+=d;
+      if(s.turn>=17){this.invert(s);b.flipped=true;b.flipAt=b.distance}
+    }else{
+      s.turn=0;
+      if(b.flipped && b.distance-b.flipAt>48)b.flipped=false;
+    }
+    if(!s.turn){
+      let delta=angle-s.angle;
+      delta-=TAU*Math.round(delta/TAU);
+      s.heel=clamp(delta,-.88,.88);
+      s.angle+=delta*(1-Math.exp(-d/(s.run<19?5:17)));
+    }
+    const q=clamp(speed*.75,0,644),f=1-Math.exp(-d/14);
+    s.vx+=(q*u-s.vx)*f;s.vy+=(q*v-s.vy)*f;
+    // The sail stays inside the frame. Let its tow line cut the last
+    // narrow strip along a rim that is out of reach of the hull.
+    if(b.pt.x<30 || b.pt.y<42 || b.pt.x>this.w-30 || b.pt.y>this.h-27){
+      const n=Math.ceil(d/9);
+      for(let i=1;i<=n;i++)this.scoop(a.x+(b.pt.x-a.x)*i/n,a.y+(b.pt.y-a.y)*i/n,24,s.ice);
+    }
+    this.tow(s,b.pt,1-Math.exp(-d/(b.caught && b.distance<30?28:10)));
+    this.rub(b.pt.x,speed,s.ice?.43:.64)
+  }
+  keel(s,x,y){
+    const dx=x-s.x,dy=y-s.y,d=hypot(dx,dy);
+    if(d<.45)return;
+    const speed=clamp(hypot(s.vx,s.vy)/560);
+    const r=s.ice?42+5*speed:43-12*speed+5*abs(s.heel);
+    const n=Math.ceil(d/10);
+    for(let j=1;j<=n;j++){
+      const a=s.x+dx*j/n,b=s.y+dy*j/n;
+      const hard=this.depthAt(a,b)<3;
+      this.scoop(a,b,r,s.ice);
+      s.run+=d/n;s.since+=d/n;
+      if(s.since>(s.ice?43:29)){
+        s.since=0;
+        if(s.ice)this.lace(a,b,19+6*sin(s.run*.075));
+        else if(!this.still){
+          this.crumbs(a,b,r,s.angle);
+          if(this.t>=(s.wash||0)){
+            this.ripple(a,b);s.wash=this.t+.32;
+          }
+          if(hard && this.t>=(s.tink||0)){this.ring(-12,a,.29);s.tink=this.t+.21}
+        }
+      }
+    }
+    for(const f of this.shards){
+      const u=f.x-x,v=f.y-y,h=hypot(u,v)||1;
+      if(h<f.r+32){
+        const push=clamp((f.r+32-h)*6,8,124)/h;
+        f.vx=clamp(f.vx+u*push,-215,215);f.vy=clamp(f.vy+v*push,-215,215);
+      }
+    }
+    s.x=this.tx=x;s.y=this.ty=y;
+    this.tide=this.freeze=0
+  }
+  glide(dt,b){
+    const s=this.boat;
+    if(!s)return;
+    s.rise=this.still?1:Math.min(1,s.rise+dt*3.6);
+    s.heel*=Math.exp(-dt*7.2);
+    const heading=cos(s.angle-(this.turnView?PI/2:0));
+    if(abs(heading)>.12)s.fold+=(Math.sign(heading)-s.fold)*(this.still?1:1-Math.exp(-dt*14));
+    if(b){
+      if(!b.special){this.beach();return}
+      if(b.caught && b.distance<8)return;
+      if(this.dwell(b)>.036){
+        const k=Math.exp(-dt*18);
+        s.vx*=k;s.vy*=k;
+      }
+      this.tow(s,b.pt,1-Math.exp(-dt*15));
+      return
+    }
+    const v=hypot(s.vx,s.vy);
+    if(v<9 || this.still){s.vx=s.vy=0;return}
+    const mx=this.w-(this.turnView?72:39),my=this.h-39,top=this.turnView?39:72;
+    const x=s.x+dt*s.vx,y=s.y+dt*s.vy;
+    if(x<39||x>mx||y<top||y>my){
+      if(x<39||x>mx)s.vx*=-.52;
+      if(y<top||y>my)s.vy*=-.52;
+      this.ripple(s.x,s.y);
+      if(v>102)this.ring(-9,s.x,.54);
+    }
+    this.keel(s,clamp(x,39,mx),clamp(y,top,my));
+    const f=Math.exp(-dt*(s.ice?3.65:2.27));
+    s.vx*=f;s.vy*=f;
+    const a=Math.atan2(s.vy,s.vx)-s.angle;
+    s.angle+=(a-TAU*Math.round(a/TAU))*(1-Math.exp(-dt*14))
+  }
+  buildSail(ice){
+    const tile=surface(308,305),c=tile.getContext('2d');
+    c.translate(154,243);c.scale(3,3);
+    // Two curved panels cut from the same translucent ice as the hull.
+    const dark=ice?'#137392':'#b4402a',light=ice?'#91e7ed':'#ffbb4f';
+    const edge=ice?'#053c60':'#78302b';
+    c.lineCap='round';
+    strokeSeg(c,0,2,0,-66,3.4,'#552b22');strokeSeg(c,-.68,1,-.68,-65,1.15,'#ffda80');
+    for(const side of [-1,1]){
+      c.save();c.scale(-side,1);
+      if(side===1){c.scale(.72,.78);c.translate(-2,-4)}
+      const sail=new Path2D();
+      sail.moveTo(-2,-60);sail.quadraticCurveTo(-27,-46,-36,-17);
+      sail.quadraticCurveTo(-26,-8,-2,-8);sail.quadraticCurveTo(-7,-30,-2,-60);
+      c.fillStyle=grad(c,-36,-19,-1,-26,[edge,dark,light,'#fffce0',light,dark]);c.fill(sail);
+      c.strokeStyle=edge;c.lineWidth=1.7;c.stroke(sail);c.lineWidth=.71;c.strokeStyle='#fff8bc';c.stroke(sail);
+      c.clip(sail);
+      for(let j=0;j<7;j++){
+        c.beginPath();c.moveTo(-39,-21-7*j);c.quadraticCurveTo(-24,-12-8*j,0,-13-7*j);
+        c.lineWidth=j===0?3.8:.78;c.strokeStyle=j===0?'#fffbea9f':'#ffdba685';c.stroke();
+      }
+      c.translate(-18,-28);
+      for(let j=0;j<6;j++){
+        c.rotate(PI/3);strokeSeg(c,0,0,0,7,1.31,edge);
+        for(const k of [-1,1])strokeSeg(c,0,3,2.15*k,4.9,.96,edge);
+      }
+      c.restore()
+    }
+    bead(c,0,-67,2.8,'#ffbb55');
+    return tile
+  }
+  sail(c,s,b,t){
+    const speed=this.still?0:clamp(hypot(s.vx,s.vy)/529);
+    const lean=s.heel*.15,turn=this.turnView?PI/2:0;
+    const cold=s.ice,tilt=s.angle-turn;
+    const f=this.still?0:sin(t*4.37);
+    c.save();c.translate(s.x,s.y);
+    if(b?.special){
+      const x=b.pt.x-s.x,y=b.pt.y-s.y;
+      c.beginPath();c.moveTo(x,y);c.quadraticCurveTo(x*.47+5,y*.4+4,0,0);
+      c.strokeStyle='#f8ffdcbb';c.lineWidth=1.17;c.stroke();
+      oval(c,x,y,12,12,null,'#fff4c1b5',1.2)
+    }
+    c.rotate(turn);
+    const afloat=this.depthAt(s.x,s.y)>7;
+    if(afloat){
+      for(let j=0;j<5;j++){
+        const k=j*1.32+t*3;
+        const l=(1-j*.146)*(11+4*sin(k)),a=3*sin(k),y=15+j*5+cos(k);
+        strokeSeg(c,a-l,y,a+l,y,2.6-j*.27,cold?'#b5ffff71':'#ffbe6775')
+      }
+      oval(c,1,2,35+f,23,null,'#dbfeff86',1);
+    }
+    c.save();c.scale(1,.82);c.rotate(tilt);
+    c.lineCap='round';
+    if(speed>.12 && !cold && afloat){
+      for(const side of [-1,1]){
+        for(let j=0;j<3;j++){
+          c.beginPath();c.moveTo(28,4*side);c.quadraticCurveTo(-13,(23+j*3)*side,-37-speed*27,(19+j*4+speed*6)*side);
+          c.lineWidth=j===0?2.2:1;c.strokeStyle='#c5fffe99';c.stroke();
+        }
+      }
+    }
+    const hull=new Path2D();
+    hull.moveTo(39,0);hull.lineTo(25,11);hull.lineTo(-11,19);hull.lineTo(-30,12);
+    hull.lineTo(-36,0);hull.lineTo(-30,-12);hull.lineTo(-11,-19);hull.lineTo(25,-11);hull.closePath();
+    c.save();c.translate(-1,5);c.fillStyle='#0a223192';c.fill(hull);c.restore();
+    c.fillStyle=grad(c,0,-17,0,21,['#ffffff','#89ccdf','#e6fffa','#69bad5','#1c5d8b']);
+    c.fill(hull);c.strokeStyle='#255777';c.lineWidth=1.21;c.stroke(hull);
+    for(const side of [-1,1]){
+      c.save();c.scale(1,side);c.beginPath();c.moveTo(-30,12);c.lineTo(-8,17);c.lineTo(14,5);c.lineTo(31,6);
+      c.lineTo(-3,0);c.fillStyle=side===1?'#ffe9ba85':'#18a3c3a4';c.fill();
+      strokeSeg(c,-29,11,8,8,1.3,'#e8ffff');c.restore()
+    }
+    oval(c,-4,0,22,9,'#124f65','#fffac6',1.8);
+    for(let j=-3;j<=2;j++)strokeSeg(c,6*j,-6,6*j,6,4.9,j%2?'#96522f':'#b87138');
+    bead(c,26,0,4.6,'#f6b945');
+    c.restore();
+    if(!this.cloth)this.cloth=[this.buildSail(false),this.buildSail(true)];
+    c.save();
+    const side=s.fold,scale=.62+.38*abs(side);
+    c.rotate(lean+f*.022);
+    c.scale(scale*(side<0?-1:1),smooth(s.rise)*(.93+f*.015));
+    c.drawImage(this.cloth[cold?1:0],-51,-81,103,102);
+    c.beginPath();c.moveTo(-1,-66);c.quadraticCurveTo(-12,-71,-22,-63+3*f);
+    c.quadraticCurveTo(-16,-65,-10,-58);c.lineTo(-1,-58);
+    c.closePath();c.fillStyle=cold?'#0a6675':'#dc3c22';c.fill();
+    c.strokeStyle='#fff7cd';c.lineWidth=.79;c.stroke();c.restore();
+    if(cold)flare(c,0,-59*smooth(s.rise),5,'#fff');
+    halo(c,0,0,17,cold?'#8df9fe':'#ffce63');
+    bead(c,0,0,3.1,'#fffcca');c.restore()
+  }
+
   constructor(){
-    super('凿冰','划开薄霜，按住凿碎一块冰，划圈请小鲸游过来。');
-    this.invite='轻划刮霜，按住凿开冰面';this.nextHint='画一圈，给小鲸开扇窗';
+    super('凿冰','划开薄霜，按住凿碎一块冰，划圈请小鲸游过来。滑出一段后停住升帆，拖着小舟破冰，反扫或点船结霜。');
+    this.invite='划一笔，停住升帆 · 反扫结霜';this.nextHint='画一圈，给小鲸开扇窗';
   }
   rest(){
+    if(this.boat)this.beach();
     this.shards=[];this.rings=[];this.blooms=[];
     this.calfTime=0;this.tide=0;this.iceClock=0;
   }
@@ -9016,9 +9241,11 @@ class Shore extends Tray{
     this.flush();this.freeze=0;this.wet=false;
   }
   copy(){
-    return {wet:this.wet,depth:this.depth.slice(),x:this.x,y:this.y,side:this.side,calf:this.calfTime}
+    return {boat:this.boat?{...this.boat}:null,wet:this.wet,depth:this.depth.slice(),x:this.x,y:this.y,side:this.side,calf:this.calfTime}
   }
   restore(m){
+    this.boat=m.boat;
+    if(this.boat)this.beach();
     this.depth.set(m.depth);this.x=this.tx=m.x;this.y=this.ty=m.y;
     this.side=m.side;this.calfTime=m.calf;this.vx=this.vy=0;this.anim=0;
     this.dirty(0,0,this.cols,this.rows);this.wet=m.wet;this.freeze=0
@@ -9153,7 +9380,13 @@ class Shore extends Tray{
     b.path=[p];b.edge=0;b.cracked=false;b.water=this.depthAt(p.x,p.y)>5;
     b.shard=this.shards.find(s=>s.tall && s.age>.19 && s.age<s.life-.3 && hypot(s.x-p.x,s.y-p.y)<Math.max(10,s.r*.75));
     this.tx=p.x;this.ty=p.y;
-    if(!b.shard&&!b.water)this.scoop(p.x,p.y,12);
+    const skiff=this.boat;
+    if(skiff && !b.shard && (hypot(p.x-skiff.x,p.y-skiff.y)<39 ||
+        hypot(p.x-skiff.x-(this.turnView?39:0),p.y-skiff.y+(this.turnView?0:39))<30)){
+      this.beach();skiff.run=0;b.special=true;b.caught=true;
+      b.angle=skiff.angle;
+    }
+    if(!b.special && !b.shard&&!b.water)this.scoop(p.x,p.y,12);
     this.ripple(p.x,p.y);void sound.chime('facet',p.x/366);
   }
   trace(b,a,d){
@@ -9161,6 +9394,7 @@ class Shore extends Tray{
     const r=b.repair?39:b.cracked?55:19+11*clamp(1-speed/920);
     const t=performance.now();
     this.tx=p.x;this.ty=p.y;
+    b.angle=angle;
     b.onIce=this.depthAt(p.x,p.y)<-1;
     if(b.shard){
       const s=b.shard;s.x=p.x;s.y=p.y;s.twist+=.12;s.vx=cos(angle)*speed*.73;s.vy=sin(angle)*speed*.73;
@@ -9171,6 +9405,7 @@ class Shore extends Tray{
       b.path.length=90;
     }
     if(hypot(p.x-b.path.at(-1).x,p.y-b.path.at(-1).y)>4)b.path.push(p);
+    if(b.special){this.steer(b,a,d,speed,angle);return}
     const N=Math.ceil(d/(r*.48));
     for(let j=1;j<=N;j++){
       const u=j/N;
@@ -9201,7 +9436,23 @@ class Shore extends Tray{
     if(b.repair){
       this.ring(2,p.x,.5);return
     }
+    if(b.special && !b.loop){
+      const s=this.boat;
+      if(b.caught && b.distance<8){
+        this.invert(s);
+        this.scoop(s.x,s.y,49,s.ice);
+        if(s.ice)this.lace(s.x,s.y,45);
+        this.beach();
+      }else{
+        const drift=this.still?0:clamp(1-(performance.now()-b.time-36)/170);
+        s.vx*=drift;s.vy*=drift;
+        this.ring(s.ice?1:-8,s.x,.54);
+      }
+      if(!this.sailed){this.sailed=true;this.hint('轻点换帆，拖住小船再出发')}
+      return
+    }
     if(b.loop){
+      if(b.special)this.boat=this.backup.boat?{...this.backup.boat}:null;
       this.insetLoop(b.path);
       this.hint('按住水面，再把冰画回来');
       for(let i=0;i<b.path.length;i+=Math.max(1,Math.floor(b.path.length/11))){
@@ -9221,7 +9472,9 @@ class Shore extends Tray{
   }
   advance(dt){
     const b=this.pen;
-    if(b&&!b.shard&&!b.cracked&&b.distance<10){
+    if(b && !b.special && !b.shard && !b.cracked && b.distance>32 && this.dwell(b)>.34)this.rig(b);
+    this.glide(dt,b);
+    if(b&&!b.special&&!b.shard&&!b.cracked&&b.distance<10){
       const p=b.pt;
       if(b.elapsed>.34){
         b.cracked=true;
@@ -9341,7 +9594,8 @@ class Shore extends Tray{
       if(radius<1)continue;
       frost.drawIce(c,{u:f.x/festival.w,v:f.y/festival.h,size:radius/frost.radius,kind:2,pigment:f.ink,angle:f.x*.1},-1,false,false)
     }
-    if(b&&live&&!b.shard){
+    if(this.boat)this.sail(c,this.boat,b,t);
+    if(b&&live&&!b.shard&&!b.special){
       const {x,y}=b.pt;
       if(b.repair||b.water&&b.distance<9){
         const a=this.still?1:clamp(b.elapsed/.34);

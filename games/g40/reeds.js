@@ -306,10 +306,12 @@
     bead(c,b,id,now,t,h,dt){
       const r=this.r,base=this.cx(id),still=h.reduced;
       const tilt=still?0:2.15*sin(t*1.83+id*.71);
-      const y=this.top+this.area*(lengths[id]+this.level*.096)+tilt;
+      const baseY=this.top+this.area*(lengths[id]+this.level*.096)+tilt;
+      const ceiling=this.water-this.area*.122-r*3.6;
+      const y=baseY-Math.max(0,baseY-ceiling)*(h.bow?.drawn||0);
       let dx=0,dy=0;
       for(const hand of h.hands.values()){
-        if(hand.k===id && hand.kind!=='catch'){
+        if(!hand.bow && hand.k===id && hand.kind!=='catch'){
           dx=clamp((hand.x-base)*.52,-this.step*.3,this.step*.3);
           dy=clamp((hand.y-y)*.15,-r*.74,r*1.24);
         }
