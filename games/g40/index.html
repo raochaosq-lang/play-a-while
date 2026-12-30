@@ -11,6 +11,7 @@
 <link rel="stylesheet" href="voyage.css?v=6935fc4fa5a1">
   <link rel="stylesheet" href="rill.css?v=be3611194c33">
   <link rel="stylesheet" href="lotus.css?v=634d2e5c3546">
+  <link rel="stylesheet" href="choir.css?v=601fd5f9c857">
 <style data-arcade-gestures>
   /* Suppress double-tap zoom, keeping each game's more specific touch rules. */
   * { touch-action: manipulation }
@@ -91,6 +92,9 @@
     <canvas id="ensemble" aria-hidden="true" hidden></canvas>
     <main>
       <p class="hint" id="hint" role="status">慢拖到另一颗，留住一滴雨</p>
+      <button id="frog-door" type="button" hidden aria-label="蛙唱，和小蛙对歌">
+        <canvas width="168" height="112" aria-hidden="true"></canvas><span>蛙唱</span>
+      </button>
       <section class="instrument" aria-label="C 大调，八颗琴石从 Do 到高音 Do" aria-describedby="keyboard-help">
         <div class="play-area" id="play-area" role="group" aria-label="琴石演奏区"></div>
       </section>
@@ -135,6 +139,17 @@
       <p class="sr-only" id="keyboard-help">数字键 1 到 8 弹奏，8 是高音 Do。也可用方向键选择，回车或空格弹奏。按住连奏，上滑加快。回唱时，按住拖到别的琴石可让水珠往返弹奏。按住 Shift 依次按两个数字可连接琴石，Escape 收雨。青色是你，金色是雨。停下听雨滴回应。三声起会记住旋律，最长八秒。回唱时跟弹会开花，原曲不变。当前标签页可再听最近一段。循环叠奏会把新音加入下一圈，可以逐圈撤回。切到自由弹奏可以停下。</p>
       <p class="sr-only" id="notice" role="status"></p>
     </main>
+    <section id="choir" hidden aria-label="一池蛙歌">
+      <canvas id="marsh" aria-hidden="true"></canvas>
+      <div id="fireflies" role="img" aria-label="夜空"></div>
+      <button id="croak" type="button" aria-label="摸摸小蛙"></button>
+      <div id="lily-keys" role="group" aria-label="轻点水珠，停下听小蛙学唱。划过几颗，请两只小蛙合唱。"></div>
+      <div class="choir-bank">
+        <button id="leave-choir" type="button" aria-label="回到原来的琴石">回琴</button>
+        <span id="frog-line" role="status"></span>
+        <button id="frog-rest" type="button" hidden>歇会儿</button>
+      </div>
+    </section>
     <section id="lotus" hidden aria-label="一叶听雨">
       <canvas id="rainwater" aria-hidden="true"></canvas>
       <button type="button" id="catch-rain" aria-label="按住接雨，松手开花，轻拂打水漂" aria-describedby="lotus-tip"></button>
@@ -726,7 +741,9 @@
 
       const modes = gesture.part?.modes || (echo ? tone.glass : tone.wood);
       if (this.space) voice.gate.connect(echo ? this.glassSend : this.woodSend);
-      for (const [ratio, strength, attack, decay] of modes) {
+      if (gesture.part?.sound) {
+        gesture.part.sound(ctx,voice,note.frequency,onset,level);
+      } else for (const [ratio, strength, attack, decay] of modes) {
         const osc = ctx.createOscillator();
         const envelope = ctx.createGain();
         const hz = note.frequency * ratio;
@@ -989,7 +1006,7 @@
       try { if (this.stage.hasPointerCapture(id)) this.stage.releasePointerCapture(id); } catch (_) {}
     }
     keyDown(e) {
-      if (this.rill?.open || this.lotus?.open) return;
+      if (this.rill?.open || this.lotus?.open || this.choir?.open) return;
       if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing || e.composedPath?.().some(n=>n.tagName==='DIALOG')) return;
       if (this.band?.keyboard(e)) return;
       if (/^[1-8]$/.test(e.key) && !e.target.matches('input:not([type=range]),textarea,[contenteditable]')) {
@@ -1348,7 +1365,7 @@
   const visual = new RainPiano.StoneVisual(buttons);
   const controller = new AbortController();
   const bind = (el, type, fn, options = {}) => el.addEventListener(type, fn, { ...options, signal: controller.signal });
-  let input, phrase, pond, band, voyage, rill, lotus;
+  let input, phrase, pond, band, voyage, rill, lotus, choir;
   let pending = [];
   const soundKey = 'play-a-while/g40/sound';
   function rememberSound() {
@@ -1448,6 +1465,11 @@
     if(!RainPiano.Lotus || !RainPiano.Leaf || !RainPiano.Shower)return;
     try { lotus=new RainPiano.Lotus({audio,input,visual,pond,phrase,band,bind}); }
     catch { document.getElementById('leaf').hidden=true; }
+  },{once:true});
+  bind(document,'DOMContentLoaded',()=>{
+    if(!RainPiano.Choir || !RainPiano.Marsh)return;
+    try { choir=new RainPiano.Choir({audio,input,visual,pond,phrase,band,bind}); }
+    catch { document.getElementById('frog-door').hidden=true; }
   },{once:true});
   try {
     const pref = JSON.parse(localStorage.getItem(soundKey));
@@ -1549,7 +1571,8 @@
   bind(document.getElementById('undo'),'click',()=>phrase.undo());
   const pause = () => {
     input.reset(true); band?.pause(); visual.reset();
-    if(lotus?.open) lotus.interrupt();
+    if(choir?.open) choir.interrupt();
+    else if(lotus?.open) lotus.interrupt();
     else if(rill?.open) rill.interrupt();
     else if(voyage?.open) voyage.interrupt();
     else phrase.pause();
@@ -1560,10 +1583,11 @@
   bind(window, 'blur', pause);
   bind(document, 'visibilitychange', () => { if (document.hidden) pause(); });
   bind(window, 'pagehide', pause);
-  bind(document.querySelector('#home-link'), 'click', e => { e.preventDefault(); if(lotus?.open) lotus.exit(); else if(rill?.open) rill.exit(); else input.focusStone(0); });
+  bind(document.querySelector('#home-link'), 'click', e => { e.preventDefault(); if(choir?.open) choir.exit(); else if(lotus?.open) lotus.exit(); else if(rill?.open) rill.exit(); else input.focusStone(0); });
   let frame, lastFrame = 0;
   function render(now) {
     frame = requestAnimationFrame(render);
+    if (choir?.open) { if(!document.hidden) choir.frame(performance.now()); return; }
     if (lotus?.open) { if(!document.hidden) lotus.frame(performance.now()); return; }
     if (rill?.open) { if(!document.hidden) rill.frame(performance.now()); return; }
     if (document.hidden || now - lastFrame < (phrase.playing || pond.bed.active || visual.rain.size || band?.active || voyage?.live ? 8 : 31)) return;
@@ -1594,6 +1618,7 @@
   });
   RainPiano.destroy = async () => {
     cancelAnimationFrame(frame); cancelAnimationFrame(warmFrame);
+    if(choir?.open)choir.interrupt();
     if(lotus?.open)lotus.interrupt();
     controller.abort(); input.destroy(); band?.clear(); visual.reset(); pond.destroy(); phrase.destroy(); await audio.destroy();
   };
@@ -1602,5 +1627,7 @@
 <script src="leaf.js?v=45dbe75f02a3" defer></script>
 <script src="shower.js?v=3d44daa2842d" defer></script>
 <script src="lotus.js?v=ad715b430f7e" defer></script>
+<script src="marsh.js?v=7d1e37496067" defer></script>
+<script src="choir.js?v=8a18b15c64ac" defer></script>
 </body>
 </html>

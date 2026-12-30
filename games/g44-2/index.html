@@ -8745,7 +8745,7 @@ class Tray extends Miniature {
   toggle(next){
     super.toggle(next);
     document.body.classList.toggle('tending',this.open);
-    if(this.open)this.hint(this.invite,4800);
+    if(this.open)this.hint(this.sang?this.sailHint:this.invite,4800);
     else this.hint('');
   }
   hint(s,ms=3300){
@@ -8806,7 +8806,7 @@ class Tray extends Miniature {
       if(this.past.length>4)this.past.shift();
       this.past.push(this.backup);this.future.length=0;
       this.release(b);
-      if(++this.serial===1&&!b.loop&&!b.special)this.hint(this.nextHint);
+      if(++this.serial===1&&!b.loop&&!b.special&&!b.guided)this.hint(this.nextHint);
     }else{
       this.quiet();this.restore(this.backup)
     }
@@ -8951,6 +8951,275 @@ function lake(c,w,h,rand){
   c.restore()
 }
 class Shore extends Tray{
+  // Resample by arc length. The whale, first call, answering call and
+  // the folds of the aurora all read the same hand-drawn curve.
+  scoreLine(b){
+    const a=b.path;
+    if(hypot(a.at(-1).x-b.pt.x,a.at(-1).y-b.pt.y)>1)a.push(b.pt);
+    const distances=[0],points=[];
+    for(let i=1;i<a.length;i++)distances.push(distances[i-1]+hypot(a[i].x-a[i-1].x,a[i].y-a[i-1].y));
+    const length=distances.at(-1);
+    let j=1;
+    for(let i=0;i<=48;i++){
+      const d=length*i/48;
+      while(j<a.length-1 && distances[j]<d)j++;
+      const x=a[j-1].x,y=a[j-1].y,k=(d-distances[j-1])/Math.max(.01,distances[j]-distances[j-1]);
+      points.push({x:x+(a[j].x-x)*k,y:y+(a[j].y-y)*k})
+    }
+    const dx=b.pt.x-b.start.x,dy=b.pt.y-b.start.y;
+    const rise=this.turnView?dx:-dy,run=this.turnView?dy:dx;
+    const leap=rise>76 && rise>abs(run)*.6;
+    return {points,leap,side:leap?(run<0?-1:1):(run<0?1:-1),pace:clamp(b.distance/(1+b.elapsed)/485)}
+  }
+  // A short, breathy, pitched call rather than a repeating loop. A
+  // new stroke or an interruption fades both the mother and her reply.
+  callWhale(s,reply){
+    const ctx=sound.context,out=sound._output;
+    if(!sound.enabled || sound._hidden || hidden || !out || !ctx || ctx.state!=='running'
+      || !sound.mix.effects || this.soundPool.size>=10)return;
+    const a=s.plan,rate=22050,life=reply?1.14:1.76-a.pace*.36;
+    const clip=ctx.createBuffer(1,Math.ceil(rate*life),rate),y=clip.getChannelData(0);
+    const rand=rng(Math.round(a.points[0].x*11+241)),frequencies=[];
+    for(let j=0;j<=48;j++){
+      const k=s.heights[reply?j:48-j];
+      frequencies.push((reply?245:146)*(1+.43*k+.23*sin(PI*j/48)+(a.leap?.22*sin(PI*j/32):0)))
+    }
+    let phase=0,breeze=0,wet=0;
+    for(let i=0;i<y.length;i++){
+      const t=i/y.length,q=t*48,j=Math.floor(q),l=q-j;
+      const freq=frequencies[j]*(1-l)+frequencies[j+1]*l;
+      phase+=TAU*freq/rate*(1+.012*sin(t*32)-.105*t*t);
+      breeze+=(rand()*2-1-breeze)*.16;wet+=(breeze-wet)*.051;
+      const sigh=sin(t*PI),vowel=.62*sin(phase+.34*sin(phase*2))+.21*sin(phase*2+.4)+.08*sin(phase*3.005);
+      y[i]=sigh*sigh*(vowel+.27*(breeze-wet)*(1.12-sigh))
+    }
+    const src=ctx.createBufferSource(),g=ctx.createGain(),pan=ctx.createStereoPanner?.();
+    src.buffer=clip;g.gain.value=reply?.046:.073;src.connect(g);
+    if(pan){
+      g.connect(pan);pan.connect(out);
+      pan.pan.value=-.4*a.side;pan.pan.linearRampToValueAtTime(.4*a.side,ctx.currentTime+life)
+    }else g.connect(out);
+    const voice={src,g,song:true};
+    this.soundPool.add(voice);
+    src.onended=()=>{this.soundPool.delete(voice);src.disconnect();g.disconnect();pan?.disconnect()};
+    src.start()
+  }
+  endSong(){
+    this.song=null;
+    for(const note of this.soundPool)if(note.song){
+      const t=note.g.context.currentTime;
+      note.g.gain.cancelScheduledValues(t);note.g.gain.setTargetAtTime(0,t,.035);
+      note.src.stop(t+.17);note.song=false
+    }
+  }
+  sing(plan){
+    const path=plan.points,leap=plan.leap;
+    const s=this.song={plan,age:0,next:0,cx:0,cy:0,enterX:this.x,enterY:this.y,
+      heights:[],turn:this.turnView,phase:0,rise:0,open:0,lift:0,size:0,echo:false};
+    s.priorSide=this.side;
+    for(const p of path){
+      s.cx+=p.x/path.length;s.cy+=p.y/path.length;
+      s.heights.push(s.turn?p.x/this.w:1-p.y/this.h)
+    }
+    s.cx=clamp(s.cx,85,this.w-85);s.cy=clamp(s.cy,85,this.h-85);
+    this.side=plan.side;this.calfTime=0;
+    this.vx=this.vy=0;
+    this.callsheet(s);
+    this.callWhale(s,false);
+    if(!this.sang){
+      this.sang=true;this.hint(leap?'横着划过鲸背，听小鲸应和':'向上划过鲸背，看它跃出冰河',2700)
+    }
+  }
+  // Baked light shafts are local to this opening, with a ragged
+  // horizon, violet upper emission and a folded green or pink lower edge.
+  callsheet(s){
+    const w=504,h=296,sky=this.sky??=surface(w,h),c=sky.getContext('2d');
+    const img=c.createImageData(w,h),f=img.data,leap=s.plan.leap,curve=s.heights;
+    const rand=rng(Math.round(s.cx*100+s.cy));
+    let haze=0;
+    for(let i=0;i<w;i++){
+      const u=i/w,x=(u-.5)*2;
+      const k=u*48,index=Math.floor(k),v=k-index;
+      const key=curve[index]*(1-v)+curve[index+1]*v;
+      const warp=key*5.4+s.plan.side*1.94;
+      const a=sin(9*x+warp),b=cos(17*x+warp*.89);
+      const folded=159+25*a+16*b+39*(.5-key)+sin(37*x+warp*3)*4;
+      const far=125+25*cos(7*x+warp)+21*sin(12*x+2*warp)+17*key;
+      const edge=smooth((1-abs(x))/.35);
+      haze+=.29*(rand()-.5-haze);
+      const energy=(.82+rand()*.2+haze)*(.79+.22*sin(x*27+warp));
+      for(let j=0;j<h;j++){
+        const m=(j*w+i)*4,Y=(j-154)/151;
+        const fader=edge*smooth((1-Y*Y)*1.83)*smooth((h-j)/61);
+        const d=folded-j,e=far-j;
+        const shaft=clamp(1-d/(117+a*24))*smooth((d+10)/24);
+        const hem=clamp(1-abs(d)*.089);
+        const violet=clamp(1-e/94)*smooth((e+20)/28);
+        const glow=(shaft*1.1+hem*.42)*energy*edge;
+        const blue=violet*energy;
+        f[m]=5+32*blue+(leap?158:24)*glow+hem*14;
+        f[m+1]=25+32*j/h+blue*36+(leap?58:188)*glow+hem*18;
+        f[m+2]=58+32*j/h+blue*115+(leap?170:104)*glow+hem*12;
+        f[m+3]=255*fader
+      }
+    }
+    c.putImageData(img,0,0);
+    for(let i=0;i<104;i++){
+      const u=45+rand()*414,v=38+rand()*143;
+      if(i%13===0)flare(c,u,v,1+rand()*2.7,'#e3fff8b5');
+      else{c.fillStyle='#e9feffc9';c.fillRect(u,v,.54+rand(),1.1)}
+    }
+    const mx=s.plan.side<0?341:163;
+    halo(c,mx,100,43,leap?'#ffcfb3':'#bbffff');
+    oval(c,mx,100,13,13,grad(c,mx-7,91,mx+7,107,['#fffdf0',leap?'#ffdeaa':'#dcfeff']));
+    // Three coastlines, displaced by the actual height of the stroke.
+    for(let k=0;k<3;k++){
+      const y=213+k*8;
+      let noise=0;
+      c.beginPath();c.moveTo(57,243);
+      for(let i=57;i<447;i+=2){
+        noise+=.32*((rand()-.5)*12-noise);
+        const H=(1-k*.26)*(52*abs((i*.016+k*.14)%1-.5)+
+          8*abs(sin(i*.09+k*3))+3*sin(i*.18)+11*abs(sin(i*.019+k*1.8)));
+        const v=(H+noise)*clamp(abs(i-252)/119,.14,1);
+        c.lineTo(i,y-v)
+      }
+      c.lineTo(447,243);c.closePath();
+      c.fillStyle=grad(c,0,y-32,0,243,[['#c0e3f7','#557999','#000f2e00'],['#729bc5','#305375','#12244a00'],['#355879','#092039','#0c213800']][k]);
+      c.fill()
+    }
+    for(let i=0;i<34;i++){
+      const X=88+rand()*315,Y=226+rand()*7;
+      strokeSeg(c,X,Y,X+rand()*11,Y,.5+rand()*.5,'#b2edfc50')
+    }
+  }
+  followVoice(dt){
+    const s=this.song;
+    if(!s)return;
+    if(s.turn!==this.turnView){this.endSong();return}
+    s.age+=dt;
+    if(s.age>=4.55){this.song=null;return}
+    const a=s.plan,path=a.points,t=s.age;
+    const still=this.still;
+    const u=still?.49:smooth((t-.08)/3.94);
+    const progress=48*(1-u),j=Math.min(47,Math.floor(progress)),k=progress-j;
+    const x=path[j].x+(path[j+1].x-path[j].x)*k,y=path[j].y+(path[j+1].y-path[j].y)*k;
+    const enter=still?1:smooth(t/.64);
+    s.phase=still?1.55:t;
+    s.open=still?1:enter*smooth((4.55-t)/1.06);
+    const jump=a.leap?clamp((s.phase-.39)/2.47):0;
+    s.rise=jump;
+    s.lift=still?(a.leap?.62:0):sin(PI*jump);
+    const mid=still?1:sin(PI*u)*.35+.4*s.lift;
+    const px=(x*(1-mid)+s.cx*mid),py=(y*(1-mid)+s.cy*mid);
+    const h=this.turnView?this.w:this.h;
+    const hx=this.turnView?s.cy:s.cx;
+    const hy=clamp((this.turnView?this.w-s.cx:s.cy)-19,h*.39,h-55);
+    const marginX=81+(this.turnView?0:41*s.open),marginY=82+(this.turnView?40*s.open:0);
+    this.x=this.tx=clamp(s.enterX+(px-s.enterX)*enter,marginX,this.w-marginX);
+    this.y=this.ty=clamp(s.enterY+(py-s.enterY)*enter,marginY,this.h-marginY);
+    // The ice gives way in the order the hand actually swept it.
+    const front=still?48:48*clamp(t/.83);
+    while(s.next<=front){
+      const i=s.next++,p=path[i],r=34+61*sin(i*PI/48)**.68;
+      this.scoop(p.x,p.y,r);
+      if(i%4===0){
+        // Continue the opening up to an arc of thin ice. The upper
+        // silhouette follows the height and direction of the stroke.
+        const u=i/24-1;
+        const X=hx+u*109;
+        const Y=hy-17-(1-u*u)*63-31*(s.heights[i]-.5);
+        const R=50+(1-u*u)*51+8*cos(i*1.77);
+        if(s.turn)this.scoop(this.w-Y,X,R);
+        else this.scoop(X,Y,R)
+      }
+    }
+    if(!s.echo && t>1.08){
+      s.echo=true;
+      if(!a.leap)this.callWhale(s,true)
+    }
+    if(a.leap && t>2.56 && !s.splashed){
+      s.splashed=true;this.ripple(this.x,this.y);
+      if(!still)this.grainNote(this.x,.81,.69)
+    }
+  }
+  singer(c,x,y,size,side,pitch,roll,baby){
+    const name=baby?'calf':'mother',m=this[name]??=new Shoal.Animal(true,true);
+    if(!m.tex && whale.model?.tex){m.tex=whale.model.tex;m.grainMap=whale.model.grainMap}
+    const yaw=side>0?.16:PI-.16,prior=this.song.priorSide>0?.16:PI-.16;
+    m.render(this.still?1.61:this.t+(baby?1.42:.53),pitch,
+      prior+(yaw-prior)*smooth(this.song.phase/.61),roll,this.still?0:.82,true);
+    c.drawImage(m.sheet,x-size*.5,y-size*.5,size,size)
+  }
+  atSea(c,s){
+    const o=s.open,t=s.phase,w=this.turnView?this.h:this.w,h=this.turnView?this.w:this.h;
+    const cx=this.turnView?s.cy:s.cx,cy=this.turnView?this.w-s.cx:s.cy;
+    const x=this.turnView?this.y:this.x,y=this.turnView?this.w-this.x:this.y;
+    const side=s.plan.side,jump=s.lift,full=s.plan.leap;
+    const horizon=clamp(cy-19,h*.39,h-55);
+    const skyW=Math.min(595,w*1.38),skyH=Math.min(296,h*.69);
+    const sx=clamp(cx,w*.36,w*.64)-skyW*.5,sy=horizon-skyH*.78;
+    c.save();
+    if(this.turnView){c.translate(this.w,0);c.rotate(PI/2)}
+    c.globalAlpha=o;c.drawImage(this.sky,sx,sy,skyW,skyH);
+    // Broken reflections on the open channel. Keep the frost on top
+    // beyond the waterline instead of washing the whole tray in light.
+    for(let i=0;i<47 && o>.02;i++){
+      const j=(i*3+t*13)%128,Y=horizon+j;
+      const X=cx+81*sin(i*41.7)+18*cos(j*.054);
+      const wet=this.turnView?this.depthAt(this.w-Y,X):this.depthAt(X,Y);
+      if(wet<2)continue;
+      const d=14+11*cos(i*9+t);
+      c.globalAlpha=o*.39*(1-j*.006);
+      c.drawImage(this.sky,220+i%9*6,182-j*.44,42,3,X-d,Y,d*2,1.7)
+    }
+    c.restore();
+    if(full){
+      c.globalAlpha=o;c.drawImage(this.lid,0,0,this.w,this.h);c.globalAlpha=1
+    }
+    c.save();
+    if(this.turnView){c.translate(this.w,0);c.rotate(PI/2)}
+    // A whale rolling out of the water foreshortens in 3D. Only the
+    // water shadow remains on the plane of the stroke.
+    const arc=Math.min(111,h*.215,y-78),height=arc*jump;
+    const X=x+side*jump*(s.rise-.5)*88,Y=y-height;
+    const size=253+o*(full?26+39*jump:0);
+    const tilt=full?(-.36-.84*cos(s.rise*PI)+.41*s.rise):-.12+.11*sin(t*2.66);
+    const roll=full?.16+.8*jump*sin(s.rise*3.9):.17+.24*o*cos(t*2.45);
+    c.globalAlpha=(.44-.21*jump)*o;
+    for(let i=0;i<4;i++)oval(c,x,y+17,82-9*i,22-3*i,'#00152c63');
+    for(let k=0;k<3;k++){
+      const u=(t*.56+k*.333)%1;
+      c.globalAlpha=o*(1-u)*.61;
+      oval(c,x,y+12,42+77*u,6+21*u,null,'#b7fbff',1.47)
+    }
+    c.globalAlpha=.92+o*.08;
+    this.singer(c,X,Y,size,side,-.21+(tilt+.21)*o,roll,false);
+    if(!full && o>.028){
+      const phase=this.still?1:smooth((t-.36)/.78);
+      const bx=clamp(x-side*(35+24*sin(t*1.95)),64,w-64);
+      const by=clamp(y+71+6*cos(t*2.15),53,h-46);
+      c.globalAlpha=phase*o;
+      this.singer(c,bx,by,139+7*sin(t*2),side,-.31+.21*sin(t*2.3),.31,true);
+      for(let i=0;i<7;i++){
+        const u=(t*.46+i*.14)%1;c.globalAlpha=o*sin(u*PI)*.87;
+        pearl(c,bx+side*31+u*6+sin(t+i)*4,by-43*u,i%3?1.74:3.01)
+      }
+    }
+    if(full && !this.still){
+      const lift=t<1.71;
+      for(let i=0;i<36;i++){
+        const a=(t-(lift?.55:2.36))/(lift?1.28:.92)-.13*sin(i*12);
+        if(a<=0 || a>=1)continue;
+        const dx=(i%2?1:-1)*(12+(52+42*sin(i*3.12))*a);
+        const dy=4*a*(1-a)*(16+31*abs(cos(i*7.87)));
+        c.globalAlpha=o*sin(a*PI)*.93;
+        pearl(c,x+dx,y+9-dy,i%4===0?3.7:1.96)
+      }
+    }
+    c.restore()
+  }
+
   // Short, damped contacts. Both timbres share the tray's master level,
   // voice limit and interruption path. A slow frame never queues a burst.
   grainNote(x,force,pitch){
@@ -9437,10 +9706,12 @@ class Shore extends Tray{
   }
 
   constructor(){
-    super('凿冰','划开薄霜，按住凿碎一块冰，划圈请小鲸游过来。滑出一段后停住升帆，拖着小舟破冰，反扫或点船结霜。冰开后继续按住，让裂纹一圈圈传开。按住水面长出霜晶。');
-    this.invite='按住等冰层剥开 · 再按水面结晶';this.nextHint='划一笔再停住升帆 · 画圈唤鲸';
+    super('凿冰','划开薄霜，按住凿碎一块冰，划圈请小鲸游过来。滑出一段后停住升帆，拖着小舟破冰，反扫或点船结霜。冰开后继续按住，让裂纹一圈圈传开。按住水面长出霜晶。划过鲸背可听鲸歌，横划双鲸伴游，上划跃出冰面。');
+    this.invite='划过鲸背 · 横划伴游，上划跃出';this.sailHint='划一笔再停住升帆 · 画圈唤鲸';
+    this.nextHint='按住等冰层剥开 · 再按水面结晶';
   }
   rest(){
+    this.endSong();
     if(this.boat)this.beach();
     this.clearPlates();this.lastPlop=0;
     this.shards=[];this.rings=[];this.blooms=[];
@@ -9656,6 +9927,9 @@ class Shore extends Tray{
   touch(b){
     this.tide=this.freeze=0;
     const p=b.pt;
+    b.heard=this.song?.plan;
+    b.listenX=this.x;b.listenY=this.y;
+    this.endSong();
     // A fresh finger takes priority over any uncommitted split.
     for(let i=this.panels.length-1;i>=0;i--){
       const f=this.panels[i];
@@ -9663,6 +9937,9 @@ class Shore extends Tray{
     }
     b.path=[p];b.edge=0;b.cracked=false;b.water=this.depthAt(p.x,p.y)>5;
     b.shard=this.shards.find(s=>s.tall && s.age>.19 && s.age<s.life-.3 && hypot(s.x-p.x,s.y-p.y)<Math.max(10,s.r*.75));
+    // Keep old channels available for precise carving. A path must
+    // cross the whale, but a tap on open water can replay its song.
+    b.hear=hypot(p.x-this.x,p.y-this.y)<70;
     this.tx=p.x;this.ty=p.y;
     const skiff=this.boat;
     if(skiff && !b.shard && (hypot(p.x-skiff.x,p.y-skiff.y)<39 ||
@@ -9678,6 +9955,11 @@ class Shore extends Tray{
     const r=b.repair?39:b.cracked?55:19+11*clamp(1-speed/920);
     const t=performance.now();
     this.tx=p.x;this.ty=p.y;
+    if(!b.hear){
+      const dx=p.x-a.x,dy=p.y-a.y;
+      const t=clamp(((b.listenX-a.x)*dx+(b.listenY-a.y)*dy)/(d*d));
+      b.hear=hypot(a.x+t*dx-b.listenX,a.y+t*dy-b.listenY)<77
+    }
     b.angle=angle;
     b.onIce=this.depthAt(p.x,p.y)<-1;
     if(b.shard){
@@ -9741,6 +10023,14 @@ class Shore extends Tray{
       if(!this.sailed){this.sailed=true;this.hint('轻点换帆，拖住小船再出发')}
       return
     }
+    if(!b.loop && !b.shard && !b.cracked && !b.special){
+      if(b.hear && b.distance>94 && hypot(p.x-b.start.x,p.y-b.start.y)>74){
+        b.guided=true;this.sing(this.scoreLine(b));return
+      }
+      if(b.water && b.distance<9 && b.heard){
+        b.guided=true;this.ripple(p.x,p.y);this.sing(b.heard);return
+      }
+    }
     if(b.loop){
       if(b.peel)this.clearPlates();
       if(b.special)this.boat=this.backup.boat?{...this.backup.boat}:null;
@@ -9788,7 +10078,8 @@ class Shore extends Tray{
       this.calfTime=Math.max(0,this.calfTime-dt)
     }
     const targetX=clamp(this.tx,80,this.w-80),targetY=clamp(this.ty,72,this.h-72);
-    if(this.still){this.x=targetX;this.y=targetY}
+    if(this.song)this.followVoice(dt);
+    else if(this.still){this.x=targetX;this.y=targetY}
     else{
       const spring=clamp(dt*9);
       this.vx+=(clamp((targetX-this.x)*4.2,-277,277)-this.vx)*spring;
@@ -9851,6 +10142,9 @@ class Shore extends Tray{
     this.flush();
     const b=this.pen,t=this.still?1.32:this.t,w=this.w,h=this.h;
     c.drawImage(this.sea,0,0,w,h);
+    if(this.song){
+      this.atSea(c,this.song)
+    }else{
     const pod=this.calfTime>0,side=this.side;
     const span=pod?this.podSize||206:253,x=this.x+sin(t*1.75)*6,y=this.y+sin(t*1.41)*7;
     const theta=-.21+sin(t*1.42)*.15;
@@ -9865,12 +10159,14 @@ class Shore extends Tray{
       pearl(c,x+side*span*.22+sin(j*44+a*6)*16,y-21-104*a,1+j%4)
     }
     c.restore();c.globalAlpha=1;
+    }
     for(const a of this.rings){
       const v=this.still?.53:a.age/1.15;
       oval(c,a.x,a.y,9+105*v,8+95*v,null,'rgba(198,255,254,'+(.57-.55*v)+')',1.26);
       oval(c,a.x,a.y,6+94*v,6+86*v,null,'rgba(185,232,244,'+(.21-.2*v)+')',1.2)
     }
-    c.drawImage(this.lid,0,0,w,h);
+    c.globalAlpha=this.song?.plan.leap?1-this.song.open:1;
+    c.drawImage(this.lid,0,0,w,h);c.globalAlpha=1;
     if(!b && this.tide>2.42&&this.wet){
       for(let j=0;j<10;j++){
         const a=(this.tide-2.42)*.35+j*.11;

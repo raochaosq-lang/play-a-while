@@ -111,7 +111,7 @@ nav button:not(:disabled):active,.top-actions button:active {transform:translate
 }
 .item,.dog-touch,#rug,.sleep-touch {transform:translate(-50%,-50%)}
 .item {color:transparent;border-radius:48%}
-.item,#whale,#hem {cursor:grab}
+.item,#whale,#hem,#moon {cursor:grab}
 .item:active,.item[data-held=true],#whale:active,#hem:active {cursor:grabbing}
 .item[data-id=long],.item[data-id=blanket] {border-radius:20%}
 .item:focus-visible {outline:2px dashed #607359;outline-offset:7px;background:#fff3}
@@ -245,7 +245,7 @@ nav button:not(:disabled):active,.top-actions button:active {transform:translate
 </div>
 <span class="sr-only" id="story" role="status" aria-live="polite"></span>
 <button class="sleep-touch" id="hem" aria-label="掀开被角，放回格子毯" hidden></button>
-<button class="sleep-touch" id="moon" aria-label="点月亮，换一个梦" hidden></button>
+<button class="sleep-touch" id="moon" aria-label="点月亮换梦，拖到高处做摇篮、低处放纸船。上下键选梦景，左右键轻摇" aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight Escape" hidden></button>
 <button class="sleep-touch" id="whale" aria-label="点鲸鱼送一朵刺绣，或拖向月亮换梦" hidden></button>
 <span class="sr-only" id="dream-story" role="status" aria-live="polite"></span>
 <button id="thread-sky" aria-label="画星路。向右画锦鲤，向下画水母，向上画青鸟。按退出键收起" aria-keyshortcuts="ArrowRight ArrowDown ArrowUp Escape" hidden></button>
@@ -4388,13 +4388,14 @@ window.Shiba = (() => {
     }
     function runner(c,p){
         const {gait:v,run,air,land,turn:f,clock:t,grab}=p;
+        const doze=p.doze||0;
         const broad=.66+.34*abs(f);
         const bob=-4.2*run*sin(2*v-.4)+land*9+1.2*cos(t*3);
         const {focusX,focusY,crouch,listen}=p;
         const tilt=-.23*air+.052*run*sin(v)+.15*crouch;
         const rear=-27*f,front=23*f;
-        const pelvis=-47+bob+air*3-2.9*crouch,shoulder=-49+bob+tilt*38;
-        const headX=35*f+1.8*run*sin(v)*f+focusX*2.2,headY=shoulder-16-6*air+4*grab+2*crouch;
+        const pelvis=-47+bob+air*3-2.9*crouch+24*doze,shoulder=-49+bob+tilt*38+26*doze;
+        const headX=35*f+1.8*run*sin(v)*f+focusX*2.2,headY=shoulder-16-6*air+4*grab+2*crouch+11*doze;
         const look=.325*f+.084*focusX;
         const pitch=(-.091-.117*air+.085*land+.025*sin(t*4)-.115*focusY)*f;
         // Anchor the catch to the snout, including its pitch and body bounce.
@@ -4413,7 +4414,7 @@ window.Shiba = (() => {
             const hipY=(fore?shoulder:pelvis)+s*2;
             const step=sin(phase)*run*(1-air);
             const lift=(1-air)*max(0,cos(phase))*run*16;
-            const toeX=hipX+f*((fore?3:-4)+step*21+air*(fore?(far?18:33):-23));
+            const toeX=hipX+f*((fore?3:-4)+step*21+air*(fore?(far?18:33):-23)+(fore?15:9)*doze);
             const toeY=-5+s*2.24-lift-air*(fore?(far?23:34):13);
             const reach=toeX-hipX,dy=toeY-hipY;
             const inv=1/Math.hypot(dy,reach);
@@ -4448,7 +4449,7 @@ window.Shiba = (() => {
         c.save();c.translate(headX,headY);c.scale(.759,.759);
         if(NookStock.ready){
             const dog=p.face;
-            dog.eyes=.98-.72*grab;
+            dog.eyes=(.98-.72*grab)*(1-doze);
             dog.gaze=.68*focusX;
             dog.gazeY=-.65*focusY+.15*air;
             dog.earSwing=.16+.14*air+.11*run*sin(v-.9)-.14*listen;
@@ -4797,6 +4798,26 @@ window.NookAudio = (() => {
                 const pad=toe?.28*Math.sin(TAU*(208-137*u)*u)*gate(u,.009,.049):0;
                 return level*((toe?.04:.031)*push+.017*pad+.011*edge()*(up?soft:roll));
             },x*.69,softRate);
+        }
+        // A plucked strand answers the height of the hand. No timers: each
+        // response shares the same mute, voice limit and decay as the room.
+        lull(event,n,x){
+            const foot=event==='step',strand=event==='stitch';
+            if(!this.cue('lull-'+event,foot?.28:strand?.194:.38))return;
+            const pitch=[220,261.626,293.665,329.628,392][n]||293.665;
+            const freq=TAU*pitch*(foot?.68:event==='lake'?.75:1);
+            const span=foot?.26:strand?.93:1.82;
+            const air=softBand(event==='lake'?429:663,1.06);
+            const pad=softBand(173,1.29);
+            const weight=foot?.009:strand?.017:.027;
+            this.sample(span,x,t=>{
+                const u=freq*t;
+                const a=gate(t,foot?.016:.031,span*.212);
+                const b=gate(t-.137,.049,span*.222);
+                const light=(Math.sin(u)+.22*Math.sin(u*2.006))*a+.51*Math.sin(u*1.5)*b;
+                const brush=pad()*a+.48*air()*(a+.36*b);
+                return weight*(foot?brush:light+brush*.19);
+            },x*.58,softRate);
         }
         thread(action,i,x) {
             const ink=action==='ink',chord=action==='birth'||action==='kiss';
@@ -5927,6 +5948,13 @@ window.NookWorld = class {
         d.whisk=.68*(d.scentLight||0)+.16*(d.cloudStep||0)+dreaming*(pulse(dreamAt+.1,.34)-.58*pulse(dreamAt+.41,.39));
         d.toeFlex=.38*(d.scentLight||0)+.64*(d.cloudStep||0)+dreaming*(pulse(dreamAt+.254,.435)+.56*pulse(dreamAt+.74,.36));
         d.toeSlip=dreaming*pulse(dreamAt+.3,.95);
+        if(d.tucked&&d.lullStep&&!this.reduced){
+            const foothold=d.lullStep;
+            d.toeFlex=Math.min(1,d.toeFlex+.78*foothold);
+            d.toeSlip=Math.min(1,d.toeSlip+.47*foothold);
+            d.alar+=.39*foothold;
+            d.whisk+=.23*foothold;
+        }
         d.lidFlutter=.37*(d.cloudStep||0)+dreaming*pulse(dreamAt+.095,.29);
         d.lamplight=Math.min(1,.32+(d.lampGlow||0)*.7+(d.night||0)*.46);
         const load=rest?(1-d.awake)*(1-(d.inhale||0))*(1-(d.part||0))*(1-(d.underChin||0))*
@@ -11455,7 +11483,7 @@ window.NookNap=(()=>{
         }
         return ink;
     }
-    function whale(c,t,kind,age,moving,ink,liftRoom){
+    function whale(c,t,kind,age,moving,ink,liftRoom,weight){
         const jump=dip(age,1.63)*liftRoom,beat=sin(t*2.5);
         const bob=jump*10+sin(t*1.91)*4;
         tide(c,t,ink,jump);
@@ -11528,7 +11556,10 @@ window.NookNap=(()=>{
         c.save();c.translate(11,-28);c.rotate(-.34);
         ellipse(c,0,0,19-8*jump,3,ink.fin+'72');c.restore();
         fountain(c,53,-40,1,age,kind,ink);
-        rider(c,t,jump,sin(PI*2*clamp(age/1.63))*jump,kind);
+        if(weight>.003){
+            c.globalAlpha*=weight;
+            rider(c,t,jump,sin(PI*2*clamp(age/1.63))*jump,kind);
+        }
         c.restore();
     }
     function cloud(c,x,y,k,ink){
@@ -11709,6 +11740,579 @@ window.NookNap=(()=>{
         c.restore();
     }
 
+    // Pulling the stationary moon unspools a cord. Nothing changes on
+    // a tap, or when one of the original blankets or toys owns the pointer.
+    class Lullaby {
+        constructor(nap){
+            this.nap=nap;this.w=nap.w;
+            this.alpha=this.dockLevel=0;this.rock=this.spin=0;
+            this.lift=this.pull=0;this.firedAt=-20;
+            this.blink=this.echo=this.strum=-30;
+            this.seat={x:0,y:0,k:1,lean:0,t:0};
+            this.hero={turn:1,run:0,air:0,land:0,focusX:1,focusY:0,crouch:0,
+                grab:0,listen:0,gait:0,clock:0,doze:0,
+                face:{facing:1,ear:0,sleep:0,awake:1,pupil:.43,pet:0,look:0,eyes:1,
+                    gaze:0,gazeY:0,yawn:0,lick:0,lickSide:1,part:0,lightPass:true}};
+            this.bind(nap.moon,nap.input.room);
+        }
+        get busy(){
+            return !!this.hand||this.alpha!==Number(!!this.song&&!this.leaving)||
+                this.song&&this.w.clock-this.echo<3.5;
+        }
+        screen(e,h){
+            return {x:(e.clientX-h.left)*h.scale,y:(e.clientY-h.top)*h.scale};
+        }
+        bind(moon,room){
+            const nap=this.nap,w=this.w;
+            const start=(e,rock)=>{
+                if(!e.isPrimary||e.button!==0||this.hand||!nap.on||!nap.rested||
+                    nap.input.drag||nap.input.pet||nap.input.moonRun.busy||nap.grip||nap.corner)return;
+                const box=nap.input.canvas.getBoundingClientRect();
+                const h={id:e.pointerId,owner:rock?room:moon,rock,left:box.left,top:box.top,
+                    scale:w.W/box.width,old:this.song,last:w.clock};
+                const p=h.down=this.screen(e,h);
+                if(rock){
+                    if(!this.song||this.leaving||this.alpha<.61||this.song.arrive<.64||
+                        e.target===moon||e.target===nap.hem||e.target===nap.whale)return;
+                    const {x,y,k}=this.seat;
+                    if(((p.x-x)/(115*k))**2+((p.y-y+32*k)/(85*k))**2>1)return;
+                    if(e.target.closest('.dog-touch,.item,#star-jar,#rug'))return;
+                    e.stopPropagation();this.press();
+                }else this.swallow=false;
+                e.preventDefault();this.hand=h;
+                h.owner.setPointerCapture(h.id);nap.wake();
+            };
+            moon.addEventListener('pointerdown',e=>start(e,false));
+            room.addEventListener('pointerdown',e=>start(e,true),true);
+            room.addEventListener('pointermove',e=>{
+                const h=this.hand;
+                if(!h||h.id!==e.pointerId)return;
+                this.move(this.screen(e,h));nap.wake();
+            },true);
+            for(const type of ['pointerup','pointercancel','lostpointercapture']){
+                room.addEventListener(type,e=>{
+                    const h=this.hand;
+                    if(!h||h.id!==e.pointerId)return;
+                    if(type==='pointerup')this.move(this.screen(e,h));
+                    this.finish(type!=='pointerup');
+                },true);
+            }
+            moon.addEventListener('click',e=>{
+                if(e.detail&&this.swallow){this.swallow=false;return}
+                nap.turn();
+            });
+            moon.addEventListener('keydown',e=>{
+                if(e.repeat||this.hand||e.altKey||e.ctrlKey||e.metaKey)return;
+                if(e.key==='Escape')return;
+                if(!['ArrowUp','ArrowDown','ArrowRight','ArrowLeft'].includes(e.key))return;
+                e.preventDefault();
+                if(e.key==='ArrowLeft'||e.key==='ArrowRight'){
+                    if(this.song){this.press();this.spin=e.key==='ArrowRight'?1.5:-1.5;nap.wake()}
+                    return;
+                }
+                const g=nap.geometry(),dir=g.mx<w.W*.5?1:-1;
+                this.begin(g);
+                for(let i=1;i<=24;i++){
+                    const u=i/24;
+                    this.extend({x:g.mx+dir*min(.68*w.W,268*g.k)*u,
+                        y:g.my+g.k*(sin(u*PI*2)*48+u*(e.key==='ArrowUp'?-24:116))},g);
+                }
+                this.done();nap.wake();
+            });
+            // Escape peels back one layer at a time. Without a cord the
+            // original room handler still closes the lens or the blanket.
+            room.addEventListener('keydown',e=>{
+                if(e.key!=='Escape'||e.defaultPrevented||this.leaving||(!this.song&&!this.hand))return;
+                if(nap.grip||nap.corner||nap.input.drag||nap.input.pet)return;
+                e.preventDefault();
+                if(this.hand)this.finish(true);
+                else this.close();
+                nap.wake();
+            });
+            const abort=()=>this.finish(true);
+            window.addEventListener('blur',abort);
+            document.addEventListener('visibilitychange',()=>{if(document.hidden)abort()});
+        }
+        begin(g){
+            const w=this.w;
+            if(this.song?.arrive>.4&&!w.reduced){
+                this.lastSeat={z:{...this.seat},s:this.song,at:w.clock};
+            }
+            this.song={points:[{x:g.mx,y:g.my,d:0}],length:0,at:w.clock,release:null,
+                run:0,arrive:0,lake:false,next:32*g.k,beats:0,face:g.mx<w.W*.5?1:-1,
+                high:g.my,low:g.my,step:0,notes:[]};
+            this.leaving=false;this.echo=w.clock;this.strum=-30;
+            this.rock=this.spin=this.pull=this.lift=0;
+        }
+        move(p){
+            const {hand:h,w,nap}=this,g=nap.geometry();
+            const dx=(p.x-h.down.x)/g.k,dy=(p.y-h.down.y)/g.k;
+            if(h.rock){
+                this.pull=clamp(dx/91,-1,1);
+                this.lift=clamp(dy/59,-1,1);
+                h.travel=max(h.travel||0,hypot(dx,dy));
+                this.echo=w.clock;return;
+            }
+            if(!h.drawing){
+                if(hypot(dx,dy)<max(16,10*w.cssScale/g.k))return;
+                h.drawing=true;
+                this.begin(g);
+            }
+            this.extend(p,g);this.echo=w.clock;
+        }
+        extend(p,g){
+            const s=this.song,w=this.w,k=g.k,pts=s.points,last=pts.at(-1);
+            const x=clamp(p.x,20*k,w.W-20*k);
+            const y=clamp(p.y,54*k,min(g.y+61*k,w.H*.52));
+            const d=hypot(x-last.x,y-last.y);
+            if(d<3.5*k)return;
+            // A line taken into the high air hangs from the stars; a low
+            // line touches water. Small reversals stay on the chosen side.
+            const cut=g.my+40*k;
+            if(abs(p.y-cut)>5*k)s.lake=p.y>cut;
+            s.length+=d;
+            pts.push({x,y,d:s.length});
+            s.low=max(s.low,y);s.high=min(s.high,y);
+            if(pts.length>112){
+                // Keep the ends and the order of the bends on long drawings.
+                const compact=pts.filter((p,i)=>!(i&1));
+                let sum=0;
+                for(let i=1;i<compact.length;i++){
+                    const a=compact[i-1],b=compact[i];
+                    sum+=hypot(b.x-a.x,b.y-a.y);b.d=sum;
+                }
+                s.run*=sum/s.length;s.length=sum;s.points=compact;s.next=sum+32*k;
+            }
+            if(s.length>=s.next){
+                const note=clamp(Math.round(2.4-(y-cut)/(39*k)),0,4);
+                if(s.notes.length<8)s.notes.push(note);
+                s.next=s.length+39*k;
+                w.audio.lull('stitch',note,x/w.W-.5);
+            }
+        }
+        finish(cancel){
+            const h=this.hand;
+            if(!h)return;
+            this.hand=null;
+            if(h.rock){
+                this.pull=this.lift=0;
+                if(!cancel&&this.song){
+                    this.echo=this.w.clock;
+                    if((h.travel||0)<12)this.spin+=this.rock>0?-1.05:1.05;
+                }
+            }else if(h.drawing){
+                this.swallow=true;
+                if(cancel){
+                    if(h.old){this.song=h.old;this.leaving=false;this.lastSeat=null}
+                    else this.close();
+                }else this.done();
+            }
+            if(h.owner.hasPointerCapture(h.id))h.owner.releasePointerCapture(h.id);
+            this.nap.wake();
+        }
+        done(){
+            const s=this.song,w=this.w,g=this.nap.geometry();
+            if(s.length<22*g.k){this.close();return}
+            const p=s.points.at(-1);
+            s.release=this.echo=w.clock;
+            s.from=s.run;s.duration=clamp((s.length-s.run)/(211*g.k),.49,1.47);
+            s.swell=clamp((s.low-s.high)/(130*g.k));
+            this.spin=clamp((p.x-g.mx)/w.W,-1,1)*(.57+.43*s.swell);
+            w.audio.lull(s.lake?'lake':'sky',s.notes.at(-1)??2,p.x/w.W-.5);
+            this.nap.story.textContent=s.lake?'小柴搭上了纸船。轻轻拨一拨。':'月兔给小柴让了个位置。轻轻摇一摇。';
+        }
+        press(){
+            const {song:s,w}=this;
+            this.echo=this.blink=this.strum=w.clock;
+            this.reply=0;
+            const n=s.notes[s.beats++%max(1,s.notes.length)]??2;
+            w.audio.lull('answer',n,this.seat.x/w.W-.5);this.nap.wake();
+            w.dog.dreamAt=w.clock+.07;
+        }
+        close(immediate=false){
+            if(this.hand)this.finish(true);
+            if(!this.song)return;
+            this.leaving=true;this.strum=-30;
+            if(immediate){
+                this.song=this.lastSeat=null;
+                this.alpha=this.dockLevel=this.w.dog.lullStep=0;
+            }
+        }
+        tick(dt){
+            const {w,nap,song:s}=this;
+            if(!s)return;
+            const t=w.clock,quiet=w.reduced;
+            if(nap.input.moonRun.busy){this.close(true);return}
+            if(this.lastSeat&&t-this.lastSeat.at>.46)this.lastSeat=null;
+            if(!nap.on&&!this.leaving)this.close();
+            const answer=t-this.strum;
+            if(!this.leaving&&answer<1.32&&this.reply<2&&answer>(1+this.reply)*.398){
+                // Echo just two of the pitches, in the order in which the
+                // finger left them on the wire. No autoplay or timed loop.
+                this.reply++;
+                const note=s.notes[(s.beats-1+this.reply)%max(1,s.notes.length)];
+                if(note!=null)w.audio.lull('stitch',note,.28-.25*this.reply);
+            }
+            if(!this.hand&&!this.leaving&&t-this.echo>22)this.close();
+            const blend=quiet?1:clamp(dt*(this.leaving?1.65:2.46));
+            const fade=this.leaving?-blend:blend;
+            this.alpha=clamp(this.alpha+fade);
+            // The scenery can finish fading after the whale is in a hand.
+            this.dockLevel=clamp(this.dockLevel+fade);
+            if(this.leaving&&!this.alpha){this.close(true);return}
+            const g=nap.geometry(),r=s.release==null?0:t-s.release;
+            const prev=s.run;
+            if(s.release==null)s.run+=min(max(0,s.length-s.run),dt*g.k*210);
+            else {
+                const a=quiet?1:clamp(r/s.duration);
+                s.run=mix(s.from,s.length,a*(1.45-.45*a));
+                s.arrive=quiet?1:smooth((r-s.duration*.59)/.84);
+                if(s.arrive>.65&&!s.asleep&&!this.leaving&&nap.on){
+                    s.asleep=true;w.dog.snugAt=t;w.dog.exhaleAt=t;
+                    w.audio.lull('land',s.notes[0]??1,.15);
+                }
+            }
+            const travel=(s.run-prev)/g.k;
+            s.step+=travel*.074;
+            s.stride=mix(s.stride||0,clamp(travel/(max(dt,.001)*145)),1-Math.exp(-16*dt));
+            // Rock a short pendulum in air or let the weighted hull right
+            // itself. Uniform substeps keep a quick reversal soft at 24 Hz.
+            const n=max(1,Math.ceil(dt*90)),h=dt/n;
+            for(let i=0;i<n;i++){
+                const target=.53*this.pull+.075*this.lift;
+                const spring=this.hand?.rock?82:s.lake?29:13;
+                const loss=this.hand?.rock?13:s.lake?4:1.7;
+                this.spin+=(spring*(target-this.rock)-loss*this.spin)*h;
+                this.rock=clamp(this.rock+this.spin*h,-.64,.64);
+            }
+            this.sink=mix(this.sink||0,this.lift,quiet?1:1-Math.exp(-12*dt));
+            if(quiet){this.rock=.25*this.pull;this.spin=0}
+            const reach=s.arrive*(this.hand?.rock?1:dip(t-this.blink,1.57));
+            s.awake=mix(s.awake||0,reach,quiet?1:1-Math.exp(-9*dt));
+            const rest=s.release==null?0:smooth((r-s.duration-.19)/1.09);
+            s.nap=quiet?s.arrive:rest*(1-.86*s.awake);
+            w.dog.lullStep=quiet?0:this.alpha*(s.stride*(.46-.44*cos(2*s.step))+.65*reach);
+            if(!quiet&&s.stride>.34&&t-this.firedAt>.34&&!this.leaving){
+                w.audio.lull('step',1,0);this.firedAt=t;
+            }
+            const pts=s.points;
+            let j=1;
+            while(j<pts.length-1&&pts[j].d<s.run)j++;
+            const a=pts[max(0,j-2)],b=pts[min(pts.length-1,j+1)];
+            const dx=b.x-a.x;
+            s.bound=j;
+            const ease=quiet?1:1-Math.exp(-dt*14);
+            if(abs(dx)>2*g.k)s.face=mix(s.face,Math.sign(dx),ease);
+            s.tilt=mix(s.tilt||0,clamp((b.y-a.y)/(abs(dx)+30*g.k),-.29,.29)*s.face,ease);
+            this.layout(g,t);
+        }
+        // The moon and the small whale remain available in both endings.
+        dock(g,x,y,k){
+            const a=smooth(this.dockLevel);
+            const xr=g.mx<this.w.W*.5?56*g.k:this.w.W-56*g.k;
+            return {x:mix(x,xr,a),y:mix(y,min(g.y+42*g.k,this.w.H*.43),a),k:k*(1-.65*a)};
+        }
+        layout(g,t){
+            const {song:s,w}=this,u=w.reduced?0:t-s.at;
+            const k=g.k,p=s.points.at(-1),wide=w.W>w.H*1.35;
+            const base=wide?g.x:mix(w.W*.51,p.x,.29);
+            const x=clamp(base,129*k,w.W-129*k);
+            const y=s.lake?g.y+6*k:g.y-19*k;
+            const lean=this.rock*(s.lake?-.29:.46)+.023*sin(u*1.67);
+            const lift=this.sink*(s.lake?14:23)+sin(u*1.6)*3;
+            const bottom=min(w.H*.5,g.y+33*k);
+            const z=this.seat;
+            z.x=clamp(x+this.rock*57*k,114*k,w.W-114*k);
+            z.y=clamp(y+lift*k,119*k,bottom);z.k=k;z.lean=lean;z.t=u;
+        }
+        status(){
+            const s=this.song;
+            return {held:!!this.hand,live:this.alpha,route:s?.points.length||0,
+                ending:!s||this.leaving||s.release==null?'':s.lake?'boat':'cradle',
+                strides:s?.step||0,settled:s?.arrive||0,sleep:s?.nap||0,echo:s?.beats||0,
+                lean:this.rock,awake:s?.awake||0};
+        }
+        // Join the actual touch samples with a silk cord. The runner uses
+        // distance along the same cord, including switchbacks and pauses.
+        thread(c,s,g){
+            const pts=s.points,k=g.k,bound=s.bound||1;
+            const back=(this.w.clock-this.strum)/1.36;
+            const p=pts[bound-1],q=pts[bound]||p,f=clamp((s.run-p.d)/max(.01,q.d-p.d));
+            const x=mix(p.x,q.x,f),y=mix(p.y,q.y,f);
+            const line=new Path2D();
+            let next=0,ordinal=0;
+            const dim=1-.46*s.arrive;
+            c.save();c.globalAlpha*=dim;
+            for(let i=0;i<pts.length;i++){
+                const a=pts[i],b=pts[i+1]||a;
+                const sag=(1-s.arrive)*12*k*Math.exp(-(((s.run-a.d)/(31*k))**2));
+                if(!i)line.moveTo(a.x,a.y);
+                else line.quadraticCurveTo(a.x,a.y+sag,(b.x+a.x)*.5,(b.y+a.y)*.5+sag);
+                if(a.d<next)continue;
+                const chime=back>0&&back<1.18?dip(back-(1-a.d/s.length),.218):0;
+                const pickup=dip((s.run-a.d)/k+.01,47);
+                const r=k*(ordinal%3===1?4.5:3.1)*(1+pickup*.9+chime*1.39);
+                if(i){
+                    halo(c,a.x,a.y+sag,r*4,'#ffe9a4b0');
+                    star(c,a.x,a.y+sag,r,'#fff9d5');
+                }
+                next=a.d+26*k;ordinal++;
+            }
+            const silk=s.lake?'#9af1ff':'#ffcf87';
+            c.strokeStyle=silk+'36';c.lineWidth=7*k;c.stroke(line);
+            c.strokeStyle=silk+'af';c.lineWidth=2.1*k;c.stroke(line);
+            c.strokeStyle='#fffbd9';c.lineWidth=k*.76;c.stroke(line);
+            c.translate(0,3*k);c.setLineDash([1.2*k,5.6*k]);
+            c.lineWidth=1.4*k;c.strokeStyle='#fffbcb9c';c.stroke(line);
+            c.restore();
+            if(s.release==null){
+                const tip=pts.at(-1);
+                c.save();c.translate(tip.x,tip.y);c.scale(k,k);
+                halo(c,0,0,42,silk+'bb');star(c,0,0,11,'#ffffde');
+                // Show the destination above the thumb, before release.
+                c.translate(tip.x>this.w.W*.5?-23:23,-27);
+                if(s.lake){
+                    path(c,'M-20 -2L-8 8L10 8L20 -2L0 2Z','#fff3d5','#abefff',1);
+                    path(c,'M-9 -4L3 -19L3 0Z','#9ee7ff','#fff5cf',1);
+                }else moon(c,0,0,.5,false);
+                c.restore();
+            }
+            return {x,y:y+(1-s.arrive)*10*k,pitch:s.tilt||0};
+        }
+        lake(c,z,t){
+            const {x,y,k}=z;
+            const W=this.w.W;
+            c.save();c.translate(x,y+9*k);c.scale(k,k);
+            const span=W/k;
+            c.fillStyle=shade(c,-33,94,'#2c6db400','#315facce','#3974c5b0','#71d3fb00');
+            c.fillRect(-span,-33,span*2,127);
+            // Ripples carry a broken reflection of the warm paper hull.
+            for(let i=0;i<46;i++){
+                const v=i/46;
+                const dx=sin(i*29.3+t*1.4)*10+sin(i*3.42+t)*67;
+                const a=(1-v)*(.83+.17*sin(t+i));
+                c.save();c.globalAlpha*=a;c.strokeStyle=i%3?'#99ecff87':'#ffe49db5';
+                c.lineWidth=i%4?.83:2.1;
+                const h=19+v*70,wide=(sin(i*11.3+t*.7)*7+11)*(1.3-v);
+                c.beginPath();c.moveTo(dx-wide,h);c.lineTo(dx+wide,h);c.stroke();
+                c.restore();
+            }
+            for(let i=0;i<5;i++){
+                const u=(t*.29+i*.21)%1;
+                c.save();c.globalAlpha*=(1-u)*.67;
+                c.beginPath();c.ellipse(0,23+11*u,65+99*u,6+11*u,0,.17,2.93);
+                c.strokeStyle=i%2?'#fff2aa':'#a1f6ff';c.lineWidth=1.44;c.stroke();c.restore();
+            }
+            // A tiny silver flying fish answers the boat's dip.
+            const u=clamp((this.w.clock-this.strum-.14)/1.12);
+            if(!this.w.reduced&&u>0&&u<1){
+                c.save();c.translate(-178+126*u,37-96*sin(u*PI));
+                c.rotate(Math.atan2(-2.05*cos(PI*u),1));c.globalAlpha*=smooth(8*min(u,1-u));
+                halo(c,0,0,34,'#bbffd7a9');
+                path(c,'M-6 0Q-17 -9 -26 -8Q-20 -4 -21 0Q-20 5 -24 9Q-12 8 -6 0',
+                    '#8ae2ed','#dbfcff',1);
+                path(c,'M-14 1Q-2 -14 13 -2Q19 4 5 8Q-6 10 -14 1',
+                    shade(c,-7,8,'#488dcb','#7ff4f6','#fffbb3'),'#fffdde',1);
+                ellipse(c,8,-1,1.73,1.94,'#213054');
+                path(c,'M0 0Q-8 -5 -12 0Q-7 3 0 0','#fff7b2');
+                c.restore();
+            }
+            c.restore();
+        }
+        wash(c){
+            const s=this.song;
+            if(!s?.lake||s.release===null||!this.alpha)return;
+            const u=this.w.reduced?1:smooth((this.w.clock-s.release)/.68);
+            c.save();c.globalAlpha*=u*this.alpha;
+            this.lake(c,this.seat,this.seat.t);c.restore();
+        }
+        rope(c,x,y,side,t){
+            // Each line is fixed at the sky end. Charms lag behind the swing.
+            const a=side*22-49*this.rock;
+            c.save();c.translate(x,y);
+            c.strokeStyle='#ae7f60';c.lineWidth=2.2;
+            c.beginPath();c.moveTo(0,0);c.lineTo(a,-220);c.stroke();
+            c.strokeStyle='#ffe2a3';c.lineWidth=1.27;c.stroke();
+            c.setLineDash([1.1,5.7]);c.strokeStyle='#fffacf';c.lineWidth=2.67;c.stroke();c.restore();
+            for(let i=0;i<4;i++){
+                const u=(19+i*36+(side===1?12:0))/220;
+                const dx=x+a*u,dy=y-u*220,r=(i%2?4.5:6)+.55*cos(t+i);
+                halo(c,dx,dy,r*3.5,'#ffd9859e');star(c,dx,dy,r,'#fff3bb');
+            }
+        }
+        // Rabbit ears droop as the puppy lays its chin against the cheek.
+        rabbit(c,t,s){
+            const nest=s.nap,peek=s.awake||0;
+            c.save();c.translate(51-5*peek,-3+4*nest+1.1*sin(2.4*t));
+            c.rotate(.12*peek-.12*nest-.14*this.rock);
+            ellipse(c,0,-13,24,22,shade(c,-34,0,'#fffdf1','#ffe5c5','#d599a2'));
+            ellipse(c,17,-8,9,8,'#fff6e3');
+            c.save();c.translate(-2-4*nest,-35+4*nest);
+            c.rotate(-.16*nest-.27*peek+.047*cos(t*1.9));
+            for(const side of [-1,1]){
+                c.save();c.translate(side*9,-12);
+                c.rotate(side*(.18+.14*nest+.04*sin(t*1.25+side))-.18*this.spin);
+                c.scale(1,side===1?.96:.82);
+                ellipse(c,0,-18,8.7,24,shade(c,-47,0,'#ffffec','#fff5e0','#ebc6bb'));
+                ellipse(c,0,-21,4.2,15.5,shade(c,-36,-7,'#efa39f','#ffd6b4'));
+                c.restore();
+            }
+            path(c,'M-25 0C-24 -26 20 -28 23 -3Q29 18 1 20Q-27 22 -25 0Z',
+                shade(c,-23,19,'#fffdf2','#fff4e6','#f4dbca','#d5a1a9'),'#fff4d5',1.22);
+            for(const sign of [-1,1]){
+                const u=sign*10-3;
+                ellipse(c,u+sign*3,5,5,2.5,'#ff958979');
+                if(peek>.36&&cos(t*2)<.98){
+                    ellipse(c,u,-1,2.3,3.19,'#572a33');ellipse(c,u-.6,-2,.94,.95,'#fffdf6');
+                }else{
+                    c.beginPath();c.moveTo(u-3,-1);c.quadraticCurveTo(u,2.65,u+3,-1);
+                    c.strokeStyle='#754247';c.lineWidth=1.65;c.stroke();
+                }
+            }
+            path(c,'M-7 2Q-3 .5 0 2Q-3 7 -7 2','#ba746f');
+            path(c,'M-3.5 4q-1 5 -5 2M-3.5 4q.5 5 4 2',null,'#985553',1);
+            c.restore();
+            ellipse(c,-16,-10,8.8,6.6,'#fff1df');ellipse(c,6,-11,7.8,6,'#fff6e8');c.restore();
+        }
+        cradleBack(c,t){
+            c.save();c.scale(1.56,.84);halo(c,0,-47,107,'#f9ac5578');c.restore();
+            for(const sign of [-1,1]){
+                const x=sign*98;
+                this.rope(c,x,-54,sign,t);
+                ellipse(c,x,-51,6,8,'#fdb963');ellipse(c,x,-54,3.6,4.8,'#fff8c8');
+            }
+            path(c,'M-101 -57C-67 0 50 4 101 -57Q82 13 0 24Q-72 14 -101 -57',
+                shade(c,-61,12,'#ffe083','#bc693e','#8d4b52'),'#fff1ad',1.2);
+            path(c,'M-83 -22Q-82 -31 -56 -22Q-47 -35 -31 -19Q-17 -27 4 -18Q17 -25 43 -16Q59 -31 65 -19Q75 -26 82 -19L74 9L-74 10Z',
+                shade(c,-23,11,'#fff1e4','#f6c69a','#aa7282'));
+        }
+        cradleFront(c,t){
+            // A golden crescent, deep enough to let the heads settle behind
+            // the front lip, with embroidered stars following its curve.
+            path(c,'M-102 -59C-65 15 67 15 102 -59C96 67 -95 67 -102 -59Z',
+                shade(c,-54,36,'#fffde7','#fff29a','#ffc15e','#de7948'),'#fff7bd',2.1);
+            path(c,'M-100 -52C-61 19 64 19 100 -52',null,'#fffde5',4.4);
+            path(c,'M-97 -39C-65 54 64 54 97 -39',null,'#c97d4899',1.48);
+            path(c,'M-80 -10Q-57 22 -25 26M47 20Q72 10 87 -14',null,'#fff2b9',1.74);
+            for(let i=-5;i<=5;i++){
+                const u=i*.169,x=91*u,y=13-35*u*u;
+                star(c,x,y,i%2?2.4:4.5,'#fffbdc');
+            }
+            const dx=-.24*this.rock+.04*sin(t*2);
+            c.save();c.translate(-3,34);c.rotate(dx);
+            path(c,'M0 0L0 16',null,'#ffeba1',1.47);
+            halo(c,0,19,21,'#ffe49abd');star(c,0,19,9,'#fff9c8');c.restore();
+            for(const x of [-98,98]){
+                halo(c,x,-55,22,'#ffcf7895');star(c,x,-54,8,'#fff4a5');
+            }
+        }
+        sail(c,t,s){
+            const wind=sin(t*1.28)*3+this.rock*11+s.swell*5;
+            c.save();c.translate(-41,-4);
+            path(c,'M-1 6L0 -128L2 -128L3 5','#e99349','#ffe3a4',1);
+            c.save();c.translate(0,-123);
+            const flag=new Path2D();flag.moveTo(0,0);flag.quadraticCurveTo(-22,3,-42,wind-5);
+            flag.lineTo(-33,wind+1);flag.lineTo(-42,wind+9);flag.quadraticCurveTo(-26,15,0,12);
+            c.fillStyle='#ff7865';c.fill(flag);c.lineWidth=1;c.strokeStyle='#ffcd84';c.stroke(flag);
+            star(c,-12,6,4,'#fff2b1');c.restore();
+            halo(c,0,-128,22,'#fff8c578');star(c,0,-128,6,'#fff7bb');
+            c.beginPath();c.moveTo(-5,-110);c.bezierCurveTo(-33,-84,-66-wind,-65,-65,-18);
+            c.lineTo(-4,-30);c.quadraticCurveTo(-11,-63,-5,-110);c.closePath();
+            c.fillStyle=grad(c,-68,-29,0,-60,[[0,'#ebb77a'],[.45,'#fff8d7'],[1,'#e1ab75']]);
+            c.fill();c.strokeStyle='#fff3ce';c.lineWidth=1.27;c.stroke();
+            path(c,'M-5 -110L-65 -18L-4 -30Z','#f9ca8645','#fff9d59d',1.2);
+            c.beginPath();c.moveTo(6,-116);c.bezierCurveTo(25,-98,80+wind,-63,97,-24);
+            c.quadraticCurveTo(58,-35,7,-22);c.lineTo(6,-116);
+            c.fillStyle=shade(c,-116,-23,'#ffe9ad','#ffd183','#f19b58','#dd6050');
+            c.fill();c.strokeStyle='#fffbd7';c.lineWidth=1.27;c.stroke();
+            path(c,'M6 -116L97 -24L7 -22Z','#e4644a42','#fff4b9ba',1.1);
+            path(c,'M6 -101L91 -34L13 -43Z','#ffbe79a4');
+            for(let i=0;i<4;i++)star(c,14+i*10,-92+i*10,4,'#fff9d4');
+            c.restore();
+            path(c,'M-116 -25Q-45 -13 3 -28Q57 -10 119 -33L77 12H-71Z',
+                shade(c,-30,12,'#6ecae3','#4277b6','#314488'),'#fff6ce',1.65);
+            ellipse(c,14,-3,60,10,'#344478a1');
+        }
+        bow(c,t){
+            path(c,'M-116 -26L-64 31L59 31L119 -32Q56 -8 2 1Q-55 -7 -116 -26Z',
+                shade(c,-26,30,'#fffcdd','#fff0b3','#8ec8d9'),'#fff9d2',1.9);
+            path(c,'M-116 -26L-64 31L8 1Z','#97d5df','#e4fbf7',1.3);
+            path(c,'M119 -32L59 31L3 1Z','#73bbda','#f4fff5',1.3);
+            path(c,'M-64 31L2 1L59 31Z',shade(c,0,32,'#fffbc7','#82c2d7'),'#e5fffc',1.2);
+            path(c,'M-110 -20L-62 25L-78 7M108 -22L60 27L70 10','#356da892');
+            for(let i=-2;i<=2;i++)star(c,i*20,13-.128*i*i*20,3,'#fff6bf');
+            for(let i=0;i<2;i++){
+                const x=116-i*18,dy=sin(t*1.83+i)*4;
+                c.save();c.translate(x,-38+dy);
+                halo(c,0,0,23,'#fff3b0b0');star(c,0,0,i?4:8,'#fffad7');c.restore();
+            }
+        }
+        draw(c,g){
+            const {song:s,w,alpha}=this;
+            if(!s||alpha<=.001||!this.seat)return;
+            const z=this.seat,{k,t}=z;
+            const settle=s.arrive;
+            const unfold=s.release===null?0:w.reduced?1:smooth((w.clock-s.release)/.68);
+            const glow=s.lake?'#63c8ff':'#eb9abe';
+            c.save();c.globalAlpha*=alpha;
+            halo(c,z.x,z.y-41*k,176*k,glow+'66');
+            const onLine=this.thread(c,s,g);
+            if(unfold){
+                c.save();c.globalAlpha*=unfold;
+
+                c.translate(z.x,z.y);c.rotate(z.lean);c.scale(k,k);
+                c.translate(0,28*(1-unfold));
+                if(s.lake)this.sail(c,t,s);
+                else this.cradleBack(c,t);
+                c.restore();
+            }
+            // The puppy slows on the last few hand-drawn stars, lands with
+            // its front paws first, then leans against the fabric or rabbit.
+            const angle=mix(onLine.pitch,z.lean,settle);
+            const leap=w.reduced?0:sin(PI*settle);
+            const dx=s.lake?13:-35;
+            let x=mix(onLine.x,z.x+k*dx*cos(z.lean),settle);
+            let y=mix(onLine.y,z.y+k*(-7+dx*sin(z.lean)),settle)-22*leap*k;
+            if(this.lastSeat){
+                // Lift off from the previous resting place when the player
+                // starts a second cord. The new stroke owns the same pup.
+                const prev=this.lastSeat,v=smooth((w.clock-prev.at)/.46);
+                const q=prev.z;
+                c.save();c.globalAlpha*=1-v;c.translate(q.x,q.y+20*v*k);c.rotate(q.lean);c.scale(q.k,q.k);
+                if(prev.s.lake){this.sail(c,t,prev.s);this.bow(c,t)}
+                else {this.cradleBack(c,t);this.rabbit(c,t,prev.s);this.cradleFront(c,t)}
+                c.restore();
+                x=mix(q.x+(prev.s.lake?13:-35)*k,x,v);
+                y=mix(q.y-7*k,y,v)-sin(v*PI)*41*k;
+            }
+            const p=this.hero;
+            const run=s.stride||0,power=w.reduced?0:1;
+            p.run=power*run*(1-settle);
+            p.turn=mix(s.face,s.lake?1:.86,settle);
+            p.gait=power*s.step;p.clock=t;
+            p.air=leap*.44;
+            p.land=power*(s.release==null?0:dip(w.clock-s.release-s.duration*.59-.58,.46)*.68);
+            p.focusY=.56*leap+.35*s.awake;
+            p.focusX=mix(s.face,s.lake?.54:.16,settle);
+            p.doze=s.nap||0;p.listen=settle;
+            c.save();
+            c.translate(x,y);c.rotate(angle);
+            const scale=k*mix(.55,s.lake?1.01:.89,settle);
+            c.scale(scale,scale);
+            shadow(c,-4,0,64,8,.51);
+            Shiba.runner(c,p);c.restore();
+            if(unfold){
+                c.save();c.globalAlpha*=unfold;
+                c.translate(z.x,z.y);c.rotate(z.lean);c.scale(k,k);
+                c.translate(0,28*(1-unfold));
+                if(s.lake)this.bow(c,t);
+                else {this.rabbit(c,t,s);this.cradleFront(c,t)}
+                c.restore();
+            }
+            c.restore();
+        }
+    }
+
     return class Nap {
         constructor(w,input,view,letter,wake){
             this.w=w;this.input=input;this.view=view;this.letter=letter;
@@ -11733,13 +12337,14 @@ window.NookNap=(()=>{
             this.traces=[];
             this.fold.setAttribute('aria-label','格子毯，空格盖被，方向键挪动，Enter 放下');
             this.bindHem();
-            this.moon.addEventListener('click',()=>this.turn());
+            this.lull=new Lullaby(this);
             const b=this.whale;
             b.addEventListener('pointerdown',e=>{
                 if(!e.isPrimary||e.button||this.input.drag||this.input.pet||!this.on)return;
                 e.preventDefault();
+                this.takeWhale();
                 const box=input.canvas.getBoundingClientRect();
-                this.grip={id:e.pointerId,x:e.clientX,y:e.clientY,base:{...this.offset},
+                this.grip={id:e.pointerId,x:e.clientX,y:e.clientY,base:{...this.offset},small:this.scaleVelocity!=null,
                     scale:w.W/box.width,left:box.left,top:box.top,startScale:this.flightScale};
                 b.setPointerCapture(e.pointerId);
                 this.play();
@@ -11771,7 +12376,7 @@ window.NookNap=(()=>{
                     this.release();
                 });
             }
-            b.addEventListener('click',e=>{if(!e.detail){this.play();this.sendGift();}});
+            b.addEventListener('click',e=>{if(!e.detail){this.takeWhale();this.play();this.sendGift();}});
             window.addEventListener('blur',()=>this.release());
             document.addEventListener('visibilitychange',()=>{if(document.hidden)this.release();});
         }
@@ -11859,6 +12464,24 @@ window.NookNap=(()=>{
             if(h.mode==='pull')this.w.audio.endRub();
             if(this.hem.hasPointerCapture(h.id))this.hem.releasePointerCapture(h.id);
         }
+        whalePose(g){
+            return this.lull.dock(g,g.x+this.offset.x,g.y+this.offset.y,g.k*this.flightScale);
+        }
+        takeWhale(){
+            // Transfer the visible transform exactly once, including a grab
+            // halfway into (or out of) the little dream by the moon.
+            if(this.lull.dockLevel){
+                const g=this.geometry(),a=this.whalePose(g);
+                this.offset={x:a.x-g.x,y:a.y-g.y,vx:0,vy:0};
+                this.flightScale=a.k/g.k;
+                this.lull.dockLevel=0;
+                this.scaleVelocity=0;
+            }else if(this.scaleVelocity!=null){
+                this.scaleVelocity=0;
+                this.offset.vx=this.offset.vy=0;
+            }
+            this.lull.close();
+        }
         steer(e,p,g){
             const {W,H}=this.w,k=g.k;
             const ax=(e.clientX-p.x)*p.scale,ay=(e.clientY-p.y)*p.scale;
@@ -11874,15 +12497,25 @@ window.NookNap=(()=>{
             const nearDog=smooth((145*k+112*g.s-abs(x-g.dx))/(105*k));
             const room=g.dy-102*g.s;
             const fit=clamp(room/(199*k),.49,1);
-            this.flightScale=mix(p.startScale,min(1-.27*this.starLink,mix(1,fit,nearDog)),travel);
+            // A small whale keeps its size under the finger. Growing here
+            // would push its centre inwards as soon as its tail met the edge.
+            this.flightScale=p.small?p.startScale:mix(p.startScale,min(1-.27*this.starLink,mix(1,fit,nearDog)),travel);
             const scale=k*this.flightScale;
             const ceiling=min(g.y,137*scale);
             const floor=max(ceiling,mix(H-72*scale,room-58*scale,nearDog));
             const prevX=this.offset.x,prevY=this.offset.y;
             if(e.type==='pointerup'&&e.timeStamp-p.sampleAt<70&&abs(ax-p.ax)+abs(ay-p.ay)<.5)return;
             p.ax=ax;p.ay=ay;
-            this.offset.x=clamp(x,151*scale,W-126*scale)-g.x;
-            this.offset.y=clamp(y,ceiling,floor)-g.y;
+            // Include the starting pose even if it sits outside the large
+            // whale's normal limits (notably above the pup in landscape).
+            let left=151*scale,right=W-126*scale,top=ceiling,bottom=floor;
+            if(p.small){
+                const bx=g.x+p.base.x,by=g.y+p.base.y;
+                left=min(left,bx);right=max(right,bx);
+                top=min(top,by);bottom=max(bottom,by);
+            }
+            this.offset.x=clamp(x,left,right)-g.x;
+            this.offset.y=clamp(y,top,bottom)-g.y;
             const dt=clamp((e.timeStamp-(p.sampleAt??e.timeStamp-40))*.001,.012,.18);
             p.sampleAt=e.timeStamp;
             const speed=95*k;
@@ -11927,6 +12560,7 @@ window.NookNap=(()=>{
         }
         get busy(){
             const t=this.w.clock;
+            if(this.lull.busy)return true;
             if(this.on&&(this.seam.busy||this.cradle.moving))return true;
             if(this.w.reduced)return !!(this.grip||this.corner||this.on&&this.reveal<1||
                 t-this.end<1.24||t-this.leap<.19||t-this.switchAt<.86);
@@ -11972,9 +12606,10 @@ window.NookNap=(()=>{
             d.rightAt=w.clock;d.leftAt=w.clock+.17;
             d.snugAt=w.clock+.75;
             d.peekAt=d.offerAt=-20;
+            this.lull.close(true);
             this.on=true;d.tucked=true;w.hasPlayed=true;
             this.start=w.clock;this.end=-100;this.assist=0;
-            this.pull=0;this.flightScale=1;this.offset={x:0,y:0};this.starLink=0;
+            this.pull=0;this.flightScale=1;this.scaleVelocity=null;this.offset={x:0,y:0};this.starLink=0;
             this.source=from ? {...(from.liftPoint||from.desired)} : this.blanket;
             this.fromHand=!!from;
             this.inFlight=from?.unfold||0;
@@ -12000,6 +12635,7 @@ window.NookNap=(()=>{
         open(){
             if(!this.on)return;
             const {w}=this;
+            this.lull.close();
             this.release();this.returnFold=clamp(this.flying);this.on=w.dog.tucked=false;
             this.seam.reset();
             this.cradle.clear();
@@ -12025,9 +12661,8 @@ window.NookNap=(()=>{
             if(!this.on||!this.rested||(this.lastGift?.kind===kind&&t-this.lastGift.at<1.28))return;
             this.lastGift={kind,at:t};
             // A tap and a long flight both leave from the whale's last pose.
-            const g=this.geometry();
-            this.parcels.push({at:t,x:(g.x+this.offset.x+52*g.k*this.flightScale)/w.W,
-                y:(g.y+this.offset.y-38*g.k*this.flightScale)/w.H,kind});
+            const a=this.whalePose(this.geometry());
+            this.parcels.push({at:t,x:(a.x+52*a.k)/w.W,y:(a.y-38*a.k)/w.H,kind});
             this.wake();
         }
         deliver(t){
@@ -12101,6 +12736,7 @@ window.NookNap=(()=>{
         }
         turn(){
             const {w}=this,t=w.clock;
+            this.lull.close();
             if(!this.on||t-this.switchAt<.84)return;
             this.switchAt=t;this.kind=(this.kind+1)%dreams.length;
             this.nextDream=(this.kind+1)%dreams.length;
@@ -12122,6 +12758,7 @@ window.NookNap=(()=>{
             const {w}=this,t=w.clock,d=w.dog;
             const age=t-this.start;
             if(this.on&&(d.state!=='rest'||w.pendingLayout||this.letter.phase>=0))this.open();
+            this.lull.tick(dt);
             this.seam.tick(dt);
             this.cradle.tick(dt);
             if(this.on){
@@ -12181,7 +12818,13 @@ window.NookNap=(()=>{
                     this.offset[velocity]=settle*(v-4.65*slope*dt);
                 }
 
-                this.flightScale=mix(1,this.flightScale,settle);
+                if(this.scaleVelocity!=null){
+                    // Grow on the same damped arc as the trip back to centre.
+                    const p=this.flightScale-1,v=this.scaleVelocity,slope=v+4.65*p;
+                    this.flightScale=1+settle*(p+slope*dt);
+                    this.scaleVelocity=settle*(v-4.65*slope*dt);
+                    if(this.flightScale>.9995){this.flightScale=1;this.scaleVelocity=null}
+                }else this.flightScale=mix(1,this.flightScale,settle);
                 this.starLink*=settle;
             }
             d.night=this.night;
@@ -12213,7 +12856,10 @@ window.NookNap=(()=>{
             const pinY=dy+(hy-(on?w.dog.supportHeight||0:0))*s;
             place(this.hem,on||occupied&&!folding,clamp(hemX,edge,w.W-edge),
                 min(pinY,w.H-edge-10*(w.cssScale||1)),32*s,33*s);
-            place(this.whale,active,g.x+this.offset.x,g.y+this.offset.y-14*k,k*243,k*139);
+            const a=this.whalePose(g);
+            // Preserve the classic forgiving target during a full-size flight.
+            const hit=this.scaleVelocity==null&&!this.lull.dockLevel?k:a.k;
+            place(this.whale,active,a.x,a.y-14*hit,hit*243,hit*139);
             place(this.moon,active,g.mx,g.my,86*k,86*k);
             const label=on?'掀开被角，放回格子毯':'把格子毯盖在小柴身上';
             if(this.hem.getAttribute('aria-label')!==label)this.hem.setAttribute('aria-label',label);
@@ -12228,11 +12874,11 @@ window.NookNap=(()=>{
                 this.seenCues??=new Set();
                 if(cue&&!this.seenCues.has(cue)){
                     this.seenCues.add(cue);
-                    this.hint.textContent=cue==='cradle'?'轻提毯面，或拎起月亮布标':cue==='dream'?'碰一碰鲸鱼和月亮':cue==='nose'?'摸摸脸，停一停':'从前爪往上划，牵出小柴的梦';
+                    this.hint.textContent=cue==='cradle'?'轻提毯面，或拎起月亮布标':cue==='dream'?'碰一碰鲸鱼和月亮，或拖月亮织梦':cue==='nose'?'摸摸脸，停一停':'从前爪往上划，牵出小柴的梦';
                     this.cueEnd=w.clock+4.8;
                 }else this.cueEnd=0;
             }
-            this.hint.classList.toggle('hide',!cue||w.clock>this.cueEnd||!!this.input.pet);
+            this.hint.classList.toggle('hide',!cue||w.clock>this.cueEnd||!!this.input.pet||!!this.lull.song);
             this.hint.classList.toggle('night',this.night>.48);
             const dusk=this.night.toFixed(2);
             if(this.dusk!==dusk){
@@ -12331,6 +12977,14 @@ window.NookNap=(()=>{
             const g=this.geometry(card),t=w.reduced?0:w.clock-this.start;
             const turn=smooth((w.clock-this.switchAt)/.83);
             sky(c,w.W,w.H,g,t,kind,reveal,palette(kind,turn),turn);
+            // The sleepers stay in front of the waterline and the drawn
+            // strand, even across the short space of a landscape phone.
+            if(this.lull.alpha){
+                c.save();c.globalAlpha*=reveal;
+                c.lineCap=c.lineJoin='round';
+                this.lull.wash(c);this.lull.draw(c,g);
+                c.restore();
+            }
         }
         draw(c,card){
             const {w,night,reveal,kind}=this;
@@ -12422,9 +13076,10 @@ window.NookNap=(()=>{
                         flurry(c,p.x,y,4.5*r,p.kind,'#fff6bb');
                     }
                 }
-                const scale=k*this.flightScale;
-                const liftRoom=clamp((y/scale-94)/39,.32,1);
-                c.save();c.translate(x,y+(w.reduced?0:40*k*(1-reveal)));
+                const dock=this.whalePose(g);
+                const scale=dock.k;
+                const liftRoom=clamp((dock.y/scale-94)/39,.32,1);
+                c.save();c.translate(dock.x,dock.y+(w.reduced?0:40*k*(1-reveal)));
                 c.scale(scale,scale);
                 const leap=now-this.leap;
                 const lean=w.reduced?0:.057*sin(t*.95)+clamp(this.offset.y/840,-.14,.14);
@@ -12436,7 +13091,7 @@ window.NookNap=(()=>{
                         c.strokeStyle=ink.gold+'87';c.lineWidth=.86;c.stroke();
                     }
                 }
-                whale(c,t,kind,w.reduced?99:leap,lean,ink,liftRoom);
+                whale(c,t,kind,w.reduced?99:leap,lean,ink,liftRoom,1-this.lull.alpha);
                 if(w.reduced&&leap<2){
                     c.globalAlpha*=smooth((2-leap)*2);
                     for(let i=0;i<7;i++)flurry(c,51+i*9,-50-31*sin(i*.5),6,kind,ink.gold);
@@ -12456,9 +13111,10 @@ window.NookNap=(()=>{
             c.restore();
         }
         snapshot(){
-            return {covered:this.on,cradle:this.cradle.status(),ready:!!this.carried?.tuck,night:this.night,
+            return {covered:this.on,lull:this.lull.status(),cradle:this.cradle.status(),ready:!!this.carried?.tuck,night:this.night,
                 reveal:this.reveal,dream:this.reveal?dreams[this.kind].name:null,
                 trips:this.trip,leap:this.w.clock-this.leap<1.7,dragging:!!this.grip,
+                parcel:this.parcels.length?{...this.parcels.at(-1)}:null,
                 pull:this.pull,atMoon:!!this.grip?.atMoon,stitches:[...this.sewn.keys()].map(i=>motifs[i].name)};
         }
     };
@@ -12623,7 +13279,7 @@ window.NookNap=(()=>{
     }, {passive:true});
     function resize() {
         moonRun.stop(true);glass.cancel();
-        nap.release();
+        nap.lull.close(true);nap.release();
         nap.trail.length=0;
         nap.offset={x:0,y:0};nap.flightScale=1;nap.starLink=0;
         input.finish(true);
@@ -12890,7 +13546,7 @@ window.NookNap=(()=>{
     }
     window.addEventListener('pagehide', () => {
         stars.cancel();stars.toggle(false);stars.alpha=0;
-        moonRun.stop(true);nap.release();glass.cancel();
+        moonRun.stop(true);nap.lull.close(true);nap.release();glass.cancel();
         input.finish(true);
         last=0;cancelAnimationFrame(raf);clearTimeout(idleTimer);
         raf=idleTimer=0;

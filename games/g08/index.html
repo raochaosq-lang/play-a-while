@@ -719,6 +719,31 @@ body #carp-lamp:focus-visible{outline:1px solid #ffe7a5}
 }
 @media(prefers-reduced-motion:reduce){body #carp-lamp canvas{animation:none}body #carp-lamp{transition:none}}
 </style>
+<style>
+/* Three little fish by the lotus. The water itself retains all its gestures. */
+body #glimmer {
+  position:absolute;left:max(13.5vw,env(safe-area-inset-left));bottom:max(13.8svh,calc(54px + env(safe-area-inset-bottom)));
+  width:66px;height:56px;min-width:0;display:block;padding:0;overflow:visible;background:none;border:0;
+  box-shadow:none;z-index:1;outline-offset:3px;cursor:grab;touch-action:none;user-select:none;
+  -webkit-touch-callout:none;color:#e0ffff;transition:opacity .5s
+}
+#glimmer canvas {width:108px;height:84px;position:absolute;pointer-events:none;
+  top:50%;left:50%;transform:translate(-50%,-50%);animation:minnow-lift 5.5s ease-in-out infinite}
+#glimmer span {position:absolute;left:50%;top:100%;transform:translateX(-50%);white-space:nowrap;
+  font:500 11px/1.3 system-ui;letter-spacing:.12em;text-shadow:0 1px 3px #00150d,0 0 9px #00150d;pointer-events:none}
+body.played #glimmer:not(:focus-visible) span,body.at-rest #glimmer:not(:focus-visible) span{opacity:0}
+body.at-rest #glimmer:not(:focus-visible),body #glimmer.swimming:not(:focus-visible){opacity:.66}
+body #glimmer.guiding:not(:focus-visible){cursor:grabbing;opacity:.24}
+body.immersive #glimmer,body #glimmer:disabled,body:has(.notice.visible) #glimmer{display:none}
+body #glimmer:focus-visible{outline:1px solid #a7f6ff}
+@keyframes minnow-lift {50%{transform:translate(-47%,-54%) rotate(5deg)}}
+@media(orientation:landscape),(max-height:630px){
+  body #glimmer{bottom:max(14svh,calc(48px + env(safe-area-inset-bottom)));width:56px;height:50px}
+  #glimmer canvas{width:95px;height:74px}
+}
+@media(min-aspect-ratio:61/100){body #glimmer{left:max(5.5vw,env(safe-area-inset-left))}}
+@media(prefers-reduced-motion:reduce){body #glimmer canvas{animation:none}body #glimmer{transition:none}}
+</style>
 </head>
 <body>
   <canvas id="winter" aria-hidden="true"></canvas>
@@ -773,6 +798,10 @@ body #carp-lamp:focus-visible{outline:1px solid #ffe7a5}
         <div id="fallback" class="fallback" hidden><p id="failure-message">这台设备暂时无法开启流动效果。</p><button id="retry">重新开启</button><p class="small">可尝试用最新版 Safari、Chrome 或 Edge 打开，并开启浏览器的硬件加速。</p></div>
       </div>
     </section>
+    <button id="glimmer" disabled aria-label="萤鱼，轻点重游刚画的路。拖进池里带它们夜游，停一停汇成大鱼。" title="轻点重游，拖动带萤鱼夜游，停一停聚成大鱼">
+      <canvas width="216" height="168" aria-hidden="true"></canvas><span>牵萤鱼</span>
+    </button>
+    <span id="glimmer-status" class="sr-only" role="status"></span>
     <button id="carp-lamp" disabled aria-label="鱼灯，拖入水中画游路" title="拖鱼灯画一条游路。点灯重游。键盘可用方向键画线，回车放灯。">
       <canvas width="256" height="192" aria-hidden="true"></canvas><span>拖鱼灯</span>
     </button>
@@ -1954,6 +1983,12 @@ body #carp-lamp:focus-visible{outline:1px solid #ffe7a5}
   // Each pocket has an onset, cavity frequency, weight and decay in seconds.
   // The fish clearing the surface and landing have different air cavities.
   const waterNotes={
+    // A small call, two streams, the low reply of the assembled shoal.
+    moonCall:[.54,.36,.046,.14,[[.008,397,.46,.046],[.122,581,.36,.068]]],
+    moonTide:[1.23,.86,.052,.22,[[.013,300,.51,.077],[.145,453,.32,.066],[.42,645,.22,.048]]],
+    moonFin:[1.62,1.4,.06,.18,[[.012,183,.52,.111],[.23,327,.42,.077],[.55,442,.23,.059]]],
+    moonSplit:[.85,.68,.046,.31,[[.023,582,.31,.048],[.088,423,.34,.062],[.24,287,.45,.08]]],
+
     reeds:[.57,.46,.051,.18,[[.027,312,.41,.034],[.143,467,.29,.042]]],
     upwell:[.62,.41,.063,.39,[[.01,194,.51,.066],[.061,233,.33,.055],[.188,372,.28,.051]]],
     leafFall:[.78,.75,.048,.16,[[.065,446,.34,.038],[.23,342,.39,.057],[.37,288,.29,.053]]],
@@ -2441,6 +2476,19 @@ body #carp-lamp:focus-visible{outline:1px solid #ffe7a5}
       for(let j=0;j<36*wash;j++){
         const u=Math.random();
         pocket(duration*u*.66,425+Math.random()*892,(1-u)*.35*wash,.008+Math.random()*.009);
+      }
+      if(kind==='moonTide'||kind==='moonFin'){
+        const deep=kind==='moonFin';
+        // An overlapping fifth rings under the water. No timers or extra
+        // voices: its decay stays in the same muted, pausable one-shot.
+        const f=deep?164.81:246.94;
+        for(let i=0;i<data.length;i++){
+          const t=i/rate,u=i/data.length;
+          const a=tau*(f*t-.23*Math.sin(t*4.6));
+          const envelope=Math.sin(Math.PI*Math.sqrt(u))**2*Math.exp(-t*.95);
+          data[i]+=envelope*(.33*Math.sin(a)+.205*Math.sin(1.5*a)+.077*Math.sin(2.003*a));
+        }
+        pocket(deep?.745:.62,deep?227:492,.19,.095);
       }
       if(kind==='upwell'||kind==='reeds'||kind==='springFall'||kind==='leafFall'){
         // A handful of neighbouring voids open in the wake. They shrink on
@@ -7272,7 +7320,7 @@ body #carp-lamp:focus-visible{outline:1px solid #ffe7a5}
     }
     drift(f,t){
       const a=[3.78,.64,1.83,4.7,2.7,5.3][f.id]+t*(.273-.012*f.id)+.153*sin(t*.61+f.id);
-      const r=.275+.062*sin(t*.637+2.62*f.id);
+      const r=mix(.275+.062*sin(t*.637+2.62*f.id),.394+.012*sin(t*.93+f.id),this.nightDepth||0);
       return {x:.5+cos(a)*r,y:.5+sin(a)*r};
     }
     update(t,quiet,still,mirror,immersive){
@@ -7314,7 +7362,8 @@ body #carp-lamp:focus-visible{outline:1px solid #ffe7a5}
         const active=!!d&&(!d.twin||f.id<3);
         const visible=active&&!d.retiring||(!immersive&&f.id<3&&!quiet&&t>=this.hideUntil);
         const target=visible?(active&&f.id>=3?smooth((age-.09)/.67):1):0;
-        f.alpha=still?target:mix(f.alpha,target,1-Math.exp(-dt*(visible?9:4)));
+        const shade=!active&&!this.escort&&this.nightDepth?1-.76*this.nightDepth:1;
+        f.alpha=still?target*shade:mix(f.alpha,target*shade,1-Math.exp(-dt*(visible?9:4)));
         if(!visible&&f.alpha<.012){f.trail.length=0;continue;}
         const guest=active&&!still&&d.dew?.id===f.id&&d.tow?.id!==f.id;
         const seek=guest?t-d.dew.start:0;
@@ -7821,6 +7870,425 @@ body #carp-lamp:focus-visible{outline:1px solid #ffe7a5}
     g.restore();
   }
 
+  // The night shoal uses the same water coordinates as the lantern. Only a
+  // pull from its own bank can start it. The copy of a koi trail is ephemeral.
+  // A small atlas holds the phases of a translucent tail, not a whole shoal.
+  function minnowPlate(){
+    const plate=document.createElement('canvas');
+    plate.width=12*96;plate.height=3*64;
+    const g=plate.getContext('2d');
+    const colours=[['#148eaa','#52f8ef','#e7fffe'],['#854229','#ffaf57','#fff2af'],['#3d67ae','#83caff','#f2fcff']];
+    for(let k=0;k<3;k++)for(let i=0;i<12;i++){
+      const [ink,light,pearl]=colours[k],a=tau*i/12;
+      const y=4.2*sin(a),tip=y+5*sin(a-1);
+      g.save();g.translate(48+i*96,32+k*64);
+      halo(g,3,0,32,light,.41);
+      for(const side of [-1,1]){
+        g.beginPath();g.moveTo(-9,0);g.quadraticCurveTo(-24,y,-36,tip+side*11);
+        g.quadraticCurveTo(-29,tip+side*1,-14,y+side*3);
+        g.fillStyle=light+'ad';g.fill();g.strokeStyle=pearl+'a6';g.lineWidth=.84;g.stroke();
+        oval(g,2,side*8,7,2.75,light+'bf',-.69*side);
+      }
+      const gleam=g.createLinearGradient(0,-9,0,9);
+      gleam.addColorStop(0,ink);gleam.addColorStop(.37,light);gleam.addColorStop(.54,pearl);gleam.addColorStop(1,ink);
+      g.fillStyle=gleam;g.beginPath();g.moveTo(25,0);
+      g.bezierCurveTo(21,-12,4,-11,-21,y-1.9);g.lineTo(-21,y+1.9);
+      g.bezierCurveTo(6,7.2,18,13,25,0);g.fill();
+      g.strokeStyle=pearl+'e0';g.lineWidth=1.4;g.stroke();
+      g.fillStyle=pearl;g.beginPath();g.moveTo(-18,y);g.quadraticCurveTo(9,-6,21,0);g.fill();
+      for(const side of [-1,1]){
+        oval(g,17,side*4,2.86,2.68,ink);
+        oval(g,17,side*4,2,2,'#052132');oval(g,18,side*4,1.09,.95,'#fff');
+      }
+      g.restore();
+    }
+    return plate;
+  }
+  function moonFry(g,plate,x,y,a,size,ink,beat){
+    const w=size*1.56;
+    g.save();g.translate(x,y);g.rotate(a);
+    g.drawImage(plate,96*(Math.floor(beat)%12),64*ink,96,64,-w/2,-w/3,w,w*2/3);
+    g.restore();
+  }
+  // A moving spine, two open lobes and a pair of trailing pectoral fins.
+  // Units run from the nose to the narrowest part of the tail.
+  const moonBend=(u,t)=>.048*u*u*sin(2.08*t-5.2*u);
+  const moonWidth=u=>.023*u+.109*Math.sqrt(Math.max(0,sin(pi*u**.64)))*(1-.23*u*u);
+  function moonSkin(g,t,alpha){
+    const y=moonBend(1,t),w=moonWidth(1);
+    g.save();g.globalAlpha*=alpha;
+    const fin=g.createLinearGradient(.15,0,-.39,0);
+    fin.addColorStop(0,'#259aa29a');fin.addColorStop(.38,'#4694bd74');
+    fin.addColorStop(.71,'#2585b787');fin.addColorStop(1,'#8bb6d61c');
+    const skin=g.createLinearGradient(.05,-.113,.03,.117);
+    skin.addColorStop(0,'#bed7b990');skin.addColorStop(.074,'#486a9da6');
+    skin.addColorStop(.23,'#2297a491');skin.addColorStop(.43,'#0e567daf');
+    skin.addColorStop(.69,'#24899287');skin.addColorStop(.91,'#267b9996');skin.addColorStop(1,'#c2ede497');
+    // Veined membranes curve independently from the heavier backbone.
+    for(const side of [-1,1]){
+      const flick=.045*sin(2.08*t-7.7)+side*.014*sin(t*2.8);
+      const finTip=side*(.187+.024*cos(t*2.07+side*.46))+flick*.4;
+      g.fillStyle=fin;g.lineWidth=.00175;g.strokeStyle='#c3ffff84';
+      g.beginPath();g.moveTo(-.144,y+side*w);
+      g.bezierCurveTo(-.23,y+side*.071,-.256,flick+side*.158,-.386,flick+side*.167);
+      g.bezierCurveTo(-.318,flick+side*.139,-.3,flick+side*.014,-.254,flick*.33);
+      g.lineTo(-.144,y);g.fill();g.stroke();
+      g.beginPath();g.moveTo(.135,side*.082);
+      g.bezierCurveTo(.13,side*.156,.028,finTip+side*.035,-.081,finTip);
+      g.quadraticCurveTo(.025,side*.159,.014,side*.089);g.fill();g.stroke();
+      for(let j=0;j<18;j++){
+        const q=j/18;g.strokeStyle=j?(j%4?'#b0ebff33':'#d8fff768'):'#ffefc7b8';g.lineWidth=j?.00125:.0022;
+        g.beginPath();g.moveTo(-.158,y+side*w*(1-q));
+        g.bezierCurveTo(-.226,y+side*(.046-.041*q),-.263,flick+side*(.163-.136*q),
+          -.397+.147*q,flick*(1-.75*q)+side*(.17-.155*q));
+        g.moveTo(.126-.04*q,side*.093);
+        g.quadraticCurveTo(.08,finTip-side*.05*q,-.086+.117*q,finTip-side*.066*q);
+        g.stroke();
+      }
+    }
+    g.save();g.beginPath();
+    for(let i=0;i<=84;i++){
+      const side=i<43?-1:1,u=(i<=42?i:84-i)/42;
+      g.lineTo(.344-.5*u,moonBend(u,t)+side*moonWidth(u));
+    }
+    g.closePath();g.fillStyle=skin;g.fill();g.strokeStyle='#b0fff897';g.lineWidth=.0021;g.stroke();g.clip();
+    halo(g,.28,-.008,.129,'#8ccbbf',.53);
+    halo(g,.211,-.044,.065,'#fdb473',.36);
+    halo(g,.094,0,.12,'#3ca9e1',.56);
+    // Thin bands of reflected light run through the flexing backbone.
+    for(let i=0;i<9;i++){
+      const h=(i-4)*.231;
+      g.strokeStyle=i===4?'#defcec67':'#83bfdf46';g.lineWidth=.0018;
+      g.beginPath();
+      for(let j=0;j<28;j++){
+        const u=.3+.69*j/27;
+        g.lineTo(.344-.5*u,moonBend(u,t)+h*moonWidth(u)+.009*sin(t*1.62+u*8+.4*i));
+      }
+      g.stroke();
+    }
+    g.restore();
+    for(const side of [-1,1]){
+      const opening=.009*sin(t*3.63);
+      g.strokeStyle='#bafbeaab';g.lineWidth=.0024;
+      g.beginPath();g.moveTo(.2,side*.014);g.quadraticCurveTo(.145+opening,side*.052,.147,side*.099);g.stroke();
+      g.strokeStyle='#d6faff58';
+      g.beginPath();g.moveTo(.329,side*.019);g.quadraticCurveTo(.293,side*.096,.189,side*.099);g.stroke();
+      g.strokeStyle='#fff2c7bc';g.lineWidth=.00175;
+      g.beginPath();g.moveTo(.332,side*.031);
+      g.quadraticCurveTo(.327,side*.081,.238,side*(.13+.018*sin(t)));g.stroke();
+    }
+    g.restore();
+  }
+  function moonEyes(g,t,alpha){
+    g.save();g.globalAlpha*=alpha;
+    for(const side of [-1,1]){
+      const ex=.276,ey=side*.064;
+      halo(g,ex,ey,.042,'#ffc970',.61);
+      oval(g,ex,ey,.017,.015,'#15495b');
+      oval(g,ex+.001,ey,.013,.012,'#ffe092');
+      oval(g,ex+.004,ey+.0015*sin(t),.0097,.0097,'#062436');
+      oval(g,ex+.007,ey-.005,.0041,.0041,'#fffef2');
+    }
+    oval(g,.342,0,.0031+.0017*sin(t*3.63),.016,'#ecf6daaf');
+    g.restore();
+  }
+  class MoonShoal{
+    constructor(koi,button){
+      this.school=koi;this.button=button;
+      this.plate=minnowPlate();this.status=document.getElementById('glimmer-status');
+      // Independent phases and a stable place in the big fish. No per-frame
+      // sorting, no readback from the fluid and no timers after release.
+      this.fry=[];
+      this.line=Array.from({length:51},()=>({x:0,y:0,c:0,s:0}));
+      this.lengths=new Float64Array(160);
+      const seat=(u,h,fin)=>{
+        const i=this.fry.length,seed=(i*.618034)%1;
+        this.fry.push({u,h,fin,seed,ink:seed<.4?1:seed>.79?2:0,
+          rank:(i*.754877666+.43)%1,depth:(i*.445475+.27)%1,beat:i*4.212,vx:0,vy:0});
+      };
+      for(let i=0;i<16;i++){
+        const u=.026+.063*i,n=Math.round(2+moonWidth(u)*60);
+        for(let j=0;j<n;j++){
+          const h=(j/(n-1)-.5)*1.8;
+          if(Math.abs(u-.14)<.055&&Math.abs(Math.abs(h)*moonWidth(u)-.065)<.021)continue;
+          seat(u+.012*sin(4*j+i),h,0);
+        }
+      }
+      for(const side of [-1,1]){
+        for(let i=0;i<7;i++)for(let j=0;j<3;j++)seat(.1+i*.139,side*(.33+j*.29),1);
+        for(let i=0;i<5;i++)for(let j=0;j<2;j++)seat(.12+i*.186,side*(.45+j*.46),2);
+      }
+      const g=button.querySelector('canvas').getContext('2d');
+      g.scale(2,2);halo(g,55,42,40,'#20d6f8',.31);
+      moonFry(g,this.plate,36,33,-1.08,25,2,3);
+      moonFry(g,this.plate,74,51,-.94,21,1,8);
+      moonFry(g,this.plate,53,43,-.77,43,0,11);
+      for(const [x,y] of [[72,15],[82,26],[32,67]])oval(g,x,y,1.46,1.46,'#e3ffffbc');
+      this.reset();
+    }
+    say(text){
+      if(this.status.textContent!==text)this.status.textContent=text;
+    }
+    reset(){this.memory=null;this.end();}
+    end(){
+      this.active=this.held=false;this.school.nightDepth=0;
+      this.button.classList.remove('guiding','swimming');this.say('');
+    }
+    remember(line){
+      this.end();this.memory=line.map(p=>({x:p.x,y:p.y}));
+    }
+    // Tap to revisit the last open stroke. A new player has a crescent
+    // leading out of the lily pads, so a tap always does something.
+    journey(){
+      if(this.memory)return this.memory.slice();
+      const arc=[];
+      for(let j=0;j<=44;j++){
+        const a=-2.69+4.84*j/44;
+        arc.push({x:.5+.302*sin(a),y:.494-.268*cos(a)});
+      }
+      return arc;
+    }
+    begin(p,t){
+      const here=insideBank(p,.399);
+      if(!this.active){
+        this.mass=this.life=0;
+        for(const f of this.fry){
+          f.x=here.x+.013*sin(f.beat);f.y=here.y+.013*cos(f.beat);
+          f.a=-1;f.vx=f.vy=0;
+        }
+        this.heading=-.46;this.cx=this.cy=.5;
+      }
+      this.active=this.held=true;this.whole=this.moved=false;
+      this.start=this.then=this.stillAt=t;this.near=false;this.wake=-9;this.until=Infinity;
+      this.from=p;this.rest=here;this.raw=[here];
+      // At first contact they peek out of the rushes. An undecided
+      // finger need not send them racing back from the opposite bank.
+      const lead=insideBank({x:here.x+.123,y:here.y-.125},.388);
+      this.path=[here,lead];this.changed=true;
+      this.button.classList.add('guiding');this.say('萤鱼游近了');
+      this.school.sound.water('moonCall',here.x);
+    }
+    draw(p,t){
+      const q=insideBank(p,.376);
+      if(!this.moved&&gapOf(p,this.from)<.024)return;
+      if(gapOf(q,this.raw.at(-1))<.005)return;
+      this.moved=true;
+      if(gapOf(q,this.rest)>.021){this.stillAt=t;this.rest=q;}
+      if(this.raw.length>=160)this.raw=this.raw.filter((_,i)=>i%2===0);
+      this.raw.push(q);this.changed=true;this.path=this.raw;
+      if(!this.whole)this.say('萤鱼正跟着手指游');
+    }
+    release(t){
+      if(!this.held)return;
+      this.held=false;this.sail=t;this.until=t+19;
+      this.button.classList.remove('guiding');this.button.classList.add('swimming');
+      this.course();
+      if(!this.moved||this.length<.18){
+        this.path=this.journey();this.changed=true;this.course();
+      }
+      this.memory=this.path.slice();
+      this.setWhole(t-this.stillAt>=.68||this.whole);
+    }
+    setWhole(on){
+      if(this.whole!==on||!on){
+        this.school.sound.water(on?'moonFin':this.whole?'moonSplit':'moonTide',this.line[25].x);
+      }
+      this.whole=on;
+      this.say(on?'萤鱼聚成了一尾大鱼，轻点让它游散':'两股萤鱼沿游路穿梭，轻点鱼群让它们相聚');
+    }
+    course(){
+      if(!this.changed)return;
+      this.changed=false;
+      // Keep the scratch cord and its arc-length table across pointer
+      // packets. Only a changed route needs another resample.
+      const {path,line,lengths}=this;
+      const last=path.length-1;
+      for(let i=1;i<=last;i++)lengths[i]=lengths[i-1]+gapOf(path[i-1],path[i]);
+      this.length=lengths[last];
+      for(let i=0,j=1;i<=50;i++){
+        const d=this.length*i/50;
+        while(j<last&&lengths[j]<d)j++;
+        const a=path[j-1],b=path[j],s=unit((d-lengths[j-1])/Math.max(.00001,lengths[j]-lengths[j-1]));
+        line[i].x=mix(a.x,b.x,s);line[i].y=mix(a.y,b.y,s);
+      }
+      for(let pass=0;pass<4;pass++){
+        let x=line[0].x,y=line[0].y;
+        for(let i=1;i<50;i++){
+          const p=line[i],q=line[i+1],px=p.x,py=p.y;
+          p.x=(x+px*2+q.x)*.25;p.y=(y+py*2+q.y)*.25;
+          x=px;y=py;
+        }
+      }
+      for(let i=0;i<51;i++){
+        const a=line[Math.max(0,i-1)],b=line[Math.min(50,i+1)];
+        const d=gapOf(a,b)||1;
+        line[i].c=(b.x-a.x)/d;line[i].s=(b.y-a.y)/d;
+      }
+    }
+    part(p,t,still){
+      this.stir(p,t);
+      this.until=t+15;this.near=false;
+      const r=still?0:.32;
+      for(const f of this.fry){
+        const dx=f.x-this.px,dy=f.y-this.py,d=Math.hypot(dx,dy);
+        if(d<.119&&f.visible)this.near=true;
+        const strength=r*smooth(1-d/.3)/(d+.014);
+        f.vx+=dx*strength;f.vy+=dy*strength;
+      }
+    }
+    stir(p,t){this.px=p.x;this.py=1-p.y;this.wake=t;}
+    tap(t){
+      if(this.active&&this.near){
+        this.setWhole(!this.whole);this.until=t+19;return true;
+      }
+      return false;
+    }
+    // Pull from the nose. After lift the fish cruises on the chord of
+    // the player's curve, letting the middle bend gently steer its head.
+    steer(t,dt,still){
+      const u=still?.56:.52+.296*sin(t*.625-.216),n=Math.round(u*50);
+      const hand=this.held&&this.moved;
+      const p=hand?this.line[50]:this.line[n],b=this.line[0],e=this.line[50];
+      const aim=hand?p:this.line[n+7],back=hand?this.line[34]:this.line[n-7];
+      const chord=Math.atan2(e.y-b.y,e.x-b.x);
+      const tangent=Math.atan2(aim.y-back.y,aim.x-back.x);
+      const heading=hand?tangent:chord+.68*sin(tangent-chord)+.13*sin(1.36*t);
+      const delta=short(heading-this.heading);
+      const turn=hand||!this.whole?2.4:1.1;
+      this.heading=still?heading:this.heading+clamp(delta,-1.08,1.08)*(1-Math.exp(-dt*turn));
+      const dx=p.x-.5,dy=p.y-.5,rate=still?1:1-Math.exp(-dt*3);
+      // Leave a little more space aft than forward. Even an outside
+      // tail lobe turning broadside fits inside a narrow portrait pond.
+      this.c=cos(this.heading);this.s=sin(this.heading);
+      const along=.044+.041*(dx*this.c+dy*this.s);
+      const across=.074*(dy*this.c-dx*this.s);
+      this.cx=mix(this.cx,.5+along*this.c-across*this.s,rate);
+      this.cy=mix(this.cy,.5+along*this.s+across*this.c,rate);
+    }
+    // A travelling bow moves through each group even when the hand stops.
+    current(u,t){return .055*sin(7.2*u-.95*t)*smooth(this.length/.4);}
+    currents(g,t,alpha){
+      if(alpha<.02)return;
+      g.save();g.globalAlpha=alpha;g.lineJoin=g.lineCap='round';
+      for(const side of [-1,1]){
+        g.beginPath();
+        for(let i=0;i<51;i++){
+          const p=this.line[i],r=side*this.current(i/50,t);
+          g.lineTo(p.x-p.s*r,p.y+p.c*r);
+        }
+        g.strokeStyle=side>0?'#09263546':'#1322274a';g.lineWidth=.092;g.stroke();
+        g.strokeStyle=side>0?'#41f9fe17':'#fdab6217';g.lineWidth=.048;g.stroke();
+        g.strokeStyle=side>0?'#41f9fe2b':'#fdd7ae26';g.lineWidth=.011;g.stroke();
+      }
+      g.restore();
+    }
+    // Two currents pass on opposite sides of each bend and roll round
+    // the ends. The same fry can leave a lane and take their places in a fin.
+    swim(f,t,tick,dt,still){
+      const seed=f.seed,side=f.ink===1?-1:1;
+      const progress=f.rank+(this.held||still?0:(t-this.sail)*clamp(.14/this.length,.085,.27)*side);
+      const turn=progress*2%2;
+      const cycle=turn<0?turn+2:turn;
+      const u=1-Math.abs(1-cycle);
+      const k=u*50,l=Math.min(49,k|0),a=this.line[l],b=this.line[l+1],blend=k-l;
+      const c=mix(a.c,b.c,blend),s=mix(a.s,b.s,blend);
+      const lane=side*this.current(u,tick)+.016*sin(f.beat)+.014*sin(tick+f.beat*1.61)+.017*sin(progress*tau);
+      let x=mix(a.x,b.x,blend)-s*lane,y=mix(a.y,b.y,blend)+c*lane;
+      let ax=c,ay=s;
+      if(!this.held&&side*(cycle<1?1:-1)<0){ax=-ax;ay=-ay;}
+      if(this.mass>.001){
+        const z=f.u,h=f.h,wave=.045*sin(2.08*tick-7.7)+Math.sign(h)*.014*sin(tick*2.8);
+        let mx,my;
+        if(f.fin===1){
+          mx=-.155-z*(.139+.092*Math.abs(h));
+          my=mix(moonBend(1,tick)+.022*h,wave+(.056+.109*z)*h,z);
+        }else if(f.fin===2){
+          mx=.129-z*(.135+.073*Math.abs(h));my=h*(.101+.093*z)+wave*z*.39;
+        }else{
+          mx=.344-.5*z;my=moonBend(z,tick)+h*moonWidth(z);
+        }
+        mx+=.006*cos(tick*2.44+f.beat);my+=.006*sin(tick*2.21+f.beat);
+        const slope=f.fin===1?-.43*h:f.fin===2?-.55*h:.12*h+.18*z*sin(tick*2.08-z*4.5);
+        x=mix(x,this.cx+mx*this.c-my*this.s,this.mass);
+        y=mix(y,this.cy+mx*this.s+my*this.c,this.mass);
+        ax=mix(ax,this.c-this.s*slope,this.mass);ay=mix(ay,this.s+this.c*slope,this.mass);
+      }
+      const ripple=still?0:(1-smooth((t-this.wake)/1.21))*(1-.87*this.mass);
+      if(ripple>0){
+        const dx=x-this.px,dy=y-this.py,d=Math.hypot(dx,dy);
+        const fanning=ripple*smooth(1-d/.28)/(.035+d);
+        x+=fanning*(.082*dx-.052*dy);
+        y+=fanning*(.082*dy+.052*dx);
+      }
+      const dx=x-.5,dy=y-.5,d=Math.hypot(dx,dy);
+      if(d>.411){
+        const k=(.411+.022*Math.tanh((d-.411)/.022))/d;
+        x=.5+k*dx;y=.5+k*dy;
+      }
+      if(still){
+        f.x=x;f.y=y;f.a=Math.atan2(ay,ax);return;
+      }
+      // Analytic damped spring, stable even across sparse touch packets.
+      const w=10+seed*5+this.mass*12,e=Math.exp(-dt*w);
+      const vx=f.vx+w*(f.x-x),vy=f.vy+w*(f.y-y);
+      f.x=x+e*(f.x-x+dt*vx);f.y=y+e*(f.y-y+dt*vy);
+      f.vx=e*(f.vx-w*dt*vx);f.vy=e*(f.vy-w*dt*vy);
+      const flow=this.mass>.76?.36:4;
+      f.a+=short(Math.atan2(ay+flow*f.vy,ax+flow*f.vx)-f.a)*(1-Math.exp(-dt*12));
+    }
+    paint(g,s,t,still){
+      if(!this.active)return;
+      if(t>=this.until){this.end();return;}
+      const leap=this.school.river;
+      if(leap?.signed&&(leap.still||t>leap.start+leap.peak+1.02))this.school.letGo();
+      const dt=clamp(t-this.then,0,.086),age=t-this.start;this.then=t;
+      this.course();
+      if(this.held&&!this.whole&&t-this.stillAt>.68){
+        if(!this.moved){this.path=this.journey();this.changed=true;this.course();}
+        this.setWhole(true);
+      }
+      const fade=still?1:smooth((this.until-t)/2.9);
+      this.life=still?1:mix(this.life,1,1-Math.exp(-dt*5.5));
+      const light=this.life*fade;
+      this.mass=still?+this.whole:mix(this.mass,+this.whole,1-Math.exp(-dt*(this.whole?3.94:6.27)));
+      this.school.nightDepth=light*(.53+.47*this.mass);
+      const tick=still?0:age;
+      this.steer(tick,dt,still);
+      const solid=smooth((this.mass-.54)/.43);
+      g.save();g.scale(s,s);
+      g.save();g.translate(this.cx,this.cy);g.rotate(this.heading);g.globalAlpha=light;
+      if(solid>.001){
+        halo(g,0,0,.431,'#021933',.84*solid);
+        halo(g,.08,0,.253,'#238998',.47*solid);
+        moonSkin(g,tick,solid);
+      }
+      g.restore();
+      this.currents(g,tick,light*(1-this.mass));
+      const wake=still?0:smooth(1-(t-this.wake)/1.17);
+      const density=mix(.18+.82*smooth((this.length-.1)/.84),1,this.mass);
+      for(const f of this.fry){
+        this.swim(f,t,tick,dt,still);
+        const glint=.5+.5*sin(f.beat*4.7+tick*(2.1+f.seed));
+        const hero=f.seed<.047;
+        const span=mix(hero?.061:.029+.012*sin(f.beat*1.44),.019+.012*f.seed,this.mass);
+        const start=still?1:smooth((age-.29*f.seed)/.328);
+        const visible=hero?1:smooth((density+.095-f.depth)/.095);
+        f.visible=visible>.1;
+        if(!visible)continue;
+        g.globalAlpha=light*visible*start*(hero?1:.7+.29*glint);
+        const lead=still?0:this.mass*.066;
+        moonFry(g,this.plate,f.x+lead*f.vx,f.y+lead*f.vy,f.a,span,f.ink,f.beat+tick*15);
+      }
+      g.globalAlpha=light;
+      if(solid>.001){
+        g.save();g.translate(this.cx,this.cy);g.rotate(this.heading);
+        moonEyes(g,tick,solid);g.restore();
+      }
+      if(wake>0)waterCircle(g,this.px,this.py,.045+.173*(1-wake),.62*wake);
+      g.restore();
+    }
+  }
+
   class SilkFleet{
     constructor(school,button){
       this.school=school;this.button=button;this.library=readSilk();
@@ -8111,6 +8579,7 @@ body #carp-lamp:focus-visible{outline:1px solid #ffe7a5}
       }
     }
   }
+  window.MoonShoal=MoonShoal;
   window.SilkFleet=SilkFleet;
   window.KoiSchool=KoiSchool;
 })();
@@ -9806,7 +10275,7 @@ class WinterMail{
       const forming=this.year&&(age<1.68||age>3.25);
       const letterAge=this.mail.note?this.time-this.mail.note.start:null;
       const unfolding=letterAge!==null&&(letterAge<.64||letterAge>6.2);
-      const swimming=this.koi.rill.visible||this.koi.shoal.alive||this.fleet?.active||this.koi.river||this.koi.dance||this.koi.aim;
+      const swimming=this.night?.active||this.koi.rill.visible||this.koi.shoal.alive||this.fleet?.active||this.koi.river||this.koi.dance||this.koi.aim;
       const active=(!this.motion.matches&&swimming)||unfolding||this.waves.length||this.touch.curls.length||this.touch.points.size||this.touch.echoes.length||this.petal||this.hold||forming||this.rings.length||this.rest.bubbles.length||this.rest.boat?.moving||this.rest.boat?.sent!=null||this.sparks.length||this.bursts.length||this.lanterns.length;
       if(!this.last||now-this.last>=(active?13.5:29)){
         // Use foreground time for cues. Koi and bubble physics cap their
@@ -9821,7 +10290,7 @@ class WinterMail{
     }
     reset(clear=false){
       if(this.year)this.skipYear();
-      this.waves.length=0;this.touch.clear();this.koi.rill.clear();this.mail.reset(this.time);this.water.reset(clear);
+      this.waves.length=0;this.touch.clear();this.night?.reset();this.koi.rill.clear();this.mail.reset(this.time);this.water.reset(clear);
       this.homing=-30;this.hold=null;this.year=null;this.rings=[];this.sparks=[];this.bursts=[];this.lanterns=[];
       this.petal=null;this.rest.reset();this.koi.rest(this.time,clear);this.nextStar=this.time+4;
       if(this.g)this.render();
@@ -10272,6 +10741,10 @@ class WinterMail{
           rill.step(t,this.motion.matches,this.koi,this.water);
         }
       }
+      if(this.night?.active){
+        if(this.year||this.hold||rill.held||this.koi.shoal.twin?.held)this.night.end();
+        else if(!this.fleet?.show?.launch)this.night.paint(g,s,t,this.motion.matches);
+      }
       this.koi.stream(g,s,t,this.paired);
       if(!document.body.classList.contains('immersive'))this.water.paint(g,s,t,this.motion.matches,!!this.year||!!this.hold,this.koi,this.paired);
       // The rim catches the fireworks for a moment. No pigment is added.
@@ -10668,7 +11141,7 @@ window.setupSoundPanel=function setupSoundPanel(sound,notice){
   const pool=$('pool');
   document.querySelector('.experience').addEventListener('pointerdown',e=>{
     if(!pending||speaker.disabled||e.button!==0||!e.isPrimary||
-       e.target.closest('header,button,#tools,.fallback,.notice'))return;
+       !e.target.closest('#glimmer')&&e.target.closest('header,button,#tools,.fallback,.notice'))return;
     switchSound(true);
   },true);
   pool.addEventListener('keydown',e=>{
@@ -10747,6 +11220,82 @@ window.setupSoundPanel=function setupSoundPanel(sound,notice){
   const dock=$('carp-lamp');
   const fleet=lights.fleet=new SilkFleet(lights.koi,dock);
   let lampHand=null;
+  const shoalDock=$('glimmer'),night=lights.night=new MoonShoal(lights.koi,shoalDock);
+  let nightHand=null;
+  function nightPoint(x,y){
+    const r=nightHand.box;
+    return {x:(x-r.left)/r.width,y:(y-r.top)/r.height};
+  }
+  function leadNight(id,x,y){
+    if(lost||!fluid||active!==null||space||lampHand||nightHand||lights.year)return;
+    if(id!==null){
+      try{shoalDock.setPointerCapture(id);}catch(_){return;}
+    }
+    nightHand={id,box:canvas.getBoundingClientRect()};
+    const koi=lights.koi;
+    // A finished trail can be revisited straight away. Allow a leap that
+    // is still in the air to land and a lantern photo to finish developing.
+    if(fleet.show&&!fleet.show.launch)fleet.show=null;
+    koi.aim=null;koi.lights.length=0;
+    const p=id===null?{x:.285,y:.766}:nightPoint(x,y);
+    nightHand.tip=p;
+    sound.resume().catch(()=>{});night.begin(p,lights.time);
+    document.body.classList.add('played');
+    lights.resume();wake();
+  }
+  function moveNight(p){
+    const last=nightHand.tip;
+    const d=Math.hypot(p.x-last.x,p.y-last.y);
+    if(d<.0001)return;
+    nightHand.tip=p;night.draw(p,lights.time);
+    if(d>.004&&d<.22)sound.stroke(p.x,1-p.y,Math.min(2,d*34),d,.5);
+    lights.resume();wake();
+  }
+  function releaseNight(commit){
+    if(!nightHand)return;
+    const {id}=nightHand;nightHand=null;
+    if(id!==null&&shoalDock.hasPointerCapture(id))try{shoalDock.releasePointerCapture(id);}catch(_){}
+    if(!commit||!night.held){night.end();return;}
+    lights.koi.dance=null;
+    night.release(lights.time);
+    if(night.whole){
+      if(!night.toldPart){night.toldPart=true;dockHint('轻点大鱼，看萤鱼游散');}
+    }else if(!night.toldRest){
+      night.toldRest=true;dockHint('牵萤鱼停一停，它们会聚成大鱼');
+    }
+    lights.resume();wake();
+  }
+  shoalDock.addEventListener('pointerdown',e=>{
+    if(!e.isPrimary||e.button!==0)return;
+    e.preventDefault();leadNight(e.pointerId,e.clientX,e.clientY);
+  });
+  shoalDock.addEventListener('pointermove',e=>{
+    if(nightHand?.id===e.pointerId)moveNight(nightPoint(e.clientX,e.clientY));
+  });
+  for(const type of ['pointerup','pointercancel','lostpointercapture'])shoalDock.addEventListener(type,e=>{
+    if(nightHand?.id!==e.pointerId)return;
+    if(type==='pointerup')moveNight(nightPoint(e.clientX,e.clientY));
+    releaseNight(type==='pointerup');
+  });
+  shoalDock.addEventListener('keydown',e=>{
+    if(nightHand&&nightHand.id!==null)return;
+    if(e.key==='Escape'){releaseNight(false);return;}
+    if(!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Enter',' '].includes(e.key))return;
+    e.preventDefault();
+    if(!nightHand)leadNight(null);
+    if(!nightHand||e.key==='Enter'||e.key===' ')return;
+    const dx=+(e.key==='ArrowRight')-+(e.key==='ArrowLeft'),dy=+(e.key==='ArrowDown')-+(e.key==='ArrowUp');
+    const p=nightHand.tip;
+    moveNight({x:clamp(p.x+.055*dx,.1,.9),y:clamp(p.y+.055*dy,.1,.9)});
+  });
+  shoalDock.addEventListener('keyup',e=>{
+    if(nightHand?.id===null&&(e.key==='Enter'||e.key===' ')){e.preventDefault();releaseNight(true);}
+  });
+  shoalDock.addEventListener('blur',()=>{if(nightHand?.id===null)releaseNight(false);});
+  shoalDock.addEventListener('click',e=>{
+    if(e.detail===0&&!nightHand){leadNight(null);releaseNight(true);}
+  });
+
   function dockHint(text){
     if(!$('notice').classList.contains('visible')&&performance.now()>=wishUntil)cue(text,3000);
   }
@@ -10757,6 +11306,7 @@ window.setupSoundPanel=function setupSoundPanel(sound,notice){
   function previewLamp(){
     if(lost||!fluid||active!==null||space||lights.year)return;
     sound.resume().catch(()=>{});
+    night.end();
     if(fleet.library.length){
       lights.koi.letGo();lights.koi.dance=null;
       fleet.recall(lights.time,motion.matches);
@@ -10793,12 +11343,12 @@ window.setupSoundPanel=function setupSoundPanel(sound,notice){
     lights.resume();wake();
   }
   dock.addEventListener('pointerdown',e=>{
-    if(lost||!fluid||active!==null||space||lampHand||!e.isPrimary||e.button!==0||lights.year)return;
+    if(lost||!fluid||active!==null||space||lampHand||nightHand||!e.isPrimary||e.button!==0||lights.year)return;
     try{dock.setPointerCapture(e.pointerId);}catch(_){return;}
     e.preventDefault();
     lampHand={id:e.pointerId,rect:canvas.getBoundingClientRect(),x:e.clientX,y:e.clientY,moved:false};
     dock.classList.add('lifting');
-    fleet.begin(lampPoint(e),lights.time);
+    night.end();fleet.begin(lampPoint(e),lights.time);
     sound.resume().catch(()=>{});sound.water('touch',.73);
     lights.resume();wake();
   });
@@ -10831,7 +11381,8 @@ window.setupSoundPanel=function setupSoundPanel(sound,notice){
     if(!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key))return;
     e.preventDefault();
     if(!lampHand){
-      lampHand={id:null,moved:true};fleet.begin({x:.7,y:.74},lights.time);
+      if(nightHand)return;
+      night.end();lampHand={id:null,moved:true};fleet.begin({x:.7,y:.74},lights.time);
       dockHint('方向键画游路，回车放灯');
     }
     const p=fleet.preview.cursor;
@@ -10928,7 +11479,7 @@ window.setupSoundPanel=function setupSoundPanel(sound,notice){
   }
   function setAvailable(yes){
     for(const id of ['clear','renew','mirror','sound','save','gift','year-button'])$(id).disabled=!yes;
-    dock.disabled=!yes;canvas.tabIndex=yes?0:-1;
+    shoalDock.disabled=dock.disabled=!yes;canvas.tabIndex=yes?0:-1;
   }
   function failure(message){
     cancelAnimationFrame(raf);raf=0;lost=true;stopInput();blossoms=[];lights.reset();lights.pause();sound.pause();
@@ -11023,10 +11574,12 @@ window.setupSoundPanel=function setupSoundPanel(sound,notice){
     if(lights.koi.rill.held||!committed&&lights.koi.rill.tracking)lights.koi.rill.clear();
     lights.koi.rill.tracking=null;
     lights.koi.shoal.unhook();
+    if(nightHand)releaseNight(false);
     if(lampHand)releaseLamp(false);
     // Live loops can bloom before lift. Only a completed gesture may earn
     // a sticker (a system interruption or pointercancel must never earn one).
     if(!committed&&stroke){
+      night.end();
       abandonLoop();
       const school=lights.koi;
       if(school.aim)school.aim.until=Math.min(school.t+.37,school.aim.until);
@@ -11163,6 +11716,7 @@ window.setupSoundPanel=function setupSoundPanel(sound,notice){
       queue.push({from:anchor,to:p,length:distance});
       if(queue.length>64)queue.splice(0,queue.length-64);
       if(!stroke.paired&&stroke.dragged){
+        if(night.active)night.stir(p,lights.time);
         // Only a short pull starting at the visible dew can steer it.
         // Keep the full raw hand path alive through the whole interaction.
         // Long lines and closed curves always retain their original priority.
@@ -11211,6 +11765,10 @@ window.setupSoundPanel=function setupSoundPanel(sound,notice){
     anchor=p;stroke.at=at;
   }
   function startDab(p,at,pressure=.5,circleKey=false){
+    if(night.active){
+      if(circleKey)night.end();
+      else night.part(p,lights.time,motion.matches);
+    }
     const pendingUndo=$('notice').classList.contains('visible')&&!$('undo').hidden?$('notice-text').textContent:null;
     if(lights.mail.note){wishUntil=0;$('letter-status').textContent='';}
     finishTransition();$('notice').classList.remove('visible');cue('');lights.start(p);
@@ -11345,7 +11903,7 @@ window.setupSoundPanel=function setupSoundPanel(sound,notice){
       // This path runs only after a real enclosed stroke (or the keyboard
       // equivalent). An idle animation, a tap or an automatic year cannot earn it.
       if(!stroke.summoned)stroke.beforeLoop=lights.koi.kept;
-      lights.koi.ink=null;
+      night.end();lights.koi.ink=null;
       lights.koi.summon(loop,palette,lights.time,mirror);
       if(!stroke.lit){
         lights.circle(stroke.caught);stroke.lit=true;
@@ -11411,7 +11969,8 @@ window.setupSoundPanel=function setupSoundPanel(sound,notice){
         if(!feeding)lights.koi.rill.nudge(anchor,lights.time,motion.matches);
         dropAt(anchor,stroke.pressure);
         if(!feeding&&lights.playful&&!stroke.popped)lights.rest.tap(anchor,lights.time,size);
-        if(!lights.metShoal&&!feeding&&!stroke.busy&&!stroke.caught&&!stroke.popped&&
+        const nightTap=!feeding&&night.tap(lights.time);
+        if(!nightTap&&!lights.metShoal&&!feeding&&!stroke.busy&&!stroke.caught&&!stroke.popped&&
             !fleet.active&&!lights.mail.pos&&!lights.year&&!stroke.pendingUndo&&
             !document.body.classList.contains('immersive')&&performance.now()>wishUntil){
           lights.metShoal=true;cue('按住水面，等小鱼游近',2300);
@@ -11421,6 +11980,7 @@ window.setupSoundPanel=function setupSoundPanel(sound,notice){
         const shoal=lights.koi.shoal;
         if(!loop&&!stroke.busy&&!stroke.summoned&&!lights.koi.dance&&!lights.koi.rill.isRub(stroke.path)&&
            lights.koi.follow(stroke.path,lights.time,mirror,launch,motion.matches)){
+          night.remember(lights.koi.river.line);
           lights.resume();
           if(primaryTouch)tactile(6);
         }
@@ -11466,6 +12026,7 @@ window.setupSoundPanel=function setupSoundPanel(sound,notice){
   let partner=null,primaryTouch=false;
   function join(p,event){
     if(!primaryTouch||partner||!anchor||!stroke||stroke.boat||event.pointerType!=='touch')return;
+    night.end();
     try{canvas.setPointerCapture(event.pointerId);}catch(_){return;}
     endCharge();
     lights.koi.shoal.unhook();stroke.dew=null;
@@ -11560,7 +12121,7 @@ window.setupSoundPanel=function setupSoundPanel(sound,notice){
     strokeSpeed=0;wake();
   }
   document.querySelector('.experience').addEventListener('pointerdown',event=>{
-    if(lost||space||lampHand||event.button!==0||event.target.closest('header,button,#tools,.fallback,.notice'))return;
+    if(lost||space||lampHand||nightHand||event.button!==0||event.target.closest('header,button,#tools,.fallback,.notice'))return;
     const rect=touchRect||canvas.getBoundingClientRect();
     const p=point(event,rect);if(!inPool(p))return;
     if(active!==null){join(p,event);return;}
@@ -11600,7 +12161,7 @@ window.setupSoundPanel=function setupSoundPanel(sound,notice){
   }
   document.addEventListener('keydown',event=>{if(event.key==='Tab')document.body.classList.add('keyboard');});
   canvas.addEventListener('keydown',event=>{
-    if(lost||lampHand||active!==null||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown',' ','Enter'].includes(event.key))return;
+    if(lost||lampHand||nightHand||active!==null||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown',' ','Enter'].includes(event.key))return;
     event.preventDefault();document.body.classList.add('keyboard');
     if(event.key==='Enter'){
       if(event.repeat||space)return;
@@ -11767,7 +12328,7 @@ window.setupSoundPanel=function setupSoundPanel(sound,notice){
     }
   });
   $('mirror').addEventListener('click',()=>{
-    stopInput();lights.koi.letGo();lights.koi.dance=null;mirror=!mirror;lights.paired=mirror;lights.resume();$('mirror').setAttribute('aria-pressed',String(mirror));
+    stopInput();night.end();lights.koi.letGo();lights.koi.dance=null;mirror=!mirror;lights.paired=mirror;lights.resume();$('mirror').setAttribute('aria-pressed',String(mirror));
     if(!$('notice').classList.contains('visible')&&performance.now()>=wishUntil)cue(mirror?'左右映照':'单笔',1500);
   });
   let transition=null,priorShoal=null;
@@ -11895,7 +12456,7 @@ window.setupSoundPanel=function setupSoundPanel(sound,notice){
   },{passive:true});
   showTools();
   window.addEventListener('resize',resize);
-  function pause(){lights.koi.rill.clear();lights.koi.shoal.end();if(fleet.show)fleet.show.launch=false;lights.pause();lights.koi.letGo();stopInput();cancelAnimationFrame(raf);raf=0;lastTime=0;accumulator=0;soundEnergy=0;sound.pause();}
+  function pause(){night.end();lights.koi.rill.clear();lights.koi.shoal.end();if(fleet.show)fleet.show.launch=false;lights.pause();lights.koi.letGo();stopInput();cancelAnimationFrame(raf);raf=0;lastTime=0;accumulator=0;soundEnergy=0;sound.pause();}
   window.addEventListener('blur',()=>{blurred=true;pause();});
   window.addEventListener('focus',()=>{blurred=false;resumeGame();});
   document.addEventListener('visibilitychange',()=>{hidden=document.hidden;if(hidden)pause();else{blurred=false;resumeGame();}});

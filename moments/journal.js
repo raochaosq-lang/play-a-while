@@ -125,7 +125,7 @@
       ctx.restore();
       ctx.fillStyle = '#d9cdbb';
       ctx.fillRect(56,1301,848,2);
-      write(chosen ? date(chosen.first) + '  ·  初遇' : '随手玩一会儿   /   9.0',57,1366,27,'#696172',550);
+      write(chosen ? date(chosen.first) + '  ·  初遇' : '随手玩一会儿   /   10.0',57,1366,27,'#696172',550);
       ctx.textAlign = 'right';
       write(item.name + '  ·  实玩画面',903,1366,27,'#696172',550);
       ctx.textAlign = 'start';

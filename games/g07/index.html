@@ -583,6 +583,17 @@ dialog p,#mix-panel p{color:#e7dfde}
 #mitten span,#nightlight span{position:absolute;left:0;bottom:-4px;width:100%;font:500 12px/16px var(--serif);letter-spacing:1px;pointer-events:none}
 #mitten[aria-pressed=true] canvas,#nightlight[aria-pressed=true] canvas{transform:translateY(-5px);opacity:.65}
 #mitten:active,#nightlight:active{cursor:grabbing}
+#snow-guest{
+ position:absolute;z-index:2;margin:-24px 0 0 -47px;width:94px;height:48px;
+ background:none;border:0;box-shadow:none;padding:0;gap:0;display:flex;align-items:center;
+ touch-action:manipulation;user-select:none;color:#ffe7bd;
+ text-shadow:0 1px 4px #130b03,0 0 6px #211008;font:500 12px/16px var(--serif);
+}
+#snow-guest[hidden]{display:none}
+#snow-guest canvas{width:57px;height:48px;pointer-events:none}
+#snow-guest span{white-space:nowrap;pointer-events:none}
+#snow-guest.stacked{width:48px;height:60px;flex-direction:column;margin:-30px 0 0 -24px}
+#snow-guest[aria-pressed=true] canvas{opacity:.76}
 @media(prefers-reduced-motion:reduce){#mitten canvas,#nightlight canvas{transition:none}}
 </style>
 <script>
@@ -661,6 +672,9 @@ dialog p,#mix-panel p{color:#e7dfde}
       </div>
       <button id="mitten" type="button" hidden aria-label="揉雪，戴上手套陪狐狸踩雪" aria-pressed="false" title="点手套揉雪 · 点底座回去">
         <canvas width="198" height="198" aria-hidden="true" style="width:60px;height:60px;left:-8px;top:0"></canvas><span>揉雪</span>
+      </button>
+      <button id="snow-guest" type="button" hidden aria-label="邀白兔，和狐狸一起走雪路" aria-pressed="false" title="邀白兔 · 点两处雪地或画两条路">
+        <canvas width="180" height="150" aria-hidden="true"></canvas><span>邀白兔</span>
       </button>
       <button id="nightlight" type="button" hidden aria-pressed="false" aria-label="提灯，拖进球里，或轻点后再选位置" title="提灯入雪 · 点灯后选择位置，或直接拖进球里">
         <canvas width="180" height="216" aria-hidden="true"></canvas><span>提灯</span>
@@ -752,6 +766,7 @@ dialog p,#mix-panel p{color:#e7dfde}
         <dt>冰晶</dt><dd>轻点连星，按住让冰花长大。<span data-rich>轻划冰花变雪蝶。带到爪边或耳边停一停，再轻轻向上挑。点落下的雪蝶，它会换个地方。</span></dd>
         <dt data-rich>霜门</dt><dd>在球内画 ∩ 让狐狸跑来。碰鼻尖、碰爪子，或抹开雾气画一笔。停在额头轻揉，它会闭上眼睛。点树上挂坠再见它。</dd>
         <dt data-rich>狐狸</dt><dd>顺着耳朵摸到尾巴。往上提或按住拿雪球，松手抛出。<span class="star-guide">在天上画圈会有惊喜。</span></dd>
+        <dt data-rich>邀白兔</dt><dd>点桌边的白兔，给狐狸和白兔各指一处雪地，或画两条路。终点靠近，它们相偎入睡。离得远，就会追逐。轻点一只，它会沿原路跑个来回。按住再轻抚，能陪它慢慢歇一会儿。点底座退出。</dd>
         <dt data-rich>金星</dt><dd>拖到左、中、右松手，分别遇见鲸鱼、狐狸、雪兔。再点金星合影。</dd>
         <dt data-rich>看雪</dt><dd>点月亮藏起按钮，点箭头<span class="esc-note">或按 Escape</span> 回来。</dd>
         <dt>小屋</dt><dd>点窗开关灯。<span class="fox-guide">敲门收信。点爱心在本机记住布置，再点清除。</span></dd>
@@ -3568,6 +3583,30 @@ dialog p,#mix-panel p{color:#e7dfde}
       if(!this._allow('knock',.66))return;
       this._play(this._foley('wood'),.94,.034,0,-.1);
       this._play(this._foley('wood'),1.04,.025,.16,-.08);
+    }
+    wool(x,hare,volume){
+      if(!this.settings.fx||this.voices.size>16||!this._allow('wool',.75))return;
+      const pan=(x-300)/248;
+      this._play(this._foley('rub'),hare?1.19:.86,.022*volume,0,pan);
+      this._play(this._foley('fox'),hare?1.09:.83,.012*volume,.08,pan*.7);
+    }
+    visitor(stage,x,hare){
+      if(!this.settings.fx||this.voices.size>20||!this._allow('tracks'+stage,stage===4?.137:.24))return;
+      const pan=(x-300)/245;
+      if(stage===4){
+        this._play(this._foley('step'),1.24,.017,0,pan);
+        this._play(this.grains(),1.12,.009,.029,pan);
+        return;
+      }
+      if(stage===1){
+        this._play(this._foley('powder'),.74,.016,0,pan,.26,0,true);
+        return;
+      }
+      if(stage===6||stage===9)this._play(this._foley('rub'),.87,.016,0,pan);
+      if(stage===7)this._play(this._foley('powder'),.69,.024,0,pan,.61,0,true);
+      const note=stage===2||stage===3?(hare?5:2):[4,1,2,3,4,4,3,6,5,2][stage];
+      this._note(note,.017,0,pan,true);
+      if(stage>=5||stage===0)this._note(stage===8?7:stage===9?0:note-1,.012,.181,-pan*.43,true);
     }
     pillow(kind,x,load){
       if(!this.settings.fx||!this._allow('pillow-'+kind,kind==='sift'?.184:.236))return;
@@ -13772,6 +13811,715 @@ dialog p,#mix-panel p{color:#e7dfde}
       c.restore();
     }
   }
+  // The winter visitor. Bake each patch of guard hair on a domed surface
+  // once. The hocks, forepaws, ears, cheek and scarf move independently.
+  const pelt=[];
+  function down(c,id,x,y,w,h,angle=0){
+    let tile=pelt[id];
+    if(!tile){
+      tile=pelt[id]=document.createElement('canvas');tile.width=tile.height=162;
+      const g=tile.getContext('2d'),r=P.seeded(750+id);
+      g.translate(81,81);
+      const fur=mote(g,-22,-32,106,'#fff4d7','#fffdf5','#c2d4e7','#627e9a');
+      disc(g,0,0,69,69,fur);
+      const shades=['#46668455','#6796b64b','#9cb9ce98','#dae6ee99','#f7f6e1ac','#fffdf6ce'];
+      const hairs=Array.from({length:6},()=>new Path2D());
+      for(let i=0;i<3900;i++){
+        const a=2.39996*i,d=sqrt(r()),u=cos(a)*d,v=sin(a)*d,z=sqrt(1-d*d);
+        const x=u*69,y=v*69,edge=phase(d,.7,1);
+        const shine=.62*z-.28*u-.74*v;
+        const k=clamp(Math.floor(2.4+2.82*shine+1.43*(r()-.5)),0,5);
+        const f=hairs[k],h=3+r()*7;
+        const dx=.52+.32*z+u*.73,dy=.34+.71*v;
+        f.moveTo(x,y);f.quadraticCurveTo(x+h*dx*.66,y+h*dy*.39,
+          x+h*mix(dx,u,edge*.73),y+h*mix(dy,v,edge*.77)+r()-.5);
+      }
+      for(let j=0;j<6;j++){g.strokeStyle=shades[j];g.lineWidth=1.17;g.stroke(hairs[j]);}
+    }
+    c.save();c.translate(x,y);c.rotate(angle);
+    c.drawImage(tile,-1.17*w,-1.17*h,2.34*w,2.34*h);c.restore();
+  }
+  function lopEar(c,x,y,a,length,near){
+    c.save();c.translate(x,y);c.rotate(a);c.scale(1,length);
+    c.beginPath();c.moveTo(-3,2);c.bezierCurveTo(-9,-19,-6,-40,0,-44);
+    c.bezierCurveTo(8,-40,9,-13,3,2);c.closePath();
+    c.fillStyle=shade(c,-4,-44,4,-5,'#483a37','#c5b7ae','#f9f2ef','#bfcedb','#f8faf8');c.fill();
+    c.strokeStyle='#61687483';c.lineWidth=.65;c.stroke();
+    c.beginPath();c.moveTo(0,1);c.bezierCurveTo(-4,-9,-6,-30,-.4,-39);
+    c.bezierCurveTo(4,-31,6,-16,0,1);
+    c.fillStyle=near?shade(c,-5,-33,5,-22,'#cba193','#955957','#ffc3a8','#e5b7aa'):
+      shade(c,-3,-38,3,-8,'#6b5656','#b68286','#ffe7c8');c.fill();
+    for(let j=0;j<24;j++){
+      const u=j%2?1:-1,t=j*.041,s=sin(PI*t);
+      curve(c,u*(3+3*s),-6-t*30,u*(4+3*s),-10-t*30,u*(3+3*s),-13-t*30,'#fffdf1ab',.63);
+    }
+    curve(c,-5,-21,-5,-33,-.9,-41,'#fff8dc',.94);
+    c.restore();
+  }
+  function hareScarf(c,wave,breath){
+    c.save();c.lineCap='round';
+    const y=-30-breath;
+    const p=new Path2D();
+    p.moveTo(1,y);p.bezierCurveTo(15,y-3,23,y+14-12*wave,34,y+7-14*wave);
+    for(let j=0;j<3;j++){
+      c.strokeStyle=['#651d24','#b32129','#f04937'][j];c.lineWidth=7.6-j*2.42;
+      c.stroke(p);
+    }
+    for(let j=-2;j<=2;j++)curve(c,34,y+7+j-14*wave,37,y+6+j-16*wave,39,y+5+j*1.7-16*wave,'#c23420',1.1);
+    for(const d of [0,-2]){
+      curve(c,-24,y+d+3,-6,y+d+10,5,y+d-5,d?'#c52d21':'#611826',9);
+      for(let j=0;j<=12;j++){
+        const t=j/12,b=-24+36*t-7*t*t,h=y+3+d+14*t-22*t*t;
+        curve(c,b,h+3,b-1,h,b-2,h-3,j%4?'#f6a17486':'#ffe5bb',1.1);
+      }
+    }
+    disc(c,-18,y+10,3.7,3.8,mote(c,-19,y+8,6,'#fffdea','#ffbb44','#6d2e14'));
+    disc(c,-18,y+11,.8,.9,'#4e2321');
+    c.restore();
+  }
+  // Model the head once, including the ear-to-ear turn. The nose that
+  // touches the fox must be the one on the drawing, even during an inhale.
+  function hareHead(q,t){
+    const b=q.breath??sin(3*t+.31*sin(t)),v=q.view??1;
+    const angle=.09*q.pitch+q.tilt+.018*b;
+    const x=(-14-3*q.air-(q.lean||0))*v;
+    const y=-44+12*q.rest+4*q.push+q.nod-1.16*b;
+    const sniff=(.56*sin(t*13)+.31*sin(t*17))*(.58+q.twitch+1.24*(q.sniff||0))*(1-q.rest);
+    return {x,y,angle,nx:-22.1*v,ny:8.1-3.5*v+sniff};
+  }
+  function hareTip(q){
+    const g=q.head,c=cos(g.angle),s=sin(g.angle);
+    return {x:q.x-q.face*q.size*(g.x+c*g.nx-s*g.ny),
+      y:q.y-q.z+q.size*(g.y+s*g.nx+c*g.ny)};
+  }
+  function hareEye(c,q,x,y,flip,opening){
+    const blink=q.blink;
+    c.save();c.translate(x,y);c.scale(flip*opening,1);c.rotate(.1);
+    P.glow(c,0,0,7.4,'#473633',.56,.77);
+    if(blink<.97){
+      c.save();c.scale(1,1-blink);
+      disc(c,0,0,4.02,4.42,mote(c,0,1,5,'#161115','#73422c','#221823'));
+      disc(c,-.54+q.gaze,.14,2.54,3.51,'#10121a');
+      disc(c,-1.7,-1.83,1.14,1.12,'#fffbdf');
+      disc(c,1.9,.89,.63,.56,'#c2e8f9');c.restore();
+    }
+    curve(c,-4.6,-.1,-1,9.6*blink-7,3.85,-.83,'#43302d',1.31);
+    if(blink>.65)curve(c,-3,1.35,-.84,2.07,3.75,-.17,'#6548409c',.64);
+    c.restore();
+  }
+  function whiteHare(c,q,t){
+    const rest=q.rest,h=q.air,run=q.run,push=q.push,wave=q.wave;
+    const v=q.view??1,b=q.breath??sin(3*t+.31*sin(t)),sway=sin(t*4.3)*.032;
+    const g=q.head||hareHead(q,t),stir=q.stir||0;
+    c.save();c.translate(q.x,q.y-q.z);c.scale(-q.face*q.size,q.size);
+    const k=1-.22*rest-.135*push,haunch=7*h+2*run;
+    c.save();c.scale(1+.07*push,k);c.rotate(.047*q.pitch);
+    // A rear leg folds under the body before the foot leaves the drift.
+    down(c,1,(32+haunch)*v,-19+1.21*b-7*h+2.9*stir,10,9);
+    down(c,0,5*v,-20-.84*b,24+(4+haunch)*v+.36*b,21.4-h*3+.71*b,.015+.13*q.pitch);
+    down(c,2,(15+haunch)*v,-17-2*h-.27*b,17.4,16.6,.13);
+    c.restore();
+    const paw=wave*19+h*8,stretch=(q.reach||0)*v;
+    if(h>.03)down(c,1,(12+19*h)*v,-10+2*h,9+h*3,6.6,.64*h);
+    down(c,2,(-2+43*h+4*rest)*v,-4-2*h,13,5,.33*h);
+    down(c,0,(-18-8*h+3*rest)*v-7*(1-v),-8-h*4,6.7,8.2+5*h,-.1+.94*h);
+    down(c,1,(-20-17*h)*v-8*(1-v),-4-4*h,9.2,4.59,.06-.26*h);
+    down(c,2,(-9-6*h)*v+8*(1-v)-4*stretch,-9-paw*.69,6.1,8.8+3*h,-.13-.46*wave+.98*h);
+    down(c,1,(-13-7*wave-13*h)*v+8*(1-v)-11*stretch,-4-paw,9,5,.02+wave*.59);
+    if(wave>.06)for(let i=0;i<3;i++)disc(c,-20-6*wave+i*1.91,-6-paw+i*.99,.79,1.19,'#da9b90');
+    c.save();c.translate(g.x+14*v,(g.y+44)*.78);
+    c.scale(.6+.4*v,1);c.translate(8*(1-v),0);
+    hareScarf(c,(q.scarf??(h+.26*run))+.08*b,.3*b);
+    c.restore();
+    c.translate(g.x,g.y);c.rotate(g.angle);
+    const ears=(.77*rest+.73*h+.15*push+.19*run+sway)*v;
+    lopEar(c,-6,-9,.012+ears*1.17+q.twitch-.26*(1-v),1-.13*rest,false);
+    down(c,0,0,0,20.5,18);
+    lopEar(c,6,-8,.36+ears+.36*q.twitch+(q.listen||0),1,true);
+    down(c,2,5*v,3,13,12);
+    down(c,1,-13*v,5+1.8*(1-v),9.8+2*(1-v),8.3);
+    for(let i=0;i<12;i++){
+      const x=i*1.15,y=11-.38*x;
+      curve(c,x,y,x+4,y+1,x+7,y-.5+(i%3),'#fff4d9a3',.58);
+    }
+    hareEye(c,q,8.94-16.44*v,-2.1,1,1);
+    if(v<.62)hareEye(c,q,-8.94-16.44*v,-2.1,-1,1-phase(v,.1,.62));
+    c.translate(g.nx,g.ny);
+    disc(c,0,0,2.46,1.84,shade(c,-1,-1.5,0,2,'#cb8c79','#673d37','#402728'));
+    disc(c,-.62,-.71,.62,.37,'#f9d3b7');
+    curve(c,0,1,.6,6.4,5.37,5.27,'#997372',.79);
+    if(v<.53)curve(c,0,1,-.6,6.4,-5.37,5.27,'#997372',.79);
+    for(let j=0;j<5;j++){
+      const rise=3.7*j-3-2.3*(q.sniff||0);
+      curve(c,5,1+j*.43,2,.4+j*1.55,-10-j,rise,'#fff8dfe0',.53);
+      if(v<.53)curve(c,4,1+j*.43,8,2+j*1.25,16+j,rise,'#fff8dfbd',.53);
+    }
+    c.restore();
+  }
+  function pocketHare(canvas){
+    const c=canvas.getContext('2d');if(!c)return;
+    c.scale(3,3);P.glow(c,30,46,27,'#120709',.95,.23);
+    whiteHare(c,{x:29,y:44,z:0,face:1,size:.432,rest:.16,air:0,run:0,push:0,wave:0,
+      pitch:0,nod:0,tilt:.018,twitch:.023,blink:.01,gaze:0},.19);
+    c.save();c.translate(0,1);
+    for(let j=0;j<11;j++)disc(c,18+j*2.4,43+sin(j),1.92,1.1,'#f4e4c3ba');
+    c.restore();
+  }
+  const warm=['#ffac46','#65e6ff'];
+  const routePoint=p=>{
+    const y=clamp(p.y,276,405),w=Math.min(121,sqrt(185**2-(y-269)**2)-19);
+    return {x:clamp(p.x,300-w,300+w),y};
+  };
+  function runner(id,x,y,face){
+    return {id,x,y,face,turn:face,run:0,feet:0,track:null,path:[],buds:[],z:0,
+      beat:0,step:0,rest:0,air:0,wave:0,push:0,tilt:0,bob:0,cycle:id?.24:.69,
+      touch:0,rub:0,part:0,linger:0,scarf:0,stroke:5};
+  }
+  // Regularly spaced samples in world units. Extra pointer events never
+  // mean extra hops, notes or flowers. Keep the actual bends for the encore.
+  function trimBend(line){
+    let best=1,shortest=Infinity,delta=0;
+    for(let i=1;i+1<line.length;i++){
+      const a=line[i-1],b=line[i],c=line[i+1],d=distance(a,b)+distance(b,c);
+      const saving=d-distance(a,c),cost=d-.7*saving;
+      if(cost<shortest){shortest=cost;best=i;delta=saving;}
+    }
+    line.splice(best,1);return delta;
+  }
+  function trailBends(line){
+    // Keep a long scribble playable, even if the finger doubles back rapidly.
+    // Collapse the tightest corners first, keeping both ends fixed.
+    let length=0;
+    for(let i=1;i<line.length;i++)length+=distance(line[i-1],line[i]);
+    while(line.length>2&&(length>610||line.length>72))length-=trimBend(line);
+    if(line.length<3)return line;
+    const points=[line[0]];
+    for(let i=1;i<line.length;i++){
+      const a=line[i-1],b=line[i];
+      points.push({x:mix(a.x,b.x,.24),y:mix(a.y,b.y,.24)},
+        {x:mix(a.x,b.x,.76),y:mix(a.y,b.y,.76)});
+    }
+    points.push(line[line.length-1]);return points;
+  }
+  function trace(path){
+    const out=[path[0]];
+    let carry=0;
+    for(let i=1;i<path.length;i++){
+      const a=path[i-1],b=path[i],len=distance(a,b);
+      if(len<.01)continue;
+      let d=25-carry;
+      for(;d<=len;d+=25)out.push({x:mix(a.x,b.x,d/len),y:mix(a.y,b.y,d/len)});
+      carry=25-(d-len);
+    }
+    if(distance(out[out.length-1],path[path.length-1])>9)out.push(path[path.length-1]);
+    return out;
+  }
+  function frostBloom(c,key){
+    const r=P.seeded(536+key);
+    c.lineCap='round';
+    for(const s of [-1,1]){
+      const x=s*(5+4*r()),y=-12-6*r();
+      c.beginPath();c.moveTo(0,0);c.quadraticCurveTo(x*.99,-4,x,y);
+      c.quadraticCurveTo(x*.4,y+6,0,0);
+      c.fillStyle=shade(c,0,0,x,y,'#2e4d50','#399184','#f2fff6');c.fill();
+    }
+    curve(c,-1,0,-4,-17,3,-19,'#35655b',1.9);
+    c.translate(1,-19);
+    for(let i=0;i<6;i++){
+      c.rotate(PI/3);
+      disc(c,0,-4.77,3.13,5.82,shade(c,0,-11,2,0,'#fffffc',key?'#b4f6ff':'#ffe3b9',key?'#4fa6cf':'#f89039'));
+    }
+    disc(c,0,0,3.31,3.49,'#d0831c');disc(c,-.7,-.32,2.48,2.65,'#ffe657');
+    disc(c,-1,-1,1.34,1.34,'#fffbe2');
+  }
+  // Reuse a tight transparent tile per colour, with the light spill
+  // included. A whole meadow needs just two small surfaces.
+  const marks=[];
+  function mark(i,flower){
+    const key=i+(flower?2:0);
+    if(marks[key])return marks[key];
+    const tile=document.createElement('canvas'),c=tile.getContext('2d');
+    const edge=flower?26:15;
+    tile.width=tile.height=4*edge;
+    c.scale(2,2);c.translate(edge,flower?44:edge);
+    const light=warm[i];
+    if(flower){
+      P.glow(c,0,0,23,'#355e76',.43,.19);
+      P.glow(c,0,-18,25,light,.65);
+      frostBloom(c,i);
+    }else{
+      P.glow(c,0,0,14,light,.84);
+      disc(c,0,0,3.8,3.8,light);
+      disc(c,-.49,-.51,2.44,2.5,'#fffce6');
+    }
+    return marks[key]=tile;
+  }
+  function bulb(c,x,y,i,k){
+    if(k>.02)c.drawImage(mark(i,false),x-15*k,y-15*k,30*k,30*k);
+  }
+  function routeInk(c,path,i,amount){
+    if(path.length<2||amount<.01)return;
+    c.save();c.globalAlpha*=amount;c.lineJoin=c.lineCap='round';
+    c.beginPath();c.moveTo(path[0].x,path[0].y);
+    for(let j=1;j<path.length;j++)c.lineTo(path[j].x,path[j].y);
+    c.strokeStyle=i?'#34658669':'#68371959';c.lineWidth=7;c.stroke();
+    c.strokeStyle=i?'#a0ffff':'#ffc36d';c.lineWidth=3.4;c.stroke();
+    c.strokeStyle='#fffbe4';c.lineWidth=1.41;c.stroke();
+    c.restore();
+  }
+  class SnowVisit{
+    constructor(a,button){
+      this.a=a;this.button=button;this.on=false;
+    }
+    open(){
+      this.on=true;this.button.setAttribute('aria-pressed','true');
+      this.button.setAttribute('aria-label','送白兔回家，回到木屋');
+      this.button.title='送白兔回家';this.button.querySelector('span').textContent='送回家';
+      this.pals=[runner(0,216,338,1),runner(1,389,334,-1)];
+      this.scene='first';this.turn=0;this.side=1;this.time=0;this.quiet=false;this.race=false;
+      this.hint();this.a.sound.visitor(0,389,1);
+    }
+    close(){
+      this.on=false;this.button.setAttribute('aria-pressed','false');
+      this.button.setAttribute('aria-label','邀白兔，和狐狸一起走雪路');
+      this.button.title='邀白兔 · 点两处雪地或画两条路';this.button.querySelector('span').textContent='邀白兔';
+      this.pals=null;
+    }
+    get moving(){
+      return this.on&&(this.time<2.8||!!this.a.gesture?.pet||this.pals.some(q=>q.touch>.006)||!!this.pals[0].track||!!this.pals[1].track||
+        this.scene==='follow'||this.scene==='call'||this.scene==='chase'||this.scene==='nuzzle');
+    }
+    hint(){
+      const name=this.turn?'白兔':'狐狸';
+      this.a.hint(this.scene==='first'?'点两处雪地，或各画一条路 · 点底座回去':
+        this.scene==='second'?'再给'+name+'指路 · 靠近相依，分开追逐':
+        this.scene==='call'?(this.caller?'白兔':'狐狸')+'沿你的路跑个来回':
+        this.scene==='home'?this.race?'星光记住了两条路 · 轻点重跑，按住轻抚':'它们睡在花丛里 · 轻点重跑，按住轻抚':
+        this.scene==='follow'?'沿着你画的路出发了':this.race?(this.a.still?'白兔绕过狐狸啦 · 还可以再画':'白兔要跳过狐狸啦 · 还可以再画'):'它们凑到了一起 · 再画就走新路');
+    }
+    interrupt(){
+      // Discard the pencil stroke only. Committed routes can finish in
+      // silence when a hidden page is restored, without a phantom tap.
+      this.quiet=true;this.hint();
+    }
+    hit(p){
+      let closest=-1,best=1;
+      for(const q of this.pals){
+        const d=((p.x-q.x)/(q.id?49:63))**2+((p.y-q.y+q.z+(q.rest?21:35))/(q.id?57:49))**2;
+        if(d<best){closest=q.id;best=d;}
+      }
+      return closest;
+    }
+    begin(p,ms){
+      const chosen=this.hit(p),idx=this.scene==='second'?this.turn:chosen<0?0:chosen;
+      const q=this.pals[idx],v=routePoint(p);
+      const pet=this.scene==='home'&&chosen>=0;
+      this.a.gesture={draft:true,idx,chosen,first:p,last:p,ms,path:[{x:q.x,y:q.y},v],travel:0,
+        pet,down:this.a.time,soothe:false};
+      this.quiet=false;
+      this.a.sound.visitor(1,v.x,idx);
+    }
+    move(p,ms){
+      const g=this.a.gesture,d=distance(p,g.last);
+      if(d<2.5)return;
+      const v=routePoint(p),line=g.path;
+      g.travel+=d;
+      if(g.pet){
+        if(g.soothe?(abs(p.x-g.first.x)>135||abs(p.y-g.first.y)>82):distance(p,g.first)>15){
+          g.pet=g.soothe=false;
+        }
+        else if(g.soothe){
+          if(!this.quiet&&d>3.1)this.a.sound.wool(p.x,g.idx,.49);
+          g.last=p;g.ms=ms;return;
+        }
+      }
+      const len=distance(v,line[line.length-1]);
+      if(len>2.4){
+        line.push(v);
+        if(line.length>104)trimBend(line);
+        if(ms-g.ms>42)this.a.sound.dig(v.x,0,unit(len/50),.26);
+      }
+      g.last=p;g.ms=ms;
+    }
+    send(q,pts,speed){
+      q.track=pts;q.index=0;q.speed=speed;q.accel=0;
+      this.measure(q);
+    }
+    measure(q){
+      let length=0,last=q;
+      for(let i=q.index;i<q.track.length;i++){
+        const point=q.track[i];length+=distance(last,point);last=point;
+      }
+      q.remaining=length;
+    }
+    finish(g){
+      const a=this.a,pals=this.pals,q=pals[g.idx];
+      if(g.pet&&(g.soothe||a.time-g.down>=.34))return;
+      if(g.pet&&g.chosen!==-1){
+        this.caller=g.idx;this.scene='call';this.time=0;
+        this.send(q,q.path.slice().reverse().concat(q.path.slice(1),[{x:q.x,y:q.y}]),286);
+        this.hint();a.sound.visitor(3,q.x,q.id);return;
+      }
+      if(this.scene!=='second'){
+        for(const u of pals){u.track=null;u.path=[];u.buds=[];u.wave=0;}
+        this.scene='first';this.race=false;this.rabbitFirst=!!q.id;
+      }
+      let line=g.path;
+      line[0]={x:q.x,y:q.y};
+      // An initial hit on a raised ear is a handle, not a detour uphill.
+      if(g.chosen===g.idx&&line.length>2)line.splice(1,1);
+      // Even one tap has a direction. Take a little curved run-up so
+      // a simple invitation leaves prints as legible as a drawn path.
+      if(line.length===2&&g.travel<15){
+        const [start,end]=line;
+        const rise=(start.y+end.y)*.5<357?1:-1;
+        line.splice(1,0,routePoint({x:mix(start.x,end.x,.53)+(q.id?13:-13),
+          y:mix(start.y,end.y,.5)+rise*(27+Math.min(19,distance(start,end)*.17))}));
+      }
+      line=trailBends(line);
+      q.path=line;q.buds=trace(line);q.end=line[line.length-1];
+      q.step=0;
+      this.send(q,line.slice(1),clamp(171+g.travel*.37,175,321));
+      this.time=0;this.turn=1-g.idx;
+      if(this.scene==='first'){
+        this.scene='second';
+        const other=pals[this.turn];
+        if(distance(other,q.end)<82){
+          const s=q.end.x>335?-1:q.end.x<265?1:other.x<q.end.x?-1:1;
+          this.send(other,[routePoint({x:q.end.x+95*s,y:q.end.y-19})],169);
+        }
+      }else this.join();
+      a.age=0;this.hint();a.sound.visitor(2,q.end.x,q.id);
+    }
+    join(){
+      const [f,h]=this.pals,a=f.end,b=h.end;
+      this.race=distance(a,b)>87;
+      this.side=abs(a.x-b.x)>14?(a.x<b.x?1:-1):(f.x<h.x?1:-1);
+      const w=this.race?clamp(abs(a.x-b.x)*.5,90,117):46;
+      this.mx=clamp((a.x+b.x)/2,181+w,419-w);
+      this.my=clamp((a.y+b.y)/2,319,396);
+      this.span=w;
+      for(const q of this.pals){
+        const dir=(q.id?1:-1)*this.side;
+        q.startX=this.mx+dir*w;
+        q.startY=this.my+(q.id?-2:2);
+        // Ease the last few strides towards the two sides of the meeting
+        // point. Keep the drawing, including its exact end, for replay.
+        if(!q.track)this.send(q,[],186);
+        const path=q.track;
+        for(let j=q.index;j<path.length;j++){
+          const point=path[j];
+          const u=1-phase(distance(point,q.end),0,65);
+          path[j]={x:mix(point.x,q.startX,u),y:mix(point.y,q.startY,u)};
+        }
+        path.push({x:q.startX,y:q.startY});this.measure(q);
+      }
+      this.scene='follow';
+    }
+    tread(q,speed,heavy=false){
+      const a=this.a,x=q.x,y=q.y,turn=q.face*1.41;
+      if(q.id){
+        for(let i=-1;i<=1;i+=2){
+          a.map.press(x+q.face*5,y+i*5,4.4,9,10,0,0,.48,.59);
+          a.map.press(x-6*q.face,y+3*i,3.17,7,9,0,0,.4,.77);
+        }
+      }else a.map.stamp(x,y+(q.step%2?4:-4),heavy?10:7.6,turn,heavy?13:9);
+      if(!this.quiet){
+        if(q.id)a.sound.visitor(4,x,1);
+        else a.sound.paw(x,speed,q.step%2?1:-1,heavy);
+        a.spray(q,heavy?23:3,heavy?104:47,-q.face*28);
+      }
+      this.a.age=0;
+    }
+    walk(q,dt){
+      if(!q.track)return;
+      q.accel=Math.min(q.accel+dt*5.4,1);
+      const braking=Math.min(1,sqrt(q.remaining/34));
+      let left=dt*q.speed*(.19+.81*q.accel*braking);
+      q.remaining=Math.max(0,q.remaining-left);
+      while(q.track&&left>0){
+        const v=q.track[q.index],d=distance(q,v);
+        if(left+.001>=d){
+          q.x=v.x;q.y=v.y;left-=d;
+          if(++q.index>=q.track.length)q.track=null;
+        }else{
+          q.x=mix(q.x,v.x,left/d);q.y=mix(q.y,v.y,left/d);left=0;
+        }
+      }
+    }
+    attend(dt){
+      const a=this.a,g=a.gesture,hold=g?.pet;
+      if(hold&&!g.soothe&&(a.time-g.down>=.34)){
+        g.soothe=true;
+        if(!this.quiet)a.sound.wool(this.pals[g.idx].x,g.idx,.83);
+      }
+      // A stroke can pass from the rabbit's crown to the fox's ear.
+      // Each feels the part of the fingertip over its own coat.
+      const center=hold?g.last.x:0;
+      for(const q of this.pals){
+        const w=hold?center-q.x-q.face*(q.rest?18:9):0;
+        const near=hold&&(g.soothe?abs(w)<58:g.idx===q.id);
+        const target=near?(g.soothe?1-phase(abs(w),21,58):.28):0;
+        q.touch=mix(q.touch,target,1-Math.exp(-dt*(near?12:4.1)));
+        if(q.touch<.002)q.touch=0;
+        q.rub=mix(q.rub,near?clamp(w*q.face/26,-1,1):0,1-Math.exp(-dt*9));
+        q.part=near?clamp((q.x-g.last.x)*q.face/2.5,-21,30):q.part;
+        if(target>.58&&q.touch<.53)q.stroke=0;
+        q.stroke+=dt;
+        q.linger=mix(q.linger,this.pals[1-q.id].touch,1-Math.exp(-dt*2.65));
+      }
+    }
+    step(dt){
+      const a=this.a,[f,h]=this.pals,still=a.still;
+      const t=this.time+=dt,clock=still?0:a.time;
+      const home=this.scene==='home',call=this.scene==='call',chase=this.scene==='chase';
+      const hello=this.scene==='nuzzle',nest=hello||home&&!this.race;
+      const passage=chase?phase(t,.14,1.43):0;
+      const leap=unit((t-.334)/.91);
+      const contact=hello?phase(t,.29,.676)*(1-phase(t,1.17,1.56)):0;
+      this.attend(dt);
+      for(const q of this.pals){
+        const x=q.x,y=q.y,hare=q.id===1;
+        const s=hare?-this.side:this.side;
+        let face=0,peak=0,load=0;
+        if(chase){
+          // Run past one another at different depths. The rabbit turns
+          // to challenge the fox, then bounds away just before it follows.
+          const later=still?0:hare?phase(t,1.61,2.12)-phase(t,2.18,2.71):
+            phase(t,2.03,2.79)-phase(t,2.96,3.68);
+          const arc=sin(PI*passage);
+          q.x=this.mx+s*this.span*(2*passage-1-(hare?.58:.87)*later);
+          q.y=q.startY+(hare?-1:1)*((still?32:10)*arc+later*(hare?14:11));
+          face=t<(hare?1.45:1.36)?s:-s;
+          if(!hare&&!still&&t>2.96&&t<3.61)face=s;
+          if(hare&&!still){
+            if(t>2.12&&t<2.65)face=s;
+            peak=4*leap*(1-leap);
+            load=.92*pulse(t,.08,.38)+.86*pulse(t,1.17,1.51)+.67*pulse(t,2,2.32)+.53*pulse(t,2.59,2.88);
+          }else if(!still){
+            load=.84*pulse(t,.27,1.18)+.88*pulse(t,1.58,2.26)+.68*pulse(t,2.55,3.11);
+          }
+        }else if(hello){
+          // The leader extends its neck first. The other shifts its weight,
+          // then both tuck their paws after contact, not before.
+          const lead=hare===this.rabbitFirst?0:.135;
+          const step=phase(t,.11+lead,.57+lead);
+          const curl=phase(t,hare?1.46:1.22,hare?2.44:2.27);
+          const depth=still?0:Math.min(17,412-this.my)*phase(t,.11,2.26);
+          q.x=q.startX+s*(step*(hare?1.8:2.5)+curl*(hare?2.02:2.81));
+          q.y=q.startY+curl*(hare?.52:-1.5)+depth;
+          face=s;
+        }else this.walk(q,dt);
+        const d=hypot(q.x-x,q.y-y),speed=unit(d/(dt*217+.001));
+        q.run=mix(q.run,speed,1-Math.exp(-dt*16));
+        if(q.run<.002)q.run=0;
+        const target=this.pals[1-q.id];
+        if(!face)face=abs(x-q.x)>.5?Math.sign(q.x-x):
+          abs(target.x-q.x)>9?Math.sign(target.x-q.x):q.face;
+        q.turn=mix(q.turn,face,still?1:1-Math.exp(-dt*(hare?10.2:11.6)));
+        q.face=q.turn<0?-1:1;
+        const before=q.feet;
+        q.feet+=d/(hare?46:30);q.beat=q.feet*PI*2;
+        const settle=home?1:phase(t,hare?1.37:1.24,hare?2.47:2.29);
+        q.rest=nest?Math.min(settle,q.rest+dt*1.68):Math.max(0,q.rest-dt*3.71);
+        q.wave=call&&this.caller!==q.id?pulse(t,.1,1.19):0;
+        const hop=q.run*(.5-.5*cos(q.beat));
+        q.air=still?0:chase&&t<1.48?peak:hop;
+        let z=q.air*12.3;
+        if(chase&&hare&&!still){
+          const u=unit((t-2.21)/.48);
+          if(t<1.48)z=peak*84;
+          if(t>2.16&&t<2.71){q.air=3.51*u*(1-u);z=q.air*32;}
+        }
+        q.z=still?0:Math.max(z,q.z-375*dt);
+        if(q.z>12.3)q.air=Math.max(q.air,q.z/84);
+        if(Math.floor(before)!==Math.floor(q.feet)&&peak<.07&&d>.1&&(!hare||q.z<13)){
+          q.step++;this.tread(q,speed);
+        }
+        q.push=still?0:load+.16*q.run*(1-q.air);
+        q.tilt=.024*sin(clock*2.9)+q.air*.063;
+        q.bob=hello?pulse(t,hare?.27:.13,1.45):0;
+        // Keep the respiratory clock continuous through running, napping
+        // and touch. A short inhale, long exhale and pause between breaths.
+        const rate=mix(hare?.474:.332,hare?.341:.236,q.rest)+.19*q.run;
+        q.cycle=still?.16:(q.cycle+dt*rate*(1+.047*sin(clock*1.46+q.id)))%1;
+        q.breath=(phase(q.cycle,0,.315)-phase(q.cycle,.37,.91)-.43)*1.76;
+      }
+      if(!still&&!nest&&!chase&&(f.track||h.track)){
+        const clearance=1-phase(distance(f,h),16,76);
+        h.z=Math.max(h.z,clearance*70);h.air=Math.max(h.air,clearance);
+      }
+      if(this.scene==='follow'&&!f.track&&!h.track){
+        this.scene=this.race?'chase':'nuzzle';this.time=0;
+        this.hint();if(!this.quiet)a.sound.visitor(this.race?5:6,this.mx,1);
+      }else if(chase||hello){
+        const crossed=v=>t>=v&&t-dt<v;
+        if(hello&&crossed(.68)&&!this.quiet)a.sound.wool(this.mx,0,1);
+        if(chase&&crossed(1.244)){
+          this.tread(h,.86,true);
+          if(!this.quiet)a.sound.visitor(7,h.x,0);
+        }
+        if(chase&&!still&&crossed(2.69))this.tread(h,.58);
+        if(t>(chase?(still?1.93:3.82):2.53)){
+          this.scene='home';this.time=0;
+          if(!this.quiet)a.sound.visitor(this.race?8:9,this.mx,0);
+          this.hint();
+        }
+      }else if(call&&!this.pals[this.caller].track){
+        this.scene='home';this.time=1.53;
+        this.hint();
+        if(!this.quiet)a.sound.visitor(2,this.pals[this.caller].x,this.caller);
+      }
+      this.pose(f,h,clock,chase,passage,contact,dt);
+    }
+    pose(f,h,t,chase,u,contact,dt){
+      const a=this.a,still=a.still,k=1-a.focus;
+      const play=chase&&!still;
+      const time=this.time,hello=this.scene==='nuzzle';
+      const nudge=hello?pulse(time,.62,.94)+.64*pulse(time,.97,1.32):0;
+      const lean=play?sin(PI*2*u):0,ears=sin(t*2.81);
+      const wake=this.scene==='call'?pulse(time,0,.57):0;
+      const run=still?0:f.run,duck=f.push;
+      const napF=f.rest*(!still?pulse(t%8.47,3.47,4.03):0);
+      const napH=h.rest*(!still?pulse(t%6.47,1.1,1.67):0);
+      const lookBack=play?pulse(time,1.1,1.91):0;
+      const bow=play?pulse(time,1.56,2.32):0;
+      const sniff=hello?phase(time,this.rabbitFirst?.23:.07,.56)*(1-phase(time,1.16,1.72)):0;
+      const cuddle=still?0:f.touch,pat=still?0:h.touch;
+      const answer=still?0:pulse(h.stroke,0,1.31)*pat;
+      const earTurn=still?0:pulse(f.stroke,0,1.15)*cuddle;
+      const p={x:mix(f.x,355,k),y:mix(f.y,411,k),close:mix(2.07+.6*slope(f.x,f.y),P.Fox.restScale,k),
+        lift:still?0:2.13*run*(.5-.5*cos(f.beat)),gait:run,beat:f.beat,flight:0,reverse:f.face>0,
+        foreshorten:1-ease(abs(f.turn)),squash:duck*.143+.048*run*cos(f.beat)+.039*cuddle,lean:f.face*run*.063,
+        reach:run*.42,drive:run*.61,load:duck,tuck:duck*.48,wave:f.wave*.72,offer:f.wave*.55,
+        tilt:.031*ears-.06*f.bob-.18*duck+.105*wake-.17*bow-.061*cuddle,
+        look:-1.17*run-1.52*f.bob-.51*cuddle,
+        nod:.49*f.breath+1.73*f.bob+3.25*duck+1.9*bow+.8*cuddle-.5*lookBack,
+        blink:Math.max(.58*nudge,f.touch*.78,pulse(t%4.9,2.87,3.14),play?.43*pulse(time,.47,.87):0),
+        inhale:.81*f.breath,throat:.75*f.breath,sample:sniff*(.31+.51*nudge),
+        sniff:(.16+.44*run+.18*duck+.43*sniff)*(1-.85*(1-abs(f.turn))),
+        flick:.07*sin(4.7*t)+.16*f.bob,tail:-.12+.19*sin(t*3.48)+run*.16*sin(f.beat*.53)-.36*bow,
+        gazeX:-.86+2.03*lookBack,gazeY:chase?-1.1*h.air:.23-.23*sniff,happy:.024+.22*bow+.15*cuddle,sparkle:.24};
+      p.close+=.49*f.rest;
+      const fox=a.pose=f.rest?P.Fox.inDrift(p,f.rest*.88,t):p;
+      fox.earLoad=.14*cuddle+.13*sniff+.14*duck;
+      fox.listenR=.14*lookBack-.17*nudge+.24*napF-.22*f.linger+.26*f.rub-.53*earTurn;
+      fox.listenL=-.1*lookBack+.13*bow-.21*napF-.37*f.rest-.16*cuddle+.18*earTurn;
+      fox.tilt+=f.rest*(.039*f.breath-.065*napF-.047*f.linger)+.11*f.rub;
+      fox.nod+=f.rest*(1.03*cuddle+.46*f.linger-.43*napF-1.91*earTurn);
+      fox.look-=f.rest*(.54+.83*f.linger+.5*cuddle);
+      fox.throat+=.28*earTurn;
+      fox.comb=cuddle;fox.part=f.part;fox.nap=f.rub;fox.cheek=.44*cuddle;
+      h.view=phase(abs(h.turn),0,.86);
+      h.size=(.93+.24*slope(h.x,h.y))*(1+.14*h.rest);
+      h.stir=napH+.32*pat;
+      h.reach=h.rest*(.17+.21*h.breath+.24*napH+.78*pat);
+      h.nod=h.bob*1.21+1.48*pat+.94*h.linger-1.14*napH-3.6*answer;
+      h.lean=contact*(1.4+2.32*nudge)+h.rest*(.43*h.breath+1.43*pat+1.41*h.linger+.42);
+      h.sniff=h.bob+.53*nudge+.38*pat;
+      h.twitch=.19*pulse(t%3.5,.16,.59)+.18*h.bob+.24*h.wave-.62*answer-.23*napH;
+      h.listen=-.18*h.rest-.47*napH-.38*h.linger-.53*answer+.14*pat+.43*h.rub;
+      if(play)h.listen+=.25*pulse(time,1.22,1.61)-.34*pulse(time,1.53,1.91);
+      h.blink=Math.max(h.touch*.79,pulse(t%4.41,2.59,2.79),phase(h.rest,.16,.77),.76*nudge);
+      h.pitch=still?0:play&&time<1.41?1.32*lean:-.43*sin(h.beat)*h.run;
+      h.tilt+=.094*h.rub-.043*napH;
+      h.gaze=-.44+.16*ears+(play?.86*pulse(time,1.16,1.59):0);
+      const wind=h.air+.23*h.run+.06*h.breath;
+      h.scarf=mix(h.scarf,still?0:wind,1-Math.exp(-dt*13));
+      h.head=hareHead(h,t);
+      // Close the last few millimetres in neck space. The two nose tips
+      // stay in contact as the hare leans back, without sliding either foot.
+      if(contact>0){
+        const b=hareTip(h),nose=P.snout(fox);
+        const gap=(4.28-.65*nudge)*f.face;
+        fox.look+=clamp((b.x-gap-nose.x)*(fox.reverse?-1:1)/fox.close,-4.8,4.8)*contact;
+        fox.nod+=clamp((b.y+.46-nose.y)/fox.close,-4.4,4.4)*contact;
+      }
+    }
+    // A short cloud only on a shared exhale. The ends of the whiskers
+    // stay sharp and the vapour disappears before the next breath.
+    exhale(c,q){
+      if(this.a.still||q.run>.28)return;
+      const weight=q.rest*.34+q.touch*.39+q.bob*.4;
+      if(weight<.03)return;
+      const phase=unit((q.cycle-.36)/.48),puff=sin(PI*phase)**2;
+      if(puff<.035)return;
+      const tip=q.id?hareTip(q):P.snout(this.a.pose);
+      const x=tip.x+q.face*(4+phase*7),y=tip.y-1-phase*14;
+      P.glow(c,x,y,3+phase*13,'#e2eeff',weight*puff*.49,.7);
+    }
+    sky(c,q,s,t){
+      if(s<.01)return;
+      c.save();c.globalAlpha*=s;
+      // Project this particular path into the dome, preserving its bends.
+      c.translate(300,130+q.id*10);c.scale(.72,.46);c.translate(-300,-341);
+      routeInk(c,q.path,q.id,.54);
+      for(let j=0;j<q.buds.length;j++){
+        const b=q.buds[j],light=.88+.13*sin(2.8*t+j);
+        c.save();c.translate(b.x,b.y);c.scale(1,1.55);
+        bulb(c,0,0,q.id,light);
+        if(j%3===0){
+          c.rotate(.14*sin(t+j));P.star(c,0,0,6.51*light,'#fff6da');
+        }
+        c.restore();
+      }
+      c.restore();
+    }
+    garden(c,q,s,t){
+      const n=q.buds.length;
+      for(let j=0;j<n;j++){
+        const b=q.buds[j];
+        let k=phase(s,j/n*.55,.43+j/n*.55);
+        if(k<.01)continue;
+        k*=.74+.35*(.5+.5*cos(j*7+q.id));
+        if(this.scene==='call')k*=1+.28*(1-phase(distance(q,b),0,65));
+        const x=b.x+11*cos(2.69*j),y=b.y+11*sin(2.69*j)+6;
+        c.save();c.translate(x,y);c.scale(k,k);
+        c.rotate(.13*sin(t*1.74+j)+.18*sin(j*15.4));
+        c.drawImage(mark(q.id,true),-26,-44,52,52);c.restore();
+      }
+    }
+    route(c,q,t){
+      const ready=this.scene==='home'||this.scene==='call';
+      const level=ready?1:phase(this.time,this.race?.18:.34,this.race?1.28:1.55);
+      const mature=ready||this.scene==='chase'||this.scene==='nuzzle';
+      if(mature){
+        if(this.race)this.sky(c,q,level,t);
+        else this.garden(c,q,level,t);
+      }
+      if(q.path.length){
+        routeInk(c,q.path,q.id,mature?.36-.28*level:.51);
+        if(this.scene==='second'||this.scene==='follow'){
+          bulb(c,q.end.x,q.end.y,q.id,1.36+.14*cos(3*t));
+          if(this.scene==='second')P.glow(c,q.end.x,q.end.y,62,warm[q.id],.45,.54);
+        }
+      }
+      if(this.scene==='first'||this.scene==='second'&&q.id===this.turn||q.track)
+        P.glow(c,q.x,q.y,68,warm[q.id],.58+.09*sin(t*3),.34);
+      if(q.id){
+        P.glow(c,q.x,q.y+1,49,'#173a58',.78-.52*q.air,.24);
+        disc(c,q.x,q.y,27-13*q.air,4.2,'#2d405c42');
+      }
+    }
+    paint(c,front){
+      const a=this.a,t=a.still?0:a.time,[f,h]=this.pals;
+      const active=a.gesture;
+      if(!front){
+        this.route(c,f,t);this.route(c,h,t);
+        if(active&&!active.pet){
+          const v=active.path[active.path.length-1];
+          routeInk(c,active.path,active.idx,1);
+          bulb(c,v.x,v.y,active.idx,1.76);
+          if(this.scene==='second'){
+            const last=this.pals[1-active.idx].end;
+            if(distance(v,last)<87)P.glow(c,v.x,v.y,41,'#ffce8a',.64,.63);
+          }
+        }
+      }
+      if((h.y>f.y+.8||h.z>24)===front)whiteHare(c,h,t);
+      if(front){this.exhale(c,f);this.exhale(c,h);}
+    }
+  }
   class SnowPlay{
     constructor(button,sound,hint,snow){
       this.snow=snow;
@@ -13779,26 +14527,31 @@ dialog p,#mix-panel p{color:#e7dfde}
       this.open=false;this.focus=0;this.time=0;this.id=null;this.age=0;this.fresh=0;
       this.crumbs=[];this.trail=[];this.fold=new SnowFold(this);this.powder=new DownSnow(this);
       this.random=P.seeded(112);
+      this.meet=new SnowVisit(this,document.getElementById('snow-guest'));
+      pocketHare(this.meet.button.querySelector('canvas'));
       const pen=button.querySelector('canvas').getContext('2d');
       this.enabled=!!pen;
       if(pen)mitten(pen);
     }
     get moving(){
-      return this.open&&(this.powder.moving||this.fold.moving||this.focus<1||this.bounce||this.reacting||this.fresh||this.trail.length||
+      return this.open&&(this.meet.moving||this.powder.moving||this.fold.moving||this.focus<1||this.bounce||this.reacting||this.fresh||this.trail.length||
         this.curl!==Number(!!this.nest)||this.crumbs.length||this.age<1.8);
     }
-    enter(reduced){
+    enter(reduced,guest=false){
       if(this.open)return;
       this.map??=new SnowRelief();
       this.map.refill();this.map.lastFill=this.map.clock=0;
-      this.button.setAttribute('aria-pressed','true');
-      this.button.setAttribute('aria-label','收起手套，回到木屋');
-      this.button.querySelector('span').textContent='收起';
+      if(!guest){
+        this.button.setAttribute('aria-pressed','true');
+        this.button.setAttribute('aria-label','收起手套，回到木屋');
+        this.button.querySelector('span').textContent='收起';
+      }
       this.open=true;this.still=reduced;this.focus=reduced?1:0;
       this.x=334;this.y=309;this.aim={x:286,y:323};this.look=-1;
       this.bounce=this.nest=this.gesture=this.pose=null;
       this.curl=this.time=this.run=this.age=this.touchDepth=0;
       this.angle=-1;this.reacting=0;this.wakeAfter=0;this.fresh=0;this.feet=this.stepNo=0;
+      if(guest){this.meet.open();return;}
       for(let i=0;i<5;i++){
         const u=(i+1)/6;
         this.map.stamp(280+48*u+(i%2?6:-5)-7*sin(PI*u),240+66*u,5.1+1.42*u,2.77,6);
@@ -13808,6 +14561,7 @@ dialog p,#mix-panel p{color:#e7dfde}
     close(){
       if(!this.open)return;
       this.open=false;this.focus=0;this.gesture=this.id=this.pose=this.bounce=this.nest=null;
+      if(this.meet.on)this.meet.close();
       this.powder.reset();this.fold.reset();this.trail.length=this.crumbs.length=0;
       this.button.setAttribute('aria-pressed','false');
       this.button.setAttribute('aria-label','揉雪，戴上手套陪狐狸踩雪');
@@ -13815,6 +14569,7 @@ dialog p,#mix-panel p{color:#e7dfde}
     }
     cancel(){
       if(!this.open)return;
+      if(this.meet.on){this.id=this.gesture=null;this.meet.interrupt();return;}
       this.fold.interrupt(this.gesture);
       this.id=this.gesture=this.bounce=null;
       this.trail.length=this.crumbs.length=0;this.run=0;
@@ -13832,6 +14587,7 @@ dialog p,#mix-panel p{color:#e7dfde}
       }
     }
     begin(p,ms,force){
+      if(this.meet.on){this.meet.begin(p,ms);return;}
       const pick=this.fold.pickAt(p);
       const pillow=!pick&&this.powder.hit(p);
       if(!pick&&!pillow&&p.y<218){
@@ -13859,6 +14615,7 @@ dialog p,#mix-panel p{color:#e7dfde}
     move(p,ms,force){
       const g=this.gesture;if(!g)return;
       if(g.sky){g.last={x:clamp(p.x,100,500),y:p.y};return;}
+      if(g.draft){this.meet.move(p,ms);return;}
       if(g.soft){this.powder.pull(g,p,ms,force);return;}
       const q=g.pick?p:road(p),last=g.last,d=distance(last,q);
       if(!g.pick&&!g.length&&d<4.1){if(force>0)g.force=force;return;}
@@ -13902,6 +14659,7 @@ dialog p,#mix-panel p{color:#e7dfde}
     finish(ms){
       const g=this.gesture;if(!g)return;
       this.gesture=null;this.age=0;
+      if(g.draft){this.meet.finish(g);return;}
       if(g.sky){
         this.powder.reset();this.fold.reset();this.fresh=.001;
         if(!this.still)this.snow.billow(g.last.x<g.first.x?-1:1,.68);
@@ -13943,7 +14701,7 @@ dialog p,#mix-panel p{color:#e7dfde}
       }
       if(this.age<11)this.map.age(this.time);
       const g=this.gesture;
-      if(g&&!g.sky){
+      if(g&&!g.sky&&!g.draft){
         g.rest+=dt;
         if(!g.pressed&&!g.pick&&!g.form&&g.rest>.52)this.stamp(g);
       }
@@ -13956,6 +14714,7 @@ dialog p,#mix-panel p{color:#e7dfde}
           this.crumbs[i]=this.crumbs[this.crumbs.length-1];this.crumbs.pop();
         }
       }
+      if(this.meet.on){this.meet.step(dt);return;}
       this.powder.step(dt,g);
       this.follow(dt);this.fold.step(dt);this.powder.fox();
     }
@@ -14071,6 +14830,7 @@ dialog p,#mix-panel p{color:#e7dfde}
         c.restore();
       }
       const q=this.pose;
+      if(this.meet.on)this.meet.paint(c,false);
       this.fold.paint(c,false);this.powder.paint(c,false);
       if(q&&!q.inHouse){
         P.glow(c,q.x,q.y+1,18*q.close,'#263a61',.58*(1-.86*q.flight),.245);
@@ -14104,6 +14864,7 @@ dialog p,#mix-panel p{color:#e7dfde}
         }
         c.restore();
       }
+      if(this.meet.on)this.meet.paint(c,true);
       this.fold.paint(c,true);this.powder.paint(c,true);
       for(const a of this.crumbs){
         const r=a.size,y=a.y-a.lift;
@@ -14253,11 +15014,34 @@ dialog p,#mix-panel p{color:#e7dfde}
     const mx=landscape?dx-58:-dx;
     mitten.style.left=(box.left-stage.left+box.width*.5+mx)+'px';
     mitten.style.top=desk.style.top;
+    // Fit the visitor on the table without moving the two existing objects
+    // or overlapping the globe on a short screen.
+    const cx=box.left-stage.left+box.width*.5,base=box.top-stage.top+560*k;
+    const stack=landscape||stage.height-base<49;
+    nightGuest.classList.toggle('stacked',stack);
+    let x=cx,y=base+Math.min(37,(stage.height-base)*.5);
+    if(stack){
+      const level=parseFloat(desk.style.top);
+      if(landscape){
+        x=cx+mx-56;y=level;
+        if(stage.left+x<28){
+          // On a short, narrow phone the help key sits directly above
+          // the mitten. Use the open air above the title instead.
+          const title=document.querySelector('.heading .brand').getBoundingClientRect();
+          nightGuest.classList.remove('stacked');
+          x=title.left+title.width*.5-stage.left;
+          y=Math.max(26,(title.top-stage.top)*.5);
+        }
+      }else{
+        x=cx+dx;y=level-68;
+      }
+    }
+    nightGuest.style.left=x+'px';nightGuest.style.top=y+'px';
   }
   const canLight=()=>lights.enabled&&party.mode==='snow'&&renderer.mode==='canvas'&&
     !door.active&&!sheltered&&!visitor.letter&&!state.fox.fetch&&!state.fox.playing&&
     !state.butterfly&&star.phase==='idle';
-  const mitten=$('mitten'),drift=state.drift=new P.SnowPlay(mitten,sound,hint,snow);
+  const nightGuest=$('snow-guest'),mitten=$('mitten'),drift=state.drift=new P.SnowPlay(mitten,sound,hint,snow);
   const canDig=()=>drift.enabled&&canLight()&&!lights.busy;
   function leaveDrift(){
     if(!drift.open)return;
@@ -14265,9 +15049,9 @@ dialog p,#mix-panel p{color:#e7dfde}
     if(canLight())starHint();
     wake();
   }
-  function openDrift(){
+  function openDrift(guest=false){
     if(drift.open||active||keyHold||!canDig())return;
-    tools(false);attend();drift.enter(state.reduced);wake();
+    tools(false);attend();drift.enter(state.reduced,guest);wake();
   }
   function drifter(e){
     const fromDesk=e.currentTarget===mitten,start=e.type==='pointerdown';
@@ -14277,7 +15061,8 @@ dialog p,#mix-panel p{color:#e7dfde}
     const inside=Math.hypot(p.x-300,p.y-269)<209;
     if(start){
       if(!e.isPrimary||e.button!==0||keyHold||active||drift.id!==null)return;
-      if(fromDesk&&drift.open){leaveDrift();return;}
+      if(fromDesk&&drift.meet.on)leaveDrift();
+      else if(fromDesk&&drift.open){leaveDrift();return;}
       if(!fromDesk&&p.y>465){leaveDrift();e.stopImmediatePropagation();return;}
       if(fromDesk)openDrift();
       if(!drift.open)return;
@@ -14300,14 +15085,24 @@ dialog p,#mix-panel p{color:#e7dfde}
     for(const type of ['pointerdown','pointermove','pointerup','pointercancel','lostpointercapture'])
       node.addEventListener(type,drifter,true);
   }
+  nightGuest.addEventListener('click',e=>{
+    if(drift.id!==null)return;
+    if(drift.meet.on){leaveDrift();return;}
+    openDrift(true);
+    if(!e.detail&&drift.meet.on){
+      interaction.focus({preventScroll:true});
+      hint('方向键画路，回车指路 · Esc 回去');
+    }
+  });
   mitten.addEventListener('click',e=>{
     if(e.detail!==0)return;
+    if(drift.meet.on)leaveDrift();
     if(drift.open){leaveDrift();return;}
     openDrift();
     if(drift.open){interaction.focus({preventScroll:true});hint('方向键推雪，按住回车捧雪，Esc 回去');}
   });
   document.addEventListener('pointerdown',e=>{
-    if(drift.open&&e.isPrimary&&!e.target.closest('#interaction,#mitten,#save,#audio,#mix,#mix-panel'))leaveDrift();
+    if(drift.open&&e.isPrimary&&!e.target.closest('#interaction,#mitten,#snow-guest,#save,#audio,#mix,#mix-panel'))leaveDrift();
   },true);
   let cursor={x:297,y:355};
   document.addEventListener('keydown',e=>{
@@ -16047,6 +16842,8 @@ dialog p,#mix-panel p{color:#e7dfde}
     if(lights.step(elapsed,state,canLight(),snow)&&canLight())starHint();
     const available=canDig();
     if(mitten.hidden===available)mitten.hidden=!available;
+    const invite=available&&(!drift.open||drift.meet.on);
+    if(nightGuest.hidden===invite)nightGuest.hidden=!invite;
     if(drift.open){
       if(!available)leaveDrift();
       else drift.step(elapsed);

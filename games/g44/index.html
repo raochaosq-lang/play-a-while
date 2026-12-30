@@ -11714,7 +11714,7 @@ class Tray extends Miniature {
       if(this.past.length>4)this.past.shift();
       this.past.push(this.backup);this.future.length=0;
       this.release(b);
-      if(++this.serial===1&&!b.loop&&!b.special)this.hint(this.nextHint);
+      if(++this.serial===1&&!b.loop&&!b.special&&!b.guided)this.hint(this.nextHint);
     }else{
       this.quiet();this.restore(this.backup)
     }
@@ -11865,6 +11865,336 @@ function koiSheet(blue){
   return sheet
 }
 class Shore extends Tray{
+  // The brush reveals real, individually addressable shells. Borrow
+  // just one from the bed and put it back when the crab changes homes.
+  findShell(x,y){
+    if(!this.silt)return;
+    const ix=clamp(Math.round(x*ZOOM),0,this.cols-1),iy=clamp(Math.round(y*ZOOM),0,this.rows-1);
+    return this.shells.find(s=>s!==this.crab?.shell && hypot(x-s.x,y-s.y)<s.size*.48 &&
+      (this.silt[iy*this.cols+ix]>125 || this.silt[s.centre]>158))
+  }
+  emptyShell(s){
+    if(!s)return;
+    this.dirty((s.x-s.size)*ZOOM,(s.y-s.size)*ZOOM,(s.x+s.size)*ZOOM,(s.y+s.size)*ZOOM)
+  }
+  // The tray turns in landscape. These offsets stay in the viewer's
+  // frame so the crab stands up and its parasol stays above its head.
+  spot(x,y,dx,dy){
+    return this.turnView?{x:x-dy,y:y+dx}:{x:x+dx,y:y+dy}
+  }
+  aimCrab(x,y,kind){
+    const p=this.crab;
+    const margin=kind==='leaf'?98:58;
+    p.tx=clamp(x,56,this.w-(this.turnView?margin:56));
+    p.ty=clamp(y,this.turnView?54:margin,this.h-51);
+    for(const s of this.stones){
+      const dx=p.tx-s.x,dy=p.ty-s.y,d=hypot(dx,dy)||1;
+      if(d<s.r+36){
+        p.tx=clamp(s.x+dx/d*(s.r+37),51,this.w-51);
+        p.ty=clamp(s.y+dy/d*(s.r+37),55,this.h-49)
+      }
+    }
+    p.job=kind;p.age=0;p.travel=0;p.walking=true;p.quiet=false;
+    if(this.still){p.x=p.tx;p.y=p.ty;this.arrive(p);p.age=3.4}
+  }
+  // Check the footprint in both orientations. A tower stands above
+  // its foot in portrait but extends to its right when the tray turns.
+  castleSite(x,y,kind){
+    x=clamp(x,79,this.w-98);y=clamp(y,102,this.h-79);
+    const home={x:0,y:0,age:0,kind};
+    let best=Infinity;
+    for(let i=0;i<=10;i++){
+      for(let j=0;j<(i?24:1);j++){
+        const X=clamp(x+12*i*cos(TAU*j/24),79,this.w-98);
+        const Y=clamp(y+12*i*sin(TAU*j/24),102,this.h-79);
+        let cost=hypot(X-x,Y-y);
+        if(cost>=best)continue;
+        for(const s of this.stones){
+          const dx=s.x-X,dy=s.y-Y;
+          const up=hypot(Math.max(0,abs(dx)-65),dy-clamp(dy,-66,19));
+          const across=hypot(dx-clamp(dx,-19,66),Math.max(0,abs(dy)-65));
+          cost+=4*Math.max(0,s.r+3-Math.min(up,across));
+          // Even a square tray with little free sand needs a reachable door.
+          if(Math.min(hypot(dx,dy+17),hypot(dx-17,dy))<s.r+16)cost+=500;
+        }
+        if(cost<best){best=cost;home.x=X;home.y=Y}
+      }
+      if(best<=i*12)break
+    }
+    return home
+  }
+  inviteCrab(x,y){
+    const old=this.crab,fort=this.fort;
+    if(old && fort && fort.age>.75){
+      const gate=this.spot(fort.x,fort.y,0,-17);
+      if(hypot(x-gate.x,y-gate.y)<44){
+        const shell=this.shells.find(h=>h.kind===(old.shell.kind+1)%3);
+        old.kid={x:fort.x,y:fort.y,shell,feet:0,born:0,age:0,lookX:0,lookY:0,face:0};
+        this.aimCrab(old.x,old.y,'welcome');
+        return
+      }
+    }
+    const shell=this.findShell(x,y);
+    if(shell){
+      this.emptyShell(old?.shell);this.emptyShell(shell);
+      const p=this.crab={x:shell.x,y:shell.y,shell,feet:0,step:0,leaf:null,
+        blink:0,face:0,born:this.still?1:0,lookX:0,lookY:0};
+      const off=this.spot(p.x,p.y,(this.turnView?p.y>this.h/2:p.x>this.w/2)?-62:62,-23);
+      this.aimCrab(off.x,off.y,'hello');
+      this.ring(-2,x,.48);
+      if(!this.crabHint){this.hint('点空砂堆城堡 · 点红叶撑伞');this.crabHint=true}
+      return
+    }
+    if(!old)return;
+    const leaf=this.leaves.find(v=>hypot(v.x-x,v.y-y)<33);
+    if(leaf){
+      old.pendingLeaf=leaf;
+      const to=this.spot(leaf.x,leaf.y,0,58);
+      this.aimCrab(to.x,to.y,'leaf')
+    }else if(hypot(x-old.x,y-old.y)<47){
+      this.aimCrab(old.x,old.y,'peek')
+    }else{
+      const home=this.castleSite(x,y,old.shell.kind);
+      const dir=(this.turnView?home.y>this.h/2:home.x>this.w/2)?-1:1;
+      const to=this.spot(home.x,home.y,dir*96,26);
+      old.pendingFort=home;
+      this.aimCrab(to.x,to.y,'build')
+    }
+  }
+  arrive(p){
+    p.walking=false;p.age=0;
+    if(p.job==='leaf'){
+      p.leaf=p.pendingLeaf;p.pendingLeaf=null;
+    }else if(p.job==='build'){
+      this.fort={...p.pendingFort,age:this.still?2:0};
+      if(!p.quiet && !this.knocked && !this.pen){
+        this.hint('轻点城门，叫个小伙伴');this.knocked=true
+      }
+      p.pendingFort=null;p.leaf=null;
+    }
+    if(!p.quiet && p.job!=='follow')this.ring(p.job==='peek'?-14:-5+p.shell.kind*3,p.x,.55)
+  }
+  scuttle(b,dt){
+    const p=this.crab;
+    if(!p)return;
+    const still=this.still;
+    if(this.fort)this.fort.age=still?2:Math.min(3,this.fort.age+dt);
+    const q=b?.pt||p;
+    const ax=q.x-p.x,ay=q.y-p.y;
+    p.lookX+=((this.turnView?ay:ax)/Math.max(28,hypot(ax,ay))-p.lookX)*clamp(13*dt);
+    p.lookY+=((this.turnView?-ax:ay)/Math.max(28,hypot(ax,ay))-p.lookY)*clamp(13*dt);
+    p.born=still?1:Math.min(1,p.born+dt*2.55);
+    if(still && p.walking){p.x=p.tx;p.y=p.ty;this.arrive(p)}
+    // The little one first emerges from the door and then keeps a
+    // small, springy gap to the older crab as the player steers it.
+    const kid=p.kid;
+    if(kid){
+      const side=(this.turnView?p.y>this.h/2:p.x>this.w/2)?-1:1;
+      const to=this.spot(p.x,p.y,side*70,16);
+      const dx=to.x-kid.x,dy=to.y-kid.y,d=hypot(dx,dy);
+      const k=still?1:Math.min(1-Math.exp(-dt*5.8),dt*335/Math.max(1,d));
+      kid.born=still?1:Math.min(1,kid.born+dt*2);
+      kid.walking=!still && d>3;kid.feet+=d*k;kid.x+=dx*k;kid.y+=dy*k;
+      kid.lookX=-side;kid.age=still?3.4:Math.min(3.4,kid.age+dt);
+    }
+    if(!p.walking){
+      if(!still && !p.quiet && p.age<.39 && p.age+dt>=.39 && p.job!=='follow')
+        this.ring(p.job==='build'?-1:p.job==='leaf'?4:1,p.x,.36);
+      p.age=still?3.4:Math.min(3.4,p.age+dt);
+      p.face*=Math.exp(-dt*7);
+      return
+    }
+    p.travel+=dt;
+    const dx=p.tx-p.x,dy=p.ty-p.y,d=hypot(dx,dy);
+    if(d<2 || p.travel>2.6){this.arrive(p);return}
+    let u=dx/d,v=dy/d;
+    // Bend around pebbles rather than walking through them.
+    for(const s of this.stones){
+      const X=s.x-p.x,Y=s.y-p.y,near=u*X+v*Y,lateral=v*X-u*Y,R=s.r+33;
+      if(near>0 && near<d+7 && near<118 && abs(lateral)<R){
+        const a=Math.sign(lateral||1)*Math.min(1.47,Math.atan2(R-abs(lateral),Math.max(1,near-R*.91)));
+        const angle=Math.atan2(v,u)+a;
+        u=cos(angle);v=sin(angle)
+      }
+    }
+    const step=Math.min(d,dt*clamp(6*d,72,375)*(.45+.55*p.born));
+    p.x=clamp(p.x+u*step,44,this.w-44);p.y=clamp(p.y+v*step,46,this.h-45);
+    p.face+=(clamp(this.turnView?v:u,-1,1)-p.face)*clamp(dt*12);
+    p.feet+=step;p.step+=step;
+    if(p.step>18){
+      p.step=0;
+      if(this.tracks.length>=22)this.tracks.shift();
+      this.tracks.push({x:p.x,y:p.y,angle:Math.atan2(v,u),phase:p.feet*.12});
+      if(!p.quiet && this.t>=(this.lastStep||0)){
+        this.lastStep=this.t+.15;this.grainNote(p.x,.32,.84+.11*sin(p.feet*.12))
+      }
+    }
+  }
+  // A sand mould in three tiers. The grain mask and rim shadows are
+  // baked once, then the turrets rise in the order the crab packs them.
+  turret(w,h,door){
+    const tile=surface(w*2,h*2),c=tile.getContext('2d');
+    c.scale(2,2);c.translate(w*.5,0);
+    const m=w*.43,n=w*.32;
+    const sand=grad(c,-m,0,m,h*.05,['#a66134','#f2b85e','#ffda92','#d89653','#8e492d']);
+    c.beginPath();c.moveTo(-n,8);c.lineTo(-m,h-9);c.quadraticCurveTo(0,h+5,m,h-9);c.lineTo(n,8);c.fillStyle=sand;c.fill();
+    oval(c,0,9,n+2,7,'#ffc578','#ffe5ab',1);
+    oval(c,0,9,n-2,4.7,'#84442c');
+    for(let i=0;i<8;i++){
+      const a=PI+i*TAU/8,x=cos(a)*n,y=sin(a)*5.3;
+      c.fillStyle=i>4?'#b36d37':'#e7a552';c.fillRect(x-3.55,y+5,7.1,8);
+      oval(c,x,y+5,3.68,1.5,'#ffe5ac');
+    }
+    for(let k=0;k<4;k++){
+      const y=19+(h-28)*k/4;
+      c.beginPath();c.moveTo(-n-k,y);c.quadraticCurveTo(0,y+6,n+k,y);
+      c.lineWidth=1.24;c.strokeStyle='#8c4c2d66';c.stroke();
+      c.translate(0,1);c.strokeStyle='#ffdf8a7a';c.stroke();c.translate(0,-1)
+    }
+    const rand=rng(h*112);
+    c.globalCompositeOperation='source-atop';
+    for(let j=0;j<w*h*.59;j++){
+      c.fillStyle=j%3?'#6b351d40':'#ffffcf99';c.fillRect(rand()*w-w*.5,rand()*h,.5+rand(),.75)
+    }
+    c.globalCompositeOperation='source-over';
+    const ry=door?17:6,rx=door?9:4,Y=h-(door?20:29);
+    c.beginPath();c.moveTo(-rx,Y+ry);c.lineTo(-rx,Y);c.arc(0,Y,rx,PI,TAU);c.lineTo(rx,Y+ry);
+    c.fillStyle=grad(c,0,Y-rx,rx,Y+ry,['#482724','#8d4628']);c.fill();
+    c.strokeStyle='#ffe4a0';c.lineWidth=1.4;c.stroke();
+    return tile
+  }
+  drawFort(c,f){
+    const t=clamp(f.age/.97);
+    this.mould??=[this.turret(51,63,false),this.turret(72,89,true)];
+    c.save();c.translate(f.x,f.y);if(this.turnView)c.rotate(PI/2);
+    c.save();c.translate(0,9);c.scale(smooth(4*t),smooth(4*t));
+    if(!this.dune){
+      const mound=this.dune=surface(336,96),g=mound.getContext('2d'),rand=rng(591);
+      g.scale(2,2);g.translate(84,24);
+      oval(g,3,5,78,17,'#6237234a');
+      oval(g,0,1,76,16,grad(g,-23,-12,-18,17,['#cf8647','#ffcd7e','#c88443','#ab6334']));
+      for(let k=0;k<1950;k++){
+        const a=rand()*TAU,r=Math.sqrt(rand()),X=cos(a)*r*80,Y=sin(a)*r*19;
+        g.fillStyle=k%2?'#88442280':'#ffecadbc';
+        g.fillRect(X,Y,1.1,1.06)
+      }
+    }
+    c.drawImage(this.dune,-84,-24,168,48);c.restore();
+    for(const i of [-1,1,0]){
+      const k=smooth((t-(i===-1?0:i===1?.17:.32))/.54);
+      if(k<=0)continue;
+      const img=this.mould[i?0:1],w=img.width*.5,h=img.height*.5;
+      c.save();c.translate(i*43,i?9:16);c.scale(1,k);
+      c.shadowColor='#5a342655';c.shadowBlur=4;c.shadowOffsetX=4;c.shadowOffsetY=3;
+      c.drawImage(img,-w/2,-h,w,h);c.restore();
+    }
+    if(t>.72){
+      const rise=23*smooth((t-.72)/.28);
+      c.translate(0,-67);
+      strokeSeg(c,0,1,0,-rise,2,'#84442d');
+      c.translate(0,-rise);c.scale(1,rise/23);
+      const flutter=f.age<2.8?sin(f.age*8)*2:0;
+      c.beginPath();c.moveTo(0,0);c.quadraticCurveTo(8,-4,24,3+flutter);c.lineTo(17,7+flutter);c.lineTo(22,11+flutter);
+      c.quadraticCurveTo(11,6,0,11);c.fillStyle=['#da4933','#319685','#b14a76'][f.kind];c.fill();
+      bead(c,0,-1,2.7,'#ffda71');
+    }
+    c.restore()
+  }
+  drawCrab(c,p){
+    const t=this.still?3.4:p.age,walk=p.walking;
+    const jump=walk?0:sin(PI*clamp(t/.45))*10;
+    const shy=p.job==='peek'?1-.96*smooth(t/.18)*(1-smooth((t-.35)/.32)):1;
+    const open=smooth(p.born)*shy,step=p.feet*.118;
+    const wave=walk?0:sin(t*10)*smooth(1-t/2.8);
+    const shell=p.shell;
+    c.save();c.translate(p.x,p.y);
+    if(this.turnView)c.rotate(PI/2);
+    c.lineCap='round';
+    oval(c,1,21,44,13,'#4b2a2140');oval(c,0,25,36,8,'#4d201752');
+    c.translate(0,-jump-(walk?3*abs(sin(step)):0));c.rotate(.095*p.face+.038*wave);
+    c.save();c.scale(open,open);
+    for(const side of [-1,1]){
+      c.save();c.scale(side,1);
+      for(let i=0;i<3;i++){
+        const s=step+i*PI+side*1.4;
+        const x=21+9*i+(walk?sin(s)*5:0),lift=walk?Math.max(0,cos(s)*7):0;
+        const y=21-i*4-lift;
+        strokeSeg(c,13,13,x,y-10,6.5,'#912f17');
+        strokeSeg(c,x,y-10,x+2,y+9,5,'#c0441d');
+        strokeSeg(c,x-1,y-10,x+2,y+7,2,'#ffad69');
+        strokeSeg(c,x+2,y+9,x+6,y+11,2.2,'#77291d');
+        bead(c,x,y-10,3.7,'#f36724')
+      }
+      c.restore()
+    }
+    c.restore();
+    c.save();c.translate(0,-19*open);
+    c.rotate((shell.angle-(this.turnView?PI/2:0))*(1-open)+open*(shell.kind===0?0:-.23)+.052*wave);
+    const size=shell.size+(103-shell.size)*open;
+    c.shadowColor='#371b18a1';c.shadowOffsetY=4;c.shadowOffsetX=2;c.shadowBlur=4;
+    c.drawImage(shell.art,-size*.5,-size*.5,size,size);c.restore();
+    if(open<.04){c.restore();return}
+    c.scale(open,open);
+    oval(c,0,4,31,21,'#762c21');
+    oval(c,0,9,27,18,grad(c,0,-9,0,27,['#ffbd6d','#f47531','#dc401a','#9f271d']),'#813623',.94);
+    oval(c,0,20,14,6,'#ffba68');
+    const canopy=p.leaf && !walk && p.job==='leaf'?smooth((t-.08)*3.4):p.leaf?1:0;
+    if(canopy){
+      c.save();c.translate(-39,0);c.rotate(.24*wave+.38);c.scale(canopy,canopy);
+      strokeSeg(c,0,11,0,-65,2.93,'#76321d');
+      c.translate(0,-63);c.rotate(-.34);
+      c.shadowColor='#762a1f80';c.shadowBlur=3;c.shadowOffsetY=5;
+      c.drawImage(p.leaf.f,-67,-65,135,125);c.restore()
+    }
+    for(const side of [-1,1]){
+      c.save();c.scale(side,1);
+      const lift=walk?4*sin(step+side):side===-1&&canopy?3:13+13*wave*side;
+      strokeSeg(c,19,15,32,17-lift*.44,8,'#b5421d');
+      strokeSeg(c,32,17-lift*.44,42,10-lift,6.5,'#ff953e');
+      c.translate(43,6-lift);c.rotate(side===1?.43+.24*wave:.14);
+      if(side===-1)c.scale(.84,.82);
+      const claw=grad(c,-14,1,14,2,['#9c291a','#eb4d1c','#ff9745','#d3371d']);
+      c.beginPath();c.moveTo(-6,10);c.bezierCurveTo(-18,2,-13,-13,-1,-17);
+      c.quadraticCurveTo(-5,-8,1,-4);c.lineTo(10+wave*3,-16);
+      c.bezierCurveTo(21,-3,11,17,-6,10);c.fillStyle=claw;c.fill();
+      c.lineWidth=1;c.strokeStyle='#993220';c.stroke();
+      oval(c,-6,-6,1.8,3.1,'#ffdfad');
+      c.restore()
+    }
+    const blink=this.still?1:1-.95*smooth(1-abs(t-2.09)/.074);
+    for(const side of [-1,1]){
+      const x=side*13+2*p.lookX,y=-8+2*side*wave;
+      strokeSeg(c,side*11,7,x,y,6.8,'#b13e1d');strokeSeg(c,side*11-1,7,x-1,y,4,'#ff9541');
+      oval(c,side*18,10,5,2.7,'#ffb862');
+      c.save();c.translate(x,y);c.scale(1,blink);
+      oval(c,0,0,7.9,9.2,'#fff2c9','#873524',1);
+      const u=2*p.lookX-side*.76,v=2*p.lookY+.7;
+      oval(c,u,v,5.95,7.3,grad(c,-2,-5,0,9,['#221418','#21161c','#824321']));
+      oval(c,u-1.9,v-2.7,2.3,2.52,'#fff');oval(c,u+2.2,v+2.5,1.07,1.07,'#ffd1ae');c.restore();
+      c.beginPath();c.moveTo(side*7,12);c.quadraticCurveTo(side*17,-1,side*27,-3+2*wave);
+      c.strokeStyle='#8e321c';c.lineWidth=.94;c.stroke()
+    }
+    c.beginPath();c.moveTo(-6,9);c.quadraticCurveTo(0,13+wave*1.2,6,9);c.quadraticCurveTo(0,21+wave,-6,9);c.fillStyle='#702419';c.fill();
+    c.restore()
+  }
+  shoreLife(c){
+    if(!this.crab)return;
+    for(let i=0;i<this.tracks.length;i++){
+      const a=this.tracks[i];
+      c.save();c.translate(a.x,a.y);c.rotate(a.angle);
+      c.globalAlpha=.28+.57*i/this.tracks.length;
+      for(const side of [-1,1]){
+        const x=side*sin(a.phase)*4,y=side*16;
+        for(let j=0;j<3;j++){
+          oval(c,x+j*3,y+side*j*2,1.42,2.38,'#7b4a36a6');
+          oval(c,x+j*3,y+side*j*2+1.5,1.25,.63,'#fff7c8b4')
+        }
+      }
+      c.restore()
+    }
+    if(this.fort)this.drawFort(c,this.fort);
+  }
+
   // Short, damped contacts. Both timbres share the tray's master level,
   // voice limit and interruption path. A slow frame never queues a burst.
   grainNote(x,force,pitch){
@@ -11970,6 +12300,7 @@ class Shore extends Tray{
       oval(c,u,v,r,r*.83,['#e5c483','#639991','#97c9b3','#bdb094','#476366'][i%5]);
       oval(c,u-r*.37,v-r*.4,r*.38,r*.22,'#e4ffff86')
     }
+    this.shells=[];this.underbed=ink;
     const forms=[this.seashell(0),this.seashell(1),this.seashell(2)];
     const ox=clamp(x,44,this.w-44),oy=clamp(y,42,this.h-42);
     for(let row=-7;row<=7;row++)for(let col=-4;col<=4;col++){
@@ -11979,7 +12310,12 @@ class Shore extends Tray{
       if(X<-28 || X>this.w+28 || Y<-30 || Y>this.h+30)continue;
       const dim=initial?107:74+rand()*30;
       const kind=(col+row*2+21)%3;
-      c.save();c.translate(X,Y);c.rotate((rand()-.5)*(initial?.52:2.4)+(this.turnView?PI/2:0));
+      const angle=(rand()-.5)*(initial?.52:2.4)+(this.turnView?PI/2:0);
+      if(X>=0 && X<this.w && Y>=0 && Y<this.h)this.shells.push({
+        x:X,y:Y,angle,art:forms[kind],kind,size:dim,
+        centre:Math.floor(Y*ZOOM)*w+Math.floor(X*ZOOM)
+      });
+      c.save();c.translate(X,Y);c.rotate(angle);
       c.shadowColor='#151c23d9';c.shadowOffsetY=5;c.shadowOffsetX=3;c.shadowBlur=6;
       c.drawImage(forms[kind],-dim*.5,-dim*.5,dim,dim);c.restore();
       const u=X+dim*.36,v=Y+dim*.32;
@@ -12060,7 +12396,9 @@ class Shore extends Tray{
     this.spill=this.still?null:{x:b.pt.x,y:b.pt.y,age:0,step:0,fill:b.fill};
     this.anim=this.still?0:.81;
     this.grainNote(b.pt.x,.63,b.fill?.65:.8);
-    if(!this.brushed){this.brushed=true;this.hint('向上扫开，向下铺回')}
+    if(!this.brushed){
+      this.brushed=true;b.guided=true;this.hint('轻点贝壳 · 向下铺回')
+    }
   }
   sink(dt){
     const p=this.spill;
@@ -12299,14 +12637,15 @@ class Shore extends Tray{
   }
 
   constructor(){
-    super('耙砂','砂庭。滑动理砂，按住再滑抹平，轻点涟漪，石头可以拖动。划出一段停住引泉，继续拖动开河，反扫收水，松手放莲灯。按久一点换软刷，向上扫开贝砂，向下铺回。');
-    this.invite='按住等软刷 · 上扫找贝，下扫铺砂';this.nextHint='划一笔再停住引泉 · 画圈唤鱼';
+    super('耙砂','砂庭。滑动理砂，按住再滑抹平，轻点涟漪，石头可以拖动。划出一段停住引泉，继续拖动开河，反扫收水，松手放莲灯。按久一点换软刷，向上扫开贝砂，向下铺回。轻点露出的贝壳叫寄居蟹，点空砂堆城堡，点枫叶撑伞。');
+    this.invite='按住等软刷 · 上扫找贝，再点贝壳';this.nextHint='划一笔再停住引泉 · 画圈唤鱼';
   }
   // Undo and returning to the page can stop the one-shot release timer.
   // The actual swim, when present, owns its remaining frames.
   get active(){
     return super.active || !!(this.open && !this.still &&
-      ((this.fishPath && this.fishPath.age<3.8) || this.river?.sailing || this.river?.drain))
+      ((this.fishPath && this.fishPath.age<3.8) || this.river?.sailing || this.river?.drain ||
+        (this.crab && (this.crab.walking || this.crab.age<3.4)) || (this.fort && this.fort.age<3)))
   }
   prepare(){
     if(this.paper)return;
@@ -12349,13 +12688,19 @@ class Shore extends Tray{
     this.dirty(0,0,W,H);this.flush();
   }
   rest(){
-    this.waves=[];this.grains=[];this.spill=null;
+    this.waves=[];this.grains=[];this.spill=null;this.lastStep=0;
+    // Footprints are part of the drawing, including its undo history.
+    if(!this.tracks)this.tracks=[];
+    if(this.crab)this.crab.quiet=true;
     if(this.fishPath)this.fishPath.quiet=true;
   }
   copy(){
-    return {silt:this.silt?.slice(),river:this.copyRiver(),h:this.height.slice(),ink:this.ink.slice(),stones:this.stones.map(s=>[s.x,s.y,s.a]),fish:this.fishPath?{...this.fishPath}:null}
+    return {crab:this.crab?{...this.crab,kid:this.crab.kid?{...this.crab.kid}:null}:null,fort:this.fort?{...this.fort}:null,
+      tracks:this.tracks.slice(),silt:this.silt?.slice(),river:this.copyRiver(),h:this.height.slice(),ink:this.ink.slice(),stones:this.stones.map(s=>[s.x,s.y,s.a]),fish:this.fishPath?{...this.fishPath}:null}
   }
   restore(m){
+    this.crab=m.crab;this.fort=m.fort;this.tracks=m.tracks;
+    if(this.crab)this.crab.quiet=true;
     this.silt=m.silt;this.height.set(m.h);this.ink.set(m.ink);this.fishPath=m.fish;this.restoreRiver(m.river);
     if(this.fishPath)this.fishPath.quiet=true;
     this.stones.forEach((s,i)=>{[s.x,s.y,s.a]=m.stones[i]});
@@ -12369,7 +12714,7 @@ class Shore extends Tray{
   }
   flush(){
     if(!this.r)return;
-    const W=this.cols,H=this.rows,h=this.height,col=this.map.data;
+    const W=this.cols,H=this.rows,h=this.height,col=this.map.data,borrowed=this.crab?.shell;
     for(let y=this.topY;y<this.bottom;y++)for(let x=this.l;x<this.r;x++){
       const n=y*W+x,i=n*4,a=h[n];
       const nx=h[Math.min(W*H-1,n+2)]-h[Math.max(0,n-2)],ny=h[n+(y>=H-2?0:W*2)]-h[n-(y<2?0:W*2)];
@@ -12389,9 +12734,11 @@ class Shore extends Tray{
         const g=col[i+1]*(1-u)+(125+23*v+grit*.75)*u;
         const blue=col[i+2]*(1-u)+(68+43*v+grit*.67)*u;
         const shine=1-clamp((d-171)/69);
-        col[i]=r*(1-clear)+this.bed[i]*clear+shade*shine;
-        col[i+1]=g*(1-clear)+this.bed[i+1]*clear+shade*shine;
-        col[i+2]=blue*(1-clear)+this.bed[i+2]*clear+shade*shine;
+        const bed=borrowed && (x-borrowed.x*ZOOM)**2+(y-borrowed.y*ZOOM)**2<(borrowed.size*ZOOM*.54)**2
+          ?this.underbed:this.bed;
+        col[i]=r*(1-clear)+bed[i]*clear+shade*shine;
+        col[i+1]=g*(1-clear)+bed[i+1]*clear+shade*shine;
+        col[i+2]=blue*(1-clear)+bed[i+2]*clear+shade*shine;
       }
       // The cut is independent of the dry relief. Rewinding exposes the
       // original grains and grooves, even at a junction in the channel.
@@ -12508,9 +12855,18 @@ class Shore extends Tray{
       }
       s.x=clamp(X,s.r+3,this.w-s.r-3);s.y=clamp(Y,s.r+3,this.h-s.r-3);
       s.a+=clamp((s.x-x)*.013,-.25,.25);
+      const f=this.fort;
+      if(f && hypot(s.x-f.x,s.y-f.y)<s.r+61)this.fort=null;
       const N=Math.ceil(hypot(s.x-x,s.y-y)/5);
       for(let i=0;i<N;i++)this.print(x+(s.x-x)*i/N,y+(s.y-y)*i/N,0,1,s.r,0);
       this.rub(p.x,speed,1.15);return
+    }
+    if(this.crab && !b.special && b.distance>11){
+      const F=this.fort;
+      if(F && hypot(p.x-F.x,p.y-F.y)<69)this.fort=null;
+      if(!this.still && b.mode==='comb' && b.catchAt==null && !b.stone){
+        this.aimCrab(p.x,p.y,'follow')
+      }
     }
     if(b.sifting){this.softStroke(b,a,d,speed);return}
     if(b.mode==='comb'){
@@ -12570,7 +12926,8 @@ class Shore extends Tray{
       this.fishPath={x:clamp(b.cx,R+18,this.w-R-18),y:clamp(b.cy,R+18,this.h-R-18),r:R,side:b.area>0?1:-1,age:this.still?4:0};
       this.wave(this.fishPath.x,this.fishPath.y,R+32);this.ring(-10,x,.9);this.anim=this.still?0:3.85;
     }else if(s||b.distance<8 && b.mode!=='smooth'){
-      this.wave(x,y,s?s.r+73:61);this.ring(s?-14:-7,x,.73)
+      this.wave(x,y,s?s.r+73:61);this.ring(s?-14:-7,x,.73);
+      if(!s)this.inviteCrab(x,y)
     }else{
       sound.rustle('fall',x/366,x/366,.4);this.anim=.29;
     }
@@ -12588,7 +12945,7 @@ class Shore extends Tray{
       }
       b.mode='smooth';this.print(b.pt.x,b.pt.y,0,1,true,0);this.ring(-10,b.pt.x,.62);
     }
-    this.sink(dt);
+    this.sink(dt);this.scuttle(b,dt);
     if(b && b.mode==='smooth' && b.catchAt==null && b.distance<10 && b.elapsed>.82){
       const p=b.pt;
       if(!b.sifting){
@@ -12671,6 +13028,7 @@ class Shore extends Tray{
   paint(c,live){
     this.flush();c.drawImage(this.paper,0,0,this.w,this.h);
     const b=this.pen;
+    this.shoreLife(c);
     if(this.river)this.pool(c);
     if(this.fishPath)this.swim(c,this.fishPath);
     for(const s of this.stones){
@@ -12679,7 +13037,17 @@ class Shore extends Tray{
       const lift=b?.stone===s&&!this.still?1.055:1;c.scale(lift,lift);
       c.drawImage(s.art,-dim/2,-dim/2,dim,dim);c.restore();
     }
+    if(this.crab){
+      const kid=this.crab.kid;
+      if(kid?.born){
+        c.save();c.translate(kid.x,kid.y);
+        const scale=.52*smooth(kid.born);c.scale(scale,scale);c.translate(-kid.x,-kid.y);
+        this.drawCrab(c,kid);c.restore()
+      }
+      this.drawCrab(c,this.crab)
+    }
     for(const v of this.leaves){
+      if(v===this.crab?.leaf)continue;
       c.save();c.translate(v.x,v.y);c.rotate(v.a);c.shadowColor='#461a118c';c.shadowBlur=3;c.shadowOffsetX=2.1;c.shadowOffsetY=3.7;
       c.drawImage(v.f,-v.r*.5,-v.r*.5,v.r,v.r);c.restore();
     }

@@ -1116,6 +1116,24 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
  .app .soaps #milk{right:auto;left:0;top:calc(100% + 26px)}
 }
 
+/* The second optional bench occupies only the space opposite milk. */
+.app .soaps #snail{
+ position:absolute;right:calc(100% + 7px);top:50%;transform:translateY(-50%);
+ height:46px;width:79px;padding:0 4px;gap:3px;font-size:13px;
+ background:#33241bee;color:#ffefcf;border-radius:15px;
+ box-shadow:0 3px 8px #25160e40,inset 0 1px 1px #ffffec40}
+.app .soaps #snail svg{width:26px;height:26px;stroke:none;fill:none;filter:drop-shadow(0 1px 2px #30081370)}
+.app .soaps #snail[aria-pressed=true]{background:#f1d8b6;color:#402216;box-shadow:0 2px 7px #2a110922,inset 0 1px 2px #fff8ee}
+@media(max-width:366px),(max-height:540px) and (orientation:landscape){
+ .app .soaps #snail{width:57px;height:42px;padding:0;font-size:12px;letter-spacing:0;right:calc(100% + 3px)}
+ .app .soaps #snail svg{display:none}
+}
+@media(max-height:540px) and (orientation:landscape){
+ .app .soaps #snail{left:calc(100% + 4px);right:auto}
+}
+@media(max-width:625px) and (max-height:540px) and (orientation:landscape){
+ .app .soaps #snail{left:auto;right:0;top:calc(100% + 26px)}
+}
 .app .soaps #whip-cast{background:linear-gradient(135deg,#fff5de,#e5cba3);color:#422717;gap:5px;padding-inline:17px}
 .app .soaps #whip-cast:disabled{opacity:.51}
 .app[data-heart] #whip-tools button{width:clamp(84px,8vw,118px)}
@@ -1349,6 +1367,16 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       <button id="classic" title="玩花芯，削出小动物" type="button">玩花芯</button>
       <button id="replace" aria-label="换一块" title="换一块" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10A8 8 0 0 0 6 6L4 9m0-6v6h6M4 14a8 8 0 0 0 14 4l2-3m0 6v-6h-6"/></svg><span>换一块</span></button>
       <div id="whip-bar" role="group" aria-label="裱花">
+        <button type="button" id="snail" aria-pressed="false">
+          <svg aria-hidden="true" viewBox="0 0 28 24">
+            <path d="M18 13l-1-6m6 7 2-7" stroke="#f9daa6" stroke-width="2" stroke-linecap="round"/>
+            <path d="M1 20q2-4 13-5c0-7 13-8 13-.5 0 7.5-11 8.5-26 5.5" fill="#ffdfa6"/>
+            <path d="M20 15q1.6 1.6 3 0" stroke="#844126" stroke-width="1.2" stroke-linecap="round"/>
+            <g fill="#ffeac8" stroke="#48251d" stroke-width="1.3"><circle cx="17" cy="6" r="2.2"/><circle cx="25" cy="6" r="2.2"/></g>
+            <circle cx="9.6" cy="11.9" r="8.2" fill="#f78288"/>
+            <path d="M13.7 17c5-5 .7-12-6-10-5 1.4-5 9 .9 9 5.4 0 4.5-7-.3-5.7-2.1.7-1.3 3.4.1 3" stroke="#fff5c7" stroke-width="1.6" stroke-linecap="round"/>
+          </svg><span>小蜗牛</span>
+        </button>
         <button type="button" id="whip-back">回彩皂</button>
         <button type="button" id="whip-cast" disabled>压进皂里</button>
         <button type="button" id="milk" aria-pressed="false">卷奶皮</button>
@@ -4447,6 +4475,37 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       source.onended=()=>{this._foley.delete(voice);source.disconnect();gain.disconnect();pan?.disconnect();};
       source.start();
     }
+    // The dew note uses the old effects bus and shares its hard voice limit.
+    // A shorter descending drop for water, a rounder wood note for a bud.
+    gardenDrop(water,step,x){
+      if(!this.levels.fx||!this._ready()||this._foley.size>=5)return;
+      const c=this.context,t=c.currentTime;
+      if(t-(this._dewAt??-1)<.128)return;
+      this._dewAt=t;
+      const cache=this._dew??=[];
+      const id=water?1:0;
+      if(!cache[id]){
+        const sr=Math.min(24000,c.sampleRate);
+        const sample=cache[id]=c.createBuffer(1,Math.ceil(sr*.565),sr);
+        const data=sample.getChannelData(0);
+        let p=0;
+        for(let i=0;i<data.length;i++){
+          const s=i/sr;
+          const attack=1-Math.exp(-s*198);
+          p+=6.283185*(water?351+164*Math.exp(-s*47):293+24*Math.exp(-s*62))/sr;
+          const e=attack*Math.exp(-s*(water?10:7))*(1-i/data.length)**2;
+          data[i]=e*(.166*Math.sin(p)+.051*Math.sin(p*2.002)+.028*Math.sin(p*3.022)*Math.exp(-s*25));
+        }
+      }
+      const v=c.createBufferSource(),gain=c.createGain(),pan=c.createStereoPanner?.();
+      v.buffer=cache[id];v.playbackRate.value=[.84,1,1.125,1.26,1.499,1.26][step];
+      gain.gain.value=.52/Math.sqrt(1+.45*this._foley.size);v.connect(gain);
+      if(pan){pan.pan.value=clamp(x*.3,-.48,.48);gain.connect(pan);pan.connect(this._fx);}
+      else gain.connect(this._fx);
+      const voice={source:v,gain,start:t};this._foley.add(voice);
+      v.onended=()=>{this._foley.delete(voice);v.disconnect();gain.disconnect();pan?.disconnect();};
+      v.start();
+    }
     household(kind,energy=.7){
       if(!this.levels.fx||!this._ready()||this._foley.size>=5)return;
       const c=this.context,t=c.currentTime;
@@ -5629,6 +5688,20 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         gl_FragColor=vec4(color*(.84+.16*light)+vec3(.11,.08,.035)*pow(light,9.),1.);
         return;
       }
+      if(uSoap< -2.35){
+        vec3 N=normalize(vNormal);
+        vec3 L=normalize(vec3(-.63,.53,.72));
+        float key=max(0.,dot(N,L));
+        float rim=pow(1.-max(0.,N.z),3.);
+        float wax=texture2D(uGrain,vPos.xy*.78+.16*vPos.z).r-.5;
+        vec3 light=vec3(.99,.934,.862);
+        float soft=max(0.,dot(N,normalize(vec3(-.2,.34,1.))));
+        float spec=pow(soft,29.)+.37*pow(soft,6.);
+        vec3 tint=vColor*(.536+.509*key+.092*wax);
+        tint+=light*(.088*rim+.38*spec*vWear);
+        tint+=vec3(.015,.006,.003)*key+vec3(.083,.032,.006)*max(0.,-N.y);
+        gl_FragColor=vec4(tint,1.);return;
+      }
       if(uSoap< -2.1){
         // The coil shares the bench light and the wax's fine, dry grain.
         vec3 face=normalize(vNormal);
@@ -5826,6 +5899,11 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
             float along=dot(delta,axis),across=dot(delta,vec2(-axis.y,axis.x));
             float occlusion=exp(-19.*(along-.055)*(along-.055))*(1.-smoothstep(extent*.82,extent+.085,abs(across)));
             c*=1.-.37*occlusion*step(.01,extent)*smoothstep(.45,.61,vPos.z);
+          }
+          if(uCast.w<0.){
+            vec2 d=vPos.xy-uCast.xy;
+            float shadow=exp(-4.8*d.x*d.x-26.*(d.y+.12)*(d.y+.12));
+            c*=1.-vec3(.31,.434,.488)*shadow*smoothstep(.5,.615,vPos.z);
           }
           gl_FragColor=vec4(pour(c,n,depth,cut),1.);
           return;
@@ -7241,6 +7319,10 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       if(shavings)shavings.prepare();
       const active=shavings?.active,body=active&&shavings.solids.get(active);
       if(body)gl.uniform4f(this.loc.uCast,(body.x+body.w*.5)/48,(body.y+body.h*.5)/48,(body.top+body.bottom)*.5,Math.min(1,active.length*2.9));
+      else if(this.material.guest){
+        const q=this.material.guest;
+        gl.uniform4f(this.loc.uCast,q.x,q.y,this.material.rise*this.material.maxHeight+.175,-1);
+      }
       else gl.uniform4f(this.loc.uCast,0,0,0,0);
       gl.uniform1f(this.loc.uShadow,0);gl.uniform1f(this.loc.uSoap,1);this.bind(this.soapBuffer);gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,this.indexBuffer);gl.drawElements(gl.TRIANGLES,this.indexCount,gl.UNSIGNED_SHORT,0);this.bind(this.sideBuffer);
       if(this.material.mould){
@@ -16118,6 +16200,612 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       for(let j=0;j<3;j++)a[k+j]=max(3,min(255,mix(dye[j],ivory[kind][j],unit(tone))*(1+light)));
       a[k+3]=max(1,min(255,high*255));
     }
+    // One reusable strip for the character and pond life. Snail normals
+    // are in view space so the same window catches both eyes and the shell.
+    class SugarMesh{
+      constructor(){
+        this.v=new Float32Array(143000);
+        this.ivory=[1,.828,.539];this.honey=[1,.583,.28];this.rose=[1,.41,.359];
+        this.dark=[.181,.088,.062];this.white=[1,.996,.946];
+        this.shell=[1,.374,.491];
+      }
+      start(r,x,y,z){
+        this.r=r;this.n=0;this.x=x;this.y=y;this.z=z;
+      }
+      join(){
+        if(!this.n)return;
+        const n=this.n;
+        this.v.copyWithin(n,n-10,n);this.n+=20;this.gap=true;
+      }
+      add(x,y,z,nx,ny,nz,c,shine=.6,lit=1){
+        const v=this.v,r=this.r,a=r.right,b=r.up,d=r.view;
+        let n=this.n;
+        v[n++]=this.x+a[0]*x+b[0]*y+d[0]*z;
+        v[n++]=this.y+a[1]*x+b[1]*y+d[1]*z;
+        v[n++]=this.z+b[2]*y+d[2]*z;
+        v[n++]=nx;v[n++]=ny;v[n++]=nz;
+        v[n++]=c[0]*lit;v[n++]=c[1]*lit;v[n++]=c[2]*lit;v[n++]=shine;
+        if(this.gap){v.copyWithin(n-20,n-10,n);this.gap=false;}
+        this.n=n;
+      }
+      bead(x,y,z,rx,ry,rz,color,shine=.5,steps=6,tilt=0){
+        const ca=cos(tilt),sa=sin(tilt);
+        for(let i=0;i<steps;i++){
+          this.join();
+          const a=PI*(i/steps-.5),b=a+PI/steps,ca0=cos(a),sa0=sin(a),ca1=cos(b),sa1=sin(b);
+          for(let j=0;j<=steps*2;j++){
+            const t=PI*j/steps,ct=cos(t),st=sin(t);
+            for(let u=0;u<=1;u++){
+              const p=ct*(u?ca1:ca0),q=u?sa1:sa0,r=st*(u?ca1:ca0);
+              this.add(x+ca*rx*p-sa*ry*q,y+sa*rx*p+ca*ry*q,z+rz*r,
+                ca*p*rz/rx-sa*q*rz/ry,sa*p*rz/rx+ca*q*rz/ry,r,color,shine);
+            }
+          }
+        }
+      }
+      coil(x,y,z,scale,turn,ink){
+        // A continuous widening spiral, with a milky edge on the hollow and
+        // darker pigment down in the groove between successive windings.
+        const N=96,Q=14,tone=this.shell;
+        for(let i=0;i<N;i++){
+          this.join();
+          for(let j=0;j<=Q;j++){
+            const p=tau*j/Q,cp=cos(p),sp=sin(p);
+            for(let k=0;k<2;k++){
+              const t=(i+k)/N,a=t*tau*2.345+turn+2.918;
+              const u=cos(a),v=sin(a);
+              const thick=(.026+.066*t)*(.976+.024*sin(t*64))*(1-.54*smooth((t-.936)/.064));
+              const r=.007+.278*t**1.3+thick*cp;
+              const stripe=smooth((cp-.2)*1.74)+.17*smooth((-cp-.27)*1.58);
+              const fold=.059*cos(13*tau*t+p);
+              const col=ink[floor(t*28)%ink.length];
+              for(let m=0;m<3;m++)tone[m]=mix(col[m],this.ivory[m],unit(.061+.913*stripe+fold));
+              this.add(x+u*r*scale,y+v*r*scale,z+(.157-.115*t*t+thick*sp)*scale,
+                u*cp,v*cp,sp,tone,.75,.59+.445*sp+.065*v);
+            }
+          }
+        }
+      }
+      snail(g,now,still){
+        const q=g.pet;
+        const dir=q.turn;
+        const rush=still?0:q.walk;
+        const breath=still?0:sin(now*.005)*g.awake;
+        const shy=g.shy,peek=1-shy;
+        const step=sin(q.steps)*rush;
+        const flex=sin(q.steps+.71)*rush;
+        const eyeLift=.267+.014*breath+.013*step;
+        const size=g.scale;
+        const lens=gaze=>clamp(gaze,-1,1);
+        const gazeX=lens((g.watch.x-q.x)*2),gazeY=lens((g.watch.y-q.y)*2);
+        const dx=dir*(.324+.025*flex)*peek;
+        const bob=(.011*breath+.016*step-.087*shy);
+        const ball=(x,y,z,w,h,d,c,sh,n,t)=>this.bead(x*size,y*size,z*size,w*size,h*size,d*size,c,sh,n,t);
+        // The sole ripples forward first, then the much heavier shell catches up.
+        const sk=-dir*(.122+.017*step)*peek;
+        ball(-dir*.068,-.077,.106,.486-.24*shy,.115-.065*shy,.084,this.honey,.31,9,.025*dir);
+        ball(-dir*.132,-.032,.147,.408-.167*shy,.148-.047*shy,.117,this.ivory,.4,8,-dir*.12);
+        ball(sk,.159+bob,.238,.302,.295,.197,g.inkBand[1],.53,11);
+        this.coil(sk*size,(.147+bob)*size,.35*size,size,.24*step+.092*breath-.71*shy,g.inkBand);
+        if(peek<.021)return;
+        const y=.015+bob,z=.432-.34*shy+.149*(1-dir*dir)*peek;
+        ball(dx-dir*.081,y-.021,z-.111,.191,.178,.176,this.honey,.28,8,.3*dir);
+        ball(dx,y,z,.184,.164,.16,this.ivory,.42,10);
+        // Flexible stalks, eyelids, and pupils that follow the fingertip.
+        for(let s=-1;s<=1;s+=2){
+          const swing=gazeX*.018+.013*flex,ox=dx+s*.081;
+          const ex=ox+s*.031+swing+.017*dir,ey=y+eyeLift+s*.012*step+.015*gazeY;
+          const ez=z+.073-.086*shy;
+          ball((ox+ex)*.5,(ey+y+.074)*.5,ez-.013,.024,.113,.026,this.honey,.28,5,-s*.17-swing*5);
+          ball(ex,ey,ez,.074,.076,.067,this.ivory,.43,7);
+          const blink=g.blink;
+          ball(ex+.012*gazeX,ey+.013*gazeY,ez+.054,.046,.052*blink,.028,this.dark,.28,7);
+          if(blink>.53)ball(ex+.012*gazeX-.012,ey+.013*gazeY+.017,ez+.081,.015,.016,.008,this.white,0,4);
+          ball(dx+s*.108,y-.016,z+.129,.04,.023,.012,this.rose,.13,6,.04*s);
+        }
+        for(let i=-3;i<=3;i++){
+          const u=i/3;
+          ball(dx+u*.048,y-.053+.021*u*u,z+.151,.012,.01,.009,this.dark,0,3);
+        }
+      }
+      // Koi sweep a jointed spine along the player's loop. The caudal fin
+      // trails with opposite phase, the breast fins fold on the inward beat.
+      koi(g,f,now,scale,index){
+        const axis=f.a+.114,ax=cos(axis),ay=sin(axis),s=this;
+        this.x=f.x;this.y=f.y;this.z=g.host.z+.136;
+        const tail=sin(f.swim),pearl=index?[.998,.914,.673]:[1,.574,.171];
+        const lacquer=index?[.955,.196,.057]:[1,.91,.64];
+        const body=[1,.52,.176];
+        const fin=(u,v,z,w,d,h,a,c)=>s.bead(scale*(ax*u-ay*v),scale*(ay*u+ax*v),z*scale,w*scale,d*scale,h*scale,c,.63,6,axis+a);
+        for(const side of [-1,1]){
+          fin(.012,side*.087,0,.078,.039,.011,side*(-.587-.215*tail),pearl);
+          fin(-.235,side*.036+tail*.056,.006,.108,.036,.017,tail*-.42-side*.42,pearl);
+        }
+        for(let i=0;i<18;i++){
+          this.join();
+          for(let j=0;j<=12;j++)for(let k=0;k<2;k++){
+            const t=(i+k)/18,a=tau*j/12;
+            const r=.088*sqrt(1-(2*t-1)**2)*(.59+.65*t);
+            const u=(t-.49)*.386,w=sin(a),v=(1-t)**2*.067*sin(f.swim+2*t)+r*cos(a);
+            const shade=smooth((sin(11*t+3*v)+.31*cos(2*a)-.05)*4);
+            for(let z=0;z<3;z++)body[z]=mix(pearl[z],lacquer[z],shade);
+            this.add(scale*(ax*u-ay*v),scale*(ay*u+ax*v),scale*(.69*r*w+.017),
+              (t-.5)*ax-ay*cos(a),(t-.5)*ay+ax*cos(a),w,body,.83);
+          }
+        }
+        for(const side of [-1,1])fin(.136,.046*side,.052,.016,.013,.014,0,this.dark);
+      }
+      flush(){
+        const r=this.r,gl=r.gl;
+        gl.uniform1f(r.loc.uSoap,-2.41);
+        r.bind(r.dynamicBuffer);gl.bufferData(gl.ARRAY_BUFFER,this.v.subarray(0,this.n),gl.DYNAMIC_DRAW);
+        gl.drawArrays(gl.TRIANGLE_STRIP,0,this.n/10);
+      }
+    }
+
+    // A temporary miniature garden, made from the most recent shaving.
+    // A route is data, not a recorded animation: every flower, the shore and
+    // the paths of both fish come from points actually drawn by the player.
+    class ShellGarden{
+      constructor(host){
+        this.host=host;this.history=[];this.mesh=new SugarMesh();
+        this.flowers=[[246,76,106],[255,148,13],[164,92,243],[254,246,205]];
+        const n=host.size,m=host.blank;
+        this.ink=new Uint8Array(4*n);
+        this.pool=new Uint8Array(4*n);
+        this.soil=[];
+        for(let i=0;i<n;i+=3){
+          if(host.edge[i]>.7){
+            const x=i%m.nx*m.dx-1.65,y=floor(i/m.nx)*m.dy-1.15;
+            this.soil.push({x,y,d:-m.signedDistance(x,y)});
+          }
+        }
+        this.scale=m.shape==='digits'?.74:1;
+        const hue=((host.skin?.seed||0)+host.kind)%3;
+        const dye=host.dyes[hue],pigment=host.skin?.tint||host.field;
+        const colours=[];
+        for(let n=0;n<pigment.length;n+=52)if(pigment[n+3]>32)colours.push(n);
+        this.inkBand=host.seam.map((band,i)=>{
+          const k=colours[floor(i/host.seam.length*colours.length)];
+          return dye.map((v,j)=>mix(v/255,k===undefined?band[j]:pigment[k+j]/255,.26+.28*(.5+.5*cos(i*1.18))));
+        });
+        const home=this.inside(0,0,.28);
+        this.home={x:home.x,y:home.y};
+        this.pet={...this.home,face:1,turn:1,steps:0,walk:0};
+        this.roll=host.skin?.dock===1?{x:host.skin.footX,y:host.skin.footY}:null;this.watch=this.home;
+        this.fish=[{},{}];this.scene=null;
+        this.lastTick=this.at=performance.now();this.curledAt=-5000;
+        this.shy=0;this.note=-1;this.quiet=false;this.bait=null;
+        this.ui();
+      }
+      inside(x,y,r=.105){
+        if(this.host.blank.signedDistance(x,y)<-r)return {x,y};
+        let hit=this.home||{x:0,y:0},best=Infinity;
+        for(const p of this.soil){
+          const dist=(p.x-x)**2+(p.y-y)**2+28*max(0,r-p.d)**2;
+          if(dist<best){best=dist;hit=p;}
+        }
+        return {x:hit.x,y:hit.y};
+      }
+      ui(){
+        const msg=this.scene?.pond?'点水引鱼，划一笔种花':this.scene?'点一下添花，画圈养鱼':'划出花路，画圈养鱼';
+        guide.textContent=msg;guide.removeAttribute('data-quiet');
+        canvas.setAttribute('aria-label','小蜗牛，'+msg+'，按住小蜗牛看它躲进壳里');
+        document.querySelector('#keyboard-help').textContent='空格和方向键画路 · Shift+空格画圈 · Esc 返回';
+        this.host.cast.disabled=!!this.h||!this.scene;
+      }
+      begin(q){
+        audio.wake();
+        const p=this.host.local(q),start=this.inside(p.x,p.y);
+        const centre=renderer.project(this.pet.x,this.pet.y,this.host.z+.36);
+        const pet=hypot(q.x-centre.x,q.y-centre.y)<renderer.scale*.425;
+        this.h={from:start,points:[start],length:0,area:0,pet,last:performance.now(),
+          waiting:!pet&&this.host.blank.signedDistance(p.x,p.y)>.34};
+        this.watch=start;this.host.cast.disabled=true;
+        if(!this.h.waiting)audio.mallow(pet?1:0,.44,p.x);
+      }
+      move(q){
+        const h=this.h;if(!h)return;
+        const p=this.host.local(q);
+        if(h.waiting){
+          if(this.host.blank.signedDistance(p.x,p.y)<.12)this.begin(q);
+          return;
+        }
+        const b=this.inside(p.x,p.y),a=h.points.at(-1);
+        const step=hypot(b.x-a.x,b.y-a.y);
+        if(step<.046)return;
+        const now=performance.now();
+        this.watch=b;h.points.push(b);
+        h.length+=step;h.area+=a.x*b.y-a.y*b.x;
+        if(h.points.length>192){
+          h.points=h.points.filter((p,i)=>i%2===0);
+          this.measure(h);
+        }
+        if(h.length>.126)h.pet=false;
+        audio.rub({x:b.x,distance:step,speed:min(3,1000*step/max(9,now-h.last))});
+        h.last=now;
+      }
+      measure(h){
+        const pts=h.points;
+        h.area=h.length=0;
+        for(let i=1;i<pts.length;i++){
+          const a=pts[i-1],b=pts[i];
+          h.area+=a.x*b.y-a.y*b.x;
+          h.length+=hypot(b.x-a.x,b.y-a.y);
+        }
+      }
+      circle(){
+        const m=this.host.blank;
+        const pts=[];
+        for(let i=0;i<=32;i++)pts.push(this.inside(cos(tau*i/32)*m.width*.279,sin(tau*i/32)*m.depth*.213));
+        this.h={points:pts,from:pts[0]};this.measure(this.h);this.end(false);
+      }
+      end(cancel){
+        const h=this.h;if(!h)return;
+        this.h=null;
+        if(cancel||h.waiting){this.watch=this.pet;this.ui();return;}
+        if(h.pet){
+          this.curledAt=performance.now();
+          audio.mallow(1,.82,this.pet.x);this.ui();return;
+        }
+        const a=h.from,b=h.points.at(-1),tap=h.length<.183;
+        if(tap&&this.scene?.pond){
+          const now=performance.now();
+          const offset=this.bait?this.bait.offset+min(2160,now-this.bait.at):0;
+          this.bait={...b,at:now,offset};
+          this.watch=b;this.quiet=false;
+          this.chime(1,3,b.x);this.ui();return;
+        }
+        const area=(h.area+b.x*a.y-a.x*b.y)*.5;
+        const pond=abs(area)>.086&&hypot(b.x-a.x,b.y-a.y)<h.length*.245;
+        if(pond)h.points.push(a);
+        // A tap plants one bud. It must not respace or redraw the old vine.
+        const path=tap?(this.scene?.path||[]):h.points;
+        const buds=tap?[...(this.scene?.buds||[]).slice(-15),b]:[];
+        this.keep();this.set({pond,path,tap,last:b,buds},false);
+      }
+      keep(){
+        this.history.push(this.scene);
+        if(this.history.length>9)this.history.shift();
+      }
+      undo(){
+        if(this.history.length)this.set(this.history.pop(),true);
+      }
+      clear(){
+        if(this.scene){this.keep();this.set(null,true);}
+      }
+      set(scene,instant){
+        this.roll=null;this.scene=scene;this.bait=null;this.note=-1;this.quiet=instant;
+        const now=performance.now();
+        this.at=instant?now-9000:now;
+        this.enter={x:this.pet.x,y:this.pet.y};
+        if(scene){
+          this.buildRoute(scene.path);
+          if(scene.pond)this.lake();
+          const b=scene.last;
+          this.dest=this.inside(b.x,b.y,.395);
+          // Stop to the side of a new bud. A second tap must still be
+          // able to reach the flower without tickling the shell.
+          if(scene.tap){
+            let best=Infinity;
+            for(let i=0;i<8;i++){
+              const a=PI*i*.25;
+              const p=this.inside(b.x+.756*cos(a),b.y+.684*sin(a),.41);
+              const room=hypot(b.x-p.x,b.y-p.y);
+              let cost=abs(room-.756)*3+max(0,.668-room)*20+abs(b.y-p.y)*.6;
+              for(const bud of this.sprouts)cost+=max(0,.534-hypot(p.x-bud.x,p.y-bud.y))*3;
+              if(cost<best){this.dest=p;best=cost;}
+            }
+          }
+          this.watch=b;
+          this.duration=scene.tap?412:min(1540,670+this.total*168);
+          if(!instant)this.chime(scene.pond,0,b.x);
+        }else{
+          Object.assign(this.pet,this.home,{face:1,turn:1,walk:0});
+          this.watch=this.home;
+        }
+        this.ui();
+      }
+      // Resample by travelled distance. Stops don't make dense heaps and
+      // a quick loop draws the same shoreline as a slow one.
+      buildRoute(pts){
+        if(!pts.length){this.path=[];this.total=0;this.sprouts=[];return;}
+        const path=[{...pts[0],d:0}];
+        let d=0;
+        for(let i=1;i<pts.length;i++){
+          const a=pts[i-1],b=pts[i],l=hypot(b.x-a.x,b.y-a.y);
+          if(l<.005)continue;
+          path.push({...b,d:d+=l});
+        }
+        this.path=path;this.total=d;
+        this.sprouts=[];
+        const count=min(11,max(2,Math.ceil(d/.455)));
+        for(let i=0;i<count;i++){
+          const t=i/count;
+          if(i&&d<.28)break;
+          const p=this.point(t),a=this.point(t+.028);
+          const tilt=atan2(a.y-p.y,a.x-p.x);
+          this.sprouts.push({...p,t,tilt,i});
+        }
+      }
+      point(t){
+        const d=unit(t)*this.total,path=this.path;
+        for(let i=1;i<path.length;i++){
+          const p=path[i],a=path[i-1];
+          if(p.d<d)continue;
+          const f=(d-a.d)/(p.d-a.d);
+          return {x:mix(a.x,p.x,f),y:mix(a.y,p.y,f)};
+        }
+        return path.at(-1);
+      }
+      chime(water,i,x){
+        if(!this.quiet)audio.gardenDrop(!!water,(i+(x>0?2:0))%6,x);
+      }
+      // A winding-number mask preserves the hand-drawn lobes and the
+      // indented shoreline. The light underneath it is baked only once.
+      lake(){
+        const {blank:m,edge}=this.host;
+        const pts=this.path,ink=this.pool;
+        let x=0,y=0;
+        for(let i=0;i<24;i++){const p=this.point(i/24);x+=p.x/24;y+=p.y/24;}
+        this.center={x,y};
+        for(let n=0;n<edge.length;n++){
+          if(!edge[n])continue;
+          const u=n%m.nx*m.dx-1.65,v=floor(n/m.nx)*m.dy-1.15;
+          let inn=false,nearest=9;
+          for(let j=1;j<pts.length;j++){
+            const a=pts[j-1],b=pts[j];
+            if((a.y>v)!==(b.y>v)&&u<(b.x-a.x)*(v-a.y)/(b.y-a.y)+a.x)inn=!inn;
+            const dx=b.x-a.x,dy=b.y-a.y;
+            const t=unit(((u-a.x)*dx+(v-a.y)*dy)/(dx*dx+dy*dy));
+            const ex=u-a.x-t*dx,ey=v-a.y-t*dy;
+            nearest=min(nearest,ex*ex+ey*ey);
+          }
+          const d=sqrt(nearest)*(inn?1:-1),f=smooth((d+.6)*1.16),k=n*4;
+          const swell=sin(9*u+4*v+2.7*cos(6*v))+sin(7*v-7*u+1.86*cos(4*u+2*v));
+          const caustic=34*(1-smooth(abs(swell)*3.1))+5*swell;
+          const bank=40*(1-smooth(abs(d+.086)*7));
+          ink[k]=clamp(mix(188,5,f)+caustic+bank,0,255);
+          ink[k+1]=clamp(mix(228,126,f)+caustic+bank*.5,0,255);
+          ink[k+2]=clamp(mix(174,158,f)+caustic+bank*.63,0,255);
+          ink[k+3]=37+14*(1-f)+bank*.135+caustic*.095;
+        }
+      }
+      // Relief is carried in the fourth channel, as on the old piping bench.
+      // The same field can be pressed into stock and shaved with the old knife.
+      stamp(x,y,r,style,angle,shade=0){
+        if(r<.009)return;
+        const m=this.host.blank,{nx,ny,dx,dy}=m,ink=this.ink;
+        const sn=sin(angle),cs=cos(angle);
+        const left=max(0,floor((x-r+1.65)/dx)),right=min(nx-1,(x+r+1.65)/dx);
+        const bottom=max(0,floor((y-r+1.15)/dy)),top=min(ny-1,(y+r+1.15)/dy);
+        const tint=this.flowers[shade%this.flowers.length];
+        for(let j=bottom;j<=top;j++)for(let i=left;i<=right;i++){
+          const k=(j*nx+i)*4;
+          const u=(i*dx-1.65-x)/r,v=(j*dy-1.15-y)/r;
+          const a=u*cs+v*sn,b=v*cs-u*sn;
+          const sq=u*u+v*v;
+          if(sq>=1)continue;
+          let red,green,blue,mass;
+          if(style===0){
+            const h=sqrt(1-sq);
+            mass=46*h;red=58+70*h;green=145+40*h;blue=78+40*h;
+          }else if(style===1){
+            const w=1-a*a-b*b*5;
+            if(w<=0)continue;
+            const vein=1-smooth(abs(b)*6);
+            mass=60*sqrt(w)+12*vein*smooth(w*3);
+            red=51+42*w+45*vein;green=122+56*w+24*vein;blue=64+33*w;
+          }else if(style===2){
+            if(a>.08&&abs(b)<a*.35)continue;
+            const rib=.5+.5*cos(11*atan2(b,a));
+            mass=43+(24+6.5*sq+6*rib)*smooth((1-sq)*4);
+            red=52+60*sq+12*rib;green=138+39*sq+18*rib;blue=73+21*sq+12*rib;
+          }else if(style===3){
+            const t=atan2(b,a),d=sqrt(sq);
+            const p=.5+.5*cos((shade%2?7:5)*t+d*1.26);
+            const edge=smooth((1-d-.26*(1-p)**2)*4.3);
+            const centre=smooth((.29-d+.021*sin(t*6))*17);
+            if(!edge)continue;
+            const lip=.5+.5*cos(t*14+d*4.34);
+            mass=edge*(58+(1-.29*sq)*(46*sqrt(p)+11*lip+6)+37*centre);
+            const milk=.15+.34*d+.109*lip-.106*p;
+            red=mix(mix(tint[0],255,milk),255,centre);
+            green=mix(mix(tint[1],239,milk),174+41*lip,centre);
+            blue=mix(mix(tint[2],226,milk),26,centre);
+          }else{
+            const g=sqrt(1-sq);
+            red=116+122*g;green=197+52*g;blue=158+68*g;mass=31+18*g;
+          }
+          if(mass<ink[k+3])continue;
+          ink[k]=red;ink[k+1]=green;ink[k+2]=blue;ink[k+3]=mass;
+        }
+      }
+      stem(pts,last,preview){
+        for(let i=1;i<pts.length;i++){
+          const p=pts[i-1],q=pts[i],dx=q.x-p.x,dy=q.y-p.y;
+          const N=Math.ceil(hypot(dx,dy)/.034);
+          for(let j=0;j<N;j++){
+            const t=j/N;
+            if(!preview&&mix(p.d,q.d,t)>last)return;
+            this.stamp(p.x+dx*t,p.y+dy*t,preview?.043:.049,preview?4:0,0);
+          }
+        }
+      }
+      terrain(progress,now,printing){
+        const {blank:m,surface,edge}=this.host;
+        const pic=this.scene,ink=this.ink,wet=pic?.pond;
+        if(wet)ink.set(this.pool);
+        else ink.fill(0);
+        if(pic){
+          const growing=pic.tap?1:progress;
+          if(!wet)this.stem(this.path,this.total*growing,false);
+          for(const a of this.sprouts){
+            const g=smooth((growing-a.t)*6.64);
+            if(!g)break;
+            const s=a.i%2?1:-1,tilt=a.tilt+s*1.09;
+            if(wet){
+              if(a.i%2!==0||hypot(a.x-this.dest.x,a.y-this.dest.y)<.54)continue;
+              this.stamp(a.x,a.y,.244*g,2,tilt);
+              if(a.i%4===2)this.stamp(a.x,a.y,.179*g,3,-tilt,0);
+            }else{
+              this.stamp(a.x+.184*cos(tilt),a.y+.184*sin(tilt),g*.201,1,tilt);
+              this.stamp(a.x-.164*cos(tilt),a.y-.164*sin(tilt),g*.175,1,tilt+.52);
+              this.stamp(a.x,a.y,(.226+.044*sin(4.3*a.i))*g,3,tilt,a.i);
+            }
+          }
+          if(!wet&&this.path.length&&this.total>.47){
+            const tip=this.path.at(-1);
+            this.stamp(tip.x,tip.y,.156*smooth((growing-.83)*6.3),3,1,3);
+          }
+          if(wet)this.stamp(this.dest.x,this.dest.y,.415*smooth(progress*2),2,2.2);
+          else for(let i=0;i<pic.buds.length;i++){
+            const p=pic.buds[i],g=i<pic.buds.length-1?1:smooth(2.8*progress);
+            this.stamp(p.x,p.y,.237*g,3,.845*i,(i+2)%4);
+          }
+        }
+        const h=this.h;
+        if(!printing&&h&&!h.waiting&&h.length>.11){
+          this.stem(h.points,0,true);
+          for(let j=0;j<h.points.length;j+=3){
+            const p=h.points[j];this.stamp(p.x,p.y,.065,4,0);
+          }
+        }
+        const b=this.bait,beat=printing||!b?2:(now-b.at)/1300;
+        const spread=wet&&!printing?smooth(progress*1.61):1;
+        for(let n=0;n<edge.length;n++){
+          const k=n*4;
+          let high=ink[k+3]*edge[n]*spread;
+          if(beat>=0&&beat<1&&high>1&&!reduced.matches){
+            const dx=n%m.nx*m.dx-1.65-b.x,dy=floor(n/m.nx)*m.dy-1.15-b.y;
+            const t=hypot(dx,dy)-beat*2.64;
+            if(t<.2&&t>-.65){
+              const ripple=cos(t*28)*(1-beat)*smooth((.2-t)*8)*smooth((t+.65)*3);
+              high+=6.6*ripple*edge[n];
+              ink[k]=clamp(ink[k]+46*ripple,0,255);
+              ink[k+1]=clamp(ink[k+1]+26*ripple,0,255);
+            }
+          }
+          high=clamp(high,0,255);
+          ink[k+3]=high;
+          surface[n]=m.initial[n]+high*.00107;
+        }
+        m.inkRevision++;
+      }
+      swim(f,idx,now){
+        // Reduced motion uses still poses for the circuit and for feeding.
+        const still=reduced.matches,b=this.bait;
+        const life=b?(still?438:clamp(now-b.at,0,2160)):0;
+        const time=still?1770:min(4900,max(0,now-this.at));
+        const t=idx*.46+.103+time*.000118+(life+(b?.offset||0))*.00008;
+        const p=this.point(t%1),a=this.point((t+.049)%1);
+        // Pull towards a tap from opposite sides. As the ripples disperse
+        // both fish find the original, hand-drawn circuit again.
+        const ca=idx?PI:0,turn=ca+life*.0036;
+        const w=b?smooth(life/362)*(1-smooth((life-790)/1250)):0;
+        let x=mix(mix(p.x,this.center.x,.376),b?b.x+.207*cos(turn):0,w);
+        let y=mix(mix(p.y,this.center.y,.376),b?b.y+.18*sin(turn):0,w);
+        // Leave room for the shell, and a gap between the two fish.
+        for(let j=-1;j<idx;j++){
+          const target=j<0?this.pet:this.fish[j];
+          const dx=x-target.x,dy=y-target.y;
+          const dist=max(.002,hypot(dx,dy)),room=j<0?.662:.521;
+          const push=max(0,room-dist);
+          x+=dx*push/dist;y+=dy*push/dist;
+        }
+        const spot=this.inside(x,y,.226);
+        f.x=spot.x;f.y=spot.y;
+        const angle=atan2(a.y-p.y,a.x-p.x);
+        f.a=angle+w*atan2(sin(turn+PI*.5-angle),cos(turn+PI*.5-angle));
+        f.swim=(time+life)*.009+ca;
+      }
+      tick(now){
+        const short=reduced.matches;
+        const dt=clamp(now-this.lastTick,1,64);this.lastTick=now;
+        const scene=this.scene,q=this.pet,h=this.h;
+        const age=max(0,now-this.at),tick=short?1:unit(age/(this.duration||530));
+        const point=smooth((tick-.124)/.876);
+        const b=this.bait,life=b?max(0,now-b.at):5000;
+        this.awake=short?0:1-smooth((min(age,life,now-this.curledAt)-2100)/1350);
+        const held=h?.pet||!short&&now-this.curledAt<129;
+        this.shy=mix(this.shy,held?1:0,short?1:1-Math.exp(-dt/(held?52:112)));
+        if(this.shy<.002)this.shy=0;
+        if(this.shy>.998)this.shy=1;
+        this.blink=short?1:1-.906*smooth(1-abs(min(age,now-this.curledAt)-893)/71);
+        if(this.roll&&!short){
+          const f=smooth(age/631);
+          q.x=mix(this.roll.x,this.home.x,f);q.y=mix(this.roll.y,this.home.y,f);
+          this.shy=1-smooth((f-.62)/.38);
+          if(f>=1)this.roll=null;
+        }
+        if(scene){
+          const aim=scene.tap?this.dest:this.point(point);
+          const p=scene.tap?aim:this.inside(aim.x,aim.y,.395);
+          const visit=scene.tap?smooth(tick):smooth(tick/.22);
+          const x=mix(this.enter.x,p.x,visit),y=mix(this.enter.y,p.y,visit);
+          const step=hypot(x-q.x,y-q.y);
+          if(step>.001)q.steps+=step*9;
+          q.walk=short?0:mix(q.walk,unit(step*49/dt),1-Math.exp(-dt*.019));
+          q.x=x;q.y=y;
+          if(x>.25)q.face=-1;
+          else if(x<-.25)q.face=1;
+          q.turn=mix(q.turn,q.face,short?1:1-Math.exp(-dt*.014));
+          if(scene.pond){
+            this.swim(this.fish[0],0,now);
+            this.swim(this.fish[1],1,now);
+          }
+          const k=floor(point*4);
+          if(k!==this.note&&k>0&&!h&&!short&&age<this.duration+99)
+            this.chime(scene.pond,k,x);
+          this.note=k;
+        }
+        this.growth=point;
+        const animating=!short&&(age<(scene?.pond?4900:3360)||life<2160||now-this.curledAt<1020||this.shy>0&&this.shy<1);
+        return animating;
+      }
+      print(){
+        this.terrain(1,0,true);
+        return this.ink;
+      }
+      draw(r,now,marker){
+        const more=this.tick(now),pic=this.scene,q=this.pet,m=this.host.blank;
+        const old=r.material,G=this.mesh;
+        const water=pic?.pond;
+        // Do not rebuild the entire 3D terrain for a blink or a tail flick.
+        const movingRipple=!reduced.matches&&this.bait&&now-this.bait.at<1325;
+        const changing=this.growth<1||!!this.h||movingRipple;
+        const refresh=this.changing||changing||pic!==this.was||this.lastInk!==m.inkRevision;
+        this.changing=changing;this.was=pic;
+        try{
+          r.material=m;r.positionTray();
+          if(refresh||r.lastCast===null){
+            this.terrain(this.growth,now,false);
+            this.lastInk=m.inkRevision;
+            r.updateMaterial(this.host.surface);
+          }
+          m.icing=this.ink;m.guest=q;
+          r.draw(null,null);
+          if(water&&this.growth>.12){
+            const scale=smooth((this.growth-.12)/.46);
+            G.start(r,0,0,0);
+            G.koi(this,this.fish[0],now,1.24*scale,0);
+            G.koi(this,this.fish[1],now,1.06*scale,1);
+            G.flush();
+          }
+          const f=this.roll&&!reduced.matches?unit((now-this.at)/631):1;
+          const floor=mix(.24,this.host.z+(water?.158:.066),smooth(f*2.4))+.221*sin(f*PI);
+          G.start(r,q.x,q.y,floor);
+          G.snail(this,now,reduced.matches);
+          G.flush();
+          if(marker){
+            const p=this.host.local(marker);G.start(r,p.x,p.y,this.host.z+.34);
+            G.bead(0,0,0,.064,.064,.054,G.white,.2);G.flush();
+          }
+        }finally{m.icing=this.host.field;m.guest=null;r.material=old;}
+        return more||!!r.approach;
+      }
+    }
+
     // A temporary skin on the piping bench. Cream, pressure and curl all use
     // the same soap coordinates. Neither the original bar nor the unfinished
     // piping is touched until the player explicitly presses a new bar.
@@ -16636,8 +17324,14 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         this.back=document.querySelector('#whip-back');
         this.cast=document.querySelector('#whip-cast');
         this.milk=document.querySelector('#milk');
+        this.snail=document.querySelector('#snail');
+        this.snail.addEventListener('click',()=>{
+          if(!this.free())return;
+          audio.wake();this.visit(!this.garden);audio.mallow(1,.41,0);
+        });
         this.milk.addEventListener('click',()=>{
           if(!this.free())return;
+          if(this.garden)this.visit(false);
           audio.wake();this.coat(!this.skin);audio.mallow(1,.4,0);wake();
         });
         this.kind=0;this.undoList=[];this.hand=null;this.full=false;
@@ -16647,9 +17341,21 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         this.buttons.forEach((b,i)=>this.rig(b,i));
         this.buttons.forEach((b,i)=>b.addEventListener('click',()=>{
           if(!this.free())return;
+          if(this.garden)this.visit(false);
           if(this.skin)this.coat(false);
           this.kind=i;this.ui();audio.dollop(.3,0,true);wake();
         }));
+      }
+      visit(on){
+        this.spring=null;
+        this.garden=on?new ShellGarden(this):null;
+        this.snail.querySelector('span').textContent=on?(this.skin?'回奶皮':'回裱花'):'小蜗牛';
+        this.snail.setAttribute('aria-pressed',String(on));
+        this.blank.inkRevision++;
+        if(on)this.buttons.forEach(b=>b.setAttribute('aria-pressed','false'));
+        else if(this.skin)this.skin.ui();
+        else this.ui();
+        syncActions();wake();
       }
       coat(on){
         this.spring=null;
@@ -16732,6 +17438,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         document.querySelector('#keyboard-help').textContent='空格挤花 · Shift+空格画花枝 · 方向键移动 · Esc 回彩皂';
       }
       exit(){
+        if(this.garden)this.visit(false);
         if(this.skin)this.coat(false);
         this.spring=null;renderer.positionTray();renderer.lastCast=null;renderedVersion=-1;
       }
@@ -16740,19 +17447,21 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         if(this.undoList.length>9)this.undoList.shift();
       }
       undo(){
+        if(this.garden){this.garden.undo();return;}
         if(this.skin){this.skin.undo();return;}
         const s=this.undoList.pop();if(!s)return;
         this.field.set(s.before);this.full=s.full;this.spring=null;
         this.blank.inkRevision++;this.ui();audio.dollop(.12,0,true);
       }
       clear(){
+        if(this.garden){this.garden.clear();return;}
         if(this.skin){this.skin.sweep();return;}
         if(!this.full)return;
         this.remember(this.field.slice(),true);this.field.fill(0);this.full=false;
         this.spring=null;this.blank.inkRevision++;this.ui();audio.sweep();
       }
       press(){
-        const batch=(this.skin?.print()||this.field).slice(),name=material.recipe;
+        const batch=(this.garden?.print()||this.skin?.print()||this.field).slice(),name=material.recipe;
         select(this.previousTool);
         replace(SoapPalette.get(name),true,true);
         material.icing=batch;
@@ -16767,6 +17476,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         return {x:clamp(p.x,-1.94,1.94),y:clamp(p.y,-1.45,1.45)};
       }
       begin(q){
+        if(this.garden){this.garden.begin(q);return;}
         if(this.skin){this.skin.begin(q);return;}
         const p=this.local(q),now=performance.now();
         audio.wake();this.spring=null;
@@ -16779,9 +17489,10 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         if(this.hand.changed)audio.dollop(.41,p.x);
       }
       move(q){
+        if(this.hand?.sprig){this.sprigMove(q);return;}
+        if(this.garden){this.garden.move(q);return;}
         if(this.skin){this.skin.move(q);return;}
         const h=this.hand;if(!h)return;
-        if(h.sprig){this.sprigMove(q);return;}
         const p=this.local(q),dx=p.x-h.x,dy=p.y-h.y;
         const ds=hypot(dx,dy);
         if(ds<.019||(!h.total&&ds<.077))return;
@@ -16812,9 +17523,10 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         h.last=h.hold=now;h.x=p.x;h.y=p.y;h.bead=0;h.tail=false;h.spin=0;
       }
       end(cancel){
+        if(this.hand?.sprig){this.sprigEnd(cancel);return;}
+        if(this.garden){this.garden.end(cancel);return;}
         if(this.skin){this.skin.end(cancel);return;}
         const h=this.hand;if(!h)return;
-        if(h.sprig){this.sprigEnd(cancel);return;}
         if(cancel||!h.changed){
           this.field.set(h.before);this.full=h.full;
         }else{
@@ -16866,7 +17578,8 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
           canvas.focus({preventScroll:true});keyboard=false;keys.clear();space=false;
           canvas.classList.remove('keyboard-mode');gestureMode='whip';tool=null;
           delivered=lastScreen=q;
-          if(this.skin)this.coat(false);
+          // Borrow the bench for a preview. Keep both layers and their
+          // undo stacks alive until the player actually deposits a stroke.
           this.startSprig(q,i,mate,{left:row.left-rect.left,right:row.right-rect.left,
             top:row.top-rect.top,bottom:row.bottom-rect.top});
         });
@@ -16888,6 +17601,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         const home=!!r&&q.x>=r.left-8&&q.x<=r.right+8&&q.y>=r.top-7&&q.y<=r.bottom+7;
         if(home!==!!h.home){
           h.home=home;
+          if(this.garden||this.skin)this.blank.inkRevision++;
           this.ui(home?'松手收回这一笔':h.kind===3?'穿过花瓣，梳开花色':'慢慢长叶，停住开花');
         }
         const p=renderer.atHeight(q.x,q.y-h.gap,this.z);
@@ -17004,6 +17718,8 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         if(!cancel&&!h.home)this.openFlower(performance.now(),true);
         const keep=!cancel&&!h.home&&h.changed;
         if(keep){
+          if(this.garden)this.visit(false);
+          if(this.skin)this.coat(false);
           this.remember(h.before,h.full);this.full=true;this.angle+=.68;
           audio.dollop(.5,h.x,true);
           if(!reduced.matches&&h.connected)this.spring={x:h.x,y:h.y,at:performance.now(),spoon:h.kind===3};
@@ -17011,6 +17727,12 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
           this.field.set(h.before);this.full=h.full;this.kind=h.old;
         }
         this.hand=null;this.blank.inkRevision++;
+        const layer=this.garden||this.skin;
+        if(layer){
+          this.buttons.forEach(b=>b.setAttribute('aria-pressed','false'));
+          layer.ui();
+          return;
+        }
         this.ui(!keep?null:h.kind===3?'沿花纹再梳一遍，或压进皂里':
           h.kind===h.mate?'从一种花划到另一种再拖出':'拖出「揉开」，梳开花色');
       }
@@ -17220,8 +17942,13 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         gl.drawArrays(gl.TRIANGLES,0,n/10);
       }
       draw(r,now,marker){
-        if(this.skin)return this.skin.draw(r,now);
         const m=this.blank,h=this.hand;
+        // Keep the artwork in view until the tip makes contact, and
+        // show it again as soon as a stroke is dragged back to the rack.
+        if(!h?.sprig||h.home||(!h.connected&&!h.changed)){
+          if(this.garden)return this.garden.draw(r,now,marker);
+          if(this.skin)return this.skin.draw(r,now);
+        }
         if(h?.sprig)this.openFlower(now);
         else if(h&&h.kind===3&&this.full&&now-h.hold>110&&h.spin<28){
           const steps=min(28-h.spin,floor((now-h.hold-110)/42)-h.spin,4);
@@ -17575,6 +18302,17 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
   function syncActions(){
     whip.offer();
     if(mode==='whip'){
+      if(whip.garden){
+        const trail=whip.garden;
+        setDisabled(undoButton,!trail.history.length);
+        setDisabled(sweepButton,!trail.scene);
+        if(undoButton.title!=='撤销小蜗牛的上一步'){
+          undoButton.title='撤销小蜗牛的上一步';undoButton.setAttribute('aria-label',undoButton.title);
+          sweepButton.title='清空花路和池塘';sweepButton.setAttribute('aria-label',sweepButton.title);
+          sweepButton.querySelector('span').textContent=sweepButton.title;
+        }
+        return;
+      }
       if(whip.skin){
         const skin=whip.skin,label=skin.dock===1?'换张奶皮':'卷起奶皮';
         setDisabled(undoButton,!skin.history.length);
@@ -18110,6 +18848,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       if(cleared&&!special()){if(!e.repeat)anotherBar();return;}
       space=true;const screen=projectedKey();
       if(mode==='whip'&&e.shiftKey){
+        if(whip.garden){space=false;if(!e.repeat)whip.garden.circle();wake();return;}
         if(whip.skin){space=false;if(!e.repeat)whip.skin.sweep();wake();return;}
         gestureMode='whip';whip.startSprig(screen,whip.kind,whip.kind,null);return;
       }
@@ -18292,6 +19031,8 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     if(renderingUnavailable||document.querySelector('#recipes')?.open||document.querySelector('#postcard')?.open)return;
     if((e.ctrlKey||e.metaKey)&&e.code==='KeyZ'&&!e.shiftKey&&!undoButton.disabled){e.preventDefault();undo();}
     if(e.code==='Escape'&&mode==='whip'){
+      if(whip.hand?.sprig&&(whip.garden||whip.skin)){finish(true);return;}
+      if(whip.garden){finish(true);whip.visit(false);return;}
       if(whip.skin){finish(true);whip.coat(false);}
       else select(whip.previousTool);
       return;

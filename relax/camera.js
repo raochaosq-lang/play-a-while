@@ -85,8 +85,27 @@
     group=Math.floor(i/size);station=i%size;
     show();
   }
+  // Draw a whole set without repeats. Only the selected game goes in
+  // the address, so a friend who opens it gets the very same suggestion.
+  const cheerful=new Set(['doudou','g11','g13','g19','g24','g39','g44','g07']);
+  const draw={};
+  for(const mood of ['cheer','still']){
+    const pool=list.map((game,i)=>cheerful.has(game.id)===(mood==='cheer')?i:-1).filter(i=>i>=0);
+    let deck=[];
+    draw[mood]=()=>{
+      if(hold||details.open)return;
+      const active=group*size+station;
+      if(!deck.length || (deck.length===1&&deck[0]===active))deck=pool.slice();
+      const available=deck.filter(i=>i!==active);
+      const choice=available[Math.floor(Math.random()*available.length)];
+      deck.splice(deck.indexOf(choice),1);
+      pick(choice);
+    };
+    $('#'+mood).onclick=draw[mood];
+  }
   function fromLink(){
     const hash=location.hash.slice(1),after=hash.startsWith('after-');
+    if(hash==='cheer'||hash==='still'){draw[hash]();return}
     const i=list.findIndex(r=>r.id===(after?hash.slice(6):hash));
     if(i<0)pick(0);
     else pick(after?Math.floor(i/size)*size+at(i+1):i);
