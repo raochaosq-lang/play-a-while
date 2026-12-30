@@ -293,7 +293,7 @@ nav button:not(:disabled):active,.top-actions button:active {transform:translate
 </button>
 </nav>
 </footer>
-<p id="keyboard-help" class="sr-only">聚焦格子毯后按空格盖被，梦里点鲸鱼给被子添刺绣，点月亮换梦，再按被角掀开。聚焦柴犬后按住空格轻抚，抬眼时再按住回应，Tab 选择物件，方向键挪动，Enter 放下，Escape 取消。柴犬占用时会先让开，选好位置可提前按 Enter 放下。</p>
+<p id="keyboard-help" class="sr-only">聚焦格子毯后按空格盖被，梦里点鲸鱼给被子添刺绣，点月亮换梦，再按被角掀开。聚焦柴犬后按住空格轻抚，抬眼时再按住回应，Tab 选择物件。聚焦圆垫时按住 K 留下爪窝，长垫按住 K 推褶，再按一次捋平。方向键挪动，Enter 放下，Escape 取消。柴犬占用时会先让开，选好位置可提前按 Enter 放下。</p>
 </main>
 <script>
 /* Local vector illustration. Geometry is shared by every pose; no external assets. */
@@ -590,7 +590,10 @@ window.NookArt = (() => {
             const dx = to.x - from.x, dy = to.y - from.y;
             const length = Math.hypot(dx,dy);
             c.beginPath(); c.moveTo(from.x,from.y); c.lineTo(to.x,to.y);
-            const weight = Math.sqrt(strength);
+            // Retain the old direction-dependent nap and drawing gesture,
+            // with less added light when the weave already has relief.
+            const pressed=item.fill?.active&&NookStock.ready&&!item.fill.failed;
+            const weight = Math.sqrt(strength)*(pressed?(round?.68:.21):1);
             if (long) {
                 c.strokeStyle = direction > 0 ? '#fff0cb' : '#641f35';
                 for (const [width, alpha] of [[17,.047],[10,.07],[5,.105]]) {
@@ -633,7 +636,7 @@ window.NookArt = (() => {
     // A moving hand, paw, mattress or settling nap always uses live geometry.
     const still = new Map();
     function cushion(c, item, x, y, s, occupied = 0) {
-        if (occupied || item.touchFX || item.press || item.lift || item.bounce || item.rot ||
+        if (item.fill?.active || occupied || item.touchFX || item.press || item.lift || item.bounce || item.rot ||
                 item.shearX || item.shearY || Math.abs(item.vx) > .02 || item.napMarks?.length) {
             return paintCushion(c, item, x, y, s, occupied);
         }
@@ -648,6 +651,7 @@ window.NookArt = (() => {
     function paintCushion(c, item, x, y, s, occupied) {
         const kind = item.id, f = fabrics[kind], { rx, ry } = f;
         const long = kind === 'long', blanket = kind === 'blanket';
+        const stuffing=item.fill?.active?item.fill:null;
         const { contact, release } = item.touchFX || {};
         const age = release?.t || 0;
         const energy = release ? release.strength * Math.exp(-age * (long ? 7 : 9)) : 0;
@@ -707,8 +711,11 @@ window.NookArt = (() => {
             const key=long?'rust':blanket?'wool':'pine';
             c.save();
             c.transform(1,sy*.0022,sx*.004,1-weight*.011,0,weight*.42);
-            NookStock.render(c,key,0,-3);
-            if(press>.003){
+            const swell=stuffing?stuffing.puff*(1-lift):0;
+            if(swell)c.scale(1+.027*swell,1+.112*swell);
+            const shaped=stuffing&&stuffing.paint(c,key);
+            if(!shaped)NookStock.render(c,key,0,-3);
+            if(!shaped&&press>.003){
                 shadow(c,px,py,rx*.54,ry*.68,.69*press);
                 const arc=new Path2D();
                 arc.ellipse(px,py,22,11,-.19,.19,2.19);
@@ -4747,6 +4754,22 @@ window.NookAudio = (() => {
             this.lastShot.set(name,t);
             return true;
         }
+        tuft(action,x,force,velocity){
+            const release=action==='release',gather=action==='gather',comb=action==='comb';
+            if(!this.cue(release?'loftAir':'loftPile',release?.75:gather||comb?.156:.19))return;
+            const k=unit(force),v=unit(velocity);
+            const body=softBand((gather?133:comb?202:166)*random(.92,1.06),1.1);
+            const nap=softBand((release?415:comb?695:gather?305:535)*(1+.35*v),1.37);
+            const hiss=softBand(random(826,1175),.93);
+            const duration=release?.86:comb?.38:gather?.27:.49;
+            const level=.56+.36*k+.16*v;
+            this.sample(duration,x,t=>{
+                const weight=gate(t,release?.069:.016,duration*.195);
+                const delayed=gate(t-duration*.107,.036,duration*.17);
+                const air=(nap()*.017+hiss()*.009)*(release?delayed:.6*weight+.41*delayed);
+                return level*(air+body()*(comb?.013:gather?.023:.028)*weight);
+            },x*.74,softRate);
+        }
         pad(x,pressure,rebound){
             if(!this.cue('sole',.131))return;
             const f=TAU*(rebound?172:198+x*28),surface=softBand(369,1.3);
@@ -6313,7 +6336,9 @@ window.NookWorld = class {
         if (this.active?.item && this.active.engaged) this.attend(this.active.item);
         const attentive = this.clock < (d.attentionUntil || 0);
         const sleepingThrough = d.windowCue && d.attentionGain<.55;
-        const deepRest = d.tucked || d.state === 'rest' && d.time > 7 && (!attentive || sleepingThrough) && !this.active && !this.pending && d.pet < .1&&d.want<.04;
+        const softHand=this.active?.item.fill?.contact;
+        const deepRest = d.tucked || d.state === 'rest' && d.time > 7 && (!attentive || sleepingThrough) &&
+            (!this.active||softHand) && !this.pending && d.pet < .1&&d.want<.04;
         const depth=deepRest?1:Math.max(d.doze,d.cloudSleep||0);
         d.sleep=(d.sleep||0)+(depth-(d.sleep||0))*(1-Math.exp(-dt*(d.doze>.2?1.16:deepRest?.28:2.42)));
         d.look += ((attentive || d.pet > .1 ? d.lookTarget : 0) - d.look) * Math.min(1, dt * 3);
@@ -8970,6 +8995,348 @@ window.NookTouch = class {
 
 </script>
 <script>
+// Loose filling in local cloth coordinates. A pressed spot can outlive the
+// finger, but it never enters the furniture history or changes the hit box.
+class PillowFill {
+    constructor(long){
+        this.long=long;
+        this.X=long?104:86;
+        this.Y=long?52:62;
+        const W=this.W=this.X+1,H=this.H=this.Y+1;
+        this.shape=new Float32Array(W*H);
+        this.height=new Float32Array(W*H);
+        this.speed=new Float32Array(W*H);
+        this.limit=new Float32Array(W*H);
+        this.light=new Float32Array(W*H);
+        this.slide=new Float32Array(W*H);
+        for(let j=0,k=0;j<H;j++)for(let i=0;i<W;i++,k++){
+            const u=(2*i-this.X)/(long?92:75),v=(2*j-this.Y+8)/(long?37:47);
+            const r=long?u**6+v**4:u*u+v*v;
+            this.limit[k]=1-this.ramp((r-.58)/.58);
+        }
+        this.paws=[];
+        this.folds=[];
+        this.active=false;
+        this.dir=0;
+        this.puff=0;
+        this.depth=0;
+        this.last=-10;
+    }
+    ramp(v){
+        return v<0?0:v>1?1:v*v*(3-2*v);
+    }
+    down(w,o){
+        this.px=o.pressXTarget*(this.long?94:76);
+        this.py=o.pressYTarget*(this.long?38:47);
+        this.anchorX=this.px;this.anchorY=this.py;
+        this.still=w.clock;
+        this.last=w.clock;
+        this.start=w.clock;
+        this.active=true;
+        this.contact=true;
+        this.motion=0;
+        this.work=0;
+        this.paw=null;
+        this.formed=false;
+        this.sourcePan=(o.x-.5)*.82;
+        this.key=0;
+    }
+    lift(w,cancel){
+        if(!this.contact)return;
+        this.contact=false;
+        this.last=w.clock;
+        if(cancel){
+            // No new sound or delayed toe response on an interrupted grip.
+            for(const mark of (this.long?this.folds:this.paws))
+                if(mark.at>=this.start)mark.power=0;
+        }else if(this.formed||this.work>24){
+            w.audio.tuft('release',this.sourcePan,this.depth,this.motion);
+            const dog=w.dog;
+            if(dog.state==='rest'&&w.clock-(dog.pillowSigh??-10)>6.7+Math.sin(w.clock*.38)){
+                dog.pillowSigh=dog.snugAt=dog.exhaleAt=w.clock;
+                w.audio.play('exhale',.34);
+            }
+        }
+        if(this.paw)this.paw.free=w.clock;
+        for(const fold of this.folds)if(fold.free===Infinity){
+            // The pulse travels away from the releasing finger, not from
+            // a fixed end. Stagger the slow return of the stuffing too.
+            fold.free=w.clock+Math.abs(this.px-fold.x)*.0034;
+        }
+        this.paw=null;
+    }
+    move(w,x,y,speed){
+        const dx=x-this.px,dy=y-this.py,len=Math.hypot(dx,dy);
+        if(len<.23)return;
+        this.motion=speed;
+        this.last=w.clock;
+        this.work+=len;
+        if(this.long){
+            // One pass packs the ribs, returning through each raised crest
+            // releases just that rib. Turns and stops need no second gesture.
+            const sign=Math.sign(dx);
+            if(!this.dir&&Math.abs(x-this.anchorX)>3){
+                this.dir=sign;
+                this.next=this.anchorX+sign*7;
+            }
+            if(sign===this.dir&&sign){
+                if((this.px-this.next)*sign>6)this.next=this.px+sign*6;
+                while((x-this.next)*sign>=0){
+                    const cx=this.next;
+                    const cy=this.py+dy*Math.max(0,Math.min(1,(cx-this.px)/dx));
+                    const width=8.1+3.2*speed;
+                    if(!this.folds.some(a=>a.power>.25&&Math.abs(a.x-cx)<13)){
+                        this.folds.push({x:cx,y:cy,at:w.clock,free:Infinity,width,sign,
+                            skew:Math.max(-.18,Math.min(.18,dy/len*.24)),power:1-.24*speed});
+                        if(this.folds.length>11)this.folds.shift();
+                        w.audio.tuft('gather',this.sourcePan+cx*.0027,1,speed);
+                    }
+                    this.next+=sign*(2.17*width+2.4);
+                }
+            }else if(this.dir&&sign){
+                this.next=x+this.dir*6;
+                for(const fold of this.folds){
+                    if((fold.x-x)*this.dir>=-3&&(fold.x-this.px)*this.dir<=7&&fold.power>.1){
+                        fold.power=0;
+                        w.audio.tuft('comb',this.sourcePan+x*.0027,.82,speed);
+                    }
+                }
+            }
+        }else{
+            if(Math.hypot(x-this.anchorX,y-this.anchorY)>13){
+                if(this.paw)this.paw.free=w.clock;
+                this.paw=null;
+                this.still=w.clock;
+                this.anchorX=x;this.anchorY=y;
+            }
+            // A stroke across a print lifts the pile again.
+            for(const pad of this.paws)if(pad!==this.paw&&w.clock-pad.free>.17){
+                const r=(x-pad.x)**2+(y+6-pad.y)**2;
+                if(r<900)pad.power*=Math.exp(-len*.074*(1-r/900));
+            }
+        }
+        this.px=x;this.py=y;
+    }
+    stamp(w){
+        const x=Math.max(-35,Math.min(35,this.px*.69)),y=.31*this.py+3;
+        const s=1-.26*(x/43)**2-.08*Math.abs(y/22);
+        const angle=-x*.004+.13*Math.sin(w.clock*2.3);
+        // Offset the toes towards the centre near the stitched edge.
+        const k={x,y,scale:s,sin:Math.sin(angle),cos:Math.cos(angle),
+            at:w.clock,free:Infinity,power:1};
+        // Two adjacent imprints share a ridge. As the second fills, the
+        // first narrows and moves aside a little. Press over it to renew it.
+        let other;
+        for(const pad of this.paws){
+            if(Math.abs(pad.x-x)<29||pad.power<.25||w.clock-pad.free>4.4)pad.power=0;
+            else {if(other)other.power=0;other=pad}
+        }
+        if(other){
+            const dir=Math.sign(x-other.x);
+            const mid=Math.max(-7,Math.min(7,(x+other.x)*.5));
+            other.home=mid-24.8*dir;
+            k.home=mid+24.8*dir;
+            other.target=k.target=.682;
+        }
+        this.paws.push(k);
+        this.paw=k;
+        this.formed=false;
+        w.audio.tuft('heel',this.sourcePan+x*.002,.89,this.motion);
+    }
+    // Compact indent with a raised shoulder around it. The cotton leaving the
+    // centre appears in the rim, then slowly flows back as pressure is removed.
+    pit(x,y,rx,ry,load){
+        const {shape,W,H,X,Y}=this;
+        const x0=Math.max(1,(x+X-rx*1.5)*.5|0),x1=Math.min(W-1,Math.ceil((x+X+rx*1.5)*.5));
+        const y0=Math.max(1,(y+Y-ry*1.5)*.5|0),y1=Math.min(H-1,Math.ceil((y+Y+ry*1.5)*.5));
+        for(let j=y0;j<y1;j++){
+            const b=(2*j-Y-y)/ry,rr=b*b;
+            for(let i=x0;i<x1;i++){
+                const a=(2*i-X-x)/rx,r=a*a+rr;
+                if(r>2)continue;
+                const z=1-r,m=1-z*z;
+                shape[j*W+i]+=load*(.215*m*m-(z>0?z*z:0));
+            }
+        }
+    }
+    footprint(w,k,load){
+        const {x,y,scale:s,sin,cos}=k,age=w.clock-k.at;
+        const free=w.clock-k.free;
+        const breathe=w.reduced||free<0?0:Math.sin(free*9)*Math.exp(-free*4.4);
+        const heel=load*this.ramp(age/.29)*(1-.27*breathe);
+        this.pit(x,y,22*s,14*s,6.6*heel);
+        this.pit(x-10*s,y+3*s,12*s,10*s,3.2*heel);
+        this.pit(x+10*s,y+3*s,12*s,10*s,3.2*heel);
+        for(let i=0;i<4;i++){
+            const side=i<2?-1:1,outer=i===0||i===3;
+            const dx=side*(outer?24.7:9.1),dy=outer?-13:-24.6;
+            const step=sin<0?3-i:i;
+            const toe=this.ramp((age-.085-.079*step)/.19);
+            if(!toe)continue;
+            this.pit(x+s*(dx*cos-dy*sin),y+s*(dx*sin+dy*cos),
+                (outer?8.2:8.45)*s,(outer?8.8:10.3)*s,toe*load*(outer?5.95:6.62)*(1+.18*breathe));
+        }
+        if(k===this.paw&&age>.33&&!this.formed){
+            this.formed=true;
+            const d=w.dog;
+            if(d.state==='rest'&&!w.reduced&&w.clock-(d.printAt??-5)>1.46){
+                d.printAt=w.clock;d.dreamAt=w.clock-.09;
+                if(d.sleep<.41&&!d.tucked){d.offerAt=w.clock;d.offerExtent=.46}
+            }
+            w.audio.tuft('toe',this.sourcePan+x*.002,.75,0);
+        }
+    }
+    rib(fold,load,clock,reduced){
+        const {shape,W,H,X,Y}=this;
+        const {x,y,skew,sign,width}=fold;
+        const age=clock-fold.at;
+        const t=clock-fold.free;
+        const wave=reduced||t<0?0:Math.sin(t*8.8)*Math.exp(-t*3.05);
+        const a=this.ramp(age/.175)*load*(1+.32*wave);
+        const ease=reduced?0:Math.exp(-age*4.9)*Math.sin(age*14);
+        for(let j=1;j<H-1;j++){
+            const dy=2*j-Y-y,b=dy*.023;
+            const arc=x+skew*dy+sign*(3.2*ease+2.42*wave-11.2*b*b/(1+b*b));
+            const k=a*(1+.23*ease)/(1+1.74*b*b);
+            const lo=Math.max(1,(arc+X-width*2)*.5|0),hi=Math.min(W-1,(arc+X+width*2)*.5+1);
+            for(let i=lo;i<hi;i++){
+                const u=sign*(2*i-X-arc)/width;
+                const z=Math.max(0,1-u*u),v=Math.max(0,1-(u-.94)**2*1.15);
+                shape[j*W+i]+=k*(5.2*z*z-2.3*v*v);
+            }
+        }
+    }
+    tick(w,o,dt){
+        if(!this.active)return;
+        const t=w.clock,quiet=w.reduced;
+        if(this.contact&&this.key&&this.long){
+            const u=this.ramp((t-this.start-.24)/1.08);
+            this.move(w,this.key*(136*u-68),-7+6*Math.sin(u*Math.PI),.19);
+        }
+        if(!this.long&&this.contact&&!this.paw&&t-this.still>.26&&t-this.last>.12)this.stamp(w);
+        const slope=quiet?1:1-Math.exp(-dt*(this.contact?22:6));
+        const depth=this.contact?o.pressStrength*(.64+.56*this.ramp((t-this.still)/.61)):0;
+        this.depth+=(depth-this.depth)*slope;
+        this.motion*=Math.exp(-dt*6.4);
+        this.puff+=(Math.min(1,this.depth*1.35)-this.puff)*(quiet?1:1-Math.exp(-dt*5.8));
+        const {shape,height,speed,limit,W,H}=this;
+        shape.fill(0);
+        let strength=0;
+        const marks=this.long?this.folds:this.paws;
+        for(let i=marks.length-1;i>=0;i--){
+            const k=marks[i];
+            const age=t-k.free;
+            const release=1-this.ramp((age-(quiet?.64:1.76))/(quiet?1.04:3.65));
+            const load=k.power*release;
+            if(load<.007){marks.splice(i,1);continue}
+            if(this.long)this.rib(k,load,t,quiet);
+            else {
+                if(k.target){
+                    const a=quiet?1:1-Math.exp(-dt*9.4);
+                    k.x+=(k.home-k.x)*a;
+                    k.scale+=(k.target-k.scale)*a;
+                }
+                this.footprint(w,k,load);
+            }
+            strength+=load;
+        }
+        if(!marks.length&&!this.contact)this.dir=0;
+        if(this.depth>.004){
+            const heel=this.paw?this.ramp((t-this.paw.at)/.34):0;
+            const pressure=this.depth*(1-.57*this.motion)*(1-.92*heel);
+            this.pit(this.px,this.py,29+6*this.depth,21+4*this.depth,pressure*8.6);
+        }
+        // Exact damped response per sample works at 24 Hz as well as at
+        // 120 Hz. The slope limit keeps the raised ridges sewn to the rim.
+        const rate=this.contact?36:16,step=Math.min(dt,.14);
+        const decay=Math.exp(-rate*step),push=rate*step;
+        let peak=0,change=0;
+        for(let i=W+1,end=W*(H-1)-1;i<end;i++){
+            const z=height[i],v=speed[i],base=shape[i];
+            const goal=limit[i]*(base*.82+.045*(shape[i-1]+shape[i+1]+shape[i-W]+shape[i+W]));
+            const delta=goal-z;
+            const next=quiet?goal:goal+decay*(v*step-delta*(1+push));
+            speed[i]=quiet?0:decay*(v+(rate*delta-v)*push);
+            peak=Math.max(peak,Math.abs(next));
+            change=Math.max(change,Math.abs(next-z));
+            height[i]=next;
+        }
+        this.peak=peak;
+        this.strength=strength;
+        this.dirty=!!this.dirty||change>.012||!this.painted||Math.abs((this.lastPeak||0)-peak)>.055;
+        if(!this.contact&&!marks.length&&peak<.035&&this.depth<.006){
+            this.active=false;this.puff=0;this.depth=0;
+            height.fill(0);speed.fill(0);
+        }
+    }
+    // Cache one small swatch, never read the screen or allocate an image per
+    // frame. Local height and grain gradients change both surface and lighting.
+    prepare(key){
+        const canvas=document.createElement('canvas');
+        canvas.width=this.X*3;canvas.height=this.Y*3;
+        this.ctx=canvas.getContext('2d',{willReadFrequently:true});
+        const c=this.ctx;
+        c.save();c.scale(1.5,1.5);
+        NookStock.render(c,key,this.X,this.Y-3);
+        c.restore();
+        this.base=c.getImageData(0,0,canvas.width,canvas.height).data;
+        this.tile=c.createImageData(canvas.width,canvas.height);
+    }
+    paint(c,key){
+        if(this.failed)return false;
+        if(!this.ctx){
+            try{this.prepare(key)}catch{this.failed=true;return false}
+        }
+        if(this.dirty){
+            this.lightTile();
+            this.dirty=false;this.painted=true;this.lastPeak=this.peak;
+        }
+        c.drawImage(this.ctx.canvas,-this.X,-this.Y,this.X*2,this.Y*2);
+        return true;
+    }
+    lightTile(){
+        const {light,slide,height:field,W,H,base,tile}=this;
+        for(let i=W+1,end=W*(H-1)-1;i<end;i++){
+            const a=(field[i+1]-field[i-1])*.25,b=(field[i+W]-field[i-W])*.25;
+            const slope=(.76*a+.69*b);
+            const sheen=this.long?.73:.89;
+            light[i]=Math.max(-.56,Math.min(.71,sheen*(slope/(1+.67*(a*a+b*b))+.053*field[i])));
+            slide[i]=a*1.18-field[i]*.092;
+        }
+        const dst=tile.data,w=tile.width,h=tile.height;
+        dst.set(base);
+        // Each cell spans three by three texture samples. Interpolate the
+        // normal before shading so shallow glancing light stays continuous.
+        for(let j=0,index=0;j<h;j++){
+            const row=((j/3)|0)*W,ay=j%3/3,by=1-ay;
+            for(let i=0,m=row;i<w;i+=3,m++){
+                let z=field[m]*by+field[m+W]*ay;
+                let q=slide[m]*by+slide[m+W]*ay;
+                let l=light[m]*by+light[m+W]*ay;
+                const dz=(field[m+1]*by+field[m+1+W]*ay-z)/3;
+                const dq=(slide[m+1]*by+slide[m+1+W]*ay-q)/3;
+                const dl=(light[m+1]*by+light[m+1+W]*ay-l)/3;
+                if(Math.abs(z)+Math.abs(l)+Math.abs(dz)+Math.abs(dl)<.004){index+=12;continue}
+                for(let s=0;s<3;s++,index+=4,z+=dz,q+=dq,l+=dl){
+                    const u=Math.max(0,Math.min(w-1,i+s+q+.5))|0;
+                    const v=Math.max(0,Math.min(h-1,j+z*.71+.5))|0;
+                    const p=(v*w+u)*4;
+                    const shine=Math.max(l,0)*(this.long?.67:.82);
+                    dst[index]=base[p]*(1+l)+shine*46;
+                    dst[index+1]=base[p+1]*(1+l*.93)+shine*33;
+                    dst[index+2]=base[p+2]*(1+l*.85)+shine*20;
+                    dst[index+3]=base[p+3];
+                }
+            }
+        }
+        this.ctx.putImageData(tile,0,0);
+    }
+    status(){
+        return {active:this.active,contact:this.contact,peak:this.peak||0,paws:this.paws.length,
+            ribs:this.folds.length,pressure:this.depth,strength:this.strength||0};
+    }
+}
+
 window.NookInput = class {
     constructor(world, room, layer, canvas, announce) {
         this.w = world;
@@ -9016,6 +9383,12 @@ window.NookInput = class {
             b.setAttribute('aria-label', item.name + '，用方向键挪动，Enter 放下');
             b.setAttribute('aria-describedby', 'keyboard-help');
             b.dataset.id = item.id;
+            if(item.id!=='blanket'){
+                b.setAttribute('aria-keyshortcuts','K');
+                b.addEventListener('keyup',e=>{
+                    if(e.key.toLowerCase()==='k'&&this.drag?.softKey)this.finish(false);
+                });
+            }
             layer.append(b);
             this.buttons.set(item.id, b);
             b.addEventListener('pointerdown', e => this.down(e, item, b));
@@ -9026,7 +9399,7 @@ window.NookInput = class {
             b.addEventListener('keydown', e => this.key(e, item, b));
             b.addEventListener('blur', () => {
                 b.classList.remove('pointer-focus');
-                if (this.drag?.keyboard)
+                if (this.drag?.keyboard||this.drag?.softKey)
                     this.finish(false);
             });
         }
@@ -9159,7 +9532,8 @@ window.NookInput = class {
         item.pressStrength = e.pointerType === 'pen' && e.pressure > 0 ? .4 + e.pressure * .6 : .85;
         item.holdAge = 0;
         this.startClothTouch(e, this.drag, z);
-        this.w.attend(item);
+        if(item.id==='blanket')this.w.attend(item);
+        else if(!this.w.dog.tucked&&this.w.dog.sleep<.32)this.w.attend(item,.36,true);
         this.drag.offset = { x: p.x - item.x, y: p.y - item.y };
         this.drag.start = { x: e.clientX, y: e.clientY };
         this.drag.last = { x: e.clientX, y: e.clientY };
@@ -9180,6 +9554,10 @@ window.NookInput = class {
         // A very short tap can fit between two animation frames.
         o.press = Math.min(.92, Math.max(o.press || 0, e.pointerType === 'pen' ? o.pressStrength : .48) + .06);
         if (o.touchFX) delete o.touchFX.release;
+        if(o.id!=='blanket'&&!d.handle){
+            o.fill??=new PillowFill(o.id==='long');
+            o.fill.down(this.w,o);
+        }
         this.w.audio.play('press', d.waiting ? .39 : .65, o.id);
     }
     fibrePoint(o, z) {
@@ -9244,14 +9622,20 @@ window.NookInput = class {
             const settled = !d.handle && age >= 220 && e.timeStamp - (d.earlyMotionAt ?? -Infinity) > 200;
             const extent = (x,y) => o.id === 'round' ? Math.hypot(x/1.075, (y+.12)/1.21)
                 : Math.max(Math.abs(x)/1.055, Math.abs(y+.11)/1.18);
-            if ((d.kneading || settled) && extent(u,v) <= 1) {
+            // A resting thumb may overhang the piping without accidentally
+            // moving the cushion and opening the sleeping dog's blanket.
+            const margin=o.fill?.contact&&age>325 ? (this.nap.on ? .35 : .18) : 0;
+            if ((d.kneading || settled) && extent(u,v) <= 1+margin) {
                 d.kneading = true;
                 d.lastOnCloth = { u, v };
-                this.trace(d, this.fibrePoint(o,z));
+                const point=this.fibrePoint(o,z);
+                this.trace(d,point);
+                if(o.fill?.contact)o.fill.move(this.w,point.x,point.y,d.speed);
                 this.w.audio.rub?.(o.id, .10 + .67*d.speed);
                 return;
             }
             d.engaged = true;
+            if(o.fill?.contact)o.fill.lift(this.w,true);
             if (d.kneading) {
                 // Only the distance outside the seam becomes travel. Even one
                 // sparse motion event can both cross the seam and carry it.
@@ -9259,9 +9643,11 @@ window.NookInput = class {
                 let lo = 0, hi = 1;
                 for (let i = 0; i < 9; i++) {
                     const t = (lo + hi)/2;
-                    if (extent(a.u + (u-a.u)*t, a.v + (v-a.v)*t) <= 1) lo = t; else hi = t;
+                    if (extent(a.u + (u-a.u)*t, a.v + (v-a.v)*t) <= 1+margin) lo = t; else hi = t;
                 }
-                d.offset = { x: (a.u+(u-a.u)*lo)*z.rx, y: (a.v+(v-a.v)*lo)*z.ry };
+                const clamp=(x,k)=>margin?Math.max(-k,Math.min(k,x)):x;
+                d.offset = { x: clamp(a.u+(u-a.u)*lo,1.075)*z.rx,
+                    y: clamp(a.v+(v-a.v)*lo,1.33)*z.ry };
             }
             // Keep the pressure at the grip when a short drag crosses the
             // entire object within a single frame.
@@ -9363,6 +9749,7 @@ window.NookInput = class {
         // Keep the material response separate from world coordinates. A very
         // short tap still gets a visible first frame on a throttled device.
         for (const o of this.w.items) {
+            if(o.fill?.active)o.fill.tick(this.w,o,dt);
             const fx = o.touchFX;
             if (!fx) continue;
             for (const name of ['contact', 'release', 'motif']) {
@@ -9435,6 +9822,7 @@ window.NookInput = class {
         const d = this.drag;
         if (!d) return;
         // Clear before releasing capture: lostpointercapture must not commit twice.
+        if(d.item.fill?.contact)d.item.fill.lift(this.w,cancel);
         this.drag = null;
         this.w.active = null;
         d.b.dataset.held = 'false';
@@ -9533,6 +9921,19 @@ window.NookInput = class {
     }
     key(e, item, b) {
         b.classList.remove('pointer-focus');
+        if(item.id!=='blanket'&&e.key.toLowerCase()==='k'&&!e.metaKey&&!e.ctrlKey&&!e.altKey){
+            e.preventDefault();
+            if(e.repeat||this.drag||this.pet||!this.begin(item,b))return;
+            const dir=item.fill?.dir?-item.fill.dir:1;
+            item.pressX=item.pressXTarget=item.id==='long'?-dir*68/94:0;
+            item.pressY=item.pressYTarget=-.15;
+            item.pressStrength=.85;item.holdAge=0;
+            item.shearXTarget=item.shearYTarget=0;
+            this.drag.softKey=true;
+            this.startClothTouch(e,this.drag,this.w.size(item));
+            item.fill.key=dir;
+            return;
+        }
         if(item.id==='blanket'&&e.key===' '&&!this.drag){
             e.preventDefault();
             if(!e.repeat)this.nap.cover();
@@ -12205,6 +12606,7 @@ window.NookNap=(()=>{
         d.fabricAt=w.clock;
         d[item.x>d.x?'rightAt':'leftAt']=w.clock;
         if(d.sleep>.76 && gesture!=='circle')return;
+        if(item.fill?.active&&gesture!=='circle'&&(d.tucked||d.sleep>.32||gesture!=='tap'))return;
         w.attend(item,Math.min(.72,(gesture==='circle'?.6:.33)+energy*.15)*(1-d.sleep*.45));
         if(gesture==='circle'&&near<1.4){
             d.offerAt=w.clock+.34;d.offerExtent=.8;
@@ -12346,7 +12748,7 @@ window.NookNap=(()=>{
     window.addEventListener('pointerdown', wake, { capture: true, passive: true });
     for(const event of ['pointermove','pointerup','pointercancel']){
         window.addEventListener(event,e=>{
-            if(input.pet?.id===e.pointerId)wake();
+            if(input.pet?.id===e.pointerId||input.drag?.id===e.pointerId)wake();
         },{capture:true,passive:true});
     }
     window.addEventListener('keydown', wake, { capture: true });
@@ -12375,7 +12777,8 @@ window.NookNap=(()=>{
         const active = stars.busy || moonRun.busy || moonRun.visit || moonRun.travelHome || nap.busy || letter.active || input.pat || glass.active(w.reduced) || view.moving || expression || input.drag || input.queued || input.pet ||
             w.pending || w.pendingLayout || w.dog.pet > .015 || w.dog.exhale > .01 ||
             w.dog.state !== 'rest' || w.items.some(o => o.lift || o.press || o.shearX ||
-                o.shearY || o.touchFX || o.napMarks?.length || o.dropTime !== undefined);
+                o.shearY || o.touchFX || o.napMarks?.length || o.dropTime !== undefined ||
+                o.fill?.active&&w.clock-o.fill.last<.84);
         if (active || t - drawLast > (w.reduced ? 214 : 33)) {
             const then=performance.now();
             draw();
@@ -12396,7 +12799,10 @@ window.NookNap=(()=>{
         // answering lean and the paw curl have settled. Motion wakes at once.
         const handRest=input.pet && !moonRun.busy && !moonRun.visit && w.clock-(w.dog.lastStroke??0)>3.1 &&
             !nap.busy&&!letter.active&&!w.dog.mouth&&w.dog.state==='rest';
-        if(active&&!handRest)wake();
+        const stillPillow=input.drag?.item.fill;
+        const stillHand=stillPillow?.contact&&w.clock-stillPillow.last>2.4&&!view.moving&&
+            !expression&&!nap.busy&&!letter.active&&!stars.busy&&w.dog.state==='rest';
+        if(active&&!handRest&&!stillHand)wake();
         else idleTimer=setTimeout(wake,w.reduced?214:42);
     }
     document.addEventListener('visibilitychange', () => {
@@ -12509,7 +12915,7 @@ window.NookNap=(()=>{
             textiles: w.items.map(o => ({
                 id:o.id, load:o.load, press:o.press || 0, pressX:o.pressX, pressY:o.pressY,
                 shearX:o.shearX || 0, shearY:o.shearY || 0, lift:o.lift, bounce:o.bounce,
-                napCount:o.napMarks?.length || 0, flourish:o.touchFX?.motif?.kind||null,contact:o.touchFX?.contact?.force||0
+                filling:o.fill?.status()||null,napCount:o.napMarks?.length || 0, flourish:o.touchFX?.motif?.kind||null,contact:o.touchFX?.contact?.force||0
             })),
             pending: w.pending, history: w.history.length, pendingLayout: !!w.pendingLayout,
             clock: w.clock, reduced: w.reduced, sound: audio.enabled,

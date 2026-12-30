@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="pond.css?v=9a29af2655cd">
 <link rel="stylesheet" href="voyage.css?v=6935fc4fa5a1">
   <link rel="stylesheet" href="rill.css?v=be3611194c33">
+  <link rel="stylesheet" href="lotus.css?v=634d2e5c3546">
 <style data-arcade-gestures>
   /* Suppress double-tap zoom, keeping each game's more specific touch rules. */
   * { touch-action: manipulation }
@@ -69,6 +70,9 @@
     </button>
     <button type="button" id="reed" hidden aria-label="拨雨帘，和游鱼合奏">
       <canvas width="196" height="118" aria-hidden="true"></canvas><span>拨雨帘</span>
+    </button>
+    <button type="button" id="leaf" hidden aria-label="听荷雨">
+      <canvas width="160" height="104" aria-hidden="true"></canvas><span>听荷雨</span>
     </button>
     <header class="masthead">
       <h1>
@@ -131,6 +135,14 @@
       <p class="sr-only" id="keyboard-help">数字键 1 到 8 弹奏，8 是高音 Do。也可用方向键选择，回车或空格弹奏。按住连奏，上滑加快。回唱时，按住拖到别的琴石可让水珠往返弹奏。按住 Shift 依次按两个数字可连接琴石，Escape 收雨。青色是你，金色是雨。停下听雨滴回应。三声起会记住旋律，最长八秒。回唱时跟弹会开花，原曲不变。当前标签页可再听最近一段。循环叠奏会把新音加入下一圈，可以逐圈撤回。切到自由弹奏可以停下。</p>
       <p class="sr-only" id="notice" role="status"></p>
     </main>
+    <section id="lotus" hidden aria-label="一叶听雨">
+      <canvas id="rainwater" aria-hidden="true"></canvas>
+      <button type="button" id="catch-rain" aria-label="按住接雨，松手开花，轻拂打水漂" aria-describedby="lotus-tip"></button>
+      <div class="lotus-bank">
+        <button type="button" id="return-keys" aria-label="回到原来的琴石">回琴</button>
+        <span id="lotus-tip" role="status"></span>
+      </div>
+    </section>
     <section id="rill" hidden aria-label="游鱼雨帘">
       <canvas id="silk" aria-hidden="true"></canvas>
       <div id="strings" role="group" aria-label="横拨琴弦，向回拨可合奏，上下拉调节快慢"></div>
@@ -977,7 +989,7 @@
       try { if (this.stage.hasPointerCapture(id)) this.stage.releasePointerCapture(id); } catch (_) {}
     }
     keyDown(e) {
-      if (this.rill?.open) return;
+      if (this.rill?.open || this.lotus?.open) return;
       if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing || e.composedPath?.().some(n=>n.tagName==='DIALOG')) return;
       if (this.band?.keyboard(e)) return;
       if (/^[1-8]$/.test(e.key) && !e.target.matches('input:not([type=range]),textarea,[contenteditable]')) {
@@ -1336,7 +1348,7 @@
   const visual = new RainPiano.StoneVisual(buttons);
   const controller = new AbortController();
   const bind = (el, type, fn, options = {}) => el.addEventListener(type, fn, { ...options, signal: controller.signal });
-  let input, phrase, pond, band, voyage, rill;
+  let input, phrase, pond, band, voyage, rill, lotus;
   let pending = [];
   const soundKey = 'play-a-while/g40/sound';
   function rememberSound() {
@@ -1430,6 +1442,13 @@
     try { rill=new RainPiano.Rill({audio,input,visual,pond,phrase,band,bind}); }
     catch { document.getElementById('reed').hidden=true; }
   }
+  // The original instrument is playable even if this optional scene
+  // is still on its way. Attach it only after all three pieces are ready.
+  bind(document,'DOMContentLoaded',()=>{
+    if(!RainPiano.Lotus || !RainPiano.Leaf || !RainPiano.Shower)return;
+    try { lotus=new RainPiano.Lotus({audio,input,visual,pond,phrase,band,bind}); }
+    catch { document.getElementById('leaf').hidden=true; }
+  },{once:true});
   try {
     const pref = JSON.parse(localStorage.getItem(soundKey));
     if (pref && Number.isInteger(pref.level) && pref.level >= 0 && pref.level <= 100) {
@@ -1530,7 +1549,8 @@
   bind(document.getElementById('undo'),'click',()=>phrase.undo());
   const pause = () => {
     input.reset(true); band?.pause(); visual.reset();
-    if(rill?.open) rill.interrupt();
+    if(lotus?.open) lotus.interrupt();
+    else if(rill?.open) rill.interrupt();
     else if(voyage?.open) voyage.interrupt();
     else phrase.pause();
     audio.dropString();
@@ -1540,10 +1560,11 @@
   bind(window, 'blur', pause);
   bind(document, 'visibilitychange', () => { if (document.hidden) pause(); });
   bind(window, 'pagehide', pause);
-  bind(document.querySelector('#home-link'), 'click', e => { e.preventDefault(); if(rill?.open) rill.exit(); else input.focusStone(0); });
+  bind(document.querySelector('#home-link'), 'click', e => { e.preventDefault(); if(lotus?.open) lotus.exit(); else if(rill?.open) rill.exit(); else input.focusStone(0); });
   let frame, lastFrame = 0;
   function render(now) {
     frame = requestAnimationFrame(render);
+    if (lotus?.open) { if(!document.hidden) lotus.frame(performance.now()); return; }
     if (rill?.open) { if(!document.hidden) rill.frame(performance.now()); return; }
     if (document.hidden || now - lastFrame < (phrase.playing || pond.bed.active || visual.rain.size || band?.active || voyage?.live ? 8 : 31)) return;
     lastFrame = now;
@@ -1573,9 +1594,13 @@
   });
   RainPiano.destroy = async () => {
     cancelAnimationFrame(frame); cancelAnimationFrame(warmFrame);
+    if(lotus?.open)lotus.interrupt();
     controller.abort(); input.destroy(); band?.clear(); visual.reset(); pond.destroy(); phrase.destroy(); await audio.destroy();
   };
 })();
 </script>
+<script src="leaf.js?v=45dbe75f02a3" defer></script>
+<script src="shower.js?v=3d44daa2842d" defer></script>
+<script src="lotus.js?v=ad715b430f7e" defer></script>
 </body>
 </html>

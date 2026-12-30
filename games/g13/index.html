@@ -439,7 +439,7 @@ button:active{transform:translateY(2px) scale(.975)}
           可以从下方直接拖工具到柴柴身上，搓泡泡或冲水。花洒也可以轻冲浴盆两侧的水面。把小鸭拖到鼻尖松手，或放在头顶，轻点小鸭会跳，甩水时跳回浴盆。也可以摸摸鼻尖和耳朵。键盘用 Tab
           进入画面，方向键移动操作点，按住空格使用工具。数字 1 选海绵，数字 2
           选花洒，数字 3 选毛巾。按住空格擦一会儿，松开吹干。擦到最后向上、横向或向下，可以换发型。
-          用海绵从浴盆右边的泡泡拖到小鸭或鼻尖，按住空格配合方向键也能拖动。画到一半停住，原路退回就能改线。划到小鸭立即松手坐滑梯，停一停套上泳圈，再往上提或向下压，松手让它漂浮或弹跳。头顶横揉做王冠，向上拉兔耳，斜拉奶油卷。按 R 甩给小鸭，拖回头顶还给柴柴。轻点前爪或按 P 键来回传泡泡。把泡泡轻放在小鸭或爪上，让它们帮忙接住。长按爪爪再松开，可以让柴柴用鼻尖顶出爪印泡泡。R 甩水，Escape
+          按住左下角的泡沫再松手，或横扫揉出一排泡泡。键盘按住 F，配合左右键也可以。用海绵从浴盆右边的泡泡拖到小鸭或鼻尖，按住空格配合方向键也能拖动。画到一半停住，原路退回就能改线。划到小鸭立即松手坐滑梯，停一停套上泳圈，再往上提或向下压，松手让它漂浮或弹跳。头顶横揉做王冠，向上拉兔耳，斜拉奶油卷。按 R 甩给小鸭，拖回头顶还给柴柴。轻点前爪或按 P 键来回传泡泡。把泡泡轻放在小鸭或爪上，让它们帮忙接住。长按爪爪再松开，可以让柴柴用鼻尖顶出爪印泡泡。R 甩水，Escape
           停止操作。按住厚泡再松开，可以挤出透明泡泡。轻放水面会弹起。轻点泡泡，或移到泡泡上按空格点破。
         </p>
       </section>
@@ -941,6 +941,24 @@ button:active{transform:translateY(2px) scale(.975)}
       rustle(y,.038,.064,.41,425,1440);
       air(y,.066,.146,.68,475,285,157,.24);
     });
+    const sudsPress=clip(.232,y=>{
+      air(y,.001,.19,.91,460,213,192,.27);
+      rustle(y,.004,.17,.38,208,1440,.15);
+      spray(y,.023,.132,13,383,1164,.18,.66);
+      bead(y,.075,347,.115,.23,-.23);
+    });
+    const sudsOpen=clip(.241,y=>{
+      air(y,.003,.16,.48,236,441,134,.53);
+      bead(y,.005,273,.145,.56,.84);
+      bead(y,.047,473,.133,.27,.29);
+      rustle(y,.018,.187,.17,283,1567,.32);
+    });
+    const sudsSnap=clip(.148,y=>{
+      bead(y,.001,506,.087,.73,-.61);
+      air(y,.002,.064,.34,1153,466,416,.24);
+      bead(y,.018,305,.092,.31,.27);
+      spray(y,.013,.065,7,419,1250,.13,.78);
+    });
     const filmBreak=clip(.22,y=>{
       // A short lip tear and the lower resonant body of a large cell.
       air(y,.001,.039,.32,1670,774,507,.2);
@@ -966,7 +984,7 @@ button:active{transform:translateY(2px) scale(.975)}
       rustle(y,.127,.272,.28,151,980,.35);
     });
     return {
-      filmBreak, filmGrow, shutter, pearl, ribbon, pillow, peep, kiss, breeze, fluff, chime, cloth, fold, foam, jets, basin, drip, plip, pop, squeeze, slosh, ...turns,
+      sudsPress, sudsOpen, sudsSnap, filmBreak, filmGrow, shutter, pearl, ribbon, pillow, peep, kiss, breeze, fluff, chime, cloth, fold, foam, jets, basin, drip, plip, pop, squeeze, slosh, ...turns,
       inhale, exhale, pant, nose, noseFollow, lick, paw, sigh, ...contacts
     };
   }
@@ -1007,6 +1025,7 @@ button:active{transform:translateY(2px) scale(.975)}
       this.nextSigh = this.nextBreath = 0;
       this.lastX = 400;
       this.lastY = this.dirX = this.dirY = this.travel = 0;
+      this.mousseAt=this.mousseBurstAt=0;
       this.nextPlip = this.nextChime = this.nextVolley = 0;
       this.nextLap = (this.context?.currentTime || 0) + between(3.1, 6.7);
       this.breath = null;
@@ -1227,6 +1246,17 @@ button:active{transform:translateY(2px) scale(.975)}
       }
     }
 
+    mousse(kind,x,depth,speed){
+      if(!this._active() || this.events.size>=maxEvents-3)return;
+      const now=this.context.currentTime,split=kind==="split",open=kind==="rise";
+      if(now<(split?this.mousseBurstAt:this.mousseAt))return;
+      this.mousseAt=now+(open?.075:.104);
+      if(split)this.mousseBurstAt=now+.043;
+      const sample=split?"sudsSnap":open?"sudsOpen":"sudsPress";
+      const rate=(open?1.24:1.12)+speed*.18-depth*.38;
+      const level=(split?.154:open?.102:.117)*(.74+.42*depth+.13*speed);
+      this._play(sample,level,rate,stereo(x));
+    }
     foil(x,r,pop) {
       if(!this._active())return;
       const size=clamp((r-12)/24);
@@ -6673,6 +6703,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
       (r.height - 610 * view.scale - (compact ? 80 : 119)) / 2;
     fitSticker();
     studio.fit();
+    mousse.fit();
     const room = $("#room");
     const roomScale = Math.min(1.6, dpr);
     room.width = Math.round(r.width * roomScale);
@@ -7132,7 +7163,8 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
   }
   function stopInput(released = false) {
     const active = state.active;
-    trail.finish(active,released);
+    if(active?.mousse)mousse.finish(active,released && !state.hidden);
+    else trail.finish(active,released);
     finishCap(active,released);
     const id = active?.id;
     if(released && mood.palm>.54 && mood.pawY < -6 && active?.petAnchor?.zone==="paw") {
@@ -7315,6 +7347,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     const bubble=!fromTray && bubbleAt(p);
     const toy=!fromTray && duckAt(p) && (!onCrown() || state.tool==="sponge");
     state.active.tapOnly=!!(bubble || toy);
+    if(!fromTray && !bubble && !toy && mousse.begin(state.active,p))return;
     if(!fromTray && !bubble && !toy)touchPaw(p);
     if(rally.ball && bubble!==rally.ball && !state.active.palmStart)endRally();
     if (bubble) catchBubble(bubble,p);
@@ -7358,6 +7391,9 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     if(state.active.waitForAir){
       state.pointer=state.active.last=state.active.stillAnchor=p;
       return;
+    }
+    if(state.active.mousse){
+      state.pointer=p;mousse.steer(state.active,p);return;
     }
     if(state.active.trail){
       state.pointer=p;trail.move(state.active,p);return;
@@ -7479,6 +7515,19 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
       ].includes(e.key)
     )
       e.preventDefault();
+    if(e.key==="f" || e.key==="F"){
+      if(!state.active && !e.repeat && !state.shake && !state.hidden){
+        state.keyboard=false;
+        state.active={id:"keyboard",tool:state.tool,travel:0,began:state.time};
+        mousse.grip(state.active,0,0);
+      }
+      return;
+    }
+    if(state.active?.id==="keyboard" && state.active.mousse &&
+        (e.key==="ArrowLeft" || e.key==="ArrowRight")){
+      mousse.move(state.active.mousse,e.key==="ArrowLeft"?-88:88,0);
+      return;
+    }
     if (e.key === "Escape") {
       restoreCap();
       endRally();
@@ -7546,6 +7595,9 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
   });
   canvas.addEventListener("keyup", (e) => {
     state.keys.delete(e.key);
+    if(state.active?.id==="keyboard" && state.active.mousse && (e.key==="F" || e.key==="f")){
+      stopInput(true);return;
+    }
     if (e.key === " " && state.active?.id === "keyboard") {
       e.preventDefault();
       stopInput(true);
@@ -7608,6 +7660,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     restoreCap(true);
     state.hidden = true;
     studio.cancel();
+    mousse.hush();
     trail.reset();
     ++soundRequest;
     attention.cancel();
@@ -11091,10 +11144,470 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
         glasses:lens.filter(l=>state.time<l.off).length,
         cells:chain.filter(b=>b.open && b.r>3).map(b=>({x:b.x,y:b.y,r:b.r,pressure:b.squish}))};
     }
-    return {begin,move,finish,ride,surfing,bob,drawRing,recapture,update,atRoot,atCell,tapPoint,draw,glasses,touchGlass,board,reset,stats};
+    return {begin,move,finish,ride,surfing,bob,drawRing,recapture,update,atRoot,atCell,tapPoint,draw,glasses,touchGlass,board,glass,reset,stats};
   }
   const trail=makeBubbleTrail();
 
+  // A separate piece of lather on the floor. Coordinates are local to the
+  // foam, not the dog, so washing strokes still own every point they cross.
+  function makeMousse(){
+    const box={x:0,y:0,s:1};
+    const stats={naps:0,rolls:0,pops:0,healed:0};
+    const row=Array.from({length:5},()=>({born:-20,split:-20,r:0,x:0,y:0}));
+    const pad=Array.from({length:17},(_,i)=>({
+      x:(i-8)*11,h:0,v:0,shear:0,depth:0,
+      slope:Math.sqrt(1-((i-8)/9)**2),phase:i*2.38
+    }));
+    const pup={at:-20,until:-20,size:0,speed:0,x:0,aim:0,bend:0,tilt:0,blink:-20};
+    let moving=0,first=true,front=1,waveEnd=-20,stamp=-20,rollPower=0;
+    let scan=false,mirror=null,flat=null,strokeId=0;
+    function fit(){
+      const tray=$(".controls").getBoundingClientRect();
+      const s=view.scale,floor=view.y+596*s;
+      const left=view.x+178*s;
+      if(tray.height>tray.width){
+        box.s=clamp((left-14)/246,.39,1.05);
+        box.x=Math.max(6+119*box.s,left-120*box.s);
+        box.y=Math.min(view.height-39*box.s,view.y+550*s);
+      }else if(tray.top-floor<117){
+        // Short screens have no spare row below the tub. Nest the foam
+        // against its left wall, clear of the towel and washing controls.
+        box.s=Math.min((view.width*.5-53*s-6)/237,s*1.36,1.24);
+        box.x=view.width*.5-53*s-117*box.s;
+        box.y=Math.min(tray.top-40-39*box.s,floor+4);
+      }else{
+        const right=view.width*.5-85*s;
+        box.s=Math.min(s*1.2,(right-9)/124,1.36);
+        box.x=right;
+        box.y=Math.min(floor+57*box.s,tray.top-43-42*box.s);
+      }
+    }
+    function localX(p){return (p.x*view.scale+view.x-box.x)/box.s}
+    function localY(p){return (p.y*view.scale+view.y-box.y)/box.s}
+    function worldX(x){return (box.x+x*box.s-view.x)/view.scale}
+    function at(p){
+      if(!p || state.shake || p.y<500 || (Math.abs(p.x-400)<49 && p.y<582))return false;
+      const x=localX(p),y=localY(p);
+      if(Math.abs(x)>122 || y>Math.max(38,21/box.s))return false;
+      if(y> -Math.max(39,24/box.s) && Math.abs(x)<109)return true;
+      if(Math.abs(x)<38 && y> -51)return true;
+      if(pup.size>.22 && Math.abs(x-pup.x)<61 && y> -102*pup.size)return true;
+      for(const b of row)if(b.r>4 && Math.hypot(x-b.x,y-b.y)<b.r+11)return true;
+      return false;
+    }
+    function impulse(x,force){
+      for(const q of pad){
+        const a=(q.x-x)/22;
+        q.v+=force*Math.exp(-a*a);
+      }
+    }
+    function cut(h,x,y,tap=false){
+      // Overlapping rims share a seam. A tap belongs to exactly one
+      // pocket, but a swipe can cross multiple pockets between events.
+      let nearest=null,dist=Infinity;
+      if(tap)for(const b of row){
+        if(b.r<6 || b.split>b.born)continue;
+        const d=Math.hypot(x-b.x,y-b.y)/(b.r+17);
+        if(d<dist){dist=d;nearest=b}
+      }
+      const dx=x-h.x,dy=y-h.y,d=Math.max(.01,dx*dx+dy*dy);
+      for(const b of row){
+        if(b.r<6 || b.split>b.born || (tap && b!==nearest))continue;
+        const u=clamp(((b.x-h.x)*dx+(b.y-h.y)*dy)/d);
+        if(Math.hypot(b.x-h.x-u*dx,b.y-h.y-u*dy)>b.r+17)continue;
+        b.split=state.time;b.splitBy=h.strokeId;b.size=b.r;b.r=0;
+        b.heal=b.split+1.05+.26*Math.sin(b.x*.19);
+        h.cut++;stats.pops++;
+        impulse(b.x,-167);
+        audio.mousse?.("split",worldX(b.x),clamp((b.size-12)/23),h.speed);
+      }
+    }
+    function grip(a,x,y){
+      a.tapOnly=true;
+      a.mousse={x,y,strokeId:++strokeId,start:state.time,last:state.time,x0:x,y0:y,speed:0,vx:0,
+        depth:0,travel:0,cut:0,ring:state.time<waveEnd && row.some(b=>b.split<b.born),firstBeat:false};
+      state.toolVisual.alpha=0;
+      moving=state.time+1.3;
+      impulse(x,-121);
+      used();
+      audio.mousse?.("sink",worldX(x),.26,0);
+      if(first){
+        first=false;
+        cue("按一按，或横着快扫",3.2);
+      }
+    }
+    function begin(a,p){
+      if(a.fromTray || !at(p))return false;
+      grip(a,localX(p),localY(p));
+      return true;
+    }
+    function move(h,x,y){
+      const t=state.time,dt=clamp(t-h.last,.012,.103);
+      const dx=x-h.x,dy=y-h.y;
+      h.travel+=Math.hypot(dx,dy);
+      h.speed=lerp(h.speed,clamp(Math.hypot(dx,dy)/dt/704),.53);
+      h.vx=lerp(h.vx,clamp(dx/dt,-960,960),.63);
+      // Start at the leading edge rather than waiting for pointerup.
+      // Until a turn, don't let the finger pop its own new bubbles.
+      const span=x-h.x0;
+      if(!h.ring && Math.abs(span)>49 && Math.abs(span)>Math.abs(y-h.y0) &&
+          Math.abs(h.vx)>321 && Math.abs(span)/Math.max(.05,t-h.start)>238){
+        roll(h,Math.abs(h.vx),x);
+        h.created=true;h.ring=true;h.edge=front*x;
+      }
+      if(h.created){
+        h.edge=Math.max(h.edge,front*x);
+        if(front*x<h.edge-12)h.back=true;
+      }
+      if(h.ring && (!h.created || h.back) && h.travel>7 && (h.travel>23 || h.speed>.33)){
+        cut(h,x,y);
+        waveEnd=Math.max(waveEnd,t+4);
+      }
+      if(h.travel>12 && t-(h.rub||h.start)>.18 && h.speed>.12 && !h.cut){
+        h.rub=t;
+        audio.mousse?.("sink",worldX(x),h.depth,h.speed);
+      }
+      if(pup.size>.04){
+        pup.aim=clamp(x,-53,53);
+        pup.bend=clamp(h.vx/424,-1,1);
+      }
+      h.x=x;h.y=y;h.last=t;
+    }
+    function steer(a,p){
+      move(a.mousse,clamp(localX(p),-126,126),clamp(localY(p),-119,50));
+    }
+    function roll(h,speed,x=h.x){
+      const t=state.time;
+      front=Math.sign(x-h.x0)||1;
+      rollPower=clamp(speed/790);
+      stamp=t;waveEnd=t+10.2;scan=true;
+      pup.until=t;
+      // A squeeze of the trailing edge pushes air under the next cell.
+      // Their positions and sizes depend on which part of the bed was swept.
+      const middle=clamp((x+h.x0)*.058,-4,4);
+      for(let i=0;i<row.length;i++){
+        const b=row[i],j=front>0?i:4-i;
+        b.born=t+j*(reduced?.038:.094-.041*rollPower);
+        b.x=(i-2)*42+middle;
+        b.base=16+(i===2?15:i%2?4:0)+2.3*Math.sin(t*1.5+i*3.6)+rollPower*2;
+        b.y=-9-b.base*.76+4*Math.cos(i*1.5+t);
+        b.r=b.dent=0;b.split=-20;b.heal=0;b.tone=true;
+      }
+    }
+    function finish(a,release){
+      const h=a?.mousse;
+      if(!h)return;
+      const t=state.time,dx=h.x-h.x0,dy=h.y-h.y0;
+      moving=t+1.44;
+      if(!release){
+        pup.bend=0;
+        if(h.created){waveEnd=t;scan=false}
+        for(const b of row)b.tone=false;
+        return;
+      }
+      const speed=Math.max(Math.abs(dx)/Math.max(t-h.start,.043),
+        Math.abs(h.vx)*Math.exp(-11*Math.max(0,t-h.last-.058)));
+      const sweep=Math.abs(dx)>47 && Math.abs(dx)>.85*Math.abs(dy) && speed>243;
+      if(h.created)stats.rolls++;
+      if(!h.created && h.ring && t-h.start<.28 && !h.cut)cut(h,h.x,h.y,true);
+      if(h.cut){
+        if(h.cut>1){life.flick=t;life.side=-1}
+        waveEnd=Math.max(t+3.7,waveEnd);
+      }else if(h.created || sweep){
+        if(!h.created){roll(h,speed);stats.rolls++}
+        audio.mousse?.("rise",worldX(h.x0),.66,h.speed);
+      }else if(t-h.start>.245 || h.travel>26){
+        waveEnd=t;
+        pup.aim=clamp(h.x*.8,-53,53);
+        if(pup.size<.12)pup.x=pup.aim;
+        pup.until=t+8.8;pup.at=t;pup.blink=t+.92;
+        pup.speed=1.3+1.93*h.depth;
+        stats.naps++;
+        life.side=-1;life.flick=t+.09;
+        play.enjoy=play.rub=t;play.fur=.71;
+        audio.mousse?.("rise",worldX(h.x),h.depth,h.speed);
+      }else{
+        pup.blink=t;
+        audio.mousse?.("split",worldX(h.x),.47,h.speed);
+      }
+      impulse(h.x,116+136*h.depth);
+    }
+    function hush(){
+      for(const b of row)b.tone=false;
+    }
+    function step(dt){
+      const t=state.time,h=state.active?.mousse;
+      if(!h && t>moving && t>waveEnd+1 && t>pup.until+1)return;
+      const k=reduced?.25:1;
+      if(h){
+        const age=t-h.start;
+        h.depth=followAt(h.depth,.4+.6*smooth(age/.51),21,dt);
+        if(t-h.last>.055){h.vx*=Math.exp(-dt*14);h.speed*=Math.exp(-dt*12)}
+        if(age>.265 && !h.firstBeat && !h.cut && !h.created){
+          h.firstBeat=true;audio.mousse?.("sink",worldX(h.x),h.depth,h.speed);
+        }
+      }
+      const pressed=h && !h.cut && !h.created;
+      const weight=pressed?h.depth:0;
+      // A damped strip of communicating air pockets. Displaced volume
+      // rises on the flanks; shear and lift decay at different speeds.
+      const count=Math.max(1,Math.ceil(dt*93)),ds=dt/count;
+      for(let i=0;i<pad.length;i++){
+        const q=pad[i],dx=pressed?q.x-h.x:200,d=dx/27;
+        const touch=weight*Math.exp(-d*d);
+        const slope=pressed?Math.max(0,Math.sign(h.vx)*d):0;
+        q.depth=touch;
+        const edge=weight*Math.exp(-((Math.abs(dx)-39)**2)/660);
+        const rolling=t-stamp-(front*q.x+92)*.00186;
+        q.goal=-20*touch+(9+12*clamp(slope)*(h?.speed||0))*edge+
+          k*11*pulse(rolling,.37)-k*4*pulse(rolling-.27,.26);
+        const side=pressed?touch*h.vx*.014+edge*Math.sign(dx)*7:0;
+        q.shear=followAt(q.shear,side,16,dt);
+      }
+      for(let j=0;j<count;j++){
+        for(let i=0;i<pad.length;i++){
+          const q=pad[i],a=pad[i-1]||q,b=pad[i+1]||q;
+          q.v+=ds*((q.goal-q.h)*306+(a.h+b.h-q.h*2)*220-q.v*(reduced?36:16));
+        }
+        for(const q of pad) q.h=clamp(q.h+q.v*ds,-26,32);
+        const goal=smooth((pup.until-t)/1.18)*(1-weight*.73);
+        pup.speed+=ds*((goal-pup.size)*158-(reduced?28:16)*pup.speed);
+        pup.size=clamp(pup.size+ds*pup.speed,0,1.21);
+      }
+      pup.x=followAt(pup.x,pup.aim,11,dt);
+      pup.bend=followAt(pup.bend,0,9,dt);
+      pup.tilt=followAt(pup.tilt,pup.bend*.29,16,dt);
+      if(pup.size>.45 && !h && !state.shake && !duck.flight){
+        const f=pose.expression,u=smooth((pup.size-.42)/.57)*smooth((t-pup.at)/.35)*smooth((pup.at+3.7-t)/1.3);
+        f.gx=lerp(f.gx,-2.6,u);f.gy=lerp(f.gy,2.6,u);
+        f.smile=lerp(f.smile,.82,u);
+      }
+      for(const b of row){
+        if(b.born<0)continue;
+        // A new stroke can start in the same frame as the last pop.
+        // Earlier holes keep their deadline. Only the current sweep
+        // gets a quicker refill, and never directly under the finger.
+        if(b.heal && t<waveEnd-.64){
+          const readyAt=h && h.strokeId===b.splitBy ? b.split+.46 : b.heal;
+          const covered=h && Math.abs(h.x-b.x)<=43 && Math.abs(h.y-b.y)<=52;
+          if(t>readyAt && !covered){
+            b.born=t;b.heal=0;stats.healed++;
+            if(h)h.ring=true;
+          }
+        }
+        const age=t-b.born;
+        if(age<0 || b.split>b.born)continue;
+        if(b.tone && t<waveEnd){
+          b.tone=false;
+          audio.mousse?.("rise",worldX(b.x),clamp((b.base-12)/22),rollPower);
+        }
+        const size=smooth(age/.36)*(1+.138*k*pulse(age-.25,.29));
+        b.r=b.base*size*smooth((waveEnd-t)/.85);
+        const force=pressed && Math.abs(h.x-b.x)<b.base+6?weight:0;
+        b.dent=followAt(b.dent,force,21,dt);
+      }
+    }
+    // Bake the tiny wet facets once, leaving each large lobe free to
+    // deform. Warm incident light above, a cooler bounce off the enamel.
+    const clumps=[];
+    function headArt(i){
+      let seed=109+53*i;
+      const random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
+      return sprite(102,102,c=>{
+        ellipse(c,0,0,45,43,gradient(c,-3,-6,52,[[0,"#fffdf4"],[.46,"#eaf5f2"],[.76,"#b8dadd"],[.9,"#84adb8"],[1,"#7197a300"]]));
+        for(let j=0;j<198;j++){
+          const a=j*2.39996,l=j<57?40+random()*3:41*Math.sqrt(random());
+          const x=Math.sin(a)*l,y=Math.cos(a)*l;
+          const r=j<57?2.9+random()*4.2:1+random()*3.4;
+          const shade=clamp((x*.46+y+18)/68);
+          if(j<57)ellipse(c,x,y,r,r,shade>.57?"#c2dede":"#f6fcf6");
+          c.globalAlpha=.12+shade*.37+(j<57?.18:0);
+          orb(c,j%3,x,y,r);c.globalAlpha=1;
+          ellipse(c,x-.21*r,y-.32*r,r*.23,r*.19,"#fffcf3bd");
+        }
+        ellipse(c,-4,-8,39,33,gradient(c,-5,-10,39,[[0,"#fffef4b7"],[.52,"#fffdf37a"],[1,"#fffdfa00"]]));
+      });
+    }
+    function mound(c,i,x,y,w,h){
+      const art=clumps[i%3] ||= headArt(i);
+      c.drawImage(art.el,x-w,y-h,w*2,h*2);
+    }
+    function puffEar(c,s,z,tilt){
+      c.save();c.scale(s,1);c.translate(25,-19);c.rotate(.18+tilt*s+z*.36);
+      fillPath(c,"M-16 -4C-14 -16 -3 -38 4 -35Q17 -31 16 6Z",
+        linear(c,0,-36,6,3,[[0,"#fffdee"],[.68,"#ecfaf6"],[1,"#bfd9dd"]]));
+      fillPath(c,"M-10 -4Q-5 -21 3 -26Q10 -16 9 -4Z",gradient(c,3,-15,12,[[0,"#d89277"],[1,"#f9d8ba"]]));
+      for(let j=0;j<9;j++){
+        const a=j/8,x=4+Math.cos(a*Math.PI)*11,y=-32*Math.sin(a*Math.PI);
+        orb(c,j%2,x,y,2.8+j%3);
+      }
+      c.restore();
+    }
+    function puppy(c){
+      const t=state.time,u=pup.size;
+      if(u<.08)return;
+      const k=reduced?.22:1,age=t-pup.at;
+      const lift=clamp(1-u),tilt=k*pup.tilt;
+      const sway=k*(1.6*Math.sin(t*3.8)+2*pulse(age-.6,.43));
+      const ears=k*(.54*pulse(age-.18,.42)-.35*pulse(age-.51,.31)+.27*pulse(t-pup.blink,.32));
+      c.save();c.globalAlpha*=smooth((u-.09)/.61);
+      mound(c,0,pup.x,-8*u,38,27*u);
+      c.restore();
+      c.save();c.translate(pup.x,-4-36*u+sway);
+      c.globalAlpha*=smooth((u-.06)/.48);
+      c.scale(1.04+.18*lift,clamp(u,.23,1.15));
+      c.rotate(tilt+k*.065*Math.cos(age*2.9)-pup.x*.002);
+      dog.glow(c,0,27,59,18,"#576f7499");
+      for(const s of sides)puffEar(c,s,ears*(s===1?.79:1),tilt);
+      mound(c,1,0,-4,47,37);
+      dog.glow(c,0,16,38,15,"#57818a75");
+      for(const s of sides){
+        mound(c,s+1,s*26,9,22,19);
+        orb(c,0,s*41,12,4.3);
+        orb(c,1,s*34,20,3.4);
+      }
+      const shut=Math.max(smooth((age-.46)/.78),pulse(t-pup.blink,.31),lift);
+      const peek=pulse(age-3.15,.86)*.63;
+      for(const s of sides){
+        c.save();c.translate(s*20,-2);
+        dog.glow(c,0,7,12,6,"#ff977887");
+        const wide=clamp(1-shut+(s===1?peek:0));
+        if(wide>.08){
+          ellipse(c,0,0,3.85,4.5*wide,"#513632");
+          ellipse(c,-1,-1.5*wide,1.15,1.17*wide,"#fffde9");
+        }
+        if(wide<.8)strokePath(c,"M-5 0Q0 5 5 0","#593933",2.16);
+        c.restore();
+      }
+      dog.glow(c,0,13,24,15,"#65919976");
+      mound(c,2,0,10,22,14);
+      fillPath(c,"M-6 4Q-5 0 0 1Q7 0 6 4Q0 13 -6 4",linear(c,0,1,0,8,[[0,"#675151"],[1,"#2f2226"]]));
+      ellipse(c,-2,3,1.53,.83,"#fff2cfce");
+      strokePath(c,"M0 7V11Q5 16 9 11M0 11Q-4 16 -9 11","#5a3933",1.64);
+      c.restore();
+      for(const s of sides){
+        c.save();c.translate(pup.x+s*31,-1-10*u+.6*sway+s*4*tilt);
+        c.globalAlpha*=smooth((u-.08)/.59);
+        dog.glow(c,s,9,18,10,"#617f82a8");
+        mound(c,s+1,0,1,15,11*u);
+        for(let j=-1;j<2;j++)mound(c,j+1,j*6,7*u,5.2,6*u);
+        c.restore();
+      }
+    }
+    const bank=[1,3,6,9,11,14,15,0,2,5,8,12,16,4,10,13,7];
+    function base(c){
+      // Keep the weight low: a wet contact patch, a soft reflected lip,
+      // then overlapping clusters rather than a row of identical stripes.
+      dog.glow(c,6,21,140,29,"#4b200fcb");
+      dog.glow(c,-3,18,106,22,"#341911dd");
+      ellipse(c,-1,19,98,12,"#5f362367");
+      ellipse(c,-8,21,94,10,"#83999a8b");
+      ellipse(c,0,12,84,14,"#b2c0b5");
+      for(let j=0;j<bank.length;j++){
+        const i=bank[j],q=pad[i],co=Math.cos(1.217*i);
+        const x=q.x+q.shear,amp=q.slope;
+        const h=Math.max(6,(2+22*amp+5*co-3*Math.cos(i*.45)+q.h*.78)*(1-.17*q.depth));
+        const w=10+19*amp+4*Math.sin(i*3)+q.depth*7;
+        mound(c,i,x,15-h,w,h+3);
+        if(i%3===1 || i===8){
+          const r=(6+3*amp+3*Math.cos(i*1.5))*(1-.52*q.depth);
+          orb(c,i%2,x,18-2*h,r*(1+q.depth*.4),r);
+          orb(c,0,x+7,20-2*h,3.3);
+        }
+      }
+      if(pup.size<.48 && state.time>waveEnd){
+        const core=pad[8],x=core.shear,y=-39-core.h*1.29;
+        const air=1-.81*core.depth;
+        c.save();c.globalAlpha*=smooth((state.time-waveEnd)/.32)*(1-smooth(pup.size/.48));
+        trail.glass(c,1,x-2,y,16*(1+core.depth*.17),14*air);
+        orb(c,0,x+12,y+1,7*air);orb(c,2,x-17,y+4,6*air);
+        c.restore();
+      }
+    }
+    function lip(c){
+      for(let i=0;i<17;i+=2){
+        const q=pad[i],x=q.x+q.shear*.6,wave=Math.cos(q.phase);
+        const r=(14+5*wave)*(.59+q.slope*.39);
+        const y=13+4*q.slope+4*Math.sin(q.phase)-q.h*.29;
+        mound(c,i,x,y,16+8*q.slope+3*wave,r+q.h*.13);
+        orb(c,0,x+7,y+4,4.8+Math.sin(i)*2);
+        if(i%3===1)orb(c,1,x-2,y-3,9);
+      }
+      orb(c,0,-98,21,5.7);orb(c,1,-106,24,3.4);orb(c,2,102,15,5.1);
+    }
+    // One small live reflection at each sweep. Never read pixels back,
+    // and never allocate a screen-size intermediate for the mirror.
+    function reflect(c){
+      scan=false;
+      if(!mirror){
+        mirror=document.createElement("canvas");
+        mirror.width=mirror.height=128;
+      }
+      const q=mirror.getContext("2d");
+      const x=(view.x+pose.head.x*view.scale)*view.dpr;
+      const y=(view.y+(pose.head.y-16)*view.scale)*view.dpr;
+      const w=362*view.scale*view.dpr;
+      q.clearRect(0,0,128,128);
+      q.drawImage(c.canvas,x-w/2,y-w/2,w,w,0,0,128,128);
+    }
+    function glass(c,b,index){
+      const k=reduced?.16:1,t=state.time;
+      const age=t-b.born;
+      const n=clamp(Math.round((b.x+88)/11),0,16),q=pad[n];
+      const x=b.x+q.shear*.55+k*1.18*Math.cos(t*2+index);
+      const y=b.y+15*b.dent-q.h*.36+k*1.8*Math.sin(t*2.1+index);
+      if(b.split>b.born){
+        const a=clamp((t-b.split)/.22);
+        if(a<1){
+          c.save();c.globalAlpha=1-a;
+          for(let j=0;j<7;j++){
+            const d=j*TAU/7+b.x,r=b.size*(.94+.51*a*k);
+            orb(c,j%3,x+r*Math.cos(d),y+r*Math.sin(d)+19*a*a,3.5-2*a);
+          }
+          c.restore();
+        }
+        return;
+      }
+      if(b.r<.8)return;
+      const r=b.r*(1+b.dent*.27),h=b.r*(1-b.dent*.59);
+      c.save();c.translate(x,y);c.rotate(clamp(q.shear*.017,-.23,.23));
+      c.scale(r,h);
+      dog.glow(c,0,.83,1,.4,"#608c9496");
+      c.save();c.beginPath();c.arc(0,0,.999,0,TAU);c.clip();
+      ellipse(c,0,0,1,1,"#83c8d08d");
+      if(mirror){
+        c.globalAlpha=index===2?.83:index%2?.29:.09;
+        c.translate((index-2)*.43-.11*k*Math.sin(age*2.2+index),.04+Math.abs(index-2)*.32);
+        c.scale(-1,1);c.drawImage(mirror,-1.09,-1.11,2.18,2.18);
+      }
+      c.restore();
+      trail.glass(c,index%3,0,0,1,1);
+      c.restore();
+    }
+    function draw(c){
+      const t=state.time;
+      c.save();
+      c.translate((box.x-view.x)/view.scale,(box.y-view.y)/view.scale);
+      c.scale(box.s/view.scale,box.s/view.scale);
+      if(!state.active?.mousse && t>moving && t>waveEnd+.32 && pup.size<=.08){
+        drawSprite(c,flat ||= sprite(268,158,q=>{base(q);lip(q)}));
+      }else{
+        base(c);
+        if(scan)reflect(c);
+        puppy(c);
+        if(t<waveEnd+.29)for(let i=0;i<row.length;i++)glass(c,row[i],i);
+        lip(c);
+      }
+      c.restore();
+    }
+    function statsNow(){
+      return {...stats,held:!!state.active?.mousse,load:state.active?.mousse?.depth||0,
+        dent:Math.min(...pad.map(q=>q.h)),lift:pup.size,
+        cells:row.filter(b=>b.r>6).map(b=>({x:b.x,y:b.y,size:b.r,press:b.dent}))};
+    }
+    return {begin,step,finish,at,draw,fit,steer,statsNow,grip,move,hush};
+  }
+  const mousse=makeMousse();
   function render() {
     if (canvas.dataset.keyboard !== String(state.keyboard))
       canvas.dataset.keyboard = String(state.keyboard);
@@ -11115,13 +11628,14 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     drawHangingTowel(ctx);
     drawPaws(ctx);
     drawSlap(ctx);
+    mousse.draw(ctx);
     drawWarmAir(ctx);
     trail.draw(ctx);
     drawAir(ctx);
     drawTool(ctx);
     drawLiftedDuck(ctx);
     airborne(ctx);
-    const cursor = trail.atRoot(state.hover) || trail.atCell(state.hover) || bubbleAt(state.hover) || duckAt(state.hover) || onTowel(state.hover) || onSponge(state.hover)
+    const cursor = mousse.at(state.hover) || trail.atRoot(state.hover) || trail.atCell(state.hover) || bubbleAt(state.hover) || duckAt(state.hover) || onTowel(state.hover) || onSponge(state.hover)
       ? "pointer"
       : state.active
         ? "grabbing"
@@ -11248,6 +11762,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     advanceMouth();
     updateDuckFlight(dt);
     trail.update(dt);
+    mousse.step(dt);
     tickCaps(dt);
     advanceWater();
     updateToolVisual(elapsed);
@@ -11332,7 +11847,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
   // Read-only diagnostics for repeatable local acceptance checks; no production telemetry.
   window.bathDiagnostics = () => ({
     version: "13.1",
-    bubbleTrail:trail.stats(),
+    bubbleTrail:trail.stats(),mousse:mousse.statsNow(),
     hats:{head:caps.head?.style,ready:!!caps.head?.ready,mass:caps.head?.mass,
       left:caps.head?.left,right:caps.head?.right,duck:caps.duck?.style,
       trip:caps.trip?.returning?"back":caps.trip?"out":"",

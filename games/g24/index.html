@@ -213,7 +213,7 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
       </button>
     </header>
     <section class="scene-wrap" aria-label="秋日庭院">
-      <canvas id="garden" tabindex="0" role="application" aria-label="从叶堆拖到头、背或胸口给小柴穿秋装。在叶堆画圈揉叶球，轻放让小柴接，快甩能散开。B 传叶球，Shift 加 B 甩出叶雨。接过叼来的叶冠，往头上拖或按回车。向外甩能抖落。点叶堆或按 H 玩躲猫猫，划开有耳朵的叶堆或按两次回车找小柴。轻点拨叶，划动扫叶，按住捧起，松开落下或甩出，也可摸摸小柴。用方向键移动，按住空格扫叶，回车摸头，举爪时按回车击掌。Esc 结束扫动。">浏览器暂时无法显示小院，请用新版 Chrome 或 Edge 打开。</canvas>
+      <canvas id="garden" tabindex="0" role="application" aria-label="从叶堆拖到头、背或胸口给小柴穿秋装。长按叶堆或按住 V，松手扬起叶雨，左右轻梳让叶子开花。在叶堆画圈揉叶球，轻放让小柴接，快甩能散开。B 传叶球，Shift 加 B 甩出叶雨。接过叼来的叶冠，往头上拖或按回车。向外甩能抖落。点叶堆或按 H 玩躲猫猫，划开有耳朵的叶堆或按两次回车找小柴。轻点拨叶，划动扫叶，按住捧起，松开落下或甩出，也可摸摸小柴。用方向键移动，按住空格扫叶，回车摸头，举爪时按回车击掌。Esc 结束扫动。">浏览器暂时无法显示小院，请用新版 Chrome 或 Edge 打开。</canvas>
       <div id="immersive-tools" class="immersive-tools" role="group" aria-label="沉浸工具" hidden>
         <button id="immersive-sound" aria-pressed="false" aria-label="开启声音" title="开启声音">
           <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -427,7 +427,7 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
     const between = (a,b) => a + (b-a)*r();
     const panAt = x => clamp((x-.5)*1.06,-.53,.53);
     const sampleRate = 24000;
-    const spacing = {swish:.32,press:.085, pet:.043, snuffle:.63, sniff:.32, puff:.29, nuzzle:.68,
+    const spacing = {swish:.32,press:.085,tuck:.19,unfurl:.34, pet:.043, snuffle:.63, sniff:.32, puff:.29, nuzzle:.68,
       content:2.35, sigh:2.5, flick:.19, crinkle:.127, toss:.153};
 
     // Shape a single noise stream into several bands. Tiny decaying resonances
@@ -882,6 +882,19 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
             this.grain('fur',pan,.067*v,.22,.82*pitch,.13,.024,.66);
             this.grain('throat',pan,.076*v,.28,1.14*pitch,.21,.049,.81);
             break;
+          case 'tuck':
+            this.grain('soil',pan,.093*v,.23,.73*pitch,.17,0,.59);
+            this.grain('paper',pan,.132*v,.31,.82*pitch,.23,.028,.58);
+            this.grain('folds',pan,.111*v,.26,.72+.18*crisp,.2,.083,.69);
+            break;
+          case 'unfurl': {
+            const scatter=between(.081,.175);
+            this.grain('folds',pan,.146*v,.24,.69*pitch,.096,0,1.02);
+            this.grain('air',pan,.123*v,.71,.89*pitch,.23,.023,1.32);
+            this.grain('paper',pan+scatter,.103*v,.44,.79*pitch,.23,.085,1.09);
+            this.grain('folds',pan-scatter,.087*v,.37,.76+.24*crisp,.25,.22,.73);
+            break;
+          }
           case 'tumble':
             this.grain('air',pan,.13*v,.53,.79*pitch,.26,0,1.29);
             this.grain('folds',pan,.107*v,.39,1.05*pitch,.19,.043,.75);
@@ -4540,9 +4553,358 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
       }
       return {rows,skin,loose,side,awake:0};
     });
+    // The upper blades are part of the bank. In a long press they bend
+    // outwards from the thumb, keeping their own colour, weight and stem.
+    // Each has a seat in the mound and a place in one of three loose whorls.
+    for(const b of beds){
+      const all=b.loose.slice().sort((a,l)=>(a.sprite%3!==b.side)-(l.sprite%3!==b.side)||
+        a.cell.depth-l.cell.depth||a.cell.x-l.cell.x);
+      const n=all.length,rings=[0,Math.round(n*.49),Math.round(n*.81),n];
+      b.fronds=all.map((l,i)=>{
+        const tier=i<rings[1]?0:i<rings[2]?1:2;
+        const t=(i-rings[tier]+.5)/(rings[tier+1]-rings[tier]);
+        return l.frond={l,t,tier,weight:l.size/46,leaflet:Math.sin(l.seed*17),
+          mix:0,x:0,y:0,a:0,roll:0,lift:0};
+      });
+      for(const c of b.skin)c.pad=c.shear=0;
+    }
+    function relax(b){
+      if(b.cup?.hand)b.cup.hand.cup=null;
+      b.cup=null;
+      for(const c of b.skin)c.pad=c.shear=0;
+      for(const p of b.fronds)p.mix=p.roll=p.lift=0;
+    }
+    const softPlay=()=>beds.some(b=>b.cup&&clock-b.cup.at<2.58);
+    function resizeCups(){
+      for(const b of beds)if(b.cup){
+        if(dog.lookHere===b.cup.look)dog.lookHere=null;
+        relax(b);
+      }
+    }
+    const breadth=()=>.925+.075*ease((W-482)/280);
+    function listen(u,x,y,span){
+      const d=dog;
+      if(d.state!=='idle'||d.sleep>.1||d.bond.nap||d.autumn.fetch||d.autumn.due||
+          d.bond.action||d.bond.ready||tumble.busy()||d.pet>.28||brush.rubbing)return false;
+      const t=u.look;
+      if(d.lookHere!==t){
+        if(!u.listening){
+          d.earSide=x<d.x?-1:1;d.ear=.43;d.twitch=clock;
+          d.lookHere=t;u.listening=true;
+        }else return false;
+      }
+      // Don't let a background glance interrupt a real touch mid-flight.
+      d.quietSince=clock;
+      d.mind.nextWander=Math.max(d.mind.nextWander,clock+2);
+      t.x=x;t.y=y;t.until=clock+span;
+      return true;
+    }
+    function cradle(a,b,where){
+      const x=clamp((brush.x-where.x)/breadth(),-82,82);
+      const u=b.cup={mode:'press',at:clock,hand:a,x,y:brush.y-where.y,tip:x,
+        span:0,dir:0,turns:0,whorl:1,spin:0,fold:0,bloom:0,weight:0,look:{},offset:Math.sin(clock*2.8)};
+      a.cup=u;
+      b.awake=clock+2.5;
+    }
+    function comb(a,to){
+      // Trace a loop first. A diagonal or an early stroke still picks up
+      // material for the coat. Only a rested thumb can rake the folded skin.
+      const u=a.cup;
+      if(!u||a.kind!=='bank'||clock-a.start<.52||u.hand!==a||round().phase!==free)return false;
+      const o=banks()[a.bank],x=(to.x-o.x)/breadth(),y=to.y-o.y;
+      if(Math.abs(x)>128||y>58||y< -132||to.y<a.y-33&&!u.dir||
+          to.y<a.y-58||underCoat(to.x,to.y))return false;
+      if(!u.dir&&Math.abs(to.y-a.y)>Math.abs(to.x-a.x)+7)return false;
+      const d=x-u.tip;
+      if(!u.dir&&Math.abs(d)>=19||u.dir&&u.dir*d< -27){
+        if(u.dir){
+          u.turns++;
+          if(u.turns===1)u.whorl=-u.dir;
+          audio.cue('tuck',to.x/W,.46+.17*ease(Math.abs(a.vx)/353),a.bank?.41:.76);
+          if(u.turns===1&&u.listening)brighten(dog,.3);
+        }
+        u.dir=Math.sign(d);
+      }
+      if(u.dir){
+        u.span=Math.max(u.span,Math.abs(to.x-a.x));
+        if(d*u.dir>0)u.tip=x;
+        const speed=ease(Math.abs(a.vx)/366);
+        audio.contact(.13+.38*speed,to.x/W,a.bank?.44:.75,speed);
+      }
+      return true;
+    }
+    function releaseCup(a,cancel){
+      const u=a.cup;
+      if(!u||u.hand!==a)return false;
+      const b=beds[a.bank];
+      const duration=clock-a.start;
+      const valid=!cancel&&duration>=.52&&a.kind==='bank'&&round().phase===free;
+      u.mode=!valid?'rest':u.turns?'bloom':u.dir?'fan':'rain';
+      u.at=clock;u.hand=null;u.press=u.weight;
+      u.power=.48+.34*ease((duration-.5)/.9)+.18*ease((duration-1.24)/1.6);
+      u.flick=clamp(a.vx/525,-1,1)*(1-ease((clock-a.last)/.18));
+      b.awake=clock+(valid?5.5:1.6);
+      if(u.mode==='rain'){
+        // Each blade gets its own take-off delay. The small ones ride
+        // the draught longer and turn more often on the way down.
+        for(const p of b.fronds){
+          if(!p.mix)continue;
+          const seed=p.l.seed,light=1-p.weight;
+          const toss=.5+.5*Math.cos(seed*23+clock*1.65);
+          p.ox=p.x;p.oy=p.y;p.oa=p.a;p.spin=p.roll;p.sourceMix=p.mix;
+          p.delay=.029*p.tier+.16*(1-toss);
+          p.height=Math.min(310,H*.39)*(reduced?.046:1)*u.power*(.26+.59*toss+.56*light);
+          p.span=reduced?.64:.74+.0046*p.height+.16*light;
+          p.wind=(reduced?.1:1)*u.power*(105*p.leaflet+24*u.offset+29*u.flick+(b.side?-1:1)*45);
+          p.whirl=(p.leaflet<0?-1:1)*(.61+1.07*toss);
+          p.landed=false;
+        }
+      }
+      if(valid){
+        const pan=brush.x/W;
+        audio.cue(u.mode==='rain'?'unfurl':'tuck',pan,.49+.39*u.power,a.bank?.42:.86);
+        if(u.listening&&dog.lookHere===u.look){
+          brighten(dog,u.mode==='rain'?.58:.34);
+          dog.twitch=clock+.08;dog.earSide=a.bank?1:-1;
+        }
+      }else if(dog.lookHere===u.look)dog.lookHere=null;
+      return valid;
+    }
+    // The core is pushed down in depth order. Some of that material
+    // moves sideways and raises the rim. The denser back rows lag.
+    function mould(c,u,dt){
+      const dx=c.x-u.x,r=Math.abs(dx),inside=1-ease((r-6)/51);
+      const rim=ease((r-19)/27)*(1-ease((r-46)/42));
+      const front=ease((c.depth+36)/72);
+      const gain=u.weight*(reduced?.75:1);
+      const cup=(Math.min(c.h*.83,54)*inside-rim*Math.min(21,c.h*.6))*gain;
+      const drag=u.dir*u.fold;
+      const push=clamp(dx*.81,-21,21)*(1-ease((r-19)/64));
+      c.pad=smooth(c.pad,cup,8+front*10,dt);
+      c.shear=smooth(c.shear,(push+drag*8*inside)*gain,10+front*9,dt);
+      c.X+=c.shear*(1-ease((Math.abs(c.x)-68)/37));
+      c.Y=Math.min(c.depth-2,c.Y+c.pad);
+    }
+    function touchPile(b,o,dt,pressure){
+      const a=handAction;
+      if(pressure&&a.canInvite&&!a.tug&&clock-a.start>.28&&!a.cup&&round().phase===free)cradle(a,b,o);
+      const u=b.cup;
+      if(!u)return;
+      if(u.hand&&(!pressure||a!==u.hand))releaseCup(u.hand,true);
+      if(round().phase!==free){relax(b);return;}
+      const t=clock-u.at;
+      if(u.hand){
+        b.awake=clock+1.5;
+        const prev=u.x;
+        u.x=smooth(u.x,clamp((brush.x-o.x)/breadth(),-82,82),22,dt);
+        // With each reversal the same leaves wind a little tighter.
+        // Keep their handedness through subsequent changes of direction.
+        if(u.turns&&!reduced)u.spin+=(u.x-prev)*.005;
+        u.y=smooth(u.y,brush.y-o.y,21,dt);
+        const w=.64*ease(t/.41)+.36*ease((t-.26)/.73);
+        if(t<1.02)audio.contact(.1+.18*Math.sin(Math.PI*t/1.02),brush.x/W,b.side?.37:.68,.15);
+        if(t>.55&&!u.set){
+          audio.cue('tuck',brush.x/W,.42,b.side?.38:.71);u.set=true;
+        }
+        u.weight=w;
+        u.fold=smooth(u.fold,u.dir?.72+.28*ease((u.span-20)/57):0,11,dt);
+        u.bloom=smooth(u.bloom,u.turns?Math.min(.96,.47+.16*u.turns):0,6.4,dt);
+        if(t>.22)listen(u,brush.x,brush.y-31,.3);
+      }else{
+        const flower=u.mode==='bloom',quick=u.mode==='rest'||u.mode==='rain';
+        const release=quick?.48:flower?3.9:2.72;
+        u.weight=u.press*(1-ease(t/(quick?.37:.9)));
+        u.fold=smooth(u.fold,quick?0:1,9,dt);
+        u.bloom=smooth(u.bloom,flower?1:0,6.1,dt);
+        if(t>(u.mode==='rain'?2.66:release+.33)){relax(b);return;}
+      }
+    }
+    function rain(p,u,t){
+      const s=clamp((t-p.delay)/p.span,0,1);
+      // Quick recoil and an asymmetric, air-braked fall. Flutter has
+      // zero displacement at both ends, even if the seat itself moves.
+      const lift=Math.sin(Math.PI*(s+.53*s*(1-s)));
+      const seat=p.l.cell,l=p.l,roll=p.spin+TAU*p.whirl*s;
+      const air=reduced?0:lift;
+      p.lift=lift*p.height;
+      const drift=p.wind+31*Math.sin(roll+p.l.seed)*air;
+      const x=lerp(p.ox,seat.X+l.x,ease(s));
+      const against=u.origin<W/2;
+      const wall=clamp(drift,(against?-101:-164)-x,(against?164:101)-x);
+      p.x=x+lift*(wall-.39*(drift-wall));
+      p.y=lerp(p.oy,seat.Y+l.y,ease(s))-p.lift;
+      p.a=p.oa+arc(l.angle-p.oa)*ease(s)+air*(p.whirl*1.24+.3*Math.cos(roll));
+      p.roll=roll*air+p.spin*(1-ease(s))*(1-air);
+      p.mix=lerp(p.sourceMix,1,ease(s/.16))*(1-ease((s-.8)/.2));
+      if(s===1&&!p.landed){
+        p.landed=true;
+        audio.rustle(.024+.047*p.weight,true,(u.origin+p.x)/W,l.sprite%3===0?.76:.55);
+        if(!reduced)seat.v+=4*p.weight;
+      }
+    }
+    // A short comb stacks the edges like roof tiles. Turning back on the
+    // same fold rolls them inwards. On release the outer whorl opens first.
+    function furl(b,u,dt,t){
+      const held=!!u.hand,flower=u.mode==='bloom',loose=u.mode==='rest';
+      const tail=held?1:loose?1-ease(t/.25):flower?1-ease((t-2.53)/1.42):1-ease((t-1.02)/1.48);
+      const spread=held?u.weight:Math.max(u.press,loose?0:ease(t/.36))*tail;
+      const bend=held?clamp(u.hand.vx/560,-1,1)*(1-ease((clock-u.hand.last)/.15)):u.flick*Math.exp(-t*5);
+      const wave=reduced?0:.56*Math.sin(t*2.83+u.offset);
+      const fan=u.fold,dir=u.dir||1;
+      const center=clamp(u.x*.28,-23,23),lift=clamp((u.y+36)*.24,-12,11);
+      for(const p of b.fronds){
+        const l=p.l,c=l.cell;
+        if(l.open>clock||l.z>5){p.mix=0;continue;}
+        if(!p.mix){
+          if(!held)continue;
+          p.x=c.X+l.x+l.dx;p.y=c.Y+l.y-l.z;p.a=l.angle+l.turn;p.roll=l.tilt;p.lift=0;
+        }
+        const k=p.tier,noise=p.leaflet;
+        const edge=p.t*2-1,side=c.x>u.x?1:-1;
+        const knot=spread*(1-(1-noise)*(.103-.089*fan));
+        // Bank under the thumb, with the tips tilted away from its centre.
+        const lip=clamp(u.x+side*(42+26*Math.abs(edge)+13*noise),-106,106);
+        const rock=1-ease((Math.abs(c.x-u.x)-30)/84);
+        let x=lerp(c.X+l.x,lip,.87*rock);
+        let y=lerp(c.Y+l.y,(-103+lift+23*k+17*edge+12*noise)+
+          23*ease((Math.abs(lip)-56)/52),rock);
+        let angle=side*(.54+.36*edge)-.19*noise;
+        if(fan>.001){
+          const sweep=edge*(1.24-.19*k)-dir*.21+.063*noise;
+          const lean=wave+3*noise;
+          const radius=91-21*k+lean;
+          const fx=center+radius*Math.sin(sweep)+bend*16;
+          const fy=-38+lift-(radius+13)*Math.cos(sweep)+lean+dir*edge*6;
+          x=lerp(x,fx,fan);y=lerp(y,fy,fan);angle=lerp(angle,sweep+dir*.38+.4*bend,fan);
+        }
+        if(u.bloom>.001){
+          const open=held?0:ease((t-k*.076)/.61);
+          const r=(67-23*k+1.6*noise)*(1-.28*(1-open));
+          const a=(p.t*TAU+u.offset*.52+k*1.24+noise*.053+.65*open)*u.whorl+u.spin;
+          x=lerp(x,center+Math.sin(a)*r,u.bloom);
+          y=lerp(y,-92+lift*.52-Math.cos(a)*r*.85+wave,u.bloom);
+          angle+=arc(a+.53*u.whorl-angle)*u.bloom;
+        }
+        const f=1-Math.exp(-dt*(held&&p.lift>25?8:held?16-2*k+noise*3:12+2*noise));
+        const flat=reduced?0:noise*.28+.14*wave+bend*.48;
+        p.x=lerp(p.x,lerp(c.X+l.x+l.dx,x,knot),f);
+        p.y=lerp(p.y,lerp(c.Y+l.y-l.z,y,knot),f);
+        const aim=l.angle+arc(angle-l.angle)*knot;
+        p.a+=arc(aim-p.a)*f;
+        p.roll=lerp(p.roll,lerp(l.tilt,flat,knot),f);
+        const before=p.mix;
+        p.mix=lerp(p.mix,knot,f);p.lift=smooth(p.lift,0,10,dt);
+        if(!held&&!loose&&before>=.4&&p.mix<.4)
+          audio.rustle(.012*p.weight,true,(u.origin+p.x)/W,l.sprite%3===0?.78:.47);
+      }
+    }
+    function ripple(b,o,dt){
+      const u=b.cup;
+      if(!u)return;
+      const t=clock-u.at;
+      u.origin=o.x;
+      if(u.mode==='rain'){
+        let high=null;
+        for(const p of b.fronds){
+          if(!p.mix||p.landed)continue;
+          rain(p,u,t);
+          if(!high||p.lift>high.lift)high=p;
+        }
+        if(high&&high.lift>16)listen(u,o.x+high.x,o.y+high.y,.31);
+        return;
+      }
+      // The stem underneath is still curling when the top leaf returns.
+      // Keep its moving seat separate from the flight, so even an interrupted
+      // trip cannot accumulate last frame’s offset on the next descent.
+      if(u.sent){
+        Object.assign(b.fronds.at(-1),u.sent.seat);
+        if(t>2.84)u.sent=null;
+      }
+      furl(b,u,dt,t);
+      if(reduced||u.mode!=='bloom'||t>2.84||t<.46||!u.listening)return;
+      // One loose blade lifts off the unfurling centre. Only a real
+      // contact with an attentive nose lets the puppy puff it back.
+      const p=b.fronds.at(-1);
+      if(!p.mix)return;
+      const nose=nosePose(),d=dog;
+      const dx=(nose.x-o.x)/breadth(),dy=nose.y-o.y;
+      if(!u.sent&&listen(u,o.x+p.x,o.y+p.y,.41)){
+        u.sent={x:p.x,y:p.y,from:p.a,at:clock,seat:{}};
+      }
+      const gift=u.sent;
+      if(!gift)return;
+      const age=clock-gift.at;
+      const home=gift.seat;
+      home.x=p.x;home.y=p.y;home.a=p.a;home.roll=p.roll;
+      if(!gift.back){
+        const rise=ease(age/.82),curve=Math.sin(Math.PI*rise);
+        const target=clamp(dx,-241,241);
+        p.x=lerp(gift.x,target,rise)+curve*22*u.dir;
+        p.y=lerp(gift.y,Math.max(dy+17,gift.y-391),rise)-curve*26;
+        p.a=gift.from+rise*2.8;
+        p.roll=curve*1.72;
+        const ready=listen(u,o.x+p.x*breadth(),o.y+p.y,.3);
+        if(!ready||age>.89){
+          gift.back={x:p.x,y:p.y,angle:p.a,at:clock};
+          if(ready&&Math.hypot(p.x-dx,p.y-dy)<25){
+            d.sniffAt=clock;d.blinkAt=clock+.09;d.earSide=-u.dir;
+            d.twitch=clock+.09;d.lickAt=clock+.48;brighten(d,.53);
+            audio.cue('sniff',d.x/W,.66);u.puff=true;
+          }
+        }
+      }else{
+        const back=gift.back,s=clamp((clock-back.at)/1.34,0,1);
+        const lift=Math.sin(Math.PI*s),returning=1-(1-s)**2;
+        p.x=lerp(back.x,p.x,returning)+lift*37*u.dir;
+        p.y=lerp(back.y,p.y,s*s*(2-s))-lift*(21+8*Math.sin(s*10));
+        p.a=back.angle+arc(p.a-back.angle)*ease(s)+lift*u.dir*2;
+        p.roll=lift*Math.sin(9*s)*1.7+home.roll*ease(s);
+        if(s<.9)listen(u,o.x+p.x*breadth(),o.y+p.y,.18);
+      }
+      p.lift=Math.max(0,-p.y-90);
+    }
+    function skin(b,front,depth){
+      const u=b.cup;
+      if(!u)return;
+      if((depth<=0)===front&&u.weight>.01)
+        softShadow(ctx,u.x,-46+u.weight*14,56,38,.78*u.weight);
+      for(const p of b.fronds){
+        const l=p.l;
+        if(p.mix<.015||l.open>clock||(l.cell.depth>=depth)!==front)continue;
+        const air=ease(p.lift/40),flip=Math.cos(p.roll);
+        const size=l.size*(1.086+p.mix*(.19-.044*p.tier+.16*u.fold)+air*.08);
+        ctx.save();ctx.translate(p.x,p.y);ctx.rotate(p.a);
+        if(air<.95){
+          ctx.globalAlpha=ease(p.mix/.16)*(.75-.18*u.fold)*(1-air);
+          ctx.drawImage(leafShadows[l.sprite],-size*.55+3,-size*.57+6,size*1.1,size*1.27);
+          ctx.globalAlpha=1;
+        }
+        ctx.globalAlpha=ease(p.mix/.16);
+        ctx.transform(Math.sign(flip||1)*Math.max(.14,Math.abs(flip)),.23*Math.sin(p.roll),0,1,0,0);
+        const shade=(1-air)*clamp(.25+p.y/225+.33*Math.cos(l.seed*7)-.24*u.fold,0,1);
+        flutedLeaves.rest(ctx,l.sprite,size,.51*Math.sin(p.roll),shade);
+        ctx.restore();
+      }
+    }
+    function cupInfo(b){
+      const u=b.cup;
+      return u&&{mode:u.mode,x:u.x,fold:u.fold,turns:u.turns,bloom:u.bloom,
+        puff:!!u.puff,following:dog.lookHere===u.look,depth:Math.max(...b.skin.map(c=>c.pad)),
+        height:Math.max(...b.fronds.map(p=>p.lift)),
+        blades:b.fronds.filter(p=>p.mix>.28).length};
+    }
+    function softHint(){
+      const a=handAction;
+      if(a?.kind==='bank'&&a.cup&&clock-a.start>.54&&clock-a.start<4.7){
+        if(a.cup.turns)return '松手，看看叶子开花';
+        return a.cup.dir?'再往回梳一梳':'松手扬起叶雨，或左右轻梳';
+      }
+      return !touchedGarden&&clock>8.2&&clock<12?'按住一堆叶子，再松手':'';
+    }
+
     function settle(){
       for(const b of beds){
-        b.awake=0;
+        relax(b);b.awake=0;
         for(const c of b.skin){
           c.X=c.x;c.Y=c.depth-c.h;
           c.compression=c.stress=c.displace=c.slide=c.v=c.u=c.slope=0;
@@ -4600,6 +4962,7 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
             audio.cue('crinkle',brush.x/W,.29);
           }
         }
+        touchPile(b,where,dt,pressure);
         const valley=live?1-ease((clock-r.foundAt-.9)/2.6):0;
         const part=live?Math.max(valley,r.opening):0;
         if(!reduced&&!pressure&&!part&&clock>b.awake)continue;
@@ -4622,7 +4985,9 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
           const rise=ease((edge-30)/26)*(1-ease((edge-56)/39))*part;
           c.X=c.x+c.displace+Math.sign(c.x)*split*16;
           c.Y=c.depth-Math.max(2,c.h*(1-split*.66)+rise*10-c.compression);
+          if(b.cup)mould(c,b.cup,dt);
         }
+        if(b.cup)ripple(b,where,dt);
         if(reduced)continue;
         for(const {columns} of b.rows)for(let j=0;j<columns.length;j++){
           const left=columns[j-1]||columns[j],right=columns[j+1]||columns[j];
@@ -4674,7 +5039,8 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
       const asking=offer&&clock-f.at>.91&&clock-f.at<4.36;
       const after=clock-w.last;
       const adjusted=w.pieces[0].length>0&&!w.due&&(w.again||w.number===0);
-      const play=!busy&&!f&&!offeredPaw(dog)&&tumble.hint();
+      const pillow=!busy&&!f&&!tumble.busy()&&!dressed&&softHint();
+      const play=pillow||!busy&&!f&&!offeredPaw(dog)&&tumble.hint();
       const message=play|| (r.phase===hiding?(r.progress===1?'松手':r.progress?'再拨一下':'轻轻拨开叶堆'):
         offer?'把叶冠拖回两耳间':offeredPaw(dog)?'碰一下肉垫':adjusted?'轻拨叶冠到鼻尖':
         dressed&&(w.number<2||w.pieces[0].length)?'从秋装向外甩，抖落叶子':'从叶堆拖到两耳间');
@@ -4682,8 +5048,8 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
       const show=play||(r.phase===hiding ? (r.progress===1||waiting<5.8&&(r.progress>0||waiting>2.4)) :
         !busy&&!brush.down&&(asking||clock<6&&!touchedGarden||dressed&&!f&&!w.due&&w.number<=3&&after>1.52&&after<4.6));
       $('hint').parentElement.classList.toggle('quiet',!show);
-      const key=busy?'回车拨叶　Esc 结束':play?'B 传叶球　Shift + B 甩出叶雨':offer?'回车戴上叶冠':offeredPaw(dog)?'回车击掌　H 躲猫猫':'方向键 + 空格扫叶　回车摸头　H 躲猫猫';
-      if((show||!tumble.busy())&&$('hint').textContent!==message)$('hint').textContent=message;
+      const key=busy?'回车拨叶　Esc 结束':pillow?'按住 V，左右键梳叶':play?'B 传叶球　Shift + B 甩出叶雨':offer?'回车戴上叶冠':offeredPaw(dog)?'回车击掌　H 躲猫猫':'方向键 + 空格扫叶　回车摸头　H 躲猫猫';
+      if((show||!tumble.busy()&&!softPlay())&&$('hint').textContent!==message)$('hint').textContent=message;
       if($('keys').textContent!==key)$('keys').textContent=key;
     }
     function start(i){
@@ -5152,20 +5518,23 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
     function pluck(index,point,n){
       const b=banks()[index],bed=beds[index];
       const patch=bed.loose.map(l=>{
-        const x=b.x+l.cell.X+l.x+l.dx,y=b.y+l.cell.Y+l.y-l.z;
+        const p=l.frond;
+        const x=b.x+(p.mix>.015?p.x*breadth():l.cell.X+l.x+l.dx);
+        const y=b.y+(p.mix>.015?p.y:l.cell.Y+l.y-l.z);
         const score=Math.hypot(x-point.x,y-point.y)+(l.open>clock?60:0);
         return {x,y,l,score};
       }).sort((a,b)=>a.score-b.score);
       const picked=[];
       for(const {l,x,y} of patch.slice(0,n)){
-        picked.push({id:l.sprite,x,y,a:l.angle+l.turn,size:l.size,seed:l.seed});
+        picked.push({id:l.sprite,x,y,a:l.frond.mix>.015?l.frond.a:l.angle+l.turn,size:l.size,seed:l.seed});
+        l.frond.mix=0;
         l.open=clock+.45+.13*Math.sin(l.seed);
         l.dx=l.z=l.vx=l.vz=l.turn=l.spin=0;
       }
       return picked;
     }
     function layer(l,gust){
-      if(l.open>clock)return;
+      if(l.open>clock||l.frond?.mix>=.16)return;
       const c=l.cell,air=ease(l.z/23);
       const wave=gust&&l.free?gust*Math.sin(clock*4.8+l.seed)*.11:0;
       const shade=clamp(.8+(c.depth*.71-c.h*.84+c.compression*.68+c.x*.29)/88+.16*Math.cos(l.seed*7),0,1);
@@ -5209,7 +5578,7 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
           softShadow(ctx,b.x+7,b.y+4,129,53,.86);
         }
         if(front&&depth>36||!front&&depth<=-36)continue;
-        ctx.save();ctx.translate(b.x,b.y);ctx.scale(.925+.075*ease((W-482)/280),1);
+        ctx.save();ctx.translate(b.x,b.y);ctx.scale(breadth(),1);
         for(const row of bed.rows){
           if((row.depth>=depth)!==front)continue;
           const columns=row.columns;
@@ -5232,6 +5601,7 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
           for(const c of columns)for(const l of c.pane)if(l.z<8)layer(l,gust);
         }
         for(const l of bed.loose)if(l.z>=8&&(l.cell.depth>=depth)===front)layer(l,gust);
+        if(bed.cup)skin(bed,front,depth);
         ctx.restore();
       }
     }
@@ -5248,12 +5618,12 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
     function info(){
       const r=round();
       return {phase:r.phase,side:r.side,count:r.count,progress:r.progress,
-        piles:banks().map((b,i)=>({x:b.x,y:b.y-34,
+        piles:banks().map((b,i)=>({x:b.x,y:b.y-34,cup:cupInfo(beds[i]),
           depression:Math.max(...beds[i].skin.map(c=>c.compression)),
           ridge:-Math.min(...beds[i].skin.map(c=>c.compression)),
           flying:beds[i].loose.filter(l=>l.z>0).length}))};
     }
-    return {pluck,onBank,tap,rake,commitSwipe,step,drift,settle,catchLeaf,paint,paintFur,furStep,updateHint,key,info};
+    return {comb,releaseCup,softPlay,resizeCups,pluck,onBank,tap,rake,commitSwipe,step,drift,settle,catchLeaf,paint,paintFur,furStep,updateHint,key,info};
   })();
 
   // A gust carries the loose upper layer of a bank. The same blades move
@@ -6957,6 +7327,7 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
     if(a.kind==='return'){autumn.guide(a,to);return;}
     if(a.kind==='ball'){tumble.roll(a,from,to);return;}
     if(tumble.trace(a,to))return;
+    if(a.cup&&hideAndSeek.comb(a,to))return;
     if(a.kind==='weave'||autumn.lift(a,to)){
       autumn.drag(a,from,to);return;
     }
@@ -7015,6 +7386,7 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
     autumn.finish(a,cancel);
     if(a.kind==='weave'||a.kind==='return'||a.kind==='shed')return;
     if(a.kind==='bank'){
+      if(a.cup&&hideAndSeek.releaseCup(a,cancel))return;
       // Resting a thumb in the pile lets it breathe back into shape.
       // Only a deliberate tap starts hide-and-seek.
       if(!cancel&&(a.search!==undefined||a.canInvite&&clock-a.start<.52))hideAndSeek.tap(a.bank,a);
@@ -7978,6 +8350,7 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
   // A second finger changes the intent. Relinquish the first pointer
   // without accepting a tap, a throw or a partly uncovered hiding place.
   window.addEventListener('pointerdown',e=>{
+    if(handAction?.keyBank)finishInput();
     if(e.pointerType==='touch'&&activePointer!==null&&e.pointerId!==activePointer){
       finishInput();
       if(e.cancelable)e.preventDefault();
@@ -8012,6 +8385,17 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
   canvas.addEventListener('keydown',e=>{
     if(folio.active){folio.key(e);return;}
     touchedGarden=true;
+    if(e.code==='KeyV'&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&activePointer===null){
+      e.preventDefault();
+      if(e.repeat||dog.state==='seek'||tumble.busy()||handAction)return;
+      const left=brush.x<W*.5;
+      const p=hideAndSeek.info().piles[left?0:1];
+      pointerType='keyboard';brush.x=p.x;brush.y=p.y;brush.down=brush.visible=true;
+      handAction={kind:'bank',keyBank:true,bank:left?0:1,canInvite:true,start:clock,x:p.x,y:p.y,
+        items:[],vx:0,vy:0,last:clock,distance:0};
+      audio.resume();audio.cue('press',p.x/W,.48);return;
+    }
+    if(handAction?.keyBank&&e.code!=='ArrowLeft'&&e.code!=='ArrowRight'&&e.code!=='Escape')finishInput();
     if(e.code==='KeyB'&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey){
       e.preventDefault();audio.resume();tumble.key(e.shiftKey);return;
     }
@@ -8028,10 +8412,14 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
     }
     if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code)){
       e.preventDefault();if(activePointer!==null)return;canvas.classList.remove('pointer-focus');keys.add(e.code);pointerType='keyboard';brush.visible=true;
-      if(!brush.x&&!brush.y){brush.x=W*.44;brush.y=H*.62;}brush.down=keys.has('Space');audio.resume();
+      if(!brush.x&&!brush.y){brush.x=W*.44;brush.y=H*.62;}brush.down=!!handAction?.keyBank||keys.has('Space');audio.resume();
     }else if(e.code==='Escape')finishInput();
   });
-  window.addEventListener('keyup',e=>{keys.delete(e.code);if(e.code==='Space'){brush.headContact=false;brush.speed=0;}if(activePointer===null)brush.down=keys.has('Space');});
+  window.addEventListener('keyup',e=>{
+    if(e.code==='KeyV'&&handAction?.keyBank)finishInput(clock-handAction.start<.52);
+    keys.delete(e.code);
+    if(handAction?.keyBank)return;
+    if(e.code==='Space'){brush.headContact=false;brush.speed=0;}if(activePointer===null)brush.down=keys.has('Space');});
   canvas.addEventListener('blur',()=>{finishInput();canvas.classList.remove('pointer-focus');});
   function leaveGarden(){
     finishInput();brush.visible=false;
@@ -8053,7 +8441,7 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
     const size=[r.width,r.height,devicePixelRatio].join('/');
     if(size===lastSize)return;
     lastSize=size;
-    finishInput();tumble.clear();leafPair=null;const oldW=W,oldH=H;
+    finishInput();tumble.clear();hideAndSeek.resizeCups();leafPair=null;const oldW=W,oldH=H;
     const preferredScale=Math.min(r.width/482,Math.max(.61,Math.min(r.width/988,r.height/600)));
     // The dog and its standable ground must fit even in a narrow landscape.
     // A height bound preserves a useful courtyard instead of clipping the paws.
@@ -8143,13 +8531,22 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
     }
     // Keep short licks smooth even after the finger leaves the screen.
     const licking=!reduced&&(dog.tongue.age<.64||Math.abs(clock-dog.lickAt)<.18);
-    const moving=tumble.busy()||(dog.autumn.fetch&&dog.autumn.fetch.phase!=='soil')||clock-dog.autumn.last<1.7||clock-dog.autumn.shake<1.6||dog.lie>.002&&dog.lie<.997||dog.bond.action||dog.bond.ready;
+    const moving=hideAndSeek.softPlay()||tumble.busy()||(dog.autumn.fetch&&dog.autumn.fetch.phase!=='soil')||clock-dog.autumn.last<1.7||clock-dog.autumn.shake<1.6||dog.lie>.002&&dog.lie<.997||dog.bond.action||dog.bond.ready;
     const quiet=!licking&&!moving&&clock-dog.lastRub>.54&&activePointer===null&&!keys.size&&activeLeaves===0&&(dog.state==='idle'||dog.seek?.phase==='hiding'&&clock-dog.seek.start>2)&&!dog.pickup&&clock-dog.shakeAt>.75;
     if(quiet&&lastFrame&&now-lastFrame<31){raf=requestAnimationFrame(frame);return;}
     const started=performance.now();
     const dt=lastFrame?Math.min((now-lastFrame)/1000,.05):.016;lastFrame=now;clock+=dt;stats.frames++;
     if(keys.size){let x=(keys.has('ArrowRight')?1:0)-(keys.has('ArrowLeft')?1:0),y=(keys.has('ArrowDown')?1:0)-(keys.has('ArrowUp')?1:0);const n=Math.hypot(x,y)||1;
-      const a={x:brush.x,y:brush.y};brush.x=clamp(brush.x+x/n*220*dt,10,W-10);brush.y=clamp(brush.y+y/n*220*dt,H*.245,H-10);if(keys.has('Space'))sweep(a,brush,dt);}
+      if(handAction?.keyBank){
+        const a=handAction;
+        if(clock-a.start>.52&&x){
+          brush.x=clamp(brush.x+x*161*dt,a.x-86,a.x+86);a.vx=x*161;a.last=clock;
+          hideAndSeek.comb(a,brush);
+        }
+      }else{
+        const a={x:brush.x,y:brush.y};brush.x=clamp(brush.x+x/n*220*dt,10,W-10);brush.y=clamp(brush.y+y/n*220*dt,H*.245,H-10);if(keys.has('Space'))sweep(a,brush,dt);
+      }
+    }
     handStep(dt);updateLeaves(dt);if(hashDirty)rebuildHash();autumn.breathe(dt);dogStep(dt);mouthStep(dog,dt);updatePaws(dt);bodyStep(dog,dt);hideAndSeek.furStep(dt);autumn.step(dt);tumble.step(dt);scanTimer+=dt;layersTimer+=dt;audio.update(dt);
     if(scanTimer>.19){scanTimer=0;findInterest();hideAndSeek.updateHint();}if(layersTimer>.14){layersTimer=0;if(activeLeaves||orderDirty)updateLayers();}
     if(quiet&&dirty&&clock-latestSweep>2)saveScene();

@@ -3113,7 +3113,7 @@ dialog p,#mix-panel p{color:#e7dfde}
   // Keep these short so successive gestures do not leave a pitched chord.
   function foley(ctx, snow, kind) {
     const rate=snow.sampleRate, noise=snow.getChannelData(0);
-    const len={fox:.39,rub:.78,wood:.22,step:.24,powder:1.8}[kind];
+    const len={fox:.39,rub:.78,wood:.22,step:.24,crust:.47,powder:1.8}[kind];
     const b=ctx.createBuffer(1,Math.round(rate*len),rate),s=b.getChannelData(0);
     let phase=0,low=0,body=0,peak=.001;
     for(let i=0;i<s.length;i++){
@@ -3126,6 +3126,14 @@ dialog p,#mix-panel p{color:#e7dfde}
       }else if(kind==='step'){
         const k=t*1190+3.7*Math.sin(t*37);
         s[i]=Math.sin(Math.PI*Math.min(1,t/.077)*.5)**2*(1-u)**2.55*(low+.25*a+.08*Math.sin(k)*Math.exp(-22*t));
+      }else if(kind==='crust'){
+        // Tiny successive slips under a compacting crust. Each is a
+        // short band of noise, not a note retriggered on pointermove.
+        phase+=2*Math.PI*(344-117*u+19*Math.sin(43*u)+69*low)/rate;
+        const grit=Math.max(0,Math.sin(18*u+2*Math.sin(u*26)+.44*low));
+        const strain=Math.max(0,Math.sin(9.1*u+.37));
+        s[i]=pulse**1.43*(.19+.62*strain+.28*grit)*(
+          .61*body+.34*low+.037*a+.115*Math.sin(phase)*grit+.043*Math.sin(2.01*phase)*strain);
       }else if(kind==='powder'){
         // Soft grains, with small folds and gaps rather than a steady whoosh.
         const grit=(.5+.5*Math.sin(t*235+2.1*Math.cos(t*71)+Math.sin(t*481)))**3;
@@ -3560,6 +3568,28 @@ dialog p,#mix-panel p{color:#e7dfde}
       if(!this._allow('knock',.66))return;
       this._play(this._foley('wood'),.94,.034,0,-.1);
       this._play(this._foley('wood'),1.04,.025,.16,-.08);
+    }
+    pillow(kind,x,load){
+      if(!this.settings.fx||!this._allow('pillow-'+kind,kind==='sift'?.184:.236))return;
+      if(this.voices.size>21)return;
+      const pan=(x-300)/265;
+      const now=this.ctx.currentTime;
+      const weight=.55+.45*unit((now-(this.last.squeeze??-2))/.74);
+      if(kind==='press')this.last.squeeze=now;
+      if(kind==='press'||kind==='pack'){
+        this._play(this._foley('crust'),.98-.24*load+(kind==='pack'?.2:0),
+          kind==='pack'?.013:weight*(.019+.009*load),0,pan);
+      }else if(kind==='down'){
+        this._play(this._foley('step'),.76+.17*load,.017+.008*load,0,pan);
+        if(this._allow('pillow-rub',.75))this._play(this._foley('rub'),.84,.014,.043,pan);
+      }else if(kind==='loose'){
+        this._play(this._foley('powder'),.51+.14*load,.018+.011*load,0,pan,.56,0,true);
+      }else if(kind==='fall'){
+        this._play(this.grains(true),.55+.25*load,.018+.008*load,0,pan,.68,0,true);
+        this._play(this._foley('powder'),.41+.23*load,.019+.013*load,.017,pan*.71,.77,0,true);
+      }else{
+        this._play(this.grains(true),.51+.29*load,.011+.009*load,0,pan,.305,0,true);
+      }
     }
     sculpt(x,house,pair){
       if(!this.settings.fx||!this._allow('fold',.52))return;
@@ -12892,7 +12922,7 @@ dialog p,#mix-panel p{color:#e7dfde}
     return {x:clamp(p.x,300-r,300+r),y};
   };
   const pulse=(t,start,end)=>sin(PI*unit((t-start)/(end-start)))**2;
-  const startHint='来回搓雪，狐狸会跟来 · 点底座回去';
+  const startHint='长按捧雪，狐狸会跟来 · 点底座回去';
   const again='慢慢推，横搓雪兔，竖搓雪屋';
   // A loop has to contain a bed, not just return to the start of a swipe.
   function bed(path){
@@ -13346,19 +13376,415 @@ dialog p,#mix-panel p{color:#e7dfde}
       paintTile(c,0,mound);c.restore();
     }
   }
+  // One snow mould, five independently yielding lobes. The broad part and
+  // the toes have separate inertia when squeezed or tipped out of the hand.
+  const pads=[[0,14,44,34,0],[-49,-10,17,21,-.51],[-19,-34,17,22,-.2],
+    [19,-34,17,22,.2],[49,-10,17,21,.51]];
+  const cushions=[];
+  function cushion(key){
+    if(cushions[key])return cushions[key];
+    const palm=key===0,grain=key===2;
+    const w=grain?16:palm?50:24,h=grain?14:palm?47:30;
+    const tile=document.createElement('canvas');tile.width=w*4;tile.height=h*4;
+    const c=tile.getContext('2d'),img=c.createImageData(w*4,h*4),d=img.data;
+    const rand=P.seeded(675+key);
+    // Roll off the edge into a cool undercut and leave a thin crust of
+    // wet grains on the sunny side. The central pad has a scalloped heel.
+    const rx=grain?13:palm?44:17,ry=grain?10:palm?33:22;
+    for(let j=0;j<h*4;j++)for(let i=0;i<w*4;i++){
+      const x=i*.5-w,y=j*.5-h,grainNoise=rand()-.5;
+      const u=x/rx;
+      let v=y/ry;
+      if(palm)v+=.119*cos(u*4.3)+.069*cos(u*5.7)*v;
+      const ripple=.016*sin(x*1.01+sin(y))+.022*sin(y*.78+x*.81)+.019*cos(y*.33-x*.65);
+      const edge=u*u+v*v+ripple+grainNoise*.101;
+      if(edge>1.11)continue;
+      const z=sqrt(unit(1-edge)),k=(j*w*4+i)*4;
+      const pearl=rand()**22,texture=grainNoise*42+pearl*50+5*sin(11*u+4*v+sin(11*v));
+      const normal=clamp(.84*z-.31*u-.51*v,-1,1);
+      const light=unit(.46+.64*normal-.17*edge+.04*sin(x*.32+y*.4));
+      const low=phase(v,.39,1.1)*24;
+      const warmth=grain?0:phase(z,.5,.96)*(.96+.085*sin(x*.39)*sin(y*.28));
+      const sparkle=pearl**3*34;
+      d[k]=133+127*light-low+texture+warmth*19;
+      d[k+1]=165+92*light-low+texture-warmth*47+sparkle;
+      d[k+2]=204+55*light-low*.52+texture*.76-warmth*62+sparkle;
+      d[k+3]=255*(1-phase(edge,.97,1.11));
+    }
+    c.putImageData(img,0,0);
+    c.translate(2*w,2*h);c.scale(2,2);
+    for(let i=0;i<(grain?18:palm?181:75);i++){
+      const t=i*2.398,r=.89+.126*rand(),x=rx*r*cos(t),y=ry*r*sin(t)-(palm?3.2*cos(x*.098):0);
+      disc(c,x,y,.34+1.86*rand(),.35+1.7*rand(),y>0?'#b3d0e297':'#fffef3bf');
+    }
+    return cushions[key]={tile,w,h};
+  }
+  function fluff(c,key,x,y,turn,sx,sy){
+    const q=cushion(key);
+    c.save();c.translate(x,y);c.rotate(turn);c.scale(sx,sy);
+    c.drawImage(q.tile,-q.w,-q.h,q.w*2,q.h*2);c.restore();
+  }
+  // A ragged cross-section under the pads bonds them as one piece.
+  function underside(c){
+    c.translate(0,-49);
+    for(let i=0;i<5;i++){
+      const [x,y,w,h,r]=pads[i];
+      disc(c,x*.89,y*.82+8,w*1.29,h*1.29,'#284a785e',r);
+      fluff(c,2,x*.89,y*.82+8,r,w*.099,h*.13);
+    }
+    fluff(c,2,0,10,0,4.12,3.1);
+  }
+  function snowPillow(c,p,still){
+    const k=p.scale*(.55+.45*ease(p.grow)),load=p.load,bend=still?0:p.bend;
+    const tipped=p.tipped&&!still,open=phase(p.t,.038,.43);
+    c.save();
+    if(p.tipped&&still)c.globalAlpha*=1-phase(p.t,0,.28);
+    c.translate(p.x,p.ground-p.alt-9+p.dip);
+    c.rotate(bend);
+    c.scale(k*(1+.19*load),k*(1-.41*load));
+    if(!tipped||open<1){
+      c.save();c.globalAlpha*=ease(p.grow)*(tipped?1-open:1);
+      c.translate(0,49);paintTile(c,3,underside);c.restore();
+    }
+    // Peel the small pads first. The whole piece crumbles along its seams
+    // before the big centre gives way and tumbles down.
+    for(let i=4;i>=0;i--){
+      const [x,y,w,h,ang]=pads[i];
+      const s=tipped?phase(p.t,i?.014*i:.152,i?.345+i*.023:.538):0;
+      const form=phase(p.grow,i*.046,.77+i*.05);
+      if(s>=1||form<=.004)continue;
+      const stretch=i?1+.15*load:1;
+      const touch=unit(1-hypot(x-p.finger,y-p.fingerY)/53);
+      const pinch=unit(load*(.44+touch*1.13));
+      const u=x*(stretch+s*.96)+p.wind*s*30;
+      const v=y+pinch*9+(i?bend*x*.58:0)+s*s*36-(i?51:18)*s;
+      const size=form*(1-s*s);
+      c.save();c.globalAlpha*=form*(1-s*s);
+      disc(c,u+2,v+4,w*size*1.09,h*size*1.03,'#24426159',ang);
+      fluff(c,i?1:0,u,v,ang+bend*.36+s*x*.019,size*(1+.14*pinch),size*(1-.26*pinch));
+      if(touch*load>.036){
+        const a=mix(u,p.finger,.53),b=mix(v,p.fingerY,.51);
+        P.glow(c,a,b,w*.72,'#846483',.51*touch*load,.74);
+        P.glow(c,a-4,b+5,w*.51,'#fdfbff',.4*touch*load,.58);
+      }
+      c.restore();
+    }
+    c.restore();
+  }
+  class DownSnow{
+    constructor(game){
+      this.game=game;this.grains=[];this.rand=P.seeded(57218);this.reset();
+    }
+    reset(){
+      this.p=null;this.count=0;
+    }
+    get moving(){
+      const p=this.p;
+      return this.count||p&&(p.retiring||(p.held?p.hold<1.35:p.t<2.45||!p.tipped&&p.sleep<1));
+    }
+    hit(q){
+      const p=this.p;
+      return p&&!p.tipped&&!p.held&&!p.retiring&&p.scale>.58&&
+        ((q.x-p.x)/(72*p.scale))**2+((q.y-p.ground+9)/(63*p.scale))**2<1;
+    }
+    retire(){
+      if(this.p)this.p.retiring=.001;
+    }
+    cancel(){
+      const p=this.p;
+      if(!p)return;
+      this.count=0;
+      if(p.retiring||p.tipped||(p.held&&!p.home))return this.reset();
+      if(p.held){
+        // A cancelled grab returns both the pillow and its visitor. A
+        // released pillow, in contrast, still owns its pending landing.
+        const home=p.home;
+        p.goal=p.x=home.x;p.ground=home.y;p.scale=home.scale;
+        p.alt=p.lift=p.load=p.bend=p.dip=p.velocity=0;
+        p.held=false;p.home=null;p.landed=true;p.grow=1;p.sleep=home.sleep;
+        this.game.x=home.fx;this.game.y=home.fy;
+        this.game.look=this.game.angle=home.look;
+      }
+      // Resize, blur and visibility changes can arrive in succession.
+      // Rebuild just the last leg of the walk without replaying its sound.
+      p.quiet=true;this.attend(p);
+    }
+    take(g,regrab){
+      const a=this.game,q=g.last;
+      const p=regrab?this.p:this.p={
+        x:clamp(q.x,187,413),ground:clamp(q.y,319,400),alt:0,load:.62,dip:0,velocity:0,
+        grow:.03,scale:.9+.14*g.force,side:q.x<300?1:-1,wind:0,bend:0,sleep:0
+      };
+      if(regrab){
+        p.home={x:p.x,y:p.ground,scale:p.scale,sleep:p.sleep,fx:a.x,fy:a.y,look:a.look};
+        p.load=Math.max(.34,p.load);
+      }
+      else{
+        // The raised impression leaves its own cavity beneath the pillow.
+        a.map.press(p.x,p.ground,58,7,16,0,0,.62,.71);
+        a.spray(q,9,53);
+      }
+      g.soft=true;g.pressed=true;g.ms=0;
+      p.held=true;p.quiet=false;p.tipped=false;
+      p.cradled=regrab&&p.sleep>.21;
+      p.fingerY=clamp(q.y-p.ground+9,-42,34);
+      a.aim={x:p.x,y:p.ground-9};
+      p.goal=p.x;p.base=p.ground;p.firstX=q.x;p.firstY=q.y;p.start=p.x;
+      p.finger=q.x-p.x;p.t=p.hold=p.lift=p.speed=p.slope=p.sieved=0;
+      p.press=unit(g.force);p.drip=0;p.high=false;
+      a.reacting=0;a.trail.length=0;
+      if(!p.cradled)this.attend(p);
+      a.hint(p.cradled?'轻轻按雪爪 · 往上提能洒雪':'松手给狐狸当枕头 · 往上提能洒雪');
+      a.sound.pillow('press',p.x,p.press);
+    }
+    attend(p){
+      const a=this.game;
+      const offset=p.tipped?25:p.held?78:54;
+      const target=driftPoint({x:p.x+p.side*offset,y:p.ground-(p.tipped?1:16)});
+      if(distance(a.trail[0]||a,target)>2)a.trail[0]=target;
+      a.aim.x=p.x;a.aim.y=p.ground-9-p.alt;
+    }
+    pull(g,q,ms,force){
+      const p=this.p,a=this.game;
+      const dt=clamp(ms-g.ms,10,90),vx=(q.x-g.last.x)*1000/dt,vy=(q.y-g.last.y)*1000/dt;
+      g.last=q;g.ms=ms;
+      if(force>0)p.press=force;
+      p.goal=clamp(p.start+q.x-p.firstX,188,412);
+      p.finger=clamp(q.x-p.x,-48,48);
+      if(hypot(q.x-p.firstX,q.y-p.firstY)>13)p.cradled=false;
+      p.fingerY=clamp(q.y-p.ground+p.alt+9,-42,34);
+      p.lift=clamp((p.firstY-q.y-6)*1.11,0,p.base-147);
+      p.ground=clamp(p.base+.55*Math.max(0,q.y-p.firstY),319,400);
+      p.speed=mix(p.speed,unit(hypot(vx,vy)/623),.5);
+      p.wind=mix(p.wind,clamp(vx/650,-1,1),.55);
+      p.slope=clamp(vy/650,-1,1);
+      const high=p.high?p.lift>51:p.lift>62;
+      if(high!==p.high){
+        p.high=high;
+        a.hint(high?'左右轻晃漏细雪 · 松手洒下来':'低低放下，给狐狸当枕头');
+      }
+      a.age=0;
+    }
+    release(){
+      const p=this.p,a=this.game;
+      p.held=false;p.t=0;p.home=null;
+      if(!p.cradled)p.sleep=0;
+      p.scale=Math.max(.78,p.scale);
+      if(p.x<230||p.x>370)p.side=p.x<300?1:-1;
+      p.tipped=p.high;p.landed=false;p.flung=0;p.returned=0;
+      p.grow=Math.max(.58,p.grow);
+      if(p.tipped){
+        p.alt=Math.max(p.alt,.79*p.lift);
+        p.grow=1;
+        a.sound.pillow('loose',p.x,.44+.52*p.speed);
+        a.hint('一捧雪落下来了 · 再按住一会儿');
+      }else{
+        p.fall=22+Math.max(0,p.slope)*97;
+        a.hint('枕着雪睡着了 · 按按雪爪，或向上提');
+      }
+      this.attend(p);
+    }
+    // A bounded stream of snow: grains move in projection, not as an
+    // overlay. A landing fills low spots on the same relief as the paw.
+    scatter(p,x,y,r,vx,vy){
+      const a=this.game;
+      if(a.still||this.count>=152)return;
+      const i=this.count++,rand=this.rand,bit=this.grains[i]??={};
+      bit.x=x;bit.y=y;bit.vx=vx;bit.vy=vy;bit.size=r;
+      bit.floor=clamp(p.ground+rand()*72-32,275,425);
+      bit.acc=429+rand()*287;bit.drag=.93+rand()*.9;
+      bit.turn=rand()*PI;bit.hit=false;
+    }
+    crumble(p,n,burst){
+      if(this.game.still)return;
+      const r=this.rand;
+      for(let j=0;j<n;j++){
+        const u=2*r()-1,chunk=burst&&r()<.2;
+        const x=p.x+u*(burst?49:36),y=p.ground-p.alt+(burst?r()*42-18:25+r()*10);
+        const slip=chunk?1:.73;
+        this.scatter(p,x,y,chunk?4.1+r()*4.75:.85+r()**2*2.86,
+          u*(burst?95:46)+p.wind*94,
+          burst?(79-r()*172)*slip:50+r()*96);
+      }
+    }
+    settle(dt){
+      const a=this.game;
+      for(let j=this.count-1;j>=0;j--){
+        const b=this.grains[j];
+        b.vx*=1-dt*b.drag;b.x+=dt*b.vx;
+        b.y+=dt*(b.vy+dt*b.acc*.5);b.vy+=dt*b.acc;b.turn+=b.vx*dt*.017;
+        const floor=b.floor-.74*a.map.heightAt(b.x,b.floor);
+        if(b.y<floor)continue;
+        const size=b.size;
+        if(!b.hit&&size>3.1){
+          b.hit=true;b.y=floor-1;b.vy*=-.12;b.vx*=.46;b.size*=.48;
+          a.map.deposit(b.x,b.floor,6+size*1.47,size*size*4.3);
+        }else{
+          this.count--;this.grains[j]=this.grains[this.count];this.grains[this.count]=b;
+        }
+      }
+    }
+    step(dt,g){
+      const a=this.game,still=a.still;
+      if(g&&!g.sky&&!g.pick&&!g.soft&&g.length<22&&distance(g.first,g.last)<10){
+        // Prepare one small texture per frame in the pause before the
+        // imprint comes loose. No texture work during ordinary swipes.
+        if(g.pressed&&g.rest>.69&&!a.still){
+          if(!cushions[0])cushion(0);
+          else if(!cushions[1])cushion(1);
+          else if(!cushions[2])cushion(2);
+          else if(!snowTiles.has(3))frostTile(3,underside);
+        }
+        if(g.pressed&&g.rest>.98)this.take(g,false);
+        else if(!g.pressed&&g.rest>.27&&!g.softened){
+          g.softened=true;a.map.press(g.last.x,g.last.y,23,3+2*g.force,10,.07,.13,.63);
+          a.sound.pillow('pack',g.last.x,g.force);
+        }
+      }
+      this.settle(dt);
+      const p=this.p;if(!p)return;
+      if(p.retiring){
+        p.retiring+=dt*4.5;
+        if(p.retiring>=1)this.p=null;
+        return;
+      }
+      const easeIn=1-Math.exp(-dt*17);
+      p.t+=dt;p.grow=Math.min(1,p.grow+dt*(still?5:2.57));
+      if(p.held){
+        p.hold+=dt;
+        const old=p.x,lastAlt=p.alt;
+        if(!p.cradled)p.sleep=Math.max(0,p.sleep-dt*4.6);
+        p.x=mix(p.x,p.goal,easeIn);p.alt=mix(p.alt,p.lift,easeIn);
+        p.bend=still?0:mix(p.bend,p.wind*.21-p.finger*.002,easeIn);
+        const wanted=unit(.32+.45*p.press+.13*p.slope-.43*phase(p.lift,1,66));
+        p.load=mix(p.load,wanted,easeIn);
+        p.speed*=1-easeIn*.42;p.wind*=1-easeIn*.25;p.slope*=1-easeIn*.4;
+        if(!p.cradled&&(abs(p.x-old)>.14||abs(p.alt-lastAlt)>.14))this.attend(p);
+        if(p.alt>26&&p.sieved<64&&(p.speed>.028||p.hold<1.32)){
+          p.drip+=dt*(18+109*p.speed);
+          if(p.drip>=1){
+            const n=Math.floor(p.drip);p.drip-=n;p.sieved+=n;
+            p.scale=Math.max(.81,p.scale-.0023*n);
+            this.crumble(p,n,false);a.sound.pillow('sift',p.x,p.speed);
+          }
+        }
+      }else if(p.tipped){
+        const t=p.t;
+        if(!still&&t<.53&&p.alt>0){
+          p.x=clamp(p.x+p.wind*dt*74,173,427);
+          p.alt=Math.max(0,p.alt-dt*(6+t*351));
+          p.bend*=1-easeIn*.4;
+        }
+        const fall=phase(t,.012,.425);
+        const count=Math.floor(107*fall);
+        if(count>p.flung){this.crumble(p,count-p.flung,true);p.flung=count;}
+        const bank=phase(t,.23+.0023*p.lift,.81+.0023*p.lift);
+        if(bank>p.returned){
+          if(!p.landed){
+            p.landed=true;a.sound.pillow('fall',p.x,unit(p.lift/175));
+          }
+          a.map.deposit(p.x,p.ground,57,13100*(bank-p.returned));p.returned=bank;
+        }
+        if(t>2.34&&!this.count)this.p=null;
+      }else{
+        if(abs(p.x-p.goal)>.5){
+          p.x=mix(p.x,p.goal,easeIn);
+          this.attend(p);
+        }
+        if(!p.landed){
+          p.fall+=dt*720;p.alt-=dt*p.fall;
+          if(p.alt<=0){
+            p.alt=0;p.landed=true;p.velocity=still?0:47+Math.min(84,p.fall*.37);
+            a.map.press(p.x,p.ground,52,4,12,0,0,.66);
+            if(!p.quiet){
+              a.spray({x:p.x,y:p.ground+10},8,47);
+              a.sound.pillow('down',p.x,.43+.48*p.load);
+            }
+          }
+        }
+        p.bend*=1-easeIn*.63;p.load*=1-easeIn*.72;
+        if(!a.trail.length&&p.landed)p.sleep=Math.min(1,p.sleep+dt*1.43);
+      }
+      if(!still){
+        // Damped vertical compression, including the weight of a resting chin.
+        const n=Math.max(1,Math.ceil(dt/.013));
+        for(let i=0;i<n;i++){
+          const weight=p.held?p.load*7:3.4*p.sleep;
+          p.velocity+=(255*(weight-p.dip)-17*p.velocity)*dt/n;
+          p.dip+=p.velocity*dt/n;
+        }
+      }
+    }
+    fox(){
+      const a=this.game,p=this.p;
+      if(!p||p.retiring||!a.pose)return;
+      const f=a.pose;
+      if(p.tipped){
+        const t=p.t-.00185*p.lift;
+        f.frost=phase(t,.14,.43)*(1-phase(t,.93,1.25));
+        f.blink=Math.max(f.blink,pulse(t,.22,.66));
+        if(!a.still){
+          const dip=pulse(t,.32,.8);
+          const shake=pulse(t,.77,1.41)*sin(26*t);
+          f.tilt+=.215*shake;f.flick+=.31*shake;
+          f.tail-=.21*shake;f.nod+=dip*4-.92*shake;
+          f.blink=Math.max(f.blink,pulse(t,.82,1.25));
+          if(t>.98&&!p.shaken){
+            p.shaken=true;
+            a.spray({x:f.x-p.side*19,y:f.y-59},13,84,-38*p.side);
+            a.sound.pillow('sift',f.x,.38);
+          }
+        }
+      }else if(p.sleep>0){
+        const q=P.Fox.inDrift(f,p.sleep*.84,a.still?0:a.time);
+        q.close+=.24*p.sleep;q.nod+=(1.13+1.31*p.load+.075*p.dip)*p.sleep;
+        q.tilt+=.05*p.load*p.sleep;
+        q.flick+=.11*p.load;
+        a.pose=q;
+      }else if(!a.still){
+        const up=phase(p.alt,18,95);
+        f.tilt+=.21*up;f.nod-=up*3;
+        f.sniff=unit(f.sniff+.32*up);f.gazeY-=up*.43;
+      }
+    }
+    paint(c,front){
+      const p=this.p;
+      if(!p)return;
+      const still=this.game.still;
+      c.save();
+      if(p.retiring)c.globalAlpha*=1-ease(p.retiring);
+      if(!front){
+        const dark=1-.74*phase(p.alt,0,188);
+        if(!p.tipped||p.t<.54){
+          P.glow(c,p.x,p.ground+6,96,'#305077',.78*ease(p.grow)*dark*(1-(p.tipped?phase(p.t,0,.54):0)),.45);
+        }
+      }
+      if((p.held&&!p.cradled||p.tipped)===front&&(!p.tipped||p.t<.538))snowPillow(c,p,still);
+      if(front){
+        for(let j=0;j<this.count;j++){
+          const b=this.grains[j],k=b.size;
+          if(k<3){
+            disc(c,b.x,b.y,k,k*.85+Math.max(0,b.vy)*.004,'#d4e5f7');
+            disc(c,b.x-k*.11,b.y-k*.18,k*.82,k*.61,'#fffef3');
+          }else fluff(c,2,b.x,b.y,b.turn,k/13,k/14);
+        }
+      }
+      c.restore();
+    }
+  }
   class SnowPlay{
     constructor(button,sound,hint,snow){
       this.snow=snow;
       this.button=button;this.sound=sound;this.hint=hint;
       this.open=false;this.focus=0;this.time=0;this.id=null;this.age=0;this.fresh=0;
-      this.crumbs=[];this.trail=[];this.fold=new SnowFold(this);
+      this.crumbs=[];this.trail=[];this.fold=new SnowFold(this);this.powder=new DownSnow(this);
       this.random=P.seeded(112);
       const pen=button.querySelector('canvas').getContext('2d');
       this.enabled=!!pen;
       if(pen)mitten(pen);
     }
     get moving(){
-      return this.open&&(this.fold.moving||this.focus<1||this.bounce||this.reacting||this.fresh||this.trail.length||
+      return this.open&&(this.powder.moving||this.fold.moving||this.focus<1||this.bounce||this.reacting||this.fresh||this.trail.length||
         this.curl!==Number(!!this.nest)||this.crumbs.length||this.age<1.8);
     }
     enter(reduced){
@@ -13382,7 +13808,7 @@ dialog p,#mix-panel p{color:#e7dfde}
     close(){
       if(!this.open)return;
       this.open=false;this.focus=0;this.gesture=this.id=this.pose=this.bounce=this.nest=null;
-      this.fold.reset();this.trail.length=this.crumbs.length=0;
+      this.powder.reset();this.fold.reset();this.trail.length=this.crumbs.length=0;
       this.button.setAttribute('aria-pressed','false');
       this.button.setAttribute('aria-label','揉雪，戴上手套陪狐狸踩雪');
       this.button.querySelector('span').textContent='揉雪';
@@ -13393,6 +13819,7 @@ dialog p,#mix-panel p{color:#e7dfde}
       this.id=this.gesture=this.bounce=null;
       this.trail.length=this.crumbs.length=0;this.run=0;
       this.aim={x:this.x-20,y:this.y};
+      this.powder.cancel();
       this.reacting=0;this.touchDepth=0;this.hint(startHint);
     }
     spray(p,n,speed,dx=0){
@@ -13406,7 +13833,8 @@ dialog p,#mix-panel p{color:#e7dfde}
     }
     begin(p,ms,force){
       const pick=this.fold.pickAt(p);
-      if(!pick&&p.y<218){
+      const pillow=!pick&&this.powder.hit(p);
+      if(!pick&&!pillow&&p.y<218){
         this.gesture={sky:true,first:p,last:p};
         this.hint('扫过天空，给雪地铺一层新雪');
         return;
@@ -13417,19 +13845,23 @@ dialog p,#mix-panel p{color:#e7dfde}
         this.wakeAfter=Math.max(this.wakeAfter,this.pose?.lift||0);this.bounce=null;
       }
       this.nest=null;this.trail.length=0;this.map.settle(this.age);this.age=0;
-      const q=pick?p:road(p);
+      const q=pick||pillow?p:road(p);
       this.gesture={first:q,last:q,ms,speed:0,length:0,rest:0,path:[q],pressed:false,force:force||.5};
       this.fold.start(this.gesture,p,pick);
+      if(pillow){this.powder.take(this.gesture,true);return;}
+      this.powder.retire();
       if(this.gesture.pick)return;
       this.aim=q;this.trail.push(driftPoint(q));
       this.map.press(q.x,q.y,15,4,8);
       this.spray(q,5,54);this.sound.snowStep(q.x/600,.45);
-      this.hint('横着来回搓雪兔，竖着搓雪屋');
+      this.hint('横搓雪兔，竖搓雪屋 · 按住捧雪');
     }
     move(p,ms,force){
       const g=this.gesture;if(!g)return;
       if(g.sky){g.last={x:clamp(p.x,100,500),y:p.y};return;}
+      if(g.soft){this.powder.pull(g,p,ms,force);return;}
       const q=g.pick?p:road(p),last=g.last,d=distance(last,q);
+      if(!g.pick&&!g.length&&d<4.1){if(force>0)g.force=force;return;}
       if(d<1.68)return;
       const dt=clamp(ms-g.ms,6,126);
       const speed=Math.min(1650,d*1000/dt);
@@ -13465,17 +13897,18 @@ dialog p,#mix-panel p{color:#e7dfde}
       this.side=p.x>300?-1:1;
       this.trail.length=0;
       this.trail.push(driftPoint({x:p.x+this.side*65,y:p.y+12}));
-      this.reacting=.99;this.hint('等它也踩一脚 · 画个圈让它歇歇');
+      this.reacting=.99;this.hint('等它也踩一脚 · 继续按住捧雪');
     }
     finish(ms){
       const g=this.gesture;if(!g)return;
       this.gesture=null;this.age=0;
       if(g.sky){
-        this.fold.reset();this.fresh=.001;
+        this.powder.reset();this.fold.reset();this.fresh=.001;
         if(!this.still)this.snow.billow(g.last.x<g.first.x?-1:1,.68);
         this.sound.dig(g.last.x,4,.8);this.hint('新雪落下来了 · 点底座回去');
         return;
       }
+      if(g.soft){this.powder.release();return;}
       const nest=bed(g.path),q=g.last;
       const v=g.speed*Math.exp(-Math.max(0,ms-g.ms-27)/102);
       if(nest){
@@ -13523,7 +13956,8 @@ dialog p,#mix-panel p{color:#e7dfde}
           this.crumbs[i]=this.crumbs[this.crumbs.length-1];this.crumbs.pop();
         }
       }
-      this.follow(dt);this.fold.step(dt);
+      this.powder.step(dt,g);
+      this.follow(dt);this.fold.step(dt);this.powder.fox();
     }
     follow(dt){
       const b=this.bounce,track=this.trail,still=this.still;
@@ -13545,7 +13979,7 @@ dialog p,#mix-panel p{color:#e7dfde}
         // Fox follows bends, with room for the fingertip. The last few
         // lengths of a stroke slow down as it brings its nose alongside.
         let left=dt*(still?315:172+Math.min(track.length,11)*14);
-        const stand=this.fold.visit||this.nest||this.reacting?0:23;
+        const stand=this.powder.p&&!this.powder.p.retiring||this.fold.visit||this.nest||this.reacting?0:23;
         while(track.length&&left>0){
           const aim=track[0],dx=aim.x-this.x,dy=aim.y-this.y,len=hypot(dx,dy);
           const travel=Math.min(left,len-(track.length===1?stand:0));
@@ -13555,7 +13989,8 @@ dialog p,#mix-panel p{color:#e7dfde}
       }
       const dx=this.x-x,dy=this.y-y,step=hypot(dx,dy);
       const speed=unit(step/(dt*240+.1));
-      const t=still?0:this.time,sign=abs(dx)>.38?Math.sign(dx):this.aim.x>this.x+10?1:this.aim.x<this.x-10?-1:this.look;
+      const held=this.powder.p?.held;
+      const t=still?0:this.time,sign=!held&&abs(dx)>.38?Math.sign(dx):this.aim.x>this.x+10?1:this.aim.x<this.x-10?-1:this.look;
       this.look=sign;
       this.angle=mix(this.angle,sign,1-Math.exp(-dt*14));
       const turn=this.angle>0?1:-1;
@@ -13568,8 +14003,10 @@ dialog p,#mix-panel p{color:#e7dfde}
         const side=this.stepNo%2?1:-1;
         const px=this.x-9*turn,py=this.y+3.62*side;
         this.map.stamp(px,py,7.6,turn*1.14,9);
-        this.sound.paw(px,speed,side);
-        this.spray({x:px,y:py},2,49,-turn*39);
+        if(!this.powder.p?.quiet||this.powder.p.retiring){
+          this.sound.paw(px,speed,side);
+          this.spray({x:px,y:py},2,49,-turn*39);
+        }
       }
       this.stepNo=Math.floor(this.feet);
       // Wait until the paws are beside the large print, lift the wrist,
@@ -13634,7 +14071,7 @@ dialog p,#mix-panel p{color:#e7dfde}
         c.restore();
       }
       const q=this.pose;
-      this.fold.paint(c,false);
+      this.fold.paint(c,false);this.powder.paint(c,false);
       if(q&&!q.inHouse){
         P.glow(c,q.x,q.y+1,18*q.close,'#263a61',.58*(1-.86*q.flight),.245);
         if(this.curl>0){
@@ -13667,7 +14104,7 @@ dialog p,#mix-panel p{color:#e7dfde}
         }
         c.restore();
       }
-      this.fold.paint(c,true);
+      this.fold.paint(c,true);this.powder.paint(c,true);
       for(const a of this.crumbs){
         const r=a.size,y=a.y-a.lift;
         disc(c,a.x,a.y,r*.98,r*.34,'#4156833d');
@@ -13867,7 +14304,7 @@ dialog p,#mix-panel p{color:#e7dfde}
     if(e.detail!==0)return;
     if(drift.open){leaveDrift();return;}
     openDrift();
-    if(drift.open){interaction.focus({preventScroll:true});hint('方向键推雪，回车印爪，Esc 回去');}
+    if(drift.open){interaction.focus({preventScroll:true});hint('方向键推雪，按住回车捧雪，Esc 回去');}
   });
   document.addEventListener('pointerdown',e=>{
     if(drift.open&&e.isPrimary&&!e.target.closest('#interaction,#mitten,#save,#audio,#mix,#mix-panel'))leaveDrift();

@@ -1094,6 +1094,28 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
 #whip-entry[hidden],.app:not([data-play=whip]) :is(#whip-tools,#whip-bar),
 .app[data-play=whip] :is(#life-entry,.soaps>button,.dock:not(#whip-tools)){display:none}
 #whip-bar{display:flex;align-items:center;gap:4px}
+/* Keep the existing cast and back targets stationary. */
+.app .soaps #milk{
+ position:absolute;left:calc(100% + 7px);top:50%;transform:translateY(-50%);
+ height:46px;width:79px;padding:0 5px;gap:4px;font-size:13px;
+ background:#33241bee;color:#ffefcf;border-radius:15px;
+ box-shadow:0 3px 8px #25160e40,inset 0 1px 1px #ffffec40}
+.app .soaps #milk:before{
+ content:"";width:18px;height:18px;border-radius:50%;transform:rotate(-31deg);
+ background:radial-gradient(ellipse at 40% 45%,#ffcad1 16%,#c95867 20% 31%,#ffe5bf 35% 46%,#da8583 51% 57%,#ffbfd0 62%,#ba5f61);
+ box-shadow:3px 2px 1px #9e484b,inset 1px 2px 3px #fffceb8c;margin-right:2px}
+.app .soaps #milk[aria-pressed=true]{background:#f1d8b6;color:#402216;box-shadow:0 2px 7px #2a110922,inset 0 1px 2px #fff8ee}
+@media(max-width:358px),(max-height:540px) and (orientation:landscape){
+ .app .soaps #milk{width:57px;height:42px;padding:0;font-size:12px;letter-spacing:0;left:calc(100% + 3px)}
+ .app .soaps #milk:before{display:none}
+}
+@media(max-height:540px) and (orientation:landscape){
+ .app .soaps #milk{right:calc(100% + 4px);left:auto}
+}
+@media(max-width:500px) and (max-height:540px) and (orientation:landscape){
+ .app .soaps #milk{right:auto;left:0;top:calc(100% + 26px)}
+}
+
 .app .soaps #whip-cast{background:linear-gradient(135deg,#fff5de,#e5cba3);color:#422717;gap:5px;padding-inline:17px}
 .app .soaps #whip-cast:disabled{opacity:.51}
 .app[data-heart] #whip-tools button{width:clamp(84px,8vw,118px)}
@@ -1329,6 +1351,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       <div id="whip-bar" role="group" aria-label="裱花">
         <button type="button" id="whip-back">回彩皂</button>
         <button type="button" id="whip-cast" disabled>压进皂里</button>
+        <button type="button" id="milk" aria-pressed="false">卷奶皮</button>
       </div>
       <div id="life-bar" role="group" aria-label="日常操作">
         <button type="button" id="life-back">回彩皂</button>
@@ -4388,6 +4411,42 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       source.onended=()=>{this._foley.delete(voice);source.disconnect();gain.disconnect();pan?.disconnect();};
       source.start();
     }
+    // Soft air pocket, reverse suction, then the finer crackle of peeling.
+    // Short cached grains use the same mixer, voice cap and suspend path.
+    mallow(kind,force,x){
+      if(!this.levels.fx||!this._ready()||this._foley.size>=5)return;
+      const c=this.context,now=c.currentTime;
+      if(now-(this._mallowAt??-1)<(kind===3?.028:.069))return;
+      this._mallowAt=now;
+      const bank=this._milkBank??=[];
+      const pull=kind===2,release=kind===3;
+      if(!bank[kind]){
+        const sr=Math.min(c.sampleRate,24000);
+        const snd=bank[kind]=c.createBuffer(1,Math.ceil(sr*(pull?.151:release?.303:.217)),sr);
+        const a=snd.getChannelData(0);
+        let phase=0,low=0,body=0;
+        for(let i=0;i<a.length;i++){
+          const s=i/sr,u=i/a.length,w=Math.random()*2-1;
+          const e=Math.min(1,s*235)*(1-u)**2*Math.exp(-s*(pull?8:12));
+          low+=.058*(w-low);body+=.271*(w-body);
+          const pitch=kind===0?124+284*Math.exp(-s*65):kind===1?199+119*(1-Math.exp(-s*28)):103+110*Math.exp(-s*30);
+          phase+=Math.PI*2*pitch/sr;
+          const air=(.44*low+.128*body)*(.71+.17*Math.sin(246*s)+.12*Math.sin(615*s));
+          const skin=Math.sin(phase)+.27*Math.sin(phase*2.034);
+          a[i]=e*((pull?.018:release?.118:.161)*skin+(pull?1.32:.57)*air);
+        }
+      }
+      const source=c.createBufferSource(),gain=c.createGain(),pan=c.createStereoPanner?.();
+      source.buffer=bank[kind];
+      source.playbackRate.value=.854+.216*force+.09*Math.random();
+      gain.gain.value=(.46+.34*force)/Math.sqrt(1+.38*this._foley.size);
+      source.connect(gain);
+      if(pan){pan.pan.value=clamp(x*.24,-.46,.46);gain.connect(pan);pan.connect(this._fx);}
+      else gain.connect(this._fx);
+      const voice={source,gain,start:now};this._foley.add(voice);
+      source.onended=()=>{this._foley.delete(voice);source.disconnect();gain.disconnect();pan?.disconnect();};
+      source.start();
+    }
     household(kind,energy=.7){
       if(!this.levels.fx||!this._ready()||this._foley.size>=5)return;
       const c=this.context,t=c.currentTime;
@@ -5470,7 +5529,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         wax=mix(wax,c*.7+.081+.06*grit,nick*.54);
         wax*=.57+.43*foot;
       }else{
-        float press=length(uLip.zw);
+        float press=uWhip>2.5?0.:length(uLip.zw);
         vec2 tangent=uLip.zw/(press+.00001);
         vec2 tool=vPos.xy-uLip.xy;
         float axial=dot(tool,tangent),span=dot(tool,vec2(-tangent.y,tangent.x));
@@ -5570,6 +5629,19 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         gl_FragColor=vec4(color*(.84+.16*light)+vec3(.11,.08,.035)*pow(light,9.),1.);
         return;
       }
+      if(uSoap< -2.1){
+        // The coil shares the bench light and the wax's fine, dry grain.
+        vec3 face=normalize(vNormal);
+        vec3 L=normalize(vec3(-.67,.32,.83));
+        float key=max(.0,dot(face,L));
+        float pores=texture2D(uGrain,vPos.xy*.74+vPos.z*.66).r-.5;
+        float window=windowPane(reflect(-uView,face),vPos,.16);
+        float edge=pow(1.-clamp(dot(face,uView),0.,1.),3.);
+        vec3 gloss=vec3(1.,.91,.77)*(.185*window+.075*edge);
+        vec3 colour=vColor*(.684+.37*key+.104*pores)+gloss;
+        gl_FragColor=vec4(colour*vWear,1.);
+        return;
+      }
       if(uShadow>.5){gl_FragColor=vec4(vColor,1.0);return;}
       if(uSoap>0.5){vec2 q=abs(vPos.xy)-vec2(1.38,.88);float sdf=length(max(q,0.0))+min(max(q.x,q.y),0.0)-.27;
         if(vPos.z<.0015||(uContour>.5?vColor.z<-.0016:sdf>.0045))discard;}
@@ -5666,6 +5738,12 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
             vec3 fill=mix(dye,vec3(1.,.948,.896),cream);
             c=mix(c,vec3(.991,.867,.733),.79*smoothstep(.54,.608,vPos.z));
             c=mix(c,fill,w);
+            if(uWhip>2.5){
+              float wet=(1.-w)*smoothstep(.566,.616,vPos.z);
+              vec3 ray=reflect(-uView,normalize(n+vec3(vPos.xy*.095,0.)));
+              float gleam=windowPane(ray,vPos,.11);
+              c=mix(c,vec3(1.,.986,.948),wet*(.079+.295*gleam));
+            }
           }
           // The unpolished cut scatters window light into the layer just
           // below it. No change to cut geometry, hidden text or die wear.
@@ -5741,6 +5819,14 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         }
         float depth=vPos.z-uWarp.x*sin(uWarp.y*vPos.x+uWarp.w)*cos(uWarp.z*vPos.y+uLayerBlend.x);
         if(uWish<0.){
+          if(uWhip>2.5){
+            float extent=length(uLip.zw);
+            vec2 axis=uLip.zw/max(.001,extent);
+            vec2 delta=vPos.xy-uLip.xy;
+            float along=dot(delta,axis),across=dot(delta,vec2(-axis.y,axis.x));
+            float occlusion=exp(-19.*(along-.055)*(along-.055))*(1.-smoothstep(extent*.82,extent+.085,abs(across)));
+            c*=1.-.37*occlusion*step(.01,extent)*smoothstep(.45,.61,vPos.z);
+          }
           gl_FragColor=vec4(pour(c,n,depth,cut),1.);
           return;
         }
@@ -7105,7 +7191,12 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       // Only a hand-piped bar needs a third texture. Upload after edits,
       // never in response to camera motion or an ordinary cut.
       const icing=sheets&&this.material.icing;
-      gl.uniform1f(this.loc.uWhip,icing?(this.material.wet?2:1):0);
+      const film=this.material.film;
+      gl.uniform1f(this.loc.uWhip,film?3:icing?(this.material.wet?2:1):0);
+      if(film&&film.t>0){
+        const reach=film.span*Math.min(1,film.radius*9)*(1-film.dock);
+        gl.uniform4f(this.loc.uLip,film.cx,film.cy,reach*film.nx,reach*film.ny);
+      }
       if(icing&&(this.ink!==icing||this.inkRevision!==this.material.inkRevision)){
         gl.activeTexture(gl.TEXTURE2);
         gl.bindTexture(gl.TEXTURE_2D,this.inkMap??=gl.createTexture());
@@ -16027,6 +16118,466 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       for(let j=0;j<3;j++)a[k+j]=max(3,min(255,mix(dye[j],ivory[kind][j],unit(tone))*(1+light)));
       a[k+3]=max(1,min(255,high*255));
     }
+    // A temporary skin on the piping bench. Cream, pressure and curl all use
+    // the same soap coordinates. Neither the original bar nor the unfinished
+    // piping is touched until the player explicitly presses a new bar.
+    class MilkSkin{
+      constructor(bench){
+        this.host=bench;
+        const n=bench.size;
+        this.ink=new Uint8Array(4*n);
+        this.tint=new Uint8Array(4*n);
+        this.id=new Int16Array(n);
+        this.cap=new Float32Array(n);
+        this.rim=new Float32Array(n);
+        this.x=new Float32Array(n);this.y=new Float32Array(n);
+        this.history=[];
+        this.cells=[];
+        // 37 body strips and 12 narrower spiral strips, joined by
+        // degenerate vertices. Reuse this one buffer through every pass.
+        this.coil=new Float32Array(53000);
+        this.newLayer(0);
+      }
+      newLayer(seed){
+        const host=this.host,m=host.blank;
+        const {nx,ny,dx,dy}=m,ink=host.field,edge=host.edge;
+        const c=this.cells;
+        c.length=0;
+        this.seed=seed;this.t=0;this.dock=0;this.relax=null;this.h=null;
+        const angle=seed*.85+.125,cs=cos(angle),sn=sin(angle),step=.391;
+        // Hexagonal spacing keeps even the small heart's shoulders playable.
+        for(let row=-5;row<=5;row++)for(let col=-5;col<=5;col++){
+          const u=(col+(row&1)*.5)*step,v=row*step*.876;
+          const x=cs*u-sn*v,y=sn*u+cs*v;
+          const clearance=-m.signedDistance(x,y);
+          if(clearance<.143)continue;
+          const r=min(.189+.009*sin(42*x+seed+y),clearance-.008);
+          c.push({x,y,r,w:0,speed:0,down:0,touched:false});
+        }
+        const start=(seed+host.kind)%3;
+        const dye=host.dyes[start],other=host.dyes[(start+2)%3];
+        const swirls=host.seam,vanilla=[255,237,207];
+        const tone=this.tint;
+        this.id.fill(-1);
+        for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){
+          const n=j*nx+i,k=n*4;
+          const x=this.x[n]=i*dx-1.65,y=this.y[n]=j*dy-1.15;
+          if(!edge[n])continue;
+          const u=cs*x+sn*y,v=cs*y-sn*x;
+          const fold=v*3.2+u*1.8+.95*sin(3*u+seed)+.49*cos(3.4*v-2*u+seed*.6);
+          const flow=.5+.5*sin(fold);
+          const milk=.128+.492*(.5+.5*sin(fold*2.3+.65*sin(fold*7)))+.154*cos(4*fold-.9);
+          const band=swirls[floor((.5+.49*sin(fold*1.3))*swirls.length)];
+          const drawn=smooth(ink[k+3]/90)*.88;
+          for(let channel=0;channel<3;channel++){
+            const cream=vanilla[channel];
+            const colour=mix(mix(dye[channel],other[channel],flow),band[channel]*255,.256);
+            tone[k+channel]=mix(mix(colour,cream,milk),ink[k+channel],drawn);
+          }
+          tone[k+3]=39+9*milk+ink[k+3]*.19;
+        }
+        // Build the dome and its rolled collar only once per new sheet.
+        for(let l=0;l<c.length;l++){
+          const a=c[l],r=a.r;
+          const i0=max(0,floor((a.x-r+1.65)/dx)),i1=min(nx-1,(a.x+r+1.65)/dx);
+          const j0=max(0,floor((a.y-r+1.15)/dy)),j1=min(ny-1,(a.y+r+1.15)/dy);
+          for(let j=j0;j<=j1;j++)for(let i=i0;i<=i1;i++){
+            const n=j*nx+i;
+            const u=(this.x[n]-a.x)/r,v=(this.y[n]-a.y)/r;
+            const q=u*u+v*v;
+            if(q>=1||!edge[n])continue;
+            this.id[n]=l;
+            this.cap[n]=Math.pow(1-q,.68)*smooth((1-q)*7);
+            this.rim[n]=smooth(1-abs(q-.68)/.31);
+          }
+        }
+        this.born=performance.now();
+        this.direction(0,-1);
+      }
+      // Extents come from this bar, including non-rectangular moulds.
+      direction(dx,dy){
+        this.dx=dx;this.dy=dy;
+        let a=3,b=-3,l=3,r=-3;
+        const edge=this.host.edge;
+        for(let n=0;n<edge.length;n++)if(edge[n]){
+          const x=this.x[n],y=this.y[n],i=dx*x+dy*y,j=-dy*x+dx*y;
+          a=min(a,i);b=max(b,i);l=min(l,j);r=max(r,j);
+        }
+        this.low=a-.046;this.high=b+.044;this.half=(r-l)*.5;this.mid=(r+l)*.5;
+        // Keep the resting roll clear of the side wall on every mould.
+        const sign=dx<-.06?-1:1;
+        const open=this.host.blank.signedDistance(sign*1.19,-.951)>.407;
+        this.footX=(open?1.19:1.22)*sign;
+        this.footY=open?-.951:-1.394;
+        this.footR=open?.353:.222;
+      }
+      ui(){
+        const host=this.host;
+        const msg=this.dock===1?'拖皂卷铺回，点皂换一层':
+          this.cells.some(a=>a.down)?'再按会鼓起，划一下卷走':'点按软泡，划过去卷起奶皮';
+        guide.textContent=msg;guide.removeAttribute('data-quiet');
+        canvas.setAttribute('aria-label','卷奶皮，'+msg);
+        document.querySelector('#keyboard-help').textContent='空格按软泡 · 方向键移动 · Shift+空格卷起 · Esc 回裱花';
+        host.cast.disabled=!!this.h||this.t>0||!!this.relax;
+      }
+      snapshot(){
+        return {pressed:this.cells.map(a=>a.down),seed:this.seed,dx:this.dx,dy:this.dy,dock:this.dock===1};
+      }
+      restore(s){
+        if(s.seed!==this.seed)this.newLayer(s.seed);
+        this.direction(s.dx,s.dy);
+        for(let i=0;i<this.cells.length;i++){
+          const cell=this.cells[i];
+          cell.w=cell.down=s.pressed[i];cell.speed=0;
+        }
+        this.dock=this.t=s.dock?1:0;
+        this.relax=null;this.h=null;this.ui();
+      }
+      keep(s){
+        this.history.push(s);
+        if(this.history.length>12)this.history.shift();
+      }
+      undo(){
+        const s=this.history.pop();
+        if(s){this.restore(s);audio.mallow(1,.32,0);}
+      }
+      sweep(){
+        if(this.relax||this.h)return;
+        this.keep(this.snapshot());
+        if(this.dock===1)this.newLayer(this.seed+1);
+        else this.roll(true);
+        this.ui();
+      }
+      begin(q){
+        audio.wake();
+        // A miss must not catch the moving sheet. Keep its spring alive
+        // until a finger actually reaches the soap or the roll.
+        const p=this.host.local(q),now=performance.now();
+        const docked=this.relax?this.relax.off:this.dock===1;
+        let onRoll=false;
+        if(docked){
+          const top=renderer.project(this.footX,this.footY,.87);
+          const bottom=renderer.project(this.footX,this.footY,.06);
+          onRoll=hypot(q.x-top.x,q.y-clamp(q.y,top.y,bottom.y))<(this.footR+.124)*renderer.scale;
+        }
+        if(!onRoll&&this.host.blank.signedDistance(p.x,p.y)>.245){
+          this.h={waiting:true};return;
+        }
+        if(this.relax){
+          this.dock=this.t=docked?1:0;this.relax=null;
+        }
+        const before=this.snapshot();
+        if(onRoll){
+          this.h={before,unwrap:true,sx:q.x,sy:q.y,at:0};this.ui();return;
+        }
+        if(this.dock===1)this.newLayer(this.seed+1);
+        let score=1.05,near=null;
+        for(const a of this.cells){
+          a.touched=false;
+          const d=hypot(p.x-a.x,p.y-a.y);
+          if(d<score){score=d;near=a;}
+        }
+        this.h={before,x:p.x,y:p.y,sx:p.x,sy:p.y,at:now,last:now,linger:now,
+          aim:near?.down?0:1,down:false,changed:false,force:q.pressure||.54,vel:0,lap:0};
+        if(near&&score<.43)this.strike(near);
+        this.ui();
+      }
+      strike(a){
+        const h=this.h;
+        if(a.touched||a.down===h.aim)return;
+        a.touched=true;a.down=h.aim;h.changed=true;
+        a.speed=(a.down?1:-1)*(5+7*h.force);
+        audio.mallow(a.down?0:1,.22+.39*h.force+a.r,a.x);
+      }
+      press(now){
+        const h=this.h;
+        const age=max(0,now-h.linger-149);
+        // Starting from the low spot lifts the same buttons, with the
+        // same travelling squeeze. Only the advancing boundary can sound.
+        const r=.197+max(0,age)*(.00112+.00063*h.force);
+        for(const a of this.cells){
+          const d=hypot(h.x-a.x,h.y-a.y);
+          if(d<r)this.strike(a);
+          else if(d<r+.22&&!a.touched&&!reduced.matches)
+            a.speed+=.24*(a.down?-1:1);
+        }
+        return age<2400;
+      }
+      move(q){
+        const h=this.h;
+        if(!h)return;
+        if(h.waiting){
+          const p=this.host.local(q);
+          if(this.host.blank.signedDistance(p.x,p.y)<.14)this.begin(q);
+          return;
+        }
+        if(h.unwrap){
+          const t=unit(hypot(q.x-h.sx,q.y-h.sy)/(renderer.scale*1.54));
+          this.dock=1-smooth(t/.39);
+          this.t=1-smooth((t-.19)/.81);
+          const ds=abs(t-h.at);
+          if(ds>.014){
+            audio.rub({x:this.cx,distance:ds,speed:ds*37});
+            if(floor(t*6)!==floor(h.at*6))audio.mallow(2,.79-.37*t,this.cx);
+            h.at=t;
+          }
+          return;
+        }
+        const now=performance.now(),p=this.host.local(q),dt=max(5,now-h.last);
+        const ax=p.x-h.sx,ay=p.y-h.sy,d=hypot(ax,ay);
+        const vx=p.x-h.x,vy=p.y-h.y,step=hypot(vx,vy);
+        if(step<.022)return;
+        if(!h.peeling&&!h.down&&d>.125&&now-h.at<228){
+          // Swiping rolls the intact skin, so undo the tentative first dent.
+          if(h.before.seed===this.seed){
+            this.cells.forEach((a,i)=>{a.down=h.before.pressed[i];});
+          }else for(const a of this.cells)a.down=0;
+          this.direction(ax/d,ay/d);h.peeling=true;h.changed=false;
+        }
+        if(h.peeling){
+          const run=ax*this.dx+ay*this.dy;
+          const travel=min(1.88,(this.high-this.low)*.678);
+          const t=unit((run-.038)/travel);
+          const delta=t-this.t;
+          h.vel=mix(h.vel,clamp(delta*1000/dt,-6,6),.42);
+          h.bend=clamp((ay*this.dx-ax*this.dy)*.55,-.245,.245);
+          h.lap+=abs(delta);
+          if(h.lap>.138){
+            h.lap%=.138;
+            audio.mallow(2,.24+.57*t,p.x);
+          }
+          this.t=t;
+        }else if(d>.125||now-h.at>=228){
+          h.down=true;
+          const steps=Math.ceil(step/.106);
+          for(let j=1;j<=steps;j++){
+            const x=h.x+vx*j/steps,y=h.y+vy*j/steps;
+            for(const a of this.cells)if((a.x-x)**2+(a.y-y)**2<.075)this.strike(a);
+          }
+        }
+        if(h.peeling||h.changed)audio.rub({x:p.x,distance:step,speed:min(4,1000*step/dt)});
+        h.x=p.x;h.y=p.y;h.linger=h.last=now;
+      }
+      end(cancel){
+        const h=this.h;if(!h)return;
+        this.h=null;
+        // The spring may have settled during a long press on the tray.
+        if(h.waiting){this.ui();return;}
+        if(cancel){this.restore(h.before);return;}
+        if(h.unwrap){
+          this.keep(h.before);this.roll(false);
+        }else if(h.peeling){
+          const momentum=max(0,h.vel)*.054*unit(1-(performance.now()-h.last)/155);
+          const off=this.t>.21&&this.t+momentum>.52;
+          if(off||h.before.dock)this.keep(h.before);
+          this.roll(off,h.bend);
+        }else if(h.changed||h.before.dock)this.keep(h.before);
+        this.ui();
+      }
+      roll(off,bend=0){
+        this.relax={off,t:this.t,dock:this.dock,bend,start:performance.now()};
+        audio.mallow(off?3:1,.64,this.dx*.65);
+      }
+      update(now){
+        const h=this.h,short=reduced.matches;
+        let moving=false;
+        if(h&&!h.waiting&&!h.unwrap&&!h.peeling){
+          if(now-h.at>=228)h.down=true;
+          moving=this.press(now);
+        }
+        const r=this.relax;
+        if(r){
+          const t=short?1:unit((now-r.start)/(r.off?638:r.dock?568:354));
+          this.t=r.off?mix(r.t,1,smooth(t/.58)):r.t*(1-smooth((t-r.dock*.28)/(1-r.dock*.28)));
+          this.dock=r.off?smooth((t-.33)/.67):r.dock*(1-smooth(t/.35));
+          if(t===1){this.relax=null;this.ui();syncActions();}
+          else moving=true;
+        }
+        // Resolve at a bounded step. The slightly underdamped collar follows
+        // rapid changes of direction without accumulating energy or ringing.
+        const elapsed=min(.056,max(0,(now-(this.last??now-16))*.001));this.last=now;
+        for(const a of this.cells){
+          if(short||abs(a.w-a.down)+abs(a.speed)<.004){
+            a.w=a.down;a.speed=0;continue;
+          }
+          for(let i=0;i<5;i++){
+            a.speed+=((a.down-a.w)*711-35*a.speed)*elapsed*.2;
+            a.w+=a.speed*elapsed*.2;
+          }
+          moving=true;
+        }
+        this.lift=short?1:smooth((now-this.born)/340);
+        return moving||this.lift<1;
+      }
+      // The line of contact is shared by the remaining film, the roll and
+      // its shadow. Crosswise pressure bows the two ends behind the middle.
+      pose(now){
+        const t=this.t,dock=this.dock,dx=this.dx,dy=this.dy,h=this.h;
+        const bend=h?.bend??((this.relax?.bend||0)*(1-dock));
+        this.bend=bend*smooth(t*6)*(1-smooth((t-.76)/.24));
+        this.front=mix(this.low,this.high,t);
+
+        const eased=smooth(dock),a=atan2(dy,dx);
+        const seat=-PI*.32;
+        const turn=a+atan2(sin(seat-a),cos(seat-a))*eased;
+        this.nx=cos(turn);this.ny=sin(turn);
+        const hold=this.front-.095*smooth(t/.28);
+        this.cx=mix(dx*hold-dy*this.mid,this.footX,eased);
+        this.cy=mix(dy*hold+dx*this.mid,this.footY,eased);
+        this.span=mix(this.half*(.32+.65*smooth(t/.38)),.397+.069*this.footR,eased);
+        // As the far end clears the mould, the lower end plants first.
+        const tip=PI*.5*smooth(dock/.83);
+        this.slope=sin(tip);this.level=cos(tip);
+        const size=sqrt(t*(this.high-this.low)*.043);
+        const relax=this.relax?unit((now-this.relax.start)/365):0;
+        const flex=reduced.matches?0:sin(2*PI*relax)*(1-relax);
+        this.radius=mix(min(.318,size),this.footR,eased);
+        this.squeeze=1-.115*flex;
+        const floor=this.host.z+.068;
+        this.floor=floor*(1-smooth((dock-.655)/.345))+.079*sin(PI*dock)+.008;
+      }
+      surface(){
+        const {edge,blank:m,surface}=this.host;
+        const tint=this.tint,ink=this.ink,front=this.front,dx=this.dx,dy=this.dy;
+        const active=this.t>0;
+        for(let n=0;n<edge.length;n++){
+          const k=n*4;
+          if(!edge[n]){surface[n]=m.initial[n];continue;}
+          const x=this.x[n],y=this.y[n],b=-dy*x+dx*y-this.mid;
+          const gap=active?x*dx+y*dy-front-this.bend*b:1;
+          if(gap<=0||this.t===1){
+            surface[n]=m.initial[n];ink[k+3]=0;continue;
+          }
+          const id=this.id[n],a=id<0?null:this.cells[id];
+          const cap=a?this.cap[n]:0,ring=a?this.rim[n]:0,weight=a?a.w:0;
+          const f=active?smooth(gap/.33):1;
+          const depth=tint[k+3]+f*(cap*(114-145*weight)+ring*(5+26*weight));
+          const softness=this.lift*edge[n]*(active?smooth(gap/.065):1);
+          const rise=softness*max(23,depth);
+          const pearl=cap*(.195-.789*weight)+ring*(.055+.29*weight);
+          for(let c=0;c<3;c++){
+            const cream=c===0?255:c===1?247:215;
+            ink[k+c]=clamp(mix(tint[k+c],cream,pearl*f),0,255);
+          }
+          ink[k+3]=min(255,rise);
+          surface[n]=m.initial[n]+rise*.00121;
+        }
+        m.inkRevision++;
+      }
+      // A soft, fluted outer wall uses colour samples in material space.
+      // Winding foil is visible at both ends as a spiral with a cream seam.
+      scroll(r){
+        if(this.t<.002)return;
+        const data=this.coil,gl=r.gl,{nx,ny,dx,dy}=this.host.blank;
+        const R=this.radius,L=this.span,sl=this.slope,lv=this.level;
+        const z=this.floor+R*this.squeeze*lv+L*sl;
+        const ex=this.nx,ey=this.ny,src=this.tint;
+        const phase=2*this.t*(this.high-this.low)/max(.04,R);
+        const tex=this.tex??=new Float32Array(3);
+        const sample=(u,v)=>{
+          const a=mix(this.mid+this.half*u,this.mid+u*.6,.25);
+          const b=this.front-max(.015,v);
+          const x=b*this.dx-a*this.dy,y=b*this.dy+a*this.dx;
+          // March off the feathered edge of a heart towards the nearest ink.
+          for(let t=1;t>=-.001;t-=.18){
+            const i=clamp(Math.round((x*t+1.65)/dx),0,nx-1),j=clamp(Math.round((y*t+1.15)/dy),0,ny-1);
+            const k=(j*nx+i)*4;
+            if(!src[k+3])continue;
+            for(let c=0;c<3;c++)tex[c]=src[k+c]/255;
+            return;
+          }
+          for(let c=0;c<3;c++)tex[c]=this.host.seam[8][c];
+        };
+        let n=0;
+        const vertex=(along,across,up,ax,ay,az,wash,occlusion)=>{
+          const col=across*lv-up*sl,tan=ay*lv-az*sl;
+          data[n++]=this.cx+along*ex-col*ey;
+          data[n++]=this.cy+along*ey+col*ex;
+          data[n++]=z+across*sl+up*lv;
+          data[n++]=ex*ax-ey*tan;data[n++]=ey*ax+ex*tan;data[n++]=az*lv+ay*sl;
+          for(let j=0;j<3;j++)data[n++]=mix(tex[j],1-.052*j,wash);
+          data[n++]=occlusion;
+        };
+        const join=()=>{
+          if(!n)return;
+          data.copyWithin(n,n-10,n);n+=20;
+        };
+        const slices=37,rings=36,spin=-.452*phase;
+        for(let i=0;i<slices;i++){
+          join();
+          for(let j=0;j<=rings;j++){
+            const theta=tau*j/rings,cs=cos(theta+spin),sn=sin(theta+spin);
+            for(let m=0;m<=1;m++){
+              const u=2*(i+m)/slices-1;
+              const edge=smooth((abs(u)-.87)/.13);
+              const offset=6.2*u+.51*sin(11*u)+phase;
+              const furrow=cos(4*theta-1.2*offset);
+              const ridge=.032*furrow+.019*sin(31*u+theta)+.013*cos(theta*9+offset);
+              const end=smooth(1-j/5);
+              const gauge=R*(.961+ridge-.075*edge-.029*u*u+.128*end-.15*smooth((j-rings+6)/6));
+              const line=this.bend*L*u;
+              sample(u,theta*R*.82);
+              const hem=1-.034*edge*cos(offset+theta*3);
+              vertex(line-gauge*sn,L*u*hem,-gauge*cs*this.squeeze,
+                -sn,.205*sin(14*u+offset)+.35*u*edge,-cs,
+                .054+.255*furrow+.203*edge+.59*end,.99-.113*cs-.31*smooth((j-rings+5)/5));
+              if(i>0&&j===0&&!m)data.copyWithin(n-20,n-10,n);
+            }
+          }
+        }
+        for(const side of [-1,1]){
+          const line=this.bend*L*side;
+          // The inner edge of each turn sits in the shadow of the next lip.
+          const loops=96,dye=this.host.dyes[(this.seed+this.host.kind)%3];
+          for(let w=0;w<6;w++){
+            join();
+            for(let i=0;i<=loops;i++){
+              const f=i/loops,theta=(f-1)*tau*2.53+spin;
+              sample(side*.64,f*R*3);
+              for(let ch=0;ch<3;ch++)tex[ch]=mix(tex[ch],dye[ch]/255,.62);
+              const c=cos(theta),s=sin(theta);
+              for(let j=0;j<2;j++){
+                const t=(w+j)/6,radius=R*(.025+.698*f+.31*t);
+                const lip=sin(PI*t),ridge=sin(3*theta+f*7);
+                const lift=R*(.015+.127*lip-.098*(1-f)+.026*ridge);
+                vertex(line-radius*s,side*(L+lift),-radius*c*this.squeeze,
+                  -.69*s*cos(PI*t),side,-.69*c*cos(PI*t),
+                  .04+.893*smooth((t-.49)*3),.36+.38*sqrt(f)+.369*lip);
+                if(i===0&&!j)data.copyWithin(n-20,n-10,n);
+              }
+            }
+          }
+        }
+        gl.uniform1f(r.loc.uSoap,-2.25);
+        r.bind(r.dynamicBuffer);gl.bufferData(gl.ARRAY_BUFFER,data.subarray(0,n),gl.DYNAMIC_DRAW);
+        gl.drawArrays(gl.TRIANGLE_STRIP,0,n/10);
+        if(this.dock>.23){
+          const xx=this.cx+ey*L*lv,yy=this.cy-ex*L*lv;
+          r.shadow(xx,yy,this.floor,R*1.33,.57*this.dock,.91);
+          r.shadow(xx+.106,yy-.034,this.floor,R*1.8,.244*this.dock,.82);
+        }
+      }
+      print(){
+        // Fast taps during inflation must commit a full sheet, never the
+        // half-grown preview from the previous frame.
+        this.lift=1;
+        for(const a of this.cells)a.w=a.down;
+        this.surface();
+        return this.ink;
+      }
+      draw(r,now){
+        const moving=this.update(now);
+        this.pose(now);this.surface();
+        const host=this.host,m=host.blank,original=r.material;
+        try{
+          m.icing=this.ink;m.film=this;
+          r.material=m;r.positionTray();r.updateMaterial(host.surface);
+          r.draw(null,null);this.scroll(r);
+        }finally{m.icing=host.field;m.film=null;r.material=original;}
+        return moving||!!r.approach;
+      }
+    }
+
     function tipIcon(c,kind){
       const w=c.width,h=c.height,ctx=c.getContext('2d');
       if(kind===3){
@@ -16084,15 +16635,33 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         this.buttons=[...document.querySelectorAll('[data-cream]')];
         this.back=document.querySelector('#whip-back');
         this.cast=document.querySelector('#whip-cast');
+        this.milk=document.querySelector('#milk');
+        this.milk.addEventListener('click',()=>{
+          if(!this.free())return;
+          audio.wake();this.coat(!this.skin);audio.mallow(1,.4,0);wake();
+        });
         this.kind=0;this.undoList=[];this.hand=null;this.full=false;
         this.entry.addEventListener('click',()=>select('whip'));
         this.back.addEventListener('click',()=>{if(this.free())select(this.previousTool);});
-        this.cast.addEventListener('click',()=>{if(this.free()&&this.full)this.press();});
+        this.cast.addEventListener('click',()=>{if(this.free()&&!this.cast.disabled)this.press();});
         this.buttons.forEach((b,i)=>this.rig(b,i));
         this.buttons.forEach((b,i)=>b.addEventListener('click',()=>{
           if(!this.free())return;
+          if(this.skin)this.coat(false);
           this.kind=i;this.ui();audio.dollop(.3,0,true);wake();
         }));
+      }
+      coat(on){
+        this.spring=null;
+        this.skin=on?new MilkSkin(this):null;
+        this.milk.textContent=on?'回裱花':'卷奶皮';
+        this.milk.setAttribute('aria-pressed',String(on));
+        this.blank.inkRevision++;
+        if(on){
+          this.buttons.forEach(b=>b.setAttribute('aria-pressed','false'));
+          this.skin.ui();
+        }else this.ui();
+        syncActions();wake();
       }
       free(){return mode==='whip'&&!space&&activePointer===null&&!renderingUnavailable;}
       canOpen(){
@@ -16163,6 +16732,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         document.querySelector('#keyboard-help').textContent='空格挤花 · Shift+空格画花枝 · 方向键移动 · Esc 回彩皂';
       }
       exit(){
+        if(this.skin)this.coat(false);
         this.spring=null;renderer.positionTray();renderer.lastCast=null;renderedVersion=-1;
       }
       remember(before,full){
@@ -16170,17 +16740,19 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         if(this.undoList.length>9)this.undoList.shift();
       }
       undo(){
+        if(this.skin){this.skin.undo();return;}
         const s=this.undoList.pop();if(!s)return;
         this.field.set(s.before);this.full=s.full;this.spring=null;
         this.blank.inkRevision++;this.ui();audio.dollop(.12,0,true);
       }
       clear(){
+        if(this.skin){this.skin.sweep();return;}
         if(!this.full)return;
         this.remember(this.field.slice(),true);this.field.fill(0);this.full=false;
         this.spring=null;this.blank.inkRevision++;this.ui();audio.sweep();
       }
       press(){
-        const batch=this.field.slice(),name=material.recipe;
+        const batch=(this.skin?.print()||this.field).slice(),name=material.recipe;
         select(this.previousTool);
         replace(SoapPalette.get(name),true,true);
         material.icing=batch;
@@ -16195,6 +16767,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         return {x:clamp(p.x,-1.94,1.94),y:clamp(p.y,-1.45,1.45)};
       }
       begin(q){
+        if(this.skin){this.skin.begin(q);return;}
         const p=this.local(q),now=performance.now();
         audio.wake();this.spring=null;
         this.hand={...p,at:now,last:now,hold:now,before:this.field.slice(),full:this.full,
@@ -16206,6 +16779,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         if(this.hand.changed)audio.dollop(.41,p.x);
       }
       move(q){
+        if(this.skin){this.skin.move(q);return;}
         const h=this.hand;if(!h)return;
         if(h.sprig){this.sprigMove(q);return;}
         const p=this.local(q),dx=p.x-h.x,dy=p.y-h.y;
@@ -16238,6 +16812,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         h.last=h.hold=now;h.x=p.x;h.y=p.y;h.bead=0;h.tail=false;h.spin=0;
       }
       end(cancel){
+        if(this.skin){this.skin.end(cancel);return;}
         const h=this.hand;if(!h)return;
         if(h.sprig){this.sprigEnd(cancel);return;}
         if(cancel||!h.changed){
@@ -16291,6 +16866,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
           canvas.focus({preventScroll:true});keyboard=false;keys.clear();space=false;
           canvas.classList.remove('keyboard-mode');gestureMode='whip';tool=null;
           delivered=lastScreen=q;
+          if(this.skin)this.coat(false);
           this.startSprig(q,i,mate,{left:row.left-rect.left,right:row.right-rect.left,
             top:row.top-rect.top,bottom:row.bottom-rect.top});
         });
@@ -16644,6 +17220,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         gl.drawArrays(gl.TRIANGLES,0,n/10);
       }
       draw(r,now,marker){
+        if(this.skin)return this.skin.draw(r,now);
         const m=this.blank,h=this.hand;
         if(h?.sprig)this.openFlower(now);
         else if(h&&h.kind===3&&this.full&&now-h.hold>110&&h.spin<28){
@@ -16998,6 +17575,17 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
   function syncActions(){
     whip.offer();
     if(mode==='whip'){
+      if(whip.skin){
+        const skin=whip.skin,label=skin.dock===1?'换张奶皮':'卷起奶皮';
+        setDisabled(undoButton,!skin.history.length);
+        setDisabled(sweepButton,!!skin.h||!!skin.relax);
+        if(undoButton.title!=='撤销奶皮操作'||sweepButton.title!==label){
+          undoButton.title='撤销奶皮操作';undoButton.setAttribute('aria-label',undoButton.title);
+          sweepButton.title=label;sweepButton.setAttribute('aria-label',label);
+          sweepButton.querySelector('span').textContent=label;
+        }
+        return;
+      }
       setDisabled(undoButton,!whip.undoList.length);setDisabled(sweepButton,!whip.full);
       if(undoButton.title!=='撤销裱花'){
         undoButton.title='撤销裱花';undoButton.setAttribute('aria-label',undoButton.title);
@@ -17411,6 +17999,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     e.preventDefault();keyboard=false;canvas.classList.remove('keyboard-mode');keys.clear();space=false;
     touchInput=e.pointerType==='touch';activePointer=e.pointerId;canvas.focus({preventScroll:true});canvas.setPointerCapture(e.pointerId);
     lastHeight=material.ceiling;screenCarry=0;screenStep=Math.max(.35,renderer.scale*.004);lastInputTime=e.timeStamp??performance.now();delivered=lastScreen=local(e);
+    if(whip.skin)lastScreen.pressure=e.pressure;
     if(beginSpecial(lastScreen))return;
     if(flowerPress(lastScreen))return;
     if(roseTimer&&material.classic){clearTimeout(roseTimer);roseTimer=0;classicTip();}
@@ -17439,6 +18028,8 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       const pressure=clamp(e.pressure,.14,.95);
       if(Math.abs(pressure-hand.force)>.018){hand.force=pressure;wake();}
     }
+    const pressing=whip.skin?.h;
+    if(pressing&&pressing.force!==undefined&&e.pressure>0)pressing.force=clamp(e.pressure,.12,1);
     if(delivered&&q.x===delivered.x&&q.y===delivered.y)return;
     delivered=q;
     if(gestureMode==='rose'){flowerMove(q);return;}
@@ -17519,6 +18110,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       if(cleared&&!special()){if(!e.repeat)anotherBar();return;}
       space=true;const screen=projectedKey();
       if(mode==='whip'&&e.shiftKey){
+        if(whip.skin){space=false;if(!e.repeat)whip.skin.sweep();wake();return;}
         gestureMode='whip';whip.startSprig(screen,whip.kind,whip.kind,null);return;
       }
       if(beginSpecial(screen))return;
@@ -17699,7 +18291,11 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
   document.addEventListener('keydown',e=>{
     if(renderingUnavailable||document.querySelector('#recipes')?.open||document.querySelector('#postcard')?.open)return;
     if((e.ctrlKey||e.metaKey)&&e.code==='KeyZ'&&!e.shiftKey&&!undoButton.disabled){e.preventDefault();undo();}
-    if(e.code==='Escape'&&mode==='whip'){select(whip.previousTool);return;}
+    if(e.code==='Escape'&&mode==='whip'){
+      if(whip.skin){finish(true);whip.coat(false);}
+      else select(whip.previousTool);
+      return;
+    }
     if(e.code==='Escape'&&mode==='life'){select(soapTool);return;}
     const index=['Digit1','Digit2','Digit3','Digit4','Digit5','Digit6'].indexOf(e.code);
     if(index>=0&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.repeat)select(['silk','wave','crisp','cubes','foam','mill'][index]);

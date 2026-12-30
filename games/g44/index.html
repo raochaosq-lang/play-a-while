@@ -11729,34 +11729,43 @@ class Tray extends Miniature {
   }
   // One filtered friction source per continuous contact, no grains queued
   // by slow or dropped pointer frames.
-  rub(pos,velocity,strength=1){
+  rub(pos,velocity,strength=1,soft=false){
     const ctx=sound.context,out=COLD?sound._output:sound.mix?.sparks;
     if(!sound.enabled || sound._hidden || hidden || !out || !ctx || ctx.state!=='running'
       || !(COLD?sound.mix.effects:sound.levels.effects))return;
     const t=ctx.currentTime,v=clamp(velocity/810);
+    // The new soft brush and thawed surface slide instead of raking.
+    // Leave the original rake sample, speed and level unchanged.
+    if(this.scrub && this.scrub.soft!==soft)this.stopRub();
+    const sample=soft?'sweep':'rough';
     if(!this.scrub){
-      if(!this.rough){
+      if(!this[sample]){
         const buf=ctx.createBuffer(1,19756,22050),f=buf.getChannelData(0);
         const rand=rng(45);let a=0,b=0,c=0;
         for(let j=0;j<f.length;j++){
           const n=rand()*2-1;
           a+=.36*(n-a);b+=.07*(a-b);c+=.032*(rand()-.5-c);
+          if(soft){
+            const edge=Math.min(1,j/440,(f.length-j)/440);
+            f[j]=(a-b)*(.48+.047*sin(j*.00053)+c*.34)*edge;
+            continue;
+          }
           f[j]=(a-b)*(.65+c*2.6+.23*sin(j*.0047))*(rand()<.016?1.65:1)*Math.min(1,j/137,(f.length-j)/137);
         }
-        this.rough=buf;
+        this[sample]=buf;
       }
       const s=ctx.createBufferSource(),g=ctx.createGain(),pan=ctx.createStereoPanner?.();
       const filter=ctx.createBiquadFilter();filter.type='lowpass';filter.Q.value=.55;
-      g.gain.value=0;s.buffer=this.rough;s.loop=true;s.connect(filter);filter.connect(g);
+      g.gain.value=0;s.buffer=this[sample];s.loop=true;s.connect(filter);filter.connect(g);
       if(pan){g.connect(pan);pan.connect(out)}else g.connect(out);
-      this.scrub={s,g,filter,pan};
+      this.scrub={s,g,filter,pan,soft};
       s.onended=()=>{s.disconnect();filter.disconnect();g.disconnect();pan?.disconnect()};s.start(t)
     }
     const {s,g,filter,pan}=this.scrub;
     s.playbackRate.setTargetAtTime((COLD?.86:.52)+.41*v,t,.056);
     filter.frequency.setTargetAtTime((COLD?2150:1400)+1270*v,t,.031);
     pan?.pan.setTargetAtTime((pos/this.w-.5)*1.24,t,.043);
-    g.gain.setTargetAtTime((.064+.153*v)*strength,t,.019);this.fadeAt=this.t+.094
+    g.gain.setTargetAtTime((soft?.048+.108*v:.064+.153*v)*strength,t,soft?.043:.019);this.fadeAt=this.t+.094
   }
   stopRub(){
     if(!this.scrub)return;
@@ -11856,6 +11865,215 @@ function koiSheet(blue){
   return sheet
 }
 class Shore extends Tray{
+  // Short, damped contacts. Both timbres share the tray's master level,
+  // voice limit and interruption path. A slow frame never queues a burst.
+  grainNote(x,force,pitch){
+    const ctx=sound.context,out=COLD?sound._output:sound.mix?.sparks;
+    if(!sound.enabled || hidden || sound._hidden || !out || !ctx || ctx.state!=='running'
+      || !(COLD?sound.mix.effects:sound.levels.effects) || this.soundPool.size>=10)return;
+    const now=ctx.currentTime;
+    if(now<(this.nextContact||0))return;
+    // The moving surface already has continuous friction. Let a few
+    // different grains break through it without making a regular beat.
+    const drift=sin(x*.071+now*2.31);
+    this.nextContact=now+(COLD?.205:.184)+.037*drift;
+    if(!this.gritTones){
+      const rate=22050,rand=rng(COLD?766:348);
+      this.gritTones=Array.from({length:3},(_,j)=>{
+        const tone=ctx.createBuffer(1,Math.floor(rate*.336),rate);
+        const y=tone.getChannelData(0);
+        let low=0,mid=0;
+        for(let i=0;i<y.length;i++){
+          const t=i/rate,u=rand()*2-1;
+          mid+=(u-mid)*(.26+.03*j);low+=(mid-low)*.071;
+          const a=TAU*t;
+          const sand=(mid-low)*1.39*(.67+.18*cos(a*(11+j)+j)+.09*sin(a*29))*Math.exp(-t*9);
+          const ice=(.42*sin(a*585)+.21*sin(a*(917+11*j))+.065*sin(a*1619))*Math.exp(-t*16)
+            +(mid-low)*.78*(Math.exp(-t*49)+.37*Math.exp(-abs(.048-t)*90));
+          y[i]=smooth(t*(COLD?118:49))*smooth((.333-t)*18)*(COLD?ice:sand);
+        }
+        return tone;
+      });
+      this.gritIndex=0;
+    }
+    const src=ctx.createBufferSource(),g=ctx.createGain(),pan=ctx.createStereoPanner?.();
+    src.buffer=this.gritTones[this.gritIndex++%3];
+    src.playbackRate.value=clamp(pitch*(1+.045*drift),.56,1.27);
+    g.gain.value=(COLD?.031:.071)*clamp(force,.28,1);
+    src.connect(g);
+    if(pan){g.connect(pan);pan.pan.value=clamp((x-183)/239,-.71,.71);pan.connect(out)}
+    else g.connect(out);
+    const voice={src,g};this.soundPool.add(voice);
+    src.onended=()=>{this.soundPool.delete(voice);src.disconnect();g.disconnect();pan?.disconnect()};
+    src.start()
+  }
+  // Make three small reliefs once. The outer lip, spiral chambers and
+  // ribs have distinct profiles. Read their slopes in the same light
+  // as the loose, raked surface above them.
+  seashell(kind){
+    const n=158,o=surface(n,n),c=o.getContext('2d'),image=c.createImageData(n,n);
+    const heights=new Float32Array(n*n),tint=new Float32Array(n*n);
+    for(let j=1;j<n-1;j++)for(let i=1;i<n-1;i++){
+      const x=(i-79)/69,y=(j-79)/69,k=j*n+i;
+      if(kind===0){
+        const fan=Math.atan2(x,.74-y),r=hypot(x,y-.74);
+        const lobe=cos(38*fan+.09*sin(r*33));
+        const edge=1.56-.45*fan*fan+.025*lobe;
+        if(abs(fan)>1.21 || r>edge || r<.035)continue;
+        const u=r/edge,f=sin(u*PI)**.44*cos(fan*1.18);
+        heights[k]=3+f*(27+4.6*lobe)+sin(r*137)*.46+cos(fan*118)*.22;
+        tint[k]=.34+.28*lobe+.16*sin(r*18+sin(fan*13))+.22*abs(fan)+.26*(1-u);
+      }else{
+        const r=hypot(x,y),a=Math.atan2(y,x);
+        if(kind===1){
+          const angle=5.22*Math.log(r+.037)-a;
+          const q=Math.sqrt(Math.max(0,.5+.5*cos(angle)));
+          if(r>.92+.087*cos(a+.56)+.023*cos(5*a))continue;
+          const flute=cos(45*a+7*r+2*q);
+          heights[k]=2+smooth((.97+.08*cos(a)-r)*6)*(5+(1-r)*22+q*(15+flute*1.4));
+          tint[k]=.11+.63*q+.22*flute+sin(18*r)*.11;
+        }else{
+          const u=cos(a*5+1.3),lobe=.89+.058*u+.022*sin(3*a);
+          if(r>lobe)continue;
+          const vein=1-abs(r-.31)*3.4-(1-u)*3.8;
+          heights[k]=2+13*Math.sqrt(1-r/lobe)+4*smooth(vein)+.5*cos(85*r);
+          tint[k]=.62+.22*u-.48*smooth(vein+.25)+.12*cos(a*61);
+        }
+      }
+    }
+    const colors=[[185,63,46,102,164,127],[142,59,31,122,162,143],[155,121,80,94,105,109]][kind];
+    for(let i=n+1;i<n*n-n-1;i++){
+      if(!heights[i])continue;
+      const k=i*4,h=heights[i],u=clamp(tint[i]);
+      const dx=heights[i+1]-heights[i-1],dy=heights[i+n]-heights[i-n];
+      const normal=(dx*.44+dy*.57+4)/Math.sqrt(22+dx*dx+dy*dy);
+      const shine=clamp((normal-.89)*4);
+      for(let j=0;j<3;j++)image.data[k+j]=(colors[j]+colors[j+3]*u)*(.45+.55*normal)+shine*42+.71*h;
+      image.data[k+3]=255
+    }
+    c.putImageData(image,0,0);
+    return o
+  }
+  layBed(x,y){
+    if(this.bed)return;
+    const w=this.cols,h=this.rows,rand=rng(805);
+    const o=surface(w,h),c=o.getContext('2d',{willReadFrequently:true});
+    const soil=c.createImageData(w,h),ink=soil.data;
+    for(let j=0;j<h;j++)for(let i=0;i<w;i++){
+      const n=j*w+i,k=n*4,t=(this.grain[n]-191)*.84;
+      ink[k]=60+t;ink[k+1]=124+t;ink[k+2]=124+t;ink[k+3]=255
+    }
+    c.putImageData(soil,0,0);c.scale(ZOOM,ZOOM);
+    for(let i=0;i<590;i++){
+      const u=rand()*this.w,v=rand()*this.h,r=.58+3.9*rand()**5;
+      oval(c,u+1,v+1,r,r*.82,'#1429329d');
+      oval(c,u,v,r,r*.83,['#e5c483','#639991','#97c9b3','#bdb094','#476366'][i%5]);
+      oval(c,u-r*.37,v-r*.4,r*.38,r*.22,'#e4ffff86')
+    }
+    const forms=[this.seashell(0),this.seashell(1),this.seashell(2)];
+    const ox=clamp(x,44,this.w-44),oy=clamp(y,42,this.h-42);
+    for(let row=-7;row<=7;row++)for(let col=-4;col<=4;col++){
+      const initial=!col&&!row;
+      const X=ox+col*107+(initial?0:rand()*26-13);
+      const Y=oy+row*109+(initial?0:rand()*22-11);
+      if(X<-28 || X>this.w+28 || Y<-30 || Y>this.h+30)continue;
+      const dim=initial?107:74+rand()*30;
+      const kind=(col+row*2+21)%3;
+      c.save();c.translate(X,Y);c.rotate((rand()-.5)*(initial?.52:2.4)+(this.turnView?PI/2:0));
+      c.shadowColor='#151c23d9';c.shadowOffsetY=5;c.shadowOffsetX=3;c.shadowBlur=6;
+      c.drawImage(forms[kind],-dim*.5,-dim*.5,dim,dim);c.restore();
+      const u=X+dim*.36,v=Y+dim*.32;
+      oval(c,u+1,v+2,6,5,'#232a30bc');bead(c,u,v,5.1,'#f2d6b5');
+      bead(c,u+7,v-4,2.2,'#ffe4cc');
+    }
+    this.bed=c.getImageData(0,0,w,h).data;
+    this.bristles=this.makeBrush()
+  }
+  makeBrush(){
+    const o=surface(300,430),c=o.getContext('2d'),rand=rng(127);
+    c.scale(2,2);c.translate(75,90);
+    const tip=grad(c,0,0,0,36,['#fff3cb','#d4965b','#946442','#724321','#b68659']);
+    const handle=grad(c,-10,0,10,0,['#582a1c','#9f4b26','#f4b362','#a34b23','#52221b']);
+    c.lineCap='round';strokeSeg(c,0,50,0,103,20,handle);
+    for(let j=0;j<218;j++){
+      const u=rand()*2-1;
+      c.globalAlpha=.5+.45*rand();c.lineWidth=.85+rand()*1.82;
+      c.strokeStyle=j%7?tip:'#fee3a0';
+      c.beginPath();c.moveTo(23*u,37);c.quadraticCurveTo(38*u,24,54*u,14*u*u+rand()*7-11);c.stroke()
+    }
+    c.globalAlpha=1;
+    c.fillStyle=metal(c,-23,23);
+    c.beginPath();c.moveTo(-29,28);c.lineTo(29,28);c.lineTo(12,55);c.lineTo(-12,55);c.closePath();c.fill();
+    for(const y of [29,34,50,54])strokeSeg(c,-28+(y-29)*.66,y,28-(y-29)*.66,y,2,'#62372b');
+    for(let j=0;j<4;j++)strokeSeg(c,-10,58+j*2,10,58+j*2,1.9,j%2?'#7b3225':'#db7450');
+    oval(c,0,103,9,8,handle);strokeSeg(c,-3,68,-3,101,1.2,'#ffefae93');
+    return o
+  }
+  // The brush transfers a fraction of the local loose layer per pass.
+  // Integrate by travel distance, so skipped pointer samples leave no holes.
+  sift(b,x,y,r,load){
+    const w=this.cols,k=ZOOM,X=x*k,Y=y*k,R=r*k,layer=this.silt;
+    const l=Math.max(0,Math.floor(X-R)),t=Math.max(0,Math.floor(Y-R));
+    const a=Math.min(w,Math.ceil(X+R)),h=Math.min(this.rows,Math.ceil(Y+R));
+    const inv=1/(R*R),pour=b.fill;
+    for(let j=t;j<h;j++){
+      const q=(j-Y)*(j-Y);
+      for(let i=l;i<a;i++){
+        const z=1-((i-X)*(i-X)+q)*inv;
+        if(z<=0)continue;
+        const n=j*w+i;
+        const change=load*z*z*(.93+(this.grain[n]-198)*.0023);
+        layer[n]=clamp(Math.round(layer[n]+(pour?-change:change)),0,255);
+        this.height[n]*=1-.49*z;
+        if(z>.25)this.ink[n]=0;
+      }
+    }
+    this.dirty(l,t,a,h)
+  }
+  softStroke(b,a,d,speed){
+    const p=b.pt,dx=p.x-a.x,dy=p.y-a.y;
+    const vertical=this.turnView?-dx:dy;
+    b.intent=clamp(b.intent+vertical,-10,10);
+    const prior=b.fill;
+    if(abs(b.intent)>6)b.fill=b.intent>0;
+    const load=(b.fill?52:36+17*clamp(1-speed/590)),steps=Math.ceil(d/7);
+    b.angle+=Math.atan2(sin(Math.atan2(dy,dx)+PI/2-b.angle),cos(Math.atan2(dy,dx)+PI/2-b.angle))*(1-Math.exp(-d/29));
+    b.spread=1+.14*clamp(speed/675);b.x=p.x;b.y=p.y;
+    for(let j=1;j<=steps;j++){
+      const u=j/steps;
+      this.sift(b,a.x+dx*u,a.y+dy*u,57*b.spread,load*d/(7*steps))
+    }
+    this.rub(p.x,speed,b.fill?.55:.69,true);
+    if(prior!==b.fill || b.distance>=b.next){
+      this.grainNote(p.x,.44+.56*clamp(speed/500),(b.fill?.58:.85)+.27*clamp(speed/730));
+      b.next=b.distance+36+9*sin(b.distance);
+    }
+    if(!this.still&&this.grains.length<66){
+      for(let j=0;j<6;j++){
+        const side=(j%2?1:-1)*(41+Math.random()*13);
+        this.grains.push({x:p.x-side*dy/d,y:p.y+side*dx/d,vx:dx/d*speed*.11+side*.32,vy:dy/d*speed*.11,life:.14+Math.random()*.16})
+      }
+    }
+  }
+  settleBrush(b){
+    // Only the final ridge slips after the finger leaves.
+    this.spill=this.still?null:{x:b.pt.x,y:b.pt.y,age:0,step:0,fill:b.fill};
+    this.anim=this.still?0:.81;
+    this.grainNote(b.pt.x,.63,b.fill?.65:.8);
+    if(!this.brushed){this.brushed=true;this.hint('向上扫开，向下铺回')}
+  }
+  sink(dt){
+    const p=this.spill;
+    if(!p)return;
+    p.age+=dt;
+    if(p.age>.73 || this.still){this.spill=null;return}
+    if(p.age>=p.step){
+      p.step=p.age+.052;
+      const f=1-p.age/.73;
+      this.sift({fill:true},p.x,p.y,70,7*f)
+    }
+  }
+
   // A stream is a bounded chain of cross-sections. Only the changing
   // end is rasterised. The maximum depth keeps crossings watertight.
   copyRiver(r=this.river){
@@ -12081,8 +12299,8 @@ class Shore extends Tray{
   }
 
   constructor(){
-    super('耙砂','砂庭。滑动理砂，按住再滑抹平，轻点涟漪，石头可以拖动。划出一段停住引泉，继续拖动开河，反扫收水，松手放莲灯。');
-    this.invite='划一笔，停住引泉 · 反扫收水';this.nextHint='试着画一圈，唤醒砂里的鱼';
+    super('耙砂','砂庭。滑动理砂，按住再滑抹平，轻点涟漪，石头可以拖动。划出一段停住引泉，继续拖动开河，反扫收水，松手放莲灯。按久一点换软刷，向上扫开贝砂，向下铺回。');
+    this.invite='按住等软刷 · 上扫找贝，下扫铺砂';this.nextHint='划一笔再停住引泉 · 画圈唤鱼';
   }
   // Undo and returning to the page can stop the one-shot release timer.
   // The actual swim, when present, owns its remaining frames.
@@ -12131,14 +12349,14 @@ class Shore extends Tray{
     this.dirty(0,0,W,H);this.flush();
   }
   rest(){
-    this.waves=[];this.grains=[];
+    this.waves=[];this.grains=[];this.spill=null;
     if(this.fishPath)this.fishPath.quiet=true;
   }
   copy(){
-    return {river:this.copyRiver(),h:this.height.slice(),ink:this.ink.slice(),stones:this.stones.map(s=>[s.x,s.y,s.a]),fish:this.fishPath?{...this.fishPath}:null}
+    return {silt:this.silt?.slice(),river:this.copyRiver(),h:this.height.slice(),ink:this.ink.slice(),stones:this.stones.map(s=>[s.x,s.y,s.a]),fish:this.fishPath?{...this.fishPath}:null}
   }
   restore(m){
-    this.height.set(m.h);this.ink.set(m.ink);this.fishPath=m.fish;this.restoreRiver(m.river);
+    this.silt=m.silt;this.height.set(m.h);this.ink.set(m.ink);this.fishPath=m.fish;this.restoreRiver(m.river);
     if(this.fishPath)this.fishPath.quiet=true;
     this.stones.forEach((s,i)=>{[s.x,s.y,s.a]=m.stones[i]});
     this.dirty(0,0,this.cols,this.rows);
@@ -12159,6 +12377,22 @@ class Shore extends Tray{
       const lum=this.grain[n]+a*7.4+light-Math.max(0,h[Math.max(0,n-W*4-3)]-a)*6;
       const dye=this.tones[this.ink[n]];
       col[i]=lum*dye[0];col[i+1]=lum*dye[1];col[i+2]=lum*dye[2];col[i+3]=255;
+      const layer=this.silt;
+      if(layer && layer[n]){
+        const grit=this.grain[n]-199,d=layer[n]+grit*.42;
+        const u=clamp(d*.011),v=clamp((d-82)/56),clear=smooth((d-132)/62);
+        const dx=layer[n+(x===W-1?0:1)]-layer[n-(x?1:0)];
+        const dy=layer[n+(y===H-1?0:W)]-layer[n-(y?W:0)];
+        const crest=clamp(1-abs(d-39)*.023);
+        const shade=clamp(-dx*2.35-dy*2.63,-74,59)+crest*28-17*clamp(1-abs(d-120)*.025);
+        const r=col[i]*(1-u)+(193-62*v+grit)*u;
+        const g=col[i+1]*(1-u)+(125+23*v+grit*.75)*u;
+        const blue=col[i+2]*(1-u)+(68+43*v+grit*.67)*u;
+        const shine=1-clamp((d-171)/69);
+        col[i]=r*(1-clear)+this.bed[i]*clear+shade*shine;
+        col[i+1]=g*(1-clear)+this.bed[i+1]*clear+shade*shine;
+        col[i+2]=blue*(1-clear)+this.bed[i+2]*clear+shade*shine;
+      }
       // The cut is independent of the dry relief. Rewinding exposes the
       // original grains and grooves, even at a junction in the channel.
       const basin=this.basin,z=basin[n];
@@ -12196,6 +12430,7 @@ class Shore extends Tray{
           if(q>=R*R)continue;
           if(erase===true){
             const f=1-q/(R*R);h[n]*=1-.84*f;
+            if(this.silt && this.pen?.distance>10)this.silt[n]*=1-.7*f;
             if(f>.27)this.ink[n]=0;
           }else{
             const a=Math.sqrt(q)-erase;
@@ -12217,6 +12452,7 @@ class Shore extends Tray{
         const f=Math.round(abs(q)*10);
         if(f>=360)continue;
         const force=clamp((5.3-abs(along))*.56);
+        if(this.silt)this.silt[n]*=1-force;
         h[n]+=(this.profile[f]*pressure-h[n])*force;
         if(force>.47)this.ink[n]=ink&&this.profile[f]<-.17?ink:0;
       }
@@ -12244,6 +12480,7 @@ class Shore extends Tray{
     this.anim=1.05
   }
   touch(b){
+    this.spill=null;
     if(this.river?.drain)this.restoreRiver(null);
     this.waves.length=0;this.fishPath=null;
     const {x,y}=b.start;
@@ -12275,6 +12512,7 @@ class Shore extends Tray{
       for(let i=0;i<N;i++)this.print(x+(s.x-x)*i/N,y+(s.y-y)*i/N,0,1,s.r,0);
       this.rub(p.x,speed,1.15);return
     }
+    if(b.sifting){this.softStroke(b,a,d,speed);return}
     if(b.mode==='comb'){
       if(!b.special && b.catchAt!=null && b.distance>10)this.openSpring(b,b.catchAt);
       if(b.special){this.flow(b,p,speed);return}
@@ -12308,6 +12546,7 @@ class Shore extends Tray{
   }
   release(b){
     const s=b.stone,x=s?s.x:b.pt.x,y=s?s.y:b.pt.y;
+    if(b.sifting){this.settleBrush(b);return}
     // The original loop test already allows a small opening. Only
     // disambiguate a loose bend when steering from an existing stream.
     // Close the gap with a chord. b.area is twice the signed area, so
@@ -12348,6 +12587,21 @@ class Shore extends Tray{
         this.ring(-19,b.pt.x,.54)
       }
       b.mode='smooth';this.print(b.pt.x,b.pt.y,0,1,true,0);this.ring(-10,b.pt.x,.62);
+    }
+    this.sink(dt);
+    if(b && b.mode==='smooth' && b.catchAt==null && b.distance<10 && b.elapsed>.82){
+      const p=b.pt;
+      if(!b.sifting){
+        this.layBed(p.x,p.y);
+        this.silt??=new Uint8ClampedArray(this.cols*this.rows);
+        b.sifting=true;b.fill=false;b.spread=1;b.intent=0;b.angle=this.turnView?PI/2:0;
+        this.grainNote(p.x,.79,.68)
+      }
+      if(b.elapsed<1.83){
+        const r=36+32*smooth((b.elapsed-.82)/.48);
+        this.sift(b,p.x,p.y,r,dt*486);
+        if(b.elapsed<1.39)this.rub(p.x,217,.67)
+      }
     }
     if(b && b.mode==='comb' && !b.stone && b.distance>31 && this.dwell(b)>.33){
       if(!b.special)this.openSpring(b);
@@ -12435,7 +12689,19 @@ class Shore extends Tray{
     }
     if(b&&!b.stone && !b.special && live){
       c.save();c.translate(b.x,b.y);
-      if(b.mode==='smooth'){
+      if(b.sifting){
+        const scale=this.still?1:.68+.32*smooth((b.elapsed-.82)*5);
+        c.rotate(b.angle);c.scale(scale*b.spread,scale);
+        c.shadowColor='#47332494';c.shadowBlur=5;c.shadowOffsetX=3;c.shadowOffsetY=5;
+        c.drawImage(this.bristles,-75,-45,150,215)
+      }else if(b.mode==='smooth'){
+        if(b.distance<10 && b.catchAt==null){
+          const k=smooth((b.elapsed-.36)/.48);
+          for(let i=0;i<32*k;i++){
+            const a=i*TAU/32,rad=41+sin(i*31)*2;
+            strokeSeg(c,cos(a)*rad,sin(a)*rad,cos(a)*(rad+5*k),sin(a)*(rad+5*k),1.2,'#fff1c5')
+          }
+        }
         oval(c,0,0,43,42,null,'#fff7d492',1.1);
         oval(c,0,0,39,38,null,'#76513d70',1.3);
       }else{

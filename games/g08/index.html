@@ -763,8 +763,9 @@ body #carp-lamp:focus-visible{outline:1px solid #ffe7a5}
     </aside>
     <section class="stage" aria-label="锦鲤池">
       <div class="plate">
-        <canvas id="pool" tabindex="0" role="application" aria-label="流光水面。轻点引鱼，画一条直线、弧线或 S 形，松手让锦鲤沿线跃起。画圈开花，拖花心带鱼群游动，牵鱼松手放花瓣。按住开花，带小鱼慢游，轻扫让它们跃起，松手绽放。点荷叶喂露。短拖露珠引出两队鱼，松手衔回，快甩打水漂。方向键移动，空格拨水，回车唤鱼。" aria-describedby="keyboard-help shoal-status"></canvas>
+        <canvas id="pool" tabindex="0" role="application" aria-label="流光水面。轻点引鱼，画一条直线、弧线或 S 形，松手让锦鲤沿线跃起。画圈开花，拖花心带鱼群游动，牵鱼松手放花瓣。按住开花，带小鱼慢游，轻扫让它们跃起，松手绽放。来回慢捋水草，快速揉水涌出清泉。点荷叶喂露。短拖露珠引出两队鱼，松手衔回，快甩打水漂。方向键移动，空格拨水，回车唤鱼。" aria-describedby="keyboard-help shoal-status rill-status"></canvas>
         <span id="shoal-status" class="sr-only"></span>
+        <span id="rill-status" class="sr-only"></span>
         <canvas id="soft-water" aria-hidden="true" hidden></canvas>
         <canvas id="glow" aria-hidden="true"></canvas>
         <canvas id="bezel" aria-hidden="true"></canvas>
@@ -1953,6 +1954,10 @@ body #carp-lamp:focus-visible{outline:1px solid #ffe7a5}
   // Each pocket has an onset, cavity frequency, weight and decay in seconds.
   // The fish clearing the surface and landing have different air cavities.
   const waterNotes={
+    reeds:[.57,.46,.051,.18,[[.027,312,.41,.034],[.143,467,.29,.042]]],
+    upwell:[.62,.41,.063,.39,[[.01,194,.51,.066],[.061,233,.33,.055],[.188,372,.28,.051]]],
+    leafFall:[.78,.75,.048,.16,[[.065,446,.34,.038],[.23,342,.39,.057],[.37,288,.29,.053]]],
+    springFall:[.97,.85,.061,.32,[[.03,319,.44,.037],[.147,239,.43,.059],[.313,176,.4,.066],[.54,267,.24,.045]]],
     thread:[.73,.42,.052,.19,[[.008,294,.54,.061],[.085,440,.51,.054],[.23,587,.35,.076]]],
     spring:[.94,.52,.079,.73,[[.007,198,.82,.06],[.051,262,.61,.048],[.112,366,.49,.041],[.19,428,.34,.052],[.384,636,.18,.07]]],
     plunge:[1.02,.66,.087,.94,[[.005,166,.87,.098],[.034,247,.49,.091],[.102,304,.42,.067],[.187,214,.41,.05],[.36,521,.27,.062],[.45,673,.19,.025]]],
@@ -2437,6 +2442,30 @@ body #carp-lamp:focus-visible{outline:1px solid #ffe7a5}
         const u=Math.random();
         pocket(duration*u*.66,425+Math.random()*892,(1-u)*.35*wash,.008+Math.random()*.009);
       }
+      if(kind==='upwell'||kind==='reeds'||kind==='springFall'||kind==='leafFall'){
+        // A handful of neighbouring voids open in the wake. They shrink on
+        // the way up, then empty in descending order on the return current.
+        const full=kind==='upwell'||kind==='springFall',tail=kind==='springFall'||kind==='leafFall';
+        const count=full?37:23;
+        let seed=full?7753:39107;
+        const random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
+        for(let i=0;i<count;i++){
+          const q=(i+random())/count;
+          const pitch=(full?175:246)+(tail?1-q:q)*(full?122:208);
+          const start=duration*.69*q;
+          const level=(.125+.15*random())*Math.sin(Math.PI*Math.sqrt(q));
+          pocket(start,pitch*(.92+1.13*random()),level,.012+.022*random());
+        }
+        // Restrict the current's grain to a soft low band. Shape each
+        // recording once, outside the continuous pointer updates.
+        let drift=0,rush=0;
+        for(let i=0;i<data.length;i++){
+          const q=i/data.length;
+          rush+=.22*(2*random()-1-rush);drift+=.039*(rush-drift);
+          const envelope=Math.sin(Math.PI*Math.sqrt(q))**2*(1-q);
+          data[i]+=envelope*(full?.51:.29)*(rush-drift);
+        }
+      }
       if(kind==='spring'||kind==='plunge'){
         const up=kind==='spring';
         let wash=0;
@@ -2468,6 +2497,16 @@ body #carp-lamp:focus-visible{outline:1px solid #ffe7a5}
       if(!this._mix.effects||!this._enabled||this._paused||this._opening||document.hidden||this._ctx?.state!=='running')return;
       const [,gap,level]=waterNotes[kind],now=this._ctx.currentTime;
       const stroke=kind==='skim'||kind==='roll'||kind==='eddy'||kind==='bead';
+      const rill=kind==='upwell'||kind==='reeds'||kind==='leafFall'||kind==='springFall';
+      if(rill){
+        if(this._voices.size>=4||now-(this._lastAccent.get(kind)??-Infinity)<gap||
+           now-(this._lastAccent.get('rill')??-Infinity)<(kind.endsWith('Fall')?.153:.39))return;
+        this._lastAccent.set('rill',now);this._lastAccent.set(kind,now);
+        const rate=.81+.21*unit(force)+.1*Math.random();
+        const gain=level*(.74+.36*unit(force))*(this._voices.size>2?.75:1);
+        this._emit(this._waterBuffer(kind),(unit(x)-.5)*.87,gain,0,null,rate);
+        return;
+      }
       const contact=kind==='touch',lift=kind==='lift';
       const small=stroke||kind==='sip'||kind==='nuzzle'||kind==='pearlTap'||kind==='skimPearl'||contact||lift;
       const voices=this._voices.size;
@@ -5577,10 +5616,465 @@ body #carp-lamp:focus-visible{outline:1px solid #ffe7a5}
     }
   }
 
+  // The same water can be stroked or aerated. A pressure source opens only
+  // when a real stroke doubles back. HandPath remains the owner of every
+  // circle, long stroke, sticker and saved composition.
+  class RibbonSpring {
+    constructor(sound){
+      this.sound=sound;
+      this.status=document.getElementById('rill-status');
+      this.rings=[];this.impulses=[];
+      this.beads=Array.from({length:25},(_,i)=>({i,r:0}));
+      this.stems=Array.from({length:32},(_,i)=>{
+        const clump=i%8,side=clump%2?1:-1;
+        const seed=i*2.399+1.74;
+        return {side,seed,
+          u:(Math.floor(clump/2)-1.5)*.138+.007*cos(seed)+.019*side,
+          v:side*(.193+.034*cos(clump*4)+.008*sin(seed)),
+          arc:side*((i>>3)-1.5)*.49+.21*sin(seed),length:.143+.132*(.5+.5*cos(seed*2.17)),
+          width:.009+.004*(.5+.5*cos(seed*3)),
+          // Fixed-length links have independent angular spring and drag.
+          link:Array.from({length:10},()=>({x:0,y:0,nx:0,ny:0,bend:0,omega:0}))};
+      });
+      this.clear();
+    }
+    say(text){
+      if(text!==this.label){this.label=text;this.status.textContent=text;}
+    }
+    clear(keepStroke=false){
+      this.visible=this.held=this.foam=false;
+      if(!keepStroke)this.tracking=null;
+      this.rings.length=this.impulses.length=0;
+      this.say('');
+    }
+    begin(p,at,s){
+      this.tracking={x:p.x,y:1-p.y,px:p.x,py:1-p.y,born:at,peak:at,
+        walked:0,straight:0,len:0,step:clamp(21/s,.035,.071)};
+    }
+    trace(p,d,at,t,force,mirror,still){
+      const a=this.tracking;if(!a)return;
+      const x=p.x,y=1-p.y;
+      const cx=x-a.x,cy=y-a.y,dist=Math.hypot(cx,cy);
+      a.walked+=d;
+      if(dist>=a.len){
+        a.len=dist;a.straight=a.walked;a.peak=at;a.px=x;a.py=y;
+      }
+      const dx=x-a.px,dy=y-a.py,back=Math.hypot(dx,dy);
+      const ux=a.px-a.x,uy=a.py-a.y;
+      // An S reverses across the screen but keeps advancing down the pond.
+      // Before opening the reeds, wait for the thumb to come back through
+      // the strip of water it just brushed, allowing for a finger's width.
+      const needed=this.held ? .69*a.step : Math.max(.69*a.step,Math.min(.091,.34*a.len));
+      const reversed=a.len>=a.step&&back>needed&&ux*dx+uy*dy<-.60*a.len*back;
+      if(reversed||a.len>.46||a.walked>.66){
+        const traceBack=Math.abs(ux*dy-uy*dx)<Math.max(.026,.51*a.step)*a.len;
+        if(reversed&&(this.held||traceBack&&a.straight<a.len*1.32&&a.len<.445&&a.walked-a.straight<back*1.58)){
+          const speed=1000*a.len/Math.max(46,a.peak-a.born);
+          const cx=(a.x+a.px)*.5,cy=(a.y+a.py)*.5;
+          this.comb(cx,cy,Math.atan2(a.py-a.y,a.px-a.x),speed,t,force,mirror,still);
+        }
+        a.x=a.px;a.y=a.py;a.born=a.peak;a.peak=at;a.px=x;a.py=y;
+        a.straight=a.len=a.walked=back;
+      }
+      if(!this.held)return;
+      this.motion+=d;this.sweepX+=x-this.tx;this.sweepY+=y-this.ty;
+      this.tx=x;this.ty=y;this.last=t;
+    }
+    comb(x,y,a,v,t,force,mirror,still){
+      const here=insideBank({x,y},.253);
+      const near=this.visible&&this.mirror===mirror&&Math.hypot(here.x-this.x,here.y-this.y)<.318;
+      if(!near){
+        this.rings.length=0;this.mirror=mirror;this.foam=false;
+        this.x=here.x;this.y=here.y;this.heading=a;
+        this.energy=this.swing=this.flow=this.swirl=0;
+        this.motion=this.sweepX=this.sweepY=0;
+        this.tx=x;this.ty=y;this.lift=0;this.next=t;
+        this.twist=cos(a)+.18*sin(a)<0?-1:1;
+        for(const blade of this.stems)for(const n of blade.link)n.bend=n.omega=0;
+        for(const b of this.beads)b.r=0;
+      }
+      if(!this.held||!near){
+        this.turn=-10;this.legs=0;this.seed=-1;
+        if(this.energy<.26)this.foam=false;
+        this.visible=this.held=true;this.off=Infinity;this.prev=t;
+        for(const b of this.beads)if(b.r)b.until=Math.max(t+.46,b.until);
+      }
+      this.gx=here.x;this.gy=here.y;
+      const diff=short(a-this.heading);
+      this.bearing=this.heading+Math.atan2(sin(2*diff),cos(2*diff))*.5;
+      const rhythm=1-smooth((t-this.turn-.21)/.41);
+      const quick=Math.max(smooth((v-.26)/.51),rhythm*.9);
+      this.turn=t;this.legs++;
+      this.energy=Math.min(1,this.energy+.047+quick*(.44+.16*force));
+      if(this.energy>.63&&!this.foam){
+        this.foam=true;
+      }
+      this.say(this.foam?'水草向两侧让开，清泉正冒出一串气泡。':'水草随手指舒展开了，来回快揉会涌出清泉。');
+      this.wave(x,y,t,.38+.32*quick,still);
+      this.sound.water(this.foam?'upwell':'reeds',x,.33+.43*quick+.24*force);
+    }
+    wave(x,y,t,power,still){
+      if(still)return;
+      if(this.rings.length===6)this.rings.shift();
+      this.rings.push({x,y,t,power});
+      if(this.impulses.length<4)this.impulses.push({x,y:1-y,vx:0,vy:0,radius:.036+.012*power,
+        color:[0,0,0],amount:0,ripple:.0095*power});
+    }
+    isRub(hand){
+      if(!this.held)return false;
+      const dx=hand.x-hand.first.x,dy=hand.y-hand.first.y,gap=Math.hypot(dx,dy);
+      if(gap>=.464||this.legs<2&&hand.length<=(gap<.305?1.32:1.79)*gap)return false;
+      if(gap<.19)return true;
+      // Recheck the entire path on lift, independent of the turn count.
+      // Only real backtracking along the start-to-end axis can claim this
+      // stroke. Forward arcs and both lobes of an S stay with riverLine.
+      const slack=Math.max(.043,.18*gap);
+      let peak=0;
+      for(const p of hand.samples){
+        const along=((p.x-hand.first.x)*dx+(p.y-hand.first.y)*dy)/gap;
+        if(peak-along>slack)return true;
+        peak=Math.max(peak,along);
+      }
+      return false;
+    }
+    release(t,still,pausing=false){
+      if(!this.held)return;
+      // Let the classic stationary bloom take the foreground. Keep its
+      // pointer path so the same thumb can resume after a long pause.
+      this.held=false;this.off=t;
+      if(!pausing)this.tracking=null;
+      const fast=this.foam;
+      this.wave(this.tx,this.ty,t,fast?1:.68,still);
+      for(const b of this.beads){
+        if(!b.r)continue;
+        const x=b.x-this.x,y=b.y-this.y;
+        b.vx+=.92*x-.54*y*this.twist;b.vy+=.92*y+.54*x*this.twist;
+        b.until=t+.18+Math.hypot(x,y)*3.3+(b.i%5)*.128;
+      }
+      if(!fast&&!still){
+        // Surface tension keeps a pearl on the tip for a fraction of a
+        // second after lift. The following ripple carries it upward.
+        for(let j=0;j<8;j++){
+          const b=this.beads[16+j],p=this.stems[j].link[9];
+          b.x=p.x;b.y=p.y;b.seed=j*2.47;
+          b.vx=.067*cos(b.seed);b.vy=-.053+.034*sin(b.seed);
+          b.born=t+.041*j;b.until=b.born+.82+.37*sin(j*3.85);
+          b.r=.013+.006*(1+cos(j*2.61));b.size=.008;
+        }
+      }
+      this.say(fast?'气泡逐个破开，水波向外荡去。':'叶尖的气珠浮了起来，水草慢慢回落。');
+      if(!pausing)this.sound.water(fast?'springFall':'leafFall',this.tx,.32+.67*this.energy);
+    }
+    // A tap still calls the koi. It can also send the remaining foam away.
+    nudge(p,t,still){
+      if(!this.visible||this.held)return;
+      const flip=this.mirror&&(this.x-.5)*(p.x-.5)<0;
+      const x=flip?1-p.x:p.x,y=1-p.y;
+      if(Math.hypot(x-this.x,y-this.y)>.291)return;
+      for(const b of this.beads){
+        if(!b.r)continue;
+        const u=b.x-x,v=b.y-y,d=Math.hypot(u,v);
+        if(d>.23)continue;
+        const f=.64*(.23-d)/Math.max(.025,d);
+        b.vx+=u*f;b.vy+=v*f;
+        if(d<.092)b.until=Math.min(b.until,t+.09+d);
+      }
+      this.wave(x,y,t,.75,still);
+      this.say('指尖拨开余波，水草慢慢回落。');
+    }
+    step(t,still,school,water){
+      if(!this.visible)return;
+      this.reduced=still;
+      const age=t-this.off;
+      // A new finger can arrive before the previous wake has faded.
+      if(age>(still?.89:4.7)){this.clear(true);return;}
+      const dt=clamp(t-this.prev,0,.064);this.prev=t;
+      const gain=k=>still?1:1-Math.exp(-dt*k);
+      this.x=mix(this.x,this.gx,gain(6));this.y=mix(this.y,this.gy,gain(6));
+      this.heading=mix(this.heading,this.bearing,gain(7));
+      const u=cos(this.heading),v=sin(this.heading);
+      const shearing=(this.sweepX*u+this.sweepY*v)/Math.max(.012,dt);
+      this.flow=mix(this.flow,clamp(shearing*2.18,-1.32,1.32),gain(16));
+      if(still&&!this.motion)this.flow=this.lastFlow||0;
+      this.lastFlow=this.flow;
+      this.energy*=Math.exp(-dt*(this.held?.99:1.51));
+      if(this.held&&this.foam&&this.energy<.23){
+        this.foam=false;this.say('水草又舒展开了。');
+      }
+      this.swing=mix(this.swing,this.flow,gain(7.9));
+      this.swirl=mix(this.swirl,(this.foam&&this.held?.48:0)+this.energy*.65,gain(6));
+      this.lift=mix(this.lift,1,gain(6));
+      this.opacity=this.lift*(still?1:1-smooth((age-.89)/3.8));
+      while(this.rings.length&&t-this.rings[0].t>1.67)this.rings.shift();
+      this.motion=this.sweepX=this.sweepY=0;
+      this.bend(t,dt,u,v,still,school);
+      const moving=this.held&&t-this.last<.295;
+      if(moving&&t>=this.next){
+        this.next=t+(this.foam?.081:.41);
+        this.spawn(t,still);
+      }
+      if(!still){
+        for(const leaf of water.floats){
+          const x=leaf.x-this.x,y=leaf.y-this.y;
+          const amount=dt*smooth((.397-Math.hypot(x,y))/.233)*this.opacity;
+          const spin=this.swirl*this.twist;
+          leaf.vx+=amount*(.45*this.flow*u-2.5*spin*y);
+          leaf.vy+=amount*(.45*this.flow*v+2.5*spin*x);
+          leaf.spin+=amount*spin*1.74;
+        }
+      }
+      this.rise(t,dt,still);
+    }
+    bend(t,dt,u,v,still,school){
+      const time=still?0:t,level=this.opacity;
+      const w=this.swirl*this.twist;
+      for(const f of this.stems){
+        const first=f.link[0],j=f.seed;
+        first.x=this.x+u*f.u-v*f.v;first.y=this.y+v*f.u+u*f.v;
+        const dx=first.x-this.tx,dy=first.y-this.ty;
+        const tug=1-smooth((Math.hypot(dx,dy)-.089)/.26);
+        // The nearest stroke and the pressure front ahead of a fish bend
+        // blades separately. Displacement arrives at the tips last.
+        let brush=0;
+        if(!still)for(let k=0;k<3;k++){
+          const fish=school.fish[k],x=first.x-fish.x,y=first.y-fish.y;
+          brush+=clamp((.18-Math.hypot(x,y))*6,0,1)*(x*u+y*v)*6;
+        }
+        let returnWave=0;
+        for(const ripple of this.rings){
+          const gap=Math.hypot(first.x-ripple.x,first.y-ripple.y);
+          const lag=t-ripple.t-gap*1.64;
+          if(lag>0&&lag<.63)returnWave+=ripple.power*sin(lag*10)*(1-lag/.63);
+        }
+        const demand=f.side*(this.flow*(.49+.69*tug)+this.swing*.49+brush*.64)+w*.91;
+        const hinge=this.heading-f.side*pi*.5+f.arc*.57;
+        const len=f.length*(.52+.48*level)/9;
+        first.nx=first.ny=0;
+        let prev=first;
+        for(let k=1;k<=9;k++){
+          const n=f.link[k],q=k/9;
+          const target=demand*(.24+.59*q)+.45*returnWave*sin(j)+.36*prev.bend;
+          if(still)n.bend=target;
+          else{
+            const rate=17-q*6,offset=n.bend-target,d=n.omega+rate*offset;
+            const loss=Math.exp(-rate*dt);
+            n.bend=target+(offset+dt*d)*loss;n.omega=(n.omega-rate*dt*d)*loss;
+          }
+          const a=hinge+f.arc*q*.82+.27*sin(q*5+j-time*1.6)+n.bend+
+            f.side*this.swirl*f.u*q*4;
+          const c=cos(a),s=sin(a);
+          n.x=prev.x+len*c;n.y=prev.y+len*s;
+          const width=f.width*(.082+.918*sin(pi*q))*(.79+.21*cos(q*8.3+j+n.bend));
+          n.nx=-s*width;n.ny=c*width;
+          if(k===1){first.nx=n.nx*.45;first.ny=n.ny*.45;}
+          prev=n;
+        }
+      }
+    }
+    spawn(t,still){
+      const dense=this.foam;
+      // Oxygen beads loosen from the blade tips on a slow stroke. Rapid
+      // changes of direction entrain pockets on both sides of the thumb.
+      const count=dense?3:1;
+      for(let k=0;k<count;k++){
+        let slot=null;
+        for(const b of this.beads)if(!b.r){slot=b;break;}
+        if(!slot)return;
+        const seed=++this.seed%480,a=seed*2.399+this.heading;
+        const f=this.stems[(seed*13)%this.stems.length].link[8];
+        const radius=.081+.054*sin(3.7*seed);
+        slot.x=dense?this.x+radius*cos(a):f.x;
+        slot.y=dense?this.y+radius*sin(a):f.y;
+        slot.born=t;slot.until=t+(dense?1.17:1.03)+.42*sin(a);
+        slot.vx=.067*cos(a);slot.vy=.067*sin(a);
+        slot.r=dense?(seed%7===0?.046:.013+.016*(.5+.5*sin(seed*1.85))):.012+.003*sin(seed);
+        slot.seed=a;slot.size=still?slot.r:.0001;
+      }
+    }
+    rise(t,dt,still){
+      const omega=this.twist*(this.held?this.swirl*2.69:.67);
+      for(const b of this.beads){
+        if(!b.r)continue;
+        const age=t-b.born;
+        if(t>=b.until){
+          if(b.r>.032||!this.held&&b.i===18)this.wave(b.x,b.y,t,.51,still);
+          b.r=0;continue;
+        }
+        if(still||age<0)continue;
+        const u=smooth(age/.211),v=smooth((b.until-t)/.111);
+        b.size=b.r*(.37+.63*u)*(.38+.62*v);
+        const x=b.x-this.x,y=b.y-this.y;
+        const dx=b.x-this.tx,dy=b.y-this.ty;
+        const push=this.held?Math.max(0,.106-Math.hypot(dx,dy))*39:0;
+        const outward=this.held?.43:1.38;
+        const drag=1-Math.exp(-dt*(this.held?6:3));
+        b.vx+=drag*(x*outward-omega*y+dx*push+.025*sin(age*6+b.seed)-b.vx);
+        b.vy+=drag*(y*outward+omega*x+dy*push-.056+.011*cos(age*7+b.seed)-b.vy);
+        b.x+=b.vx*dt;b.y+=b.vy*dt;
+        // Inelastic contact keeps the film between two bubbles intact.
+        for(let i=0;i<b.i;i++){
+          const p=this.beads[i];if(!p.r)continue;
+          const u=b.x-p.x,v=b.y-p.y,d=b.size+p.size;
+          const dist=u*u+v*v;
+          if(dist>=d*d)continue;
+          const w=(d/(Math.sqrt(dist)||.001)-1)*.69;
+          const m=p.size/d;
+          p.x-=u*w*(1-m);p.y-=v*w*(1-m);
+          b.x+=u*w*m;b.y+=v*w*m;
+        }
+        const edge=Math.min(1,(.443-b.size)/(Math.hypot(b.x-.5,b.y-.5)||.001));
+        b.x=.5+(b.x-.5)*edge;b.y=.5+(b.y-.5)*edge;
+      }
+    }
+    under(g,s,t,still){
+      if(this.opacity<.006)return;
+      const time=still?0:t;
+      g.save();g.scale(s,s);
+      g.beginPath();g.arc(.5,.5,.47,0,tau);g.clip();
+      g.globalAlpha=.78*this.opacity;
+      halo(g,this.x,this.y,.374,'#045855',.84);
+      // Root rosettes and fronds are a single articulated plant. The
+      // leaflets are attached to a pair of adjacent links so a bend in
+      // the stem changes the spread of its whole fan.
+      const tones=['#86c853','#74b76c','#68c087','#b1cd66','#bbd35e'];
+      for(let j=0;j<this.stems.length;j++){
+        if(this.mirror&&j>=24)break;
+        const f=this.stems[j],a=f.link,tip=a[9],lobed=j<16;
+        const gleam=.5+.5*sin(f.seed*5.3+time*.74+tip.bend);
+        g.globalAlpha=this.opacity*(.79+gleam*.21);
+        const light=g.createLinearGradient(a[0].x,a[0].y,tip.x,tip.y);
+        light.addColorStop(0,'#002d26a6');light.addColorStop(.33,'#15694a');
+        light.addColorStop(.68,tones[j%5]);light.addColorStop(1,'#b2edac');
+        if(j<8){
+          // Short, dark juvenile leaves give each plant a rooted base.
+          const root=a[0];
+          for(let m=0;m<7;m++){
+            const angle=m*2.4+f.seed,r=.036+.015*sin(m*3.32);
+            const u=r*cos(angle),v=r*sin(angle);
+            g.beginPath();g.moveTo(root.x,root.y);
+            g.quadraticCurveTo(root.x+.68*u-.46*v,root.y+.68*v+.46*u,root.x+u,root.y+v);
+            g.quadraticCurveTo(root.x+.42*u+.42*v,root.y+.42*v-.42*u,root.x,root.y);
+            g.fillStyle=m%2?'#16694099':'#508c4a78';g.fill();
+          }
+        }
+        if(lobed){
+          // Curved, tapered pinnae alternate along the rachis. Both sides
+          // share one path per colour rather than a gradient per leaflet.
+          for(let side=-1;side<=1;side+=2){
+            g.beginPath();
+            for(let k=2;k<=8;k++){
+              const p=a[k],q=a[k+1];
+              const scale=sin((k-.63)*pi/8.56);
+              const amp=(j<8?3.2:2.4)+.4*sin(f.seed+k);
+              const nx=side*p.nx*amp,ny=side*p.ny*amp;
+              const dx=(q.x-p.x)*(1.1+scale*.93),dy=(q.y-p.y)*(1.1+scale*.93);
+              g.moveTo(p.x,p.y);
+              g.quadraticCurveTo(p.x+nx*.58+dx*.1,p.y+ny*.58+dy*.1,p.x+nx+dx,p.y+ny+dy);
+              g.quadraticCurveTo(p.x+dx*.85+nx*.42,p.y+dy*.85+ny*.42,p.x,p.y);
+            }
+            g.fillStyle=light;g.fill();
+            g.strokeStyle=side===1?'#daf7af55':'#1636327f';g.lineWidth=.0016;g.stroke();
+            if(side===-1){g.fillStyle='#09412350';g.fill();}
+          }
+        }
+        const w=lobed?.38:1.1;
+        g.beginPath();g.moveTo(a[0].x,a[0].y);
+        for(let i=1;i<=8;i++){const p=a[i];g.lineTo(p.x+w*p.nx,p.y+w*p.ny);}
+        g.lineTo(tip.x,tip.y);
+        for(let i=8;i>0;i--){const p=a[i];g.lineTo(p.x-w*p.nx,p.y-w*p.ny);}
+        g.closePath();g.fillStyle=light;g.fill();
+        if(!lobed){
+          g.beginPath();
+          for(let i=0;i<=9;i++){const p=a[i];g.lineTo(p.x,p.y);}
+          for(let i=8;i>=1;i--){const p=a[i];g.lineTo(p.x-w*p.nx,p.y-w*p.ny);}
+          g.fillStyle='#063c276b';g.fill();
+        }
+        g.beginPath();
+        for(let i=1;i<=9;i++){const p=a[i];g.lineTo(p.x+.13*p.nx,p.y+.13*p.ny);}
+        g.lineWidth=.0015;g.strokeStyle='#fff9b97a';g.stroke();
+        const k=Math.floor(6.28+1.67*sin(f.seed+time*1.81+tip.bend)),p=a[k],q=a[k-1];
+        g.beginPath();g.moveTo(q.x+w*q.nx,q.y+w*q.ny);g.lineTo(p.x+w*p.nx,p.y+w*p.ny);
+        g.lineWidth=.00272;g.strokeStyle='#edffcfb8';g.stroke();
+        if(j<8){
+          dew(g,p.x,p.y,.0052);
+          if(this.held)dew(g,tip.x,tip.y,.009+.002*sin(time*2+j));
+        }
+      }
+      g.restore();
+    }
+    // The reflected canopy in each surface pocket is baked once. Stretch
+    // and focus follow its velocity and age rather than screen time.
+    lens(){
+      const c=document.createElement('canvas');c.width=c.height=120;
+      const g=c.getContext('2d');g.translate(60,60);g.scale(46,46);
+      const shell=g.createRadialGradient(-.11,-.15,.03,0,0,1);
+      shell.addColorStop(0,'#356c622b');shell.addColorStop(.53,'#55ab8452');
+      shell.addColorStop(.78,'#123841af');shell.addColorStop(.92,'#a3f8ebc9');shell.addColorStop(1,'#fffff3e5');
+      oval(g,0,0,1,1,shell);
+      g.beginPath();g.arc(0,0,.91,.15,3.16);
+      for(let i=0;i<=48;i++){
+        const x=i/24-1;
+        g.lineTo(x*.902,(.44+.082*sin(i*.58)-.077*cos(i*2.34))*Math.sqrt(1-x*x));
+      }
+      g.fillStyle='#001d2076';g.fill();
+      const sky=g.createLinearGradient(0,-.9,.25,.41);
+      sky.addColorStop(0,'#fff9d9dc');sky.addColorStop(.38,'#c7eeff55');sky.addColorStop(1,'#97e9ff00');
+      oval(g,-.087,-.34,.78,.52,sky,-.38);
+      oval(g,-.46,-.5,.234,.082,'#ffffffec',-.59);
+      oval(g,-.14,-.69,.073,.058,'#fff');
+      g.beginPath();g.arc(0,0,.87,.39,1.95);g.lineWidth=.076;g.strokeStyle='#d7ffffe0';g.stroke();
+      oval(g,.375,.622,.185,.064,'#ffeeb4cb',-.46);
+      return c;
+    }
+    surface(g,s,t,still,copy=false){
+      if(!this.visible||this.opacity<.005)return;
+      g.save();g.scale(s,s);
+      if(copy){g.translate(1,0);g.scale(-1,1);}
+      g.beginPath();g.arc(.5,.5,.465,0,tau);g.clip();
+      if(!still)for(const ring of this.rings){
+        const u=unit((t-ring.t)/1.67);
+        const r=.024+(.25+.19*ring.power)*u*(2-u);
+        g.globalAlpha=this.opacity*(1-u)**1.85;
+        waterCircle(g,ring.x,ring.y,r,.65+.3*ring.power);
+        // Uneven arcs show breaks in the reflected canopy. Their width
+        // falls as the same pressure reaches the second and third crest.
+        g.save();g.translate(ring.x,ring.y);g.rotate(-.15);g.scale(1,.83);
+        const tint=g.createLinearGradient(-r,r*.51,r,-r*.52);
+        tint.addColorStop(0,'#fff6be');tint.addColorStop(.23,'#67d2da55');
+        tint.addColorStop(.55,'#12444708');tint.addColorStop(.86,'#b9f7edca');tint.addColorStop(1,'#f0fffd');
+        for(let j=0;j<3;j++){
+          const d=r*(.925-.106*j),a=ring.t+j*.6;
+          g.beginPath();g.arc(0,0,d,a,a+5.47);
+          g.lineWidth=(.0057-j*.0013)*(1-u);g.strokeStyle=tint;g.stroke();
+          g.globalAlpha*=.64;
+        }
+        g.restore();
+      }
+      if(!this.image)this.image=this.lens();
+      for(const b of this.beads){
+        if(!b.r)continue;
+        if(b.born>t)continue;
+        const u=unit((t-b.born)/.21);
+        const e=unit((b.until-t)/.104);
+        const r=b.size*(still?1:1+.097*sin((t-b.born)*17)*Math.exp(-(t-b.born)*3));
+        const slip=still?0:clamp(.37*b.vx,-.19,.19);
+        const k=still?1:1+.135*sin(b.seed+t*4.8);
+        g.globalAlpha=this.opacity*(still?1:Math.min(1,.48+.52*u)*e);
+        oval(g,b.x-.005,b.y+.012,r*1.178,r*1.032,'#02282955');
+        g.save();g.translate(b.x,b.y);g.transform(1,slip,slip,.89*k,0,0);
+        g.drawImage(this.image,-1.3*r,-1.3*r,2.6*r,2.6*r);g.restore();
+      }
+      g.restore();
+      if(!copy&&this.mirror&&Math.abs(this.x-.5)>.093)this.surface(g,s,t,still,true);
+    }
+  }
+
   function drawCurrent(school,g,s,t,mirror){
     const river=school.river,ink=school.ink;
-    if(!river&&!ink)return;
+    const pool=school.rill;
+    if(!river&&!ink&&!pool?.visible)return;
     const draw=()=>{
+      if(pool?.visible)pool.under(g,s,t,pool.reduced);
       if(river){
         river.ribbon(g,s,t);
         river.splash(g,s,t);
@@ -6515,7 +7009,7 @@ body #carp-lamp:focus-visible{outline:1px solid #ffe7a5}
   }
   class KoiSchool {
     constructor(sound){
-      if(sound)this.shoal=new FingerShoal(this);
+      if(sound){this.shoal=new FingerShoal(this);this.rill=new RibbonSpring(sound);}
       this.sound=sound;this.fish=coats.map((_,id)=>new Koi(id));
       this.lights=[];this.kiss=this.note=this.lastJet=-9;
       this.t=this.hideUntil=0;this.dance=this.kept=this.aim=null;
@@ -6735,6 +7229,12 @@ body #carp-lamp:focus-visible{outline:1px solid #ffe7a5}
       }
     }
     seek(f,t,mirror){
+      const rill=this.rill;
+      if(rill?.held&&!mirror){
+        const a=rill.heading+pi*.5+tau*f.id/3+rill.twist*.62*sin(t*.98);
+        const r=.184+.095*rill.energy;
+        return insideBank({x:rill.x+r*cos(a),y:rill.y+r*sin(a)},.386);
+      }
       const duet=this.shoal?.twin;
       // A fresh tap can call the adult koi away immediately. The fry
       // finish the handover independently of the new light in the water.
@@ -9306,7 +9806,7 @@ class WinterMail{
       const forming=this.year&&(age<1.68||age>3.25);
       const letterAge=this.mail.note?this.time-this.mail.note.start:null;
       const unfolding=letterAge!==null&&(letterAge<.64||letterAge>6.2);
-      const swimming=this.koi.shoal.alive||this.fleet?.active||this.koi.river||this.koi.dance||this.koi.aim;
+      const swimming=this.koi.rill.visible||this.koi.shoal.alive||this.fleet?.active||this.koi.river||this.koi.dance||this.koi.aim;
       const active=(!this.motion.matches&&swimming)||unfolding||this.waves.length||this.touch.curls.length||this.touch.points.size||this.touch.echoes.length||this.petal||this.hold||forming||this.rings.length||this.rest.bubbles.length||this.rest.boat?.moving||this.rest.boat?.sent!=null||this.sparks.length||this.bursts.length||this.lanterns.length;
       if(!this.last||now-this.last>=(active?13.5:29)){
         // Use foreground time for cues. Koi and bubble physics cap their
@@ -9321,7 +9821,7 @@ class WinterMail{
     }
     reset(clear=false){
       if(this.year)this.skipYear();
-      this.waves.length=0;this.touch.clear();this.mail.reset(this.time);this.water.reset(clear);
+      this.waves.length=0;this.touch.clear();this.koi.rill.clear();this.mail.reset(this.time);this.water.reset(clear);
       this.homing=-30;this.hold=null;this.year=null;this.rings=[];this.sparks=[];this.bursts=[];this.lanterns=[];
       this.petal=null;this.rest.reset();this.koi.rest(this.time,clear);this.nextStar=this.time+4;
       if(this.g)this.render();
@@ -9763,6 +10263,15 @@ class WinterMail{
         this.atmosphere();this.lastSky=t;this.lastFestive=festive;
       }
       g.clearRect(0,0,s,s);
+      const rill=this.koi.rill;
+      if(rill.visible){
+        if(this.year||this.rest.boat||this.fleet?.active||this.koi.river||this.koi.dance||
+           this.koi.shoal.held||this.koi.shoal.twin||rill.mirror!==this.paired)rill.clear();
+        else{
+          if(this.hold&&rill.held)rill.release(t,this.motion.matches,true);
+          rill.step(t,this.motion.matches,this.koi,this.water);
+        }
+      }
       this.koi.stream(g,s,t,this.paired);
       if(!document.body.classList.contains('immersive'))this.water.paint(g,s,t,this.motion.matches,!!this.year||!!this.hold,this.koi,this.paired);
       // The rim catches the fireworks for a moment. No pigment is added.
@@ -9816,6 +10325,7 @@ class WinterMail{
       this.koi.update(t,!!this.year,reduced,this.paired,false);
       this.koi.paint(g,s,reduced,this.paired);
       this.koi.shoal.paint(g,s,t,reduced);
+      rill.surface(g,s,t,reduced);
       this.koi.spray(g,s,t,this.paired);
       this.rest.render(g,s,t,quiet||reduced,this.koi.dance);
       if(this.rest.boat&&this.rest.boat.draw(g,s,t,reduced))this.rest.boat=null;
@@ -10510,6 +11020,8 @@ window.setupSoundPanel=function setupSoundPanel(sound,notice){
     stroke.summoned=false;
   }
   function stopInput(committed=false){
+    if(lights.koi.rill.held||!committed&&lights.koi.rill.tracking)lights.koi.rill.clear();
+    lights.koi.rill.tracking=null;
     lights.koi.shoal.unhook();
     if(lampHand)releaseLamp(false);
     // Live loops can bloom before lift. Only a completed gesture may earn
@@ -10601,6 +11113,7 @@ window.setupSoundPanel=function setupSoundPanel(sound,notice){
   function enqueue(p,at=performance.now()){
     if(!stroke)return;
     if(!inPool(p)&&stroke.dew){stroke.dew=null;lights.koi.shoal.unhook();}
+    if(!inPool(p)&&lights.koi.rill.tracking)lights.koi.rill.clear();
     if(stroke.mail){
       if(Math.hypot(p.x-stroke.first.x,p.y-stroke.first.y)*size<=10)return;
       stroke.mail=false;lights.mail.pressed=false;stroke.dragged=true;
@@ -10661,7 +11174,11 @@ window.setupSoundPanel=function setupSoundPanel(sound,notice){
             shoal.unhook();stroke.dew=null;
           }else if(shoal.twin?.held||d>.018)shoal.pullDew(stroke.dew,p,lights.time,motion.matches);
         }
-        if(!shoal.twin?.held&&!stroke.carried&&!stroke.busy&&!stroke.summoned)lights.koi.ink=stroke.path;
+        if(!shoal.twin?.held&&!stroke.carried&&!stroke.busy&&!stroke.summoned){
+          const rill=lights.koi.rill;
+          rill.trace(p,distance,at,lights.time,stroke.pressure,mirror,motion.matches);
+          lights.koi.ink=rill.held?null:stroke.path;
+        }
         const turn=stroke.path.loop(true);
         lights.touch.guide=stroke.path.guide;
         if(turn){
@@ -10704,6 +11221,8 @@ window.setupSoundPanel=function setupSoundPanel(sound,notice){
       caught:!boat&&!mail&&lights.wishStar(p),pulse:0};
     if(!boat&&!mail&&!circleKey&&!stroke.busy&&!stroke.caught&&!fleet.active)
       stroke.dew=lights.koi.shoal.reachDew(p,lights.time);
+    if(!boat&&!mail&&!circleKey&&!stroke.busy&&!stroke.dew&&!fleet.active&&!lights.year&&!lights.rest.boat)
+      lights.koi.rill.begin(p,at,size);
     if(boat){
       lights.rest.boat.grab(p,at/1000);lights.resume();return;
     }
@@ -10889,6 +11408,7 @@ window.setupSoundPanel=function setupSoundPanel(sound,notice){
         if(lights.koi.dance?.carry)return;
         fleet.touch(anchor,lights.time,motion.matches);
         const feeding=lights.koi.shoal.spill(anchor,lights.time,motion.matches);
+        if(!feeding)lights.koi.rill.nudge(anchor,lights.time,motion.matches);
         dropAt(anchor,stroke.pressure);
         if(!feeding&&lights.playful&&!stroke.popped)lights.rest.tap(anchor,lights.time,size);
         if(!lights.metShoal&&!feeding&&!stroke.busy&&!stroke.caught&&!stroke.popped&&
@@ -10899,7 +11419,7 @@ window.setupSoundPanel=function setupSoundPanel(sound,notice){
       }else{
         const loop=stroke.path.loop();
         const shoal=lights.koi.shoal;
-        if(!loop&&!stroke.busy&&!stroke.summoned&&!lights.koi.dance&&
+        if(!loop&&!stroke.busy&&!stroke.summoned&&!lights.koi.dance&&!lights.koi.rill.isRub(stroke.path)&&
            lights.koi.follow(stroke.path,lights.time,mirror,launch,motion.matches)){
           lights.resume();
           if(primaryTouch)tactile(6);
@@ -10907,6 +11427,14 @@ window.setupSoundPanel=function setupSoundPanel(sound,notice){
         if(shoal.twin?.held){
           if(loop||lights.koi.river)shoal.unhook();
           else shoal.twin.letGo(launch,lights.time,motion.matches);
+        }
+        const rill=lights.koi.rill;
+        if(rill.held&&!loop&&!lights.koi.river&&!stroke.summoned&&!lights.koi.dance){
+          rill.release(lights.time,motion.matches);lights.metRill=true;
+        }else if(!lights.metRill&&!stroke.dew&&!stroke.pendingUndo&&!stroke.busy&&!loop&&!stroke.summoned&&
+            !lights.koi.river&&!lights.koi.dance&&!lights.koi.shoal.alive&&!fleet.active&&!lights.year&&!stroke.caught&&
+            stroke.path.length>.069&&!document.body.classList.contains('immersive')&&performance.now()>wishUntil){
+          lights.metRill=true;cue('来回捋水草，快揉冒清泉',2450);
         }
         wakeOfHand(anchor,launch,loop);
       }
@@ -10941,6 +11469,7 @@ window.setupSoundPanel=function setupSoundPanel(sound,notice){
     try{canvas.setPointerCapture(event.pointerId);}catch(_){return;}
     endCharge();
     lights.koi.shoal.unhook();stroke.dew=null;
+    lights.koi.rill.clear();
     stroke.mail=false;lights.mail.pressed=false;
     abandonLoop();
     lights.koi.ink=null;stroke.busy=true;
@@ -11160,6 +11689,10 @@ window.setupSoundPanel=function setupSoundPanel(sound,notice){
       lights.koi.stir(samples,fluid.size,mirror?8:16,mirror);
       if(!fluid.hasBackup)fleet.disturb(lights.time,samples,mirror?8:16);
     }
+    const spring=lights.koi.rill.impulses;
+    if(withPartner&&!motion.matches&&!transition&&!fluid.clearedSinceInput&&!fluid.hasBackup){
+      while(spring.length&&samples.length<(mirror?8:16))samples.push(spring.shift());
+    }else if(withPartner)spring.length=0;
     const ripples=lights.koi.shoal.impulses;
     if(withPartner&&!motion.matches&&!transition&&!fluid.clearedSinceInput&&!fluid.hasBackup){
       while(ripples.length&&samples.length<(mirror?8:16))samples.push(ripples.pop());
@@ -11362,7 +11895,7 @@ window.setupSoundPanel=function setupSoundPanel(sound,notice){
   },{passive:true});
   showTools();
   window.addEventListener('resize',resize);
-  function pause(){lights.koi.shoal.end();if(fleet.show)fleet.show.launch=false;lights.pause();lights.koi.letGo();stopInput();cancelAnimationFrame(raf);raf=0;lastTime=0;accumulator=0;soundEnergy=0;sound.pause();}
+  function pause(){lights.koi.rill.clear();lights.koi.shoal.end();if(fleet.show)fleet.show.launch=false;lights.pause();lights.koi.letGo();stopInput();cancelAnimationFrame(raf);raf=0;lastTime=0;accumulator=0;soundEnergy=0;sound.pause();}
   window.addEventListener('blur',()=>{blurred=true;pause();});
   window.addEventListener('focus',()=>{blurred=false;resumeGame();});
   document.addEventListener('visibilitychange',()=>{hidden=document.hidden;if(hidden)pause();else{blurred=false;resumeGame();}});

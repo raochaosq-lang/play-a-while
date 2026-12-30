@@ -8821,34 +8821,43 @@ class Tray extends Miniature {
   }
   // One filtered friction source per continuous contact, no grains queued
   // by slow or dropped pointer frames.
-  rub(pos,velocity,strength=1){
+  rub(pos,velocity,strength=1,soft=false){
     const ctx=sound.context,out=COLD?sound._output:sound.mix?.sparks;
     if(!sound.enabled || sound._hidden || hidden || !out || !ctx || ctx.state!=='running'
       || !(COLD?sound.mix.effects:sound.levels.effects))return;
     const t=ctx.currentTime,v=clamp(velocity/810);
+    // The new soft brush and thawed surface slide instead of raking.
+    // Leave the original rake sample, speed and level unchanged.
+    if(this.scrub && this.scrub.soft!==soft)this.stopRub();
+    const sample=soft?'sweep':'rough';
     if(!this.scrub){
-      if(!this.rough){
+      if(!this[sample]){
         const buf=ctx.createBuffer(1,19756,22050),f=buf.getChannelData(0);
         const rand=rng(45);let a=0,b=0,c=0;
         for(let j=0;j<f.length;j++){
           const n=rand()*2-1;
           a+=.36*(n-a);b+=.07*(a-b);c+=.032*(rand()-.5-c);
+          if(soft){
+            const edge=Math.min(1,j/440,(f.length-j)/440);
+            f[j]=(a-b)*(.48+.047*sin(j*.00053)+c*.34)*edge;
+            continue;
+          }
           f[j]=(a-b)*(.65+c*2.6+.23*sin(j*.0047))*(rand()<.016?1.65:1)*Math.min(1,j/137,(f.length-j)/137);
         }
-        this.rough=buf;
+        this[sample]=buf;
       }
       const s=ctx.createBufferSource(),g=ctx.createGain(),pan=ctx.createStereoPanner?.();
       const filter=ctx.createBiquadFilter();filter.type='lowpass';filter.Q.value=.55;
-      g.gain.value=0;s.buffer=this.rough;s.loop=true;s.connect(filter);filter.connect(g);
+      g.gain.value=0;s.buffer=this[sample];s.loop=true;s.connect(filter);filter.connect(g);
       if(pan){g.connect(pan);pan.connect(out)}else g.connect(out);
-      this.scrub={s,g,filter,pan};
+      this.scrub={s,g,filter,pan,soft};
       s.onended=()=>{s.disconnect();filter.disconnect();g.disconnect();pan?.disconnect()};s.start(t)
     }
     const {s,g,filter,pan}=this.scrub;
     s.playbackRate.setTargetAtTime((COLD?.86:.52)+.41*v,t,.056);
     filter.frequency.setTargetAtTime((COLD?2150:1400)+1270*v,t,.031);
     pan?.pan.setTargetAtTime((pos/this.w-.5)*1.24,t,.043);
-    g.gain.setTargetAtTime((.064+.153*v)*strength,t,.019);this.fadeAt=this.t+.094
+    g.gain.setTargetAtTime((soft?.048+.108*v:.064+.153*v)*strength,t,soft?.043:.019);this.fadeAt=this.t+.094
   }
   stopRub(){
     if(!this.scrub)return;
@@ -8942,6 +8951,275 @@ function lake(c,w,h,rand){
   c.restore()
 }
 class Shore extends Tray{
+  // Short, damped contacts. Both timbres share the tray's master level,
+  // voice limit and interruption path. A slow frame never queues a burst.
+  grainNote(x,force,pitch){
+    const ctx=sound.context,out=COLD?sound._output:sound.mix?.sparks;
+    if(!sound.enabled || hidden || sound._hidden || !out || !ctx || ctx.state!=='running'
+      || !(COLD?sound.mix.effects:sound.levels.effects) || this.soundPool.size>=10)return;
+    const now=ctx.currentTime;
+    if(now<(this.nextContact||0))return;
+    // The moving surface already has continuous friction. Let a few
+    // different grains break through it without making a regular beat.
+    const drift=sin(x*.071+now*2.31);
+    this.nextContact=now+(COLD?.205:.184)+.037*drift;
+    if(!this.gritTones){
+      const rate=22050,rand=rng(COLD?766:348);
+      this.gritTones=Array.from({length:3},(_,j)=>{
+        const tone=ctx.createBuffer(1,Math.floor(rate*.336),rate);
+        const y=tone.getChannelData(0);
+        let low=0,mid=0;
+        for(let i=0;i<y.length;i++){
+          const t=i/rate,u=rand()*2-1;
+          mid+=(u-mid)*(.26+.03*j);low+=(mid-low)*.071;
+          const a=TAU*t;
+          const sand=(mid-low)*1.39*(.67+.18*cos(a*(11+j)+j)+.09*sin(a*29))*Math.exp(-t*9);
+          const ice=(.42*sin(a*585)+.21*sin(a*(917+11*j))+.065*sin(a*1619))*Math.exp(-t*16)
+            +(mid-low)*.78*(Math.exp(-t*49)+.37*Math.exp(-abs(.048-t)*90));
+          y[i]=smooth(t*(COLD?118:49))*smooth((.333-t)*18)*(COLD?ice:sand);
+        }
+        return tone;
+      });
+      this.gritIndex=0;
+    }
+    const src=ctx.createBufferSource(),g=ctx.createGain(),pan=ctx.createStereoPanner?.();
+    src.buffer=this.gritTones[this.gritIndex++%3];
+    src.playbackRate.value=clamp(pitch*(1+.045*drift),.56,1.27);
+    g.gain.value=(COLD?.031:.071)*clamp(force,.28,1);
+    src.connect(g);
+    if(pan){g.connect(pan);pan.pan.value=clamp((x-183)/239,-.71,.71);pan.connect(out)}
+    else g.connect(out);
+    const voice={src,g};this.soundPool.add(voice);
+    src.onended=()=>{this.soundPool.delete(voice);src.disconnect();g.disconnect();pan?.disconnect()};
+    src.start()
+  }
+  // Split the actual frost into adjoining facets. A cell stores its
+  // polygon for the lifted sheet and scanlines for the reversible hole.
+  plates(){
+    if(this.sheet)return;
+    const rand=rng(4231),cells=this.sheet=[];
+    const W=this.cols,H=this.rows;
+    this.rind=surface(W,H);
+    this.rind.getContext('2d').putImageData(this.base,0,0);
+    const nx=Math.ceil(this.w/41),ny=Math.ceil(this.h/41);
+    for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){
+      const x=(i+.18+.64*rand())*this.w/nx,y=(j+.18+.64*rand())*this.h/ny;
+      cells.push({x,y,live:null,tilt:rand()-.5})
+    }
+    for(const tile of cells){
+      const {x,y}=tile;
+      let points=[[0,0],[this.w,0],[this.w,this.h],[0,this.h]];
+      for(const near of cells){
+        const dx=near.x-x,dy=near.y-y,d2=dx*dx+dy*dy;
+        if(!d2 || d2>124*124)continue;
+        const keep=[];
+        let [u,v]=points.at(-1),a=(u-x)*dx+(v-y)*dy-d2*.5;
+        for(const p of points){
+          const b=(p[0]-x)*dx+(p[1]-y)*dy-d2*.5;
+          if((a<0)!==(b<0)){
+            const k=a/(a-b);
+            keep.push([u+(p[0]-u)*k,v+(p[1]-v)*k])
+          }
+          if(b<0)keep.push(p);
+          u=p[0];v=p[1];a=b
+        }
+        points=keep
+      }
+      const path=tile.path=new Path2D(),spokes=tile.arms=new Path2D();
+      const X=points.map(p=>p[0]),Y=points.map(p=>p[1]),strips=tile.rows=[];
+      let perim=0,p=points.at(-1);
+      for(const q of points){
+        const u=q[0]-x,v=q[1]-y;
+        path.lineTo(u,v);perim+=hypot(q[0]-p[0],q[1]-p[1]);p=q;
+        if(hypot(u,v)>16){
+          spokes.moveTo(u,v);spokes.lineTo(u*.79+.8,v*.79-1.45);
+          spokes.lineTo(u*.58,v*.58)
+        }
+      }
+      path.closePath();tile.length=perim;
+      // Stroke the broken rim back into the depth field. Shared
+      // borders disappear as soon as the neighbouring plate opens.
+      const edge=tile.edge=[];
+      p=points.at(-1);
+      for(const q of points){
+        const n=Math.ceil(hypot(q[0]-p[0],q[1]-p[1])/6);
+        for(let i=0;i<n;i++)edge.push(p[0]+(q[0]-p[0])*i/n,p[1]+(q[1]-p[1])*i/n);
+        p=q
+      }
+      const t=tile.t=Math.max(0,Math.floor(Math.min(...Y)*ICE));
+      const b=tile.b=Math.min(H,Math.ceil(Math.max(...Y)*ICE));
+      tile.l=Math.max(0,Math.floor(Math.min(...X)*ICE));tile.r=Math.min(W,Math.ceil(Math.max(...X)*ICE));
+      for(let j=t;j<b;j++){
+        const row=(j+.5)/ICE;
+        let l=W,r=0,u=points.at(-1);
+        for(const v of points){
+          if((u[1]>row)!==(v[1]>row)){
+            const m=Math.ceil((u[0]+(row-u[1])*(v[0]-u[0])/(v[1]-u[1]))*ICE-.5);
+            l=Math.min(l,m);r=Math.max(r,m)
+          }
+          u=v
+        }
+        if(l<r)strips.push(j*W+l,j*W+r)
+      }
+    }
+    // A fern in the grain of the crystal. All cells reuse this path.
+    const fern=this.fern=new Path2D();
+    for(let i=0;i<6;i++){
+      const a=i*PI/3,dx=cos(a),dy=sin(a);
+      fern.moveTo(0,0);fern.lineTo(dx*27,dy*27);
+      for(let j=1;j<=6;j++)for(const side of [-1,1]){
+        const u=3.6*j+1,v=(j===2?8:5.8)-j*.46;
+        fern.moveTo(dx*u,dy*u);
+        fern.lineTo(dx*(u+v)-side*dy*v,dy*(u+v)+side*dx*v)
+      }
+    }
+  }
+  unseal(tile,ice){
+    const spans=tile.rows,h=this.depth;
+    for(let j=0;j<spans.length;j+=2){
+      const l=spans[j],r=spans[j+1];
+      if(ice){h.fill(-9,l,r);continue}
+      for(let i=l;i<r;i++)h[i]=Math.max(h[i],Math.min(42,14+.97*Math.min(i-l,r-i)))
+    }
+    const edge=tile.edge;
+    for(let i=0;i<edge.length;i+=2)this.scoop(edge[i],edge[i+1],6.5+sin(i*.71),ice);
+    this.dirty(tile.l-2,tile.t-2,tile.r+2,tile.b+2);
+    this.wet=true;this.tide=this.freeze=0
+  }
+  pressFront(b,x,y,r,force){
+    for(const tile of this.sheet){
+      const dx=tile.x-x,dy=tile.y-y,d=dx*dx+dy*dy;
+      if(d>r*r || tile.visit===b.startTime)continue;
+      // A new press can reverse the material immediately, even if
+      // the previous crystal is still glinting or the plate is sinking.
+      if(tile.live){
+        if(tile.live.ice===!!b.repair)continue;
+        const i=this.panels.indexOf(tile.live);
+        if(i>=0)this.panels.splice(i,1);
+        tile.live=null;
+      }
+      if(this.panels.length>=72)continue;
+      const wet=this.depthAt(tile.x,tile.y)>3;
+      tile.visit=b.startTime;
+      if(wet!==!!b.repair){
+        if(!b.repair){
+          // A round hole can already cover the centre of a plate but
+          // leave a crescent of the old ice hanging over open water.
+          // Let that thin lip go too, without popping a second full tile.
+          const a=tile.rows;
+          for(let j=0;j<a.length;j+=2){
+            const l=a[j],r=a[j+1]-1;
+            if(this.depth[l]<7 || this.depth[r]<7 || this.depth[(l+r)>>1]<7){
+              this.unseal(tile,false);break
+            }
+          }
+          continue
+        }
+        if(this.depthAt(tile.x+12,tile.y)<4 && this.depthAt(tile.x-12,tile.y)<4 &&
+           this.depthAt(tile.x,tile.y-12)<4 && this.depthAt(tile.x,tile.y+12)<4)continue
+      }
+      const u=Math.sqrt(d)/r;
+      const f=tile.live={tile,ice:!!b.repair,angle:Math.atan2(dy,dx),
+        age:this.still?.29:-.063*u,open:false,power:force,quiet:false};
+      this.panels.push(f)
+    }
+  }
+  pushIce(b,a,d,speed){
+    const p=b.pt,n=Math.ceil(d/22),force=clamp(1-speed/960);
+    for(let j=1;j<=n;j++){
+      const x=a.x+(p.x-a.x)*j/n,y=a.y+(p.y-a.y)*j/n;
+      this.pressFront(b,x,y,58+40*force,force);
+      // Even before the outside pieces lift, the line under the
+      // fingertip opens (or closes) continuously between cells.
+      this.scoop(x,y,28+force*11,b.repair)
+    }
+    this.rub(p.x,speed,b.repair?.29:.48,true)
+  }
+  pressIce(b,dt){
+    if(b && b.cracked && !b.shard && !b.special && !b.peel &&
+        b.distance<10 && b.elapsed>.81){
+      this.plates();b.peel=true;b.front=0;
+      this.grainNote(b.pt.x,.81,b.repair?1.05:.67)
+    }
+    if(b?.peel){
+      if(b.distance>10 && this.dwell(b)<.13)b.front=0;
+      else{
+        const t=b.distance<10?b.elapsed-.81:this.dwell(b)-.13;
+        const r=(b.repair?55:77)+119*smooth(t/1.03);
+        if(r>b.front+3 || !b.front){
+          this.pressFront(b,b.pt.x,b.pt.y,r,clamp(.37+t*.7));
+          b.front=r;
+        }
+      }
+    }
+    const list=this.panels;
+    for(let i=list.length-1;i>=0;i--){
+      const f=list[i],tile=f.tile,ice=f.ice;
+      f.age+=dt;
+      if(!f.open && (f.age>.17 || this.still)){
+        f.open=true;this.unseal(tile,ice);
+        if(!f.quiet){
+          const pitch=(ice?1.03:.81)+tile.tilt*.29-.11*f.power;
+          this.grainNote(tile.x,.49+.43*f.power,pitch);
+          if(!ice && !this.still && this.t>=(this.lastPlop||0)){
+            this.ripple(tile.x,tile.y);this.lastPlop=this.t+.29
+          }
+        }
+      }
+      if(f.age>(ice?2.41:1.07) || (this.still && !ice) || (ice && f.open && this.depthAt(tile.x,tile.y)>3)){
+        tile.live=null;list.splice(i,1)
+      }
+    }
+  }
+  clearPlates(){
+    if(this.panels)for(const f of this.panels)f.tile.live=null;
+    this.panels=[]
+  }
+  brokenGlass(c,f){
+    if(f.age<0)return;
+    const t=f.tile,p=t.path;
+    c.save();c.translate(t.x,t.y);c.lineJoin='round';
+    if(f.ice){
+      const g=this.still?1:smooth(f.age/(.44+t.tilt*.28)),alpha=this.still?.85:smooth((2.41-f.age)/1.26);
+      c.globalAlpha=alpha*.78;
+      c.lineWidth=1.23;c.strokeStyle='#d0fcff42';c.stroke(p);
+      c.rotate(t.tilt*2.27);
+      const scale=(.57+.52*t.tilt)*(.02+g);
+      c.scale(scale,scale);
+      c.lineWidth=3.6;c.strokeStyle='#23587594';c.stroke(this.fern);
+      c.lineWidth=2.15;c.strokeStyle='#afe8f4be';c.stroke(this.fern);
+      c.lineWidth=.81;c.strokeStyle='#fcffff';c.stroke(this.fern);
+      oval(c,0,0,2.93,2.93,'#f0fff9','#c0eaff',1.2);
+      if(g<.95)flare(c,0,0,8+g*6,'#effeff');
+      c.restore();return
+    }
+    if(!f.open){
+      const k=clamp(f.age/.16);
+      c.globalAlpha=.83*smooth(k*2.2);
+      c.setLineDash([t.length*k+.2,t.length+1]);
+      c.strokeStyle='#0b3959';c.lineWidth=1.02+1.5*k;c.stroke(p);if(k>.76)c.stroke(t.arms);
+      c.translate(-.67,-1.13);c.lineWidth=1.09;c.strokeStyle='#eaffff';c.stroke(p);if(k>.76)c.stroke(t.arms);
+      c.restore();return
+    }
+    const u=clamp((f.age-.17)/.9),lift=sin(PI*smooth(u));
+    const drift=(1-(1-u)**2)*(10+13*f.power);
+    const scale=1-.73*smooth((u-.52)/.5);
+    c.translate(drift*cos(f.angle),drift*sin(f.angle));
+    c.rotate(t.tilt*u*1.52);c.scale(scale,scale);
+    c.globalAlpha=smooth((1-u)*4);
+    c.save();c.translate(3,7);c.fillStyle='#001f3f91';c.fill(p);c.restore();
+    c.translate(0,-lift*12);
+    c.rotate(f.angle);c.scale(1-.71*lift,1);c.rotate(-f.angle);
+    c.save();c.translate(1,4+lift*2);
+    c.fillStyle='#266d98';c.fill(p);c.lineWidth=1.2;c.strokeStyle='#74bdde';c.stroke(p);c.restore();
+    c.fillStyle='#74d2f5';c.fill(p);c.clip(p);
+    c.drawImage(this.rind,t.l,t.t,t.r-t.l,t.b-t.t,t.l/ICE-t.x,t.t/ICE-t.y,(t.r-t.l)/ICE,(t.b-t.t)/ICE);
+    c.fillStyle=lift>.5?'#c8f8ff62':'#7cd9ff2b';c.fill(p);
+    strokeSeg(c,-27,-45+u*71,31,-5+u*71,6,'#d7ffff99');
+    c.lineWidth=3;c.strokeStyle='#e5fff7';c.stroke(p);c.lineWidth=.85;c.stroke(t.arms);
+    c.restore()
+  }
+
   // Steer at the tow line. Lateral motion tensions it, a pause takes
   // the wind out of the sails, and a flick lets the hull run free.
   beach(){
@@ -9159,11 +9437,12 @@ class Shore extends Tray{
   }
 
   constructor(){
-    super('凿冰','划开薄霜，按住凿碎一块冰，划圈请小鲸游过来。滑出一段后停住升帆，拖着小舟破冰，反扫或点船结霜。');
-    this.invite='划一笔，停住升帆 · 反扫结霜';this.nextHint='画一圈，给小鲸开扇窗';
+    super('凿冰','划开薄霜，按住凿碎一块冰，划圈请小鲸游过来。滑出一段后停住升帆，拖着小舟破冰，反扫或点船结霜。冰开后继续按住，让裂纹一圈圈传开。按住水面长出霜晶。');
+    this.invite='按住等冰层剥开 · 再按水面结晶';this.nextHint='划一笔再停住升帆 · 画圈唤鲸';
   }
   rest(){
     if(this.boat)this.beach();
+    this.clearPlates();this.lastPlop=0;
     this.shards=[];this.rings=[];this.blooms=[];
     this.calfTime=0;this.tide=0;this.iceClock=0;
   }
@@ -9326,7 +9605,7 @@ class Shore extends Tray{
       h[n]=Math.max(-9,h[n]-k);
       if(n<min)min=n;max=n;
     }
-    if(max<0){this.wet=false;this.anim=0;return}
+    if(max<0){this.clearPlates();this.wet=false;this.anim=0;return}
     this.dirty(0,Math.floor(min/this.cols),this.cols,Math.floor(max/this.cols)+1)
   }
   // Fracture fans share nodes along the two cut rings. Individual pieces
@@ -9377,6 +9656,11 @@ class Shore extends Tray{
   touch(b){
     this.tide=this.freeze=0;
     const p=b.pt;
+    // A fresh finger takes priority over any uncommitted split.
+    for(let i=this.panels.length-1;i>=0;i--){
+      const f=this.panels[i];
+      if(!f.open){f.tile.live=null;this.panels.splice(i,1)}
+    }
     b.path=[p];b.edge=0;b.cracked=false;b.water=this.depthAt(p.x,p.y)>5;
     b.shard=this.shards.find(s=>s.tall && s.age>.19 && s.age<s.life-.3 && hypot(s.x-p.x,s.y-p.y)<Math.max(10,s.r*.75));
     this.tx=p.x;this.ty=p.y;
@@ -9405,6 +9689,7 @@ class Shore extends Tray{
       b.path.length=90;
     }
     if(hypot(p.x-b.path.at(-1).x,p.y-b.path.at(-1).y)>4)b.path.push(p);
+    if(b.peel){this.pushIce(b,a,d,speed);return}
     if(b.special){this.steer(b,a,d,speed,angle);return}
     const N=Math.ceil(d/(r*.48));
     for(let j=1;j<=N;j++){
@@ -9433,6 +9718,11 @@ class Shore extends Tray{
   release(b){
     this.tide=this.freeze=0;this.anim=8.15;
     const p=b.pt;
+    if(b.peel && (!b.loop||b.repair)){
+      this.ripple(p.x,p.y);this.ring(b.repair?2:-12,p.x,.54);
+      if(!this.felt){this.felt=true;this.hint(b.repair?'按住厚冰，一片片剥开':'在水面按久一点，霜晶会长回来')}
+      return
+    }
     if(b.repair){
       this.ring(2,p.x,.5);return
     }
@@ -9452,6 +9742,7 @@ class Shore extends Tray{
       return
     }
     if(b.loop){
+      if(b.peel)this.clearPlates();
       if(b.special)this.boat=this.backup.boat?{...this.backup.boat}:null;
       this.insetLoop(b.path);
       this.hint('按住水面，再把冰画回来');
@@ -9473,7 +9764,7 @@ class Shore extends Tray{
   advance(dt){
     const b=this.pen;
     if(b && !b.special && !b.shard && !b.cracked && b.distance>32 && this.dwell(b)>.34)this.rig(b);
-    this.glide(dt,b);
+    this.glide(dt,b);this.pressIce(b,dt);
     if(b&&!b.special&&!b.shard&&!b.cracked&&b.distance<10){
       const p=b.pt;
       if(b.elapsed>.34){
@@ -9588,6 +9879,7 @@ class Shore extends Tray{
         if(v>-6&&v<6)flare(c,px,py,1+4*abs(sin(a*5)))
       }
     }
+    for(const f of this.panels)this.brokenGlass(c,f);
     for(const s of this.shards)this.float(c,s);
     for(const f of this.blooms){
       const radius=f.r*(this.still?1:smooth(f.age*2.84))*smooth((6.4-f.age)*.93);
@@ -9595,6 +9887,12 @@ class Shore extends Tray{
       frost.drawIce(c,{u:f.x/festival.w,v:f.y/festival.h,size:radius/frost.radius,kind:2,pigment:f.ink,angle:f.x*.1},-1,false,false)
     }
     if(this.boat)this.sail(c,this.boat,b,t);
+    if(b?.peel && live){
+      const {x,y}=b.pt;
+      oval(c,x,y,20,19,null,'#d1ffff81',1.05);
+      if(b.repair)flare(c,x,y,12,'#efffff');
+      return
+    }
     if(b&&live&&!b.shard&&!b.special){
       const {x,y}=b.pt;
       if(b.repair||b.water&&b.distance<9){
