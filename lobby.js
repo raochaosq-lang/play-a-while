@@ -11,6 +11,7 @@ const classicTerms=items.map(card=>normal([card.dataset.name,card.dataset.tags,c
   card.querySelector('.open').title,card.querySelector('.hint').textContent,card.dataset.group].join(' ')));
 // 6.0 search
 const additions = {
+ "hzrun": ["杭州跑酷 苏堤 龙井 西溪 滑翔 金币", "左右滑换道，上滑跳过矮栏"],
  "g35": [
   "日常 黄瓜 土豆 土豆丝 快递 纸箱 黄油 吐司 孔雀 摆盘 拼盘 指尖摆盘 翠羽开屏 青瓜花盏 金丝小窝",
   "点「日常」，切几片再摆盘"
@@ -78,6 +79,7 @@ const additions = {
 };
 // Find the specific new interaction without obscuring classic hints.
 const toys={
+ "hzrun": ["乘风 茶叶 吸金", "接住茶叶，吸来身边的金币", [["乘风 滑翔", "收集 20 枚金币乘风飞行", "乘风"]]],
  "g11": [
   "绒团小小柴 横着摸过额头，再揉揉落下的绒团 揉一揉 小毛球 梳子 梳毛 绒毛 毛毡 小小柴 绒团 揉毛 两只柴学样 轻点毯子上的前爪，看谁先眨眼 揉揉蓬松脸 从眉心慢慢往上梳，再揉两圈脸颊 掌心伸懒腰 横着梳过额头，再按住绒团往旁边揉 绒团小小柴 横着摸过额头，再揉揉落下的绒团 小毛球 梳子 梳毛 绒毛 毛毡 小小柴 绒团 揉毛",
   "横着摸过额头，再揉揉落下的绒团",
