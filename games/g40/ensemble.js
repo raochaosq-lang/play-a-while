@@ -407,6 +407,7 @@
     sound(part,f,delay,reply=false) {
       const g={kind:'rain',echo:true,part,reply,sequence:part.sequence,x:f.x,y:f.y,pan:f.pan,
         level:(reply ? .67 : .81+.075*Math.cos(part.count*1.47))/Math.sqrt(1+.28*(this.parts.length-1))};
+      if(!reply) part.landing=g.level;
       if(this.audio.state==='on') this.audio.play(f.id,delay,g);
       else if(!reply && !delay && this.audio.state==='starting') {
         const a=this.audio;
@@ -424,7 +425,8 @@
     impact(part,f,now,reply=false) {
       this.dirty=true;
       if(!reply) part.last=now;
-      const g={kind:'rain',echo:true,x:f.x,y:f.y,pan:f.pan};
+      const g={kind:'rain',echo:true,x:f.x,y:f.y,pan:f.pan,
+        level:reply ? .67/Math.sqrt(1+.28*(this.parts.length-1)) : part.landing};
       this.visual.hit(f.id,g);
       this.pond.ring(f.id,g,true);
       if(!this.still) this.pulses.push({at:now,f,slot:part.slot});

@@ -171,7 +171,7 @@
     details.scrollTop=0;
   }
   for(const el of stills)el.onclick=()=>enlarge(el.getAttribute('aria-pressed')==='true'?null:el);
-  const names = {7:'自在玩',8:'手感',9:'解压',10:'好心情'};
+  const names = {7:'自在玩',8:'手感',9:'解压',10:'好心情',11:'轻与重'};
   const editions = $('#editions');
   // Keep the controls still while loading the selected pair of photos.
   function explain(row){
@@ -185,6 +185,7 @@
     $$('#shots img').forEach((img,i)=>{
       img.hidden=false;
       img.onerror=()=>{img.parentElement.hidden=true};
+      img.alt=row.title+'，'+(i===0?row.how:row.second);
       img.src=row.shots[i];
     });
   }

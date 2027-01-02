@@ -94,7 +94,7 @@
         const label=document.createElement('span');label.textContent=i===7?'1':name;b.append(label);
         this.keys.appendChild(b);
         this.bind(b,'click',e=>{if(!e.detail&&this.open){this.down('assist',i);this.up('assist');}});
-        return {b,label,i,pulse:0,depth:0,vel:0,side:-1,lit:-1};
+        return {b,label,i,pulse:0,depth:0,vel:0,tip:0,spin:0,side:-1,lit:-1};
       });
       const {bind,keys:k}=this;
       bind($('frog-door'),'click',()=>this.enter());
@@ -120,7 +120,7 @@
         if(!this.open||e.button!==0)return;
         e.preventDefault();
         try{k.setPointerCapture(e.pointerId);}catch{}
-        this.down(e.pointerId,this.at(e.clientX,e.clientY),e.clientX,e.clientY);
+        this.down(e.pointerId,this.at(e.clientX,e.clientY),e.clientX,e.clientY,e.pressure);
       });
       // On WebKit, touchcancel can defer lostpointercapture until the
       // *next* stroke, and even send its pointerup to the previous target.
@@ -284,7 +284,7 @@
       this.audio.play(id,offset,{kind:'rain',echo:true,layer,part:tone,
         level:strength,pan:voice<0?pan:pan*.5+(voice?.47:-.33),x:0,y:0});
     }
-    down(id,i,x=this.pads[i].x,y=this.pads[i].y){
+    down(id,i,x=this.pads[i].x,y=this.pads[i].y,pressure=.5){
       if(!this.open||this.hands.has(id))return;
       this.wake();
       const t=now();
@@ -295,27 +295,33 @@
         this.current=[-1,-1];
       }
       this.dropPet();
-      this.hands.set(id,{i,x,y,at:t});
-      this.record(i,t,false);this.art.follow(x,y);
+      const weight=clamp(.8+.4*(pressure||.5),.81,1.2);
+      this.hands.set(id,{i,x,y,at:t,px:x,py:y,weight});
+      this.record(i,t,false,weight);this.art.follow(x,y);
     }
     slide(e){
       const hand=this.hands.get(e.pointerId);
       const x=e.clientX,y=e.clientY,{dx,dy,top,left}=this.grid;
       if(y<top-22||y>top+dy*8/this.cols+22||x<left-22||x>this.w-left+22)return;
       this.art.follow(x,y);
+      // Keep the original interpolation origin until the next crossing.
+      // Within a single pearl the pressure centre still moves.
+      hand.px=x;hand.py=y;
+      if(e.pressure)hand.weight=clamp(.8+.4*e.pressure,.81,1.2);
       const tx=left+(hand.i%this.cols+.5)*dx,ty=top+(Math.floor(hand.i/this.cols)+.5)*dy;
       // A small lip between pearls resists tremor. Interpolate a quick
       // sweep so a missing pointer sample doesn't skip a middle pearl.
       if(Math.abs(x-tx)<dx*.564 && Math.abs(y-ty)<dy*.564)return;
       const count=Math.ceil(3*Math.max(Math.abs(x-hand.x)/dx,Math.abs(y-hand.y)/dy));
       const t=now();
+      const brush=clamp(Math.hypot(x-hand.x,y-hand.y)/Math.max(1,t-hand.at)*.51,0,1);
       for(let j=1;j<=count;j++){
         const u=j/count;
         const i=this.at(hand.x+(x-hand.x)*u,hand.y+(y-hand.y)*u);
         if(i===hand.i)continue;
         const prev=hand.i;hand.i=i;
         this.light(prev,false);
-        this.record(i,t-Math.min(85,t-hand.at)*(1-u),true);
+        this.record(i,t-Math.min(85,t-hand.at)*(1-u),true,.8+.25*brush);
       }
       Object.assign(hand,{x,y,at:t});this.art.follow(x,y);
     }
@@ -323,7 +329,7 @@
       const held=on||[...this.hands.values()].some(h=>h.i===i);
       this.pads[i].b.setAttribute('aria-pressed',String(held));
     }
-    record(i,t,linked){
+    record(i,t,linked,weight){
       const a=this.take.notes,prev=a.at(-1);
       if(a.length===8)a.shift();
       const beat=prev?Math.max(t,prev.t+1):t;
@@ -335,10 +341,10 @@
       const at=now();
       if(!linked||this.pluckTime-at<125){
         const delay=linked?Math.max(0,this.pluckTime-at):0;
-        this.play(i,-1,linked?.53:.69,delay*.001);
+        this.play(i,-1,(linked?.53:.69)*Math.sqrt(weight),delay*.001);
         this.pluckTime=at+delay+22;
       }
-      this.display();this.hit(i,-1,a.length-1,t);
+      this.display();this.hit(i,-1,a.length-1,t,null,weight);
       this.cue(this.take.pair?'另一只小蛙也听见了':'小蛙在听');
     }
     up(id){
@@ -348,9 +354,9 @@
       const a=this.take.notes;
       this.until=now()+clamp(a.length>1?(a.at(-1).t-a.at(-2).t)*1.34:775,691,1100);
     }
-    hit(i,voice,index,t,tone){
+    hit(i,voice,index,t,tone,weight=1){
       const p=this.pads[i],side=Math.max(0,voice);
-      p.vel=2;p.pulse=1;p.side=voice;
+      p.vel=clamp(.3*p.vel+(voice<0?2.25:1.77)*weight,-2,3);p.pulse=1;p.side=voice;
       this.art.hit(this,i,voice,index,t,tone);
       const a=this.track[side];
       if(a?.[this.current[side]])a[this.current[side]].el.removeAttribute('aria-current');
@@ -426,7 +432,7 @@
         }
       }
       for(const p of this.pads){
-        p.vel=p.depth=p.pulse=0;
+        p.vel=p.depth=p.pulse=p.tip=p.spin=0;p.lit=-1;
         p.b.setAttribute('aria-pressed','false');
         p.label.style.transform='translateY('+p.shift+'px)';
       }

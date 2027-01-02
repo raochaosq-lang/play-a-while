@@ -406,7 +406,11 @@
         glow(c,x,y,wide*2.8,a,.66);
         const stretch=d.held?1:1+p*.37;
         const size=wide/18;
-        c.drawImage(this.lens[d.i],x-22*size,y-45*size*stretch,44*size,68*size*stretch);
+        c.save();c.translate(x,y);
+        if(!d.held)c.rotate(d.angle||0);
+        c.scale(1/Math.sqrt(stretch),stretch);
+        c.drawImage(this.lens[d.i],-22*size,-45*size,44*size,68*size);
+        c.restore();
         if(d.held) {
           const dest=this.cx(h.at(x));
           ray(c,x,y,dest,water,pale[d.i],1.55);

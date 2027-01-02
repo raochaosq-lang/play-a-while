@@ -189,6 +189,17 @@
     { midi: 71, solfege: 'Si', color: '#ebb2dc', label: '云影' },
     { midi: 72, solfege: '高音 Do', color: '#ffe4ad', label: '微光' },
   ].map((n, id) => Object.freeze({ ...n, id, frequency: 440 * 2 ** ((n.midi - 69) / 12) })));
+  // Normal load sets loudness. A fast, glancing pass puts most of its
+  // energy into shear, not into a louder note. No change to pitch or tempo.
+  RainPiano.load = g => {
+    const mass = Math.max(.2,Math.min(1,g.level ?? .63));
+    if (g.afterglow) return .43;
+    if (g.echo) return g.kind==='rain' ? .28+mass*.52 : .63;
+    if (g.kind==='rain') return .18+mass*.52;
+    if (g.kind!=='glide') return g.weight || 1;
+    const speed=Math.min(1,(g.speed||0)/1.36);
+    return (.53+.23*speed)*(g.weight||1);
+  };
   RainPiano.tone = Object.freeze({
     maxVoices: 8, maxReleasing: 8, release: .035, muteFade: .035,
     master: .52, voice: .3, glideGain: .84, stereoWidth: .24,
@@ -719,8 +730,10 @@
       const rain = gesture.kind === 'rain';
       const echo = !!gesture.echo;
       const glide = gesture.kind === 'glide';
-      const articulation = rain ? gesture.level : (glide ? tone.glideGain : 1)
-        * Math.sqrt(gesture.weight || 1) * (1 - .062*(gesture.speed || 0));
+      const brush=glide && !echo;
+      const skim=brush ? Math.min(1,(gesture.speed||0)/1.36) : 0;
+      const articulation = rain ? gesture.level : brush ? tone.glideGain*Math.sqrt(RainPiano.load(gesture)/.76)
+        : (glide ? tone.glideGain : 1)*Math.sqrt(gesture.weight || 1);
       const center = ctx.createStereoPanner ? Math.SQRT2 : 1;
       // Count nearby onsets, not every still-ringing voice. Leave the leading
       // edge of a single tap intact and make space on fast sweeps and loops.
@@ -737,7 +750,7 @@
       // The shoulder excites a shorter, softer upper partial than the crown.
       // Keep fundamentals stable and pan by a few degrees across each key.
       const edge = Math.min(1,Math.hypot(gesture.x || 0,gesture.y || 0));
-      const colour = (1-edge*.16)*(rain ? .76 : 1)*(glide ? .89 : 1)*(gesture.sheen ?? 1);
+      const colour = (1-edge*.16)*(rain ? .76 : 1)*(brush ? .69+.31*skim : glide ? .89 : 1)*(gesture.sheen ?? 1);
 
       const modes = gesture.part?.modes || (echo ? tone.glass : tone.wood);
       if (this.space) voice.gate.connect(echo ? this.glassSend : this.woodSend);
@@ -818,13 +831,14 @@
     return [Math.max(0, first), Math.min(1, last)];
   }
   class StoneInput {
-    constructor(stage, buttons, { hit, press, contact = () => {}, cancel = () => {} }) {
+    constructor(stage, buttons, { hit, press, contact = () => {}, cancel = () => {}, skim = () => {} }) {
       this.stage = stage;
       this.buttons = buttons;
       this.hit = hit;
       this.cancel = cancel;
       this.press = press;
       this.contact = contact;
+      this.skim = skim;
       this.pointers = new Map();
       this.owners = buttons.map(() => new Set());
       this.keys = new Map();
@@ -841,6 +855,7 @@
           this.flush(hits);
         }
         if(p) {
+          p.sequence.lifted=true;
           this.band?.releaseRun(p.sequence);
           this.voyage?.lift(p.sequence);
         }
@@ -885,6 +900,7 @@
       return {
         kind, sequence,
         weight: point.weight || 1, speed: point.speed || 0,
+        vx: point.vx || 0, vy: point.vy || 0,
         x: Math.max(-1, Math.min(1, (point.x - g.x) / g.rx)),
         y: Math.max(-1, Math.min(1, (point.y - g.y) / g.ry)),
         pan: right === left ? 0 : ((g.x - left) / (right - left)) * 2 - 1,
@@ -921,7 +937,7 @@
       e.preventDefault();
       this.measure();
       this.end(e.pointerId);
-      const p = { x:e.clientX, y:e.clientY, at:e.timeStamp, speed:0, weight:this.weight(e),
+      const p = { x:e.clientX, y:e.clientY, at:e.timeStamp, speed:0, vx:0, vy:0, weight:this.weight(e),
         active:new Set(), sequence:{ lastOnset:null } };
       this.pointers.set(e.pointerId, p);
       try { this.stage.setPointerCapture(e.pointerId); } catch (_) {}
@@ -936,6 +952,7 @@
       });
       if (this.band?.catchAir(p,e,nearest)) return;
       if (nearest >= 0) {
+        p.wet=true;
         p.active.add(nearest);
         this.acquire(e.pointerId,nearest,hits,this.gesture(nearest,'tap',p,p.sequence));
       }
@@ -946,8 +963,12 @@
       const events = [];
       if (next.at > p.at) {
         const dt = next.at - p.at;
-        const speed = Math.hypot(next.x-p.x,next.y-p.y)/dt;
-        p.speed += (Math.min(3,speed)-p.speed)*(1-Math.exp(-dt/22));
+        const dx=next.x-p.x,dy=next.y-p.y;
+        const span=Math.max(dt,Math.hypot(dx,dy)/3);
+        const follow=1-Math.exp(-dt/22);
+        p.vx+=(dx/span-p.vx)*follow;
+        p.vy+=(dy/span-p.vy)*follow;
+        p.speed=Math.hypot(p.vx,p.vy);
         p.at = next.at;
       }
       this.geometry.forEach((g, id) => {
@@ -964,7 +985,8 @@
       for (const event of events) {
         if (event.enter) {
           const point = { x:p.x+(next.x-p.x)*event.t, y:p.y+(next.y-p.y)*event.t,
-            speed:p.speed, weight:p.weight };
+            speed:p.speed, weight:p.weight, vx:p.vx, vy:p.vy };
+          p.wet=true;
           p.active.add(event.id);
           this.acquire(source, event.id, hits, this.gesture(event.id, 'glide', point, p.sequence));
         }
@@ -978,6 +1000,7 @@
       if (e.pointerType === 'mouse' && !(e.buttons & 1)) { this.end(e.pointerId); return; }
       e.preventDefault();
       if (this.band?.move(p,e)) return;
+      const x=p.x,y=p.y;
       const points = e.getCoalescedEvents?.() || [];
       const last = points.at(-1);
       if (!last || last.clientX!==e.clientX || last.clientY!==e.clientY) points.push(e);
@@ -987,6 +1010,7 @@
         this.segment(e.pointerId,p,{x:point.clientX,y:point.clientY,at:point.timeStamp},hits);
       }
       this.flush(hits);
+      if(p.wet) this.skim(x,y,p);
       for (const id of p.active) {
         if (this.owners[id].values().next().value === e.pointerId) this.contact(id, this.gesture(id, 'glide', p, p.sequence));
       }
@@ -1081,6 +1105,8 @@
       this.beads = buttons.map(button=>button.querySelector('.return-drop'));
       this.next = [];
       this.targets = [];
+      this.airborne = [];
+      this.drains = [];
     }
     press(id, down) {
       this.buttons[id].classList.toggle('is-held',down);
@@ -1093,7 +1119,19 @@
       const active = this.rain.get(id);
       if (!down) {
         if (active) {
+          const d=active.ball;
+          if (d?.live && active.sequence?.lifted && !this.reduced.matches) {
+            // Lift lets the bead drain back. No extra beat, note or score.
+            const x=d.x-d.ax,y=d.y-d.ay;
+            const time=90+Math.min(122,Math.abs(y)*1.7);
+            this.drains[id]=active.bead.animate([
+              {transform:active.bead.style.transform,opacity:+active.bead.style.opacity},
+              {transform:`translate(${x*.68}px,${y*.73}px) scale(.83,1.27)`,opacity:.72,offset:.54},
+              {transform:'translate(0,0) scale(.6,.24)',opacity:0}
+            ],{duration:time});
+          }
           active.bead.style.opacity = '0';
+          this.bed.water.necks.length=0;
           this.bed.endArc(active.arc,true);
           this.bed.unpin(id,active.bead);
           this.rain.delete(id);
@@ -1102,6 +1140,7 @@
       }
       if (active) return;
       const bead = this.buttons[id].querySelector('.rain-drop');
+      this.drains[id]?.cancel();
       this.rain.set(id,{x:0,y:0,pan:0,count:0,phase:0,period:610,last:performance.now(),bead,ring,
         roll:0,motion:0});
     }
@@ -1114,24 +1153,64 @@
       if (t<=0) { bead.style.opacity='0'; return; }
       const key=this.bed.shapes[id];
       const inward=key.x<innerWidth*.5 ? 1 : -1;
+      const [ax,ay]=this.bed.pointOn(id,track.x,track.y);
+      // Capture launch in world space. The hand can steer the landing
+      // without dragging an already airborne drop sideways with the key.
+      const d=track.ball ??= {bead,id};
+      if (d.beat!==count) {
+        d.beat=count; d.sx=ax; d.sy=ay;
+        d.high=Math.min(72,innerHeight*.086,key.ry*2.3)*(1+.15*track.y);
+        d.bend=inward*Math.min(key.rx*.81,50)+roll*14;
+      }
       const crest=4*t*(1-t);
-      const high=Math.min(72,innerHeight*.086,key.ry*2.3)*(1+.16*track.y);
-      const bend=inward*Math.min(key.rx*.81,50)+roll*14;
-      const dx=crest*(bend+inward*(.5-t)*41);
-      const dy=-high*crest;
-      // Stretch along the direction of travel; round out near the apex.
-      const vx=(4-8*t)*bend-inward*41*crest;
-      const vy=(8*t-4)*high;
-      const turn=Math.atan2(vy,vx)*180/Math.PI-90;
-      const length=Math.min(.49,Math.hypot(vx,vy)/period);
-      const size=(.94+.51*crest)*Math.min(1,t*9);
-      bead.style.opacity=Math.min(1,t*10);
-      // The silhouette stretches with velocity, the reflected moon stays up.
-      bead.style.setProperty('--sky',(-turn-45)+'deg');
-      bead.style.transform=`translate(${dx}px,${dy}px) rotate(${turn}deg) scale(${size/(1+length*.5)},${size*(1+length)}) rotate(45deg)`;
+      const bend=d.bend+inward*(.5-t)*41;
+      d.ax=ax;d.ay=ay;d.live=true;
+      d.x=d.sx+(ax-d.sx)*t*t+crest*bend;
+      d.y=d.sy+(ay-d.sy)*t*t-crest*d.high;
+      const vx=(4-8*t)*bend-inward*41*crest+2*t*(ax-d.sx);
+      const vy=(8*t-4)*d.high+2*t*(ay-d.sy);
+      d.turn=Math.atan2(vy,vx)*180/Math.PI-90;
+      d.stretch=Math.min(.49,Math.hypot(vx,vy)/period);
+      d.size=(.94+.51*crest)*Math.min(1,t*9);
+      d.alpha=Math.min(1,t*10);
+      this.airborne.push(d);
+    }
+    // A thin air film keeps approaching drops apart. Compress along the
+    // line of impact and draw a short-lived liquid neck as they separate.
+    separate() {
+      const list=this.airborne,water=this.bed.water;
+      for(let i=0;i<list.length;i++) for(let j=0;j<i;j++) {
+        const a=list[i],b=list[j];
+        const span=7*(a.size+b.size);
+        const sx=a.sx-b.sx,sy=a.sy-b.sy;
+        const base=Math.hypot(sx,sy)||1;
+        const nx=sx/base,ny=sy/base;
+        const dx=a.x-b.x,dy=a.y-b.y;
+        const along=dx*nx+dy*ny,across=dy*nx-dx*ny;
+        if (Math.abs(across)>span*1.58 || along>span*1.66) continue;
+        const radius=span*1.13;
+        const push=Math.max(0,Math.sqrt(Math.max(0,radius*radius-across*across))-along);
+        const share=b.size**3/(a.size**3+b.size**3);
+        a.x+=nx*push*share; a.y+=ny*push*share;
+        b.x-=nx*push*(1-share); b.y-=ny*push*(1-share);
+        if (push>0) {
+          a.turn=b.turn=Math.atan2(ny,nx)*180/Math.PI;
+          a.stretch=b.stretch=Math.min(.34,push*.013);
+        }
+        if(this.bed.renderer)water.necks.push([a,b]);
+      }
+      for(const d of list) {
+        const {bead,x,y,ax,ay,turn,stretch,size}=d;
+        bead.style.opacity=d.alpha;
+        bead.style.setProperty('--sky',(-turn-45)+'deg');
+        bead.style.transform=`translate(${x-ax}px,${y-ay}px) rotate(${turn}deg) scale(${size/(1+stretch*.5)},${size*(1+stretch)}) rotate(45deg)`;
+      }
     }
     rainStep(now) {
+      this.airborne.length=0;
+      this.bed.water.necks.length=0;
       for (const [id,track] of this.rain) {
+        if(track.ball)track.ball.live=false;
         const dt = Math.max(0,Math.min(85,now-track.last));
         track.last = now;
         const {bead,count,y} = track;
@@ -1193,8 +1272,9 @@
           bead.style.transform = 'translate('+(.085*h)+'px,'+(-h)+'px) scale('+wide+','+(wide+.35*p*p)+') rotate(45deg)';
         } else bead.style.opacity = '0';
       }
+      if(this.airborne.length)this.separate();
     }
-    contact(id, { x = 0, y = 0, weight, speed, sequence } = {}) {
+    contact(id, { x = 0, y = 0, weight, speed, vx, vy, sequence } = {}) {
       const button = this.buttons[id];
       const track = this.rain.get(id);
       if (track) {
@@ -1205,7 +1285,7 @@
         track.x=x; track.y=y;
         if (sequence) track.sequence=sequence;
       }
-      this.bed.contact(id,{x,y,weight,speed});
+      this.bed.contact(id,{x,y,weight,vx,vy});
       if (track) this.bed.anchor(id,button.querySelector('.rain-drop'),x,y);
       if (this.bed.renderer) return;
       button.style.setProperty('--contact-x', (50+x*31)+'%');
@@ -1353,6 +1433,8 @@
     }
     reset() {
       for (const id of this.rain.keys()) this.hold(id, false);
+      for (const drain of this.drains) drain?.cancel();
+      this.airborne.length=0;
       this.buttons.forEach(b => b.classList.remove('is-held','answering'));
       for (const animations of this.animations.values()) animations.forEach(a => a.cancel());
       this.animations.clear();
@@ -1371,15 +1453,15 @@
 })();
 
 </script>
-<script src="water.js?v=26db01b3e983"></script>
-<script src="stones.js?v=ff19abeea9e3"></script>
-<script src="pond.js?v=565951fc3544"></script>
-<script src="ensemble.js?v=30dd83e84c84"></script>
+<script src="water.js?v=cd7e3d328571"></script>
+<script src="stones.js?v=6e7dac17d6a0"></script>
+<script src="pond.js?v=4235ff8c8390"></script>
+<script src="ensemble.js?v=82178297ca44"></script>
 <script src="tide.js?v=33590f3da44e"></script>
 <script src="voyage.js?v=4d84f9d889fa"></script>
-<script src="reeds.js?v=7bd7a6249358"></script>
-<script src="moonbow.js?v=26c44caa5e63"></script>
-<script src="rill.js?v=6ec2a3372ae4"></script>
+<script src="reeds.js?v=c0119f7cbc26"></script>
+<script src="moonbow.js?v=53ad3616b49c"></script>
+<script src="rill.js?v=7239c5eae2ea"></script>
 <script src="phrase.js?v=f775cef97d78"></script>
 <script>
 (() => {
@@ -1488,6 +1570,7 @@
       if(!voyage?.open) visual.hold(id, down, (key,g) => strike(key,0,g));
     },
     contact(id, g) { visual.contact(id,g); },
+    skim(x,y,p) { visual.bed.skim(x,y,p); },
   });
   pond = new RainPiano.Pond(input,visual.reduced);
   visual.bed = pond.bed;
@@ -1668,10 +1751,10 @@
   };
 })();
 </script>
-<script src="leaf.js?v=45dbe75f02a3" defer></script>
+<script src="leaf.js?v=7c81684ff560" defer></script>
 <script src="shower.js?v=3d44daa2842d" defer></script>
-<script src="lotus.js?v=ad715b430f7e" defer></script>
-<script src="marsh.js?v=7d1e37496067" defer></script>
-<script src="choir.js?v=8a18b15c64ac" defer></script>
+<script src="lotus.js?v=12d2447ac132" defer></script>
+<script src="marsh.js?v=add430efd760" defer></script>
+<script src="choir.js?v=5d4144c34cc6" defer></script>
 </body>
 </html>

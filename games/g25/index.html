@@ -656,7 +656,9 @@ window.NookArt = (() => {
         const age = release?.t || 0;
         const energy = release ? release.strength * Math.exp(-age * (long ? 7 : 9)) : 0;
         const recoil = Math.sin(age * (long ? 18 : blanket ? 25 : 22)) * energy;
-        const lift = item.lift || 0, bounce = (item.bounce || 0) * (release?.tap ? .45 : 1);
+        const lift = item.lift || 0;
+        const local=stuffing&&NookStock.ready&&!stuffing.failed;
+        const bounce=(item.bounce||0)*(local?(release?.tap?.11:.48):release?.tap?.45:1);
         const press = Math.max(item.press || 0, release?.tap ? energy*.81 : 0);
         const sx = (item.shearX || 0) * 9 * f.softness, sy = (item.shearY || 0) * 5 * f.softness;
         const px = (item.pressX || 0) * rx, py = (item.pressY || 0) * ry;
@@ -701,7 +703,8 @@ window.NookArt = (() => {
             const k = force * Math.exp(-t*11) * Math.cos(t*14) * .092 * f.softness * (1-.85*occupied);
             c.transform(1-k*(x*x-.3*y*y), -k*x*y, -k*x*y, 1-k*(y*y-.3*x*x), -k*x*rx*.38, -k*y*ry*.38);
         }
-        c.scale(1+recoil*.044*f.softness, 1-recoil*.061*f.softness);
+        const pulse=recoil*f.softness*(local?.43:1);
+        c.scale(1+pulse*.044,1-pulse*.061);
         c.scale(1 + Math.min(.04, Math.abs(item.vx || 0) * .0008) - bounce * .035 + press * .018 + occupied * .026,
             1 - lift * .035 + bounce * .08 - press * .045 * f.softness);
         c.lineCap = 'round'; c.lineJoin = 'round';
@@ -710,9 +713,10 @@ window.NookArt = (() => {
             shadow(c,0,ry*.42,rx*1.13,ry*.88,.68-.57*lift);
             const key=long?'rust':blanket?'wool':'pine';
             c.save();
-            c.transform(1,sy*.0022,sx*.004,1-weight*.011,0,weight*.42);
-            const swell=stuffing?stuffing.puff*(1-lift):0;
-            if(swell)c.scale(1+.027*swell,1+.112*swell);
+            if(local){
+                const swell=stuffing.puff*(1-lift);
+                c.transform(1+.008*swell,sy*.0007,sx*.0011,1-weight*.004+.027*swell,0,weight*.14);
+            }else c.transform(1,sy*.0022,sx*.004,1-weight*.011,0,weight*.42);
             const shaped=stuffing&&stuffing.paint(c,key);
             if(!shaped)NookStock.render(c,key,0,-3);
             if(!shaped&&press>.003){
@@ -722,10 +726,21 @@ window.NookArt = (() => {
                 c.globalAlpha=.41*press;c.strokeStyle='#ffe7b1';c.lineWidth=1.24;c.stroke(arc);
             }
             c.restore();
-            if(weight>.01)shadow(c,lx,ly+6,63,26,Math.min(.81,.12*weight));
+            if(local){
+                for(let i=0;i<stuffing.count;i++){
+                    const p=stuffing.sites[i];
+                    shadow(c,p.x+2,p.y+2,p.body?60:16,p.body?24:8,.41*p.p);
+                }
+            }else if(weight>.01)shadow(c,lx,ly+6,63,26,Math.min(.81,.12*weight));
             brushed(c,item);
             if(!blanket){
                 const tag=edge(f.tag[0],f.tag[1]);
+                if(shaped){
+                    // The woven label is stitched into the same hem.
+                    const x=f.tag[0],y=f.tag[1];
+                    tag[0]=x+stuffing.level(x,y,stuffing.flow);
+                    tag[1]=y+stuffing.level(x,y,stuffing.seam)-.37*stuffing.level(x,y);
+                }
                 c.translate(tag[0],tag[1]-4);
                 c.scale(.8,.8);clothTag(c,f.tag[2]);
             }
@@ -4079,7 +4094,7 @@ window.Shiba = (() => {
         const theta=.229+bend*.59+pin*.19-.147*(d.earAim||0)+.124*(d.doze||0)+.31*side*(d.earTip||0);
         c.save();c.translate(x,y);
         const ear=side<0?surface(d).left:surface(d).right;
-        const angle=theta-.26*max(0,-twist);
+        const angle=theta-.26*max(0,-twist)+(d.earSet||0)*(side<0?.43:.92);
         ear.x=x;ear.y=y;ear.c=cos(angle);ear.s=sin(angle);
         ear.sx=side*(1-.39*max(0,twist));ear.sy=1-.076*abs(fold)-.124*pin;
         ear.k=-.092*fold-.09*side*(d.earTip||0);ear.h=1-.09*pin;
@@ -4772,15 +4787,16 @@ window.NookAudio = (() => {
             this.lastShot.set(name,t);
             return true;
         }
-        tuft(action,x,force,velocity){
+        tuft(action,x,force,velocity,long=false){
             const release=action==='release',gather=action==='gather',comb=action==='comb';
             if(!this.cue(release?'loftAir':'loftPile',release?.75:gather||comb?.156:.19))return;
             const k=unit(force),v=unit(velocity);
-            const body=softBand((gather?133:comb?202:166)*random(.92,1.06),1.1);
-            const nap=softBand((release?415:comb?695:gather?305:535)*(1+.35*v),1.37);
-            const hiss=softBand(random(826,1175),.93);
-            const duration=release?.86:comb?.38:gather?.27:.49;
-            const level=.56+.36*k+.16*v;
+            const pack=1-.15*k+.16*v;
+            const body=softBand((gather?146:comb?215:181)*pack*random(.94,1.05),1.1);
+            const nap=softBand((release?415:comb?695:gather?305:535)*(1+.29*v)*(long?.86:1.08),1.37);
+            const hiss=softBand(random(807,1125)*(1+.14*v),.93);
+            const duration=release?(long?.79:.6)+.16*k:(comb?.37:gather?.28:.44)*(1.06-.21*v);
+            const level=.52+.39*k+.14*v;
             this.sample(duration,x,t=>{
                 const weight=gate(t,release?.069:.016,duration*.195);
                 const delayed=gate(t-duration*.107,.036,duration*.17);
@@ -5691,12 +5707,40 @@ window.NookWorld = class {
     // The same soft surface drives toe height, contact sounds and fabric load.
     surface(point) {
         for (const item of this.items) {
-            const size = this.size(item);
-            const r = this.metric(point, item, size.rx, size.ry);
-            if (r >= 1.08) continue;
-            const profile = Math.min(1, (1.08 - r) * 2.6);
-            const [loft, give] = item.id === 'round' ? [14,7] : item.id === 'long' ? [12,6] : [6,2];
-            return { id:item.id, height: profile * (loft - give * (item.load || 0)) * this.s / this.ds };
+            const long=item.id==='long',round=item.id==='round';
+            const [loft,give]=round?[14,7]:long?[12,6]:[6,2];
+            const x=(point.x-item.x)*this.fw/this.s,y=(point.y-item.y)*this.fh/this.s;
+            let profile,share=1,u=x,v=y-(long?10:12);
+            if(point!==this.dog&&(long||round)){
+                // A paw has a footprint. Its tips can load the rolled binding
+                // before its centre is on the cushion. Use the actual rounded
+                // rectangle of the long cushion, not its placement ellipse.
+                const r=long?Math.sqrt(Math.sqrt((x/93)**6+((y+4)/37)**4)):
+                    Math.hypot(x/75,(y+5)/47);
+                if(r>=1.18)continue;
+                const f=Math.min(1,(1.18-r)/.46);
+                share=f*f*(3-2*f);
+                profile=share*share;
+                v=y-profile*(long?10:12);
+                // Restrict the pressure centre to the part of the sole that
+                // overlaps soft fabric. Use that same spot for toe support.
+                const reach=long?Math.sqrt(Math.sqrt(((x/92)**6+((v+8)/37)**4)/.49)):
+                    Math.hypot(x/62,(v+8)/38);
+                if(reach>1){u=x/reach;v=(v+8)/reach-8}
+            }else{
+                const size=this.size(item);
+                const r=this.metric(point,item,size.rx,size.ry);
+                if(r>=1.08)continue;
+                profile=Math.min(1,(1.08-r)*2.6);
+            }
+            let bed=loft-give*(item.load||0);
+            if(item.fill?.active){
+                const local=item.fill.level(u,v);
+                // Bound the contact correction. Closely spaced toes can
+                // compress one pocket together, but never sink to the floor.
+                bed=Math.max(.38*loft,Math.min(loft+2,loft-.33*give*(item.load||0)+.69*local));
+            }
+            return {id:item.id,height:profile*bed*this.s/this.ds,u,v,share};
         }
         const x=(point.x-.35)*this.fw/this.s,y=(point.y-.34)*this.fh/this.s;
         const height=NookArt.loft(this.bed,x,y);
@@ -5833,10 +5877,14 @@ window.NookWorld = class {
             let weight = 0, cx = 0, cy = 0;
             for (let i=0; i<4; i++) {
                 if (contacts[i].id !== item.id) continue;
-                const q=.66*d.pawLoads[i];
+                const q=.66*d.pawLoads[i]*contacts[i].share;
                 weight += q; cx += q*paws[i].x; cy += q*paws[i].y;
             }
             const body = seated * (1 - d.posture*.92);
+            if(item.id!=='blanket'&&(item.fill?.active||body+weight>.008)){
+                item.fill??=new PillowFill(item.id==='long');
+                item.fill.support(this,item,contacts,body);
+            }
             const load = Math.min(1, body + weight*(.38+.62*d.posture) + Math.abs(d.nest)*.12*seated);
             if (weight+body > 0) {
                 item.loadX = ((cx + body*d.x)/(weight+body) - item.x)*this.fw/this.s;
@@ -5982,8 +6030,17 @@ window.NookWorld = class {
         const load=rest?(1-d.awake)*(1-(d.inhale||0))*(1-(d.part||0))*(1-(d.underChin||0))*
             (1-(d.holdPaw||0))*(1-.72*d.peek)*(1-(d.seek||0))*(1-.78*(d.softCheek||0)**2):0;
         follow('cheekLoad',Math.max(0,load*(.84+d.sleep*.16)*(1-.85*(d.cupLift||0))),load>(d.cheekLoad||0)?5.2:16);
-        follow('leftEarBend',(d.flickL||0)+.63*(d.earFold||0)-.35*d.dream,17);
-        follow('rightEarBend',(d.flickR||0)+.57*(d.earFold||0),12);
+        // Transfer a small change of support through the cheek and neck.
+        // A sustained touch rests there; only a change can flick the ear.
+        const restLoad=this.reduced?0:(d.cheekLoad||0)*(.33+.67*d.sleep);
+        const tension=restLoad*((d.tucked?d.hemTension||0:0)+.34*(d.breath-(d.abdomen||0))
+            -.14*(d.supportHeight||0)+.47*(d.snug||0)+.27*d.leanWeight);
+        follow('neckLoad',tension,13);
+        follow('neckRest',d.neckLoad,3.1);
+        const give=this.reduced?0:Math.max(-.158,Math.min(.158,.205*(d.neckLoad-d.neckRest)));
+        follow('earSet',give,14);
+        follow('leftEarBend',(d.flickL||0)+.63*(d.earFold||0)-.35*d.dream+.55*d.earSet,17);
+        follow('rightEarBend',(d.flickR||0)+.57*(d.earFold||0)+1.19*d.earSet,12);
         follow('pupil',.21+.32*d.sleep+.33*(d.night||0)-.25*(d.lampGlow||0),3.64);
         const age=now-(d.offerAt??-20);
         const reach=ramp(age/.41)*(1-ramp((age-.69)/.87));
@@ -9059,6 +9116,16 @@ class PillowFill {
         this.limit=new Float32Array(W*H);
         this.light=new Float32Array(W*H);
         this.slide=new Float32Array(W*H);
+        // The knitted cover and the batting share a lattice. The edge can
+        // fold in projection even where the seam clamps the filling.
+        this.core=new Float32Array(W*H);
+        this.seam=new Float32Array(W*H);
+        this.flow=new Float32Array(W*H);
+        this.drape=new Float32Array(W*H);
+        this.sites=Array.from({length:5},()=>({x:0,y:0,p:0,body:false}));
+        this.count=0;
+        this.motion=0;
+        this.gripX=this.gripY=this.pullX=this.pullY=0;
         for(let j=0,k=0;j<H;j++)for(let i=0;i<W;i++,k++){
             const u=(2*i-this.X)/(long?92:75),v=(2*j-this.Y+8)/(long?37:47);
             const r=long?u**6+v**4:u*u+v*v;
@@ -9075,7 +9142,34 @@ class PillowFill {
     ramp(v){
         return v<0?0:v>1?1:v*v*(3-2*v);
     }
+    // Coordinates refer to the floor. The foot actually meets the top
+    // of the padded object, a little above that projected point.
+    level(x,y,h=this.height){
+        const u=(this.X+x)*.5,v=(this.Y+y)*.5;
+        if(u<=0||u>=this.X||v<=0||v>=this.Y)return 0;
+        const i=u|0,j=v|0,k=i+j*this.W,a=u-i,b=v-j;
+        return (h[k]*(1-a)+h[k+1]*a)*(1-b)+(h[k+this.W]*(1-a)+h[k+this.W+1]*a)*b;
+    }
+    support(w,o,contacts,body){
+        const d=w.dog;
+        this.count=0;
+        for(let i=0;i<=4;i++){
+            const torso=i===4;
+            if(!torso&&contacts[i].id!==o.id)continue;
+            const pressure=torso?body*(1+.12*(d.backRub||0)+.06*(d.breath||0)):
+                d.pawLoads[i]*contacts[i].share*(.94+2.58*d.posture)*(1+(w.reduced?0:.51*w.contactMemory[i].impact));
+            if(pressure<.012)continue;
+            const foot=this.sites[this.count++];
+            foot.x=torso?(d.x-o.x)*w.fw/w.s:contacts[i].u;
+            foot.y=torso?(d.y-o.y)*w.fh/w.s-5:contacts[i].v;
+            foot.p=Math.min(1.26,pressure);
+            foot.body=torso;
+            this.active=true;
+        }
+    }
     down(w,o){
+        this.gripX=this.gripY=this.pullX=this.pullY=0;
+        this.depth=Math.max(.43*o.pressStrength,Math.min(this.depth,.51));
         this.px=o.pressXTarget*(this.long?94:76);
         this.py=o.pressYTarget*(this.long?38:47);
         this.anchorX=this.px;this.anchorY=this.py;
@@ -9100,7 +9194,7 @@ class PillowFill {
             for(const mark of (this.long?this.folds:this.paws))
                 if(mark.at>=this.start)mark.power=0;
         }else if(this.formed||this.work>24){
-            w.audio.tuft('release',this.sourcePan,this.depth,this.motion);
+            w.audio.tuft('release',this.sourcePan+this.px*.002,this.depth,this.motion,this.long);
             const dog=w.dog;
             if(dog.state==='rest'&&w.clock-(dog.pillowSigh??-10)>6.7+Math.sin(w.clock*.38)){
                 dog.pillowSigh=dog.snugAt=dog.exhaleAt=w.clock;
@@ -9121,6 +9215,11 @@ class PillowFill {
         this.motion=speed;
         this.last=w.clock;
         this.work+=len;
+        // A small static-friction reservoir. Once the fibres start slipping,
+        // integrating distance instead of event count keeps reversals smooth.
+        const slip=1-Math.exp(-len/(this.long?10:8));
+        this.gripX+=(dx/len-this.gripX)*slip;
+        this.gripY+=(dy/len-this.gripY)*slip;
         if(this.long){
             // One pass packs the ribs, returning through each raised crest
             // releases just that rib. Turns and stops need no second gesture.
@@ -9134,12 +9233,13 @@ class PillowFill {
                 while((x-this.next)*sign>=0){
                     const cx=this.next;
                     const cy=this.py+dy*Math.max(0,Math.min(1,(cx-this.px)/dx));
-                    const width=8.1+3.2*speed;
+                    const slack=1-Math.min(1,(cx/88)**2+(cy/38)**2);
+                    const width=7.45+1.9*slack+2.36*speed;
                     if(!this.folds.some(a=>a.power>.25&&Math.abs(a.x-cx)<13)){
                         this.folds.push({x:cx,y:cy,at:w.clock,free:Infinity,width,sign,
                             skew:Math.max(-.18,Math.min(.18,dy/len*.24)),power:1-.24*speed});
                         if(this.folds.length>11)this.folds.shift();
-                        w.audio.tuft('gather',this.sourcePan+cx*.0027,1,speed);
+                        w.audio.tuft('gather',this.sourcePan+cx*.0027,this.depth,speed,true);
                     }
                     this.next+=sign*(2.17*width+2.4);
                 }
@@ -9148,7 +9248,7 @@ class PillowFill {
                 for(const fold of this.folds){
                     if((fold.x-x)*this.dir>=-3&&(fold.x-this.px)*this.dir<=7&&fold.power>.1){
                         fold.power=0;
-                        w.audio.tuft('comb',this.sourcePan+x*.0027,.82,speed);
+                        w.audio.tuft('comb',this.sourcePan+x*.0027,this.depth,speed,true);
                     }
                 }
             }
@@ -9210,7 +9310,13 @@ class PillowFill {
         }
     }
     footprint(w,k,load){
-        const {x,y,scale:s,sin,cos}=k,age=w.clock-k.at;
+        const {scale:s,sin,cos}=k,age=w.clock-k.at;
+        // The cover shares a little of the thumb's motion while an older
+        // mark stays in the batting. A grazing stroke must not erase it.
+        const distance=(this.px-k.x)**2+(this.py-k.y)**2;
+        const reach=this.depth*Math.max(0,1-distance/2540);
+        const x=k.x+this.pullX*reach*4.5,y=k.y+this.pullY*reach*2.4;
+        if(k!==this.paw)load*=1-.34*reach;
         const free=w.clock-k.free;
         const breathe=w.reduced||free<0?0:Math.sin(free*9)*Math.exp(-free*4.4);
         const heel=load*this.ramp(age/.29)*(1-.27*breathe);
@@ -9242,34 +9348,48 @@ class PillowFill {
         const age=clock-fold.at;
         const t=clock-fold.free;
         const wave=reduced||t<0?0:Math.sin(t*8.8)*Math.exp(-t*3.05);
-        const a=this.ramp(age/.175)*load*(1+.32*wave);
+        const packed=Math.min(1,Math.abs(this.px-x)/85);
+        const slack=Math.max(0,1-(x/84)**2-(y/38)**2);
+        const relax=this.ramp(age/.94);
+        // A tight seam cannot supply a full fold. Farther behind the hand
+        // the older crests slump and widen instead of forming equal stripes.
+        const a=this.ramp(age/.161)*load*(.77+.26*slack)*(1-.27*relax*packed)*(1+.25*wave);
         const ease=reduced?0:Math.exp(-age*4.9)*Math.sin(age*14);
         for(let j=1;j<H-1;j++){
-            const dy=2*j-Y-y,b=dy*.023;
-            const arc=x+skew*dy+sign*(3.2*ease+2.42*wave-11.2*b*b/(1+b*b));
-            const k=a*(1+.23*ease)/(1+1.74*b*b);
+            const dy=2*j-Y-y,b=dy/((dy<0?28:23)+6*slack);
+            if(Math.abs(b)>=1.22)continue;
+            const taper=1-this.ramp((Math.abs(b)-.06)/1.16);
+            const arc=x-(skew*1.52+x*.0028)*dy+
+                sign*(2.4*ease+2.12*wave-(7.2+6.6*slack)*b*b/(1+.44*b*b));
+            const breadth=width*(.62+.61*taper+.14*relax*packed);
+            const k=a*(1+.16*ease)*taper;
             const lo=Math.max(1,(arc+X-width*2)*.5|0),hi=Math.min(W-1,(arc+X+width*2)*.5+1);
             for(let i=lo;i<hi;i++){
-                const u=sign*(2*i-X-arc)/width;
-                const z=Math.max(0,1-u*u),v=Math.max(0,1-(u-.94)**2*1.15);
-                shape[j*W+i]+=k*(5.2*z*z-2.3*v*v);
+                const u=sign*(2*i-X-arc)/breadth;
+                const z=Math.max(0,1-u*u),v=Math.max(0,1-(u-.82)**2*1.15);
+                shape[j*W+i]+=k*(4.88*z*z-2.47*v*v);
             }
         }
     }
     tick(w,o,dt){
         if(!this.active)return;
         const t=w.clock,quiet=w.reduced;
+        const hold=Math.exp(-dt*(this.contact?2.3:16));
+        const stick=quiet?1:1-Math.exp(-dt*32);
+        this.pullX+=(this.gripX-this.pullX)*stick;
+        this.pullY+=(this.gripY-this.pullY)*stick;
+        this.gripX*=hold;this.gripY*=hold;
         if(this.contact&&this.key&&this.long){
             const u=this.ramp((t-this.start-.24)/1.08);
             this.move(w,this.key*(136*u-68),-7+6*Math.sin(u*Math.PI),.19);
         }
         if(!this.long&&this.contact&&!this.paw&&t-this.still>.26&&t-this.last>.12)this.stamp(w);
-        const slope=quiet?1:1-Math.exp(-dt*(this.contact?22:6));
-        const depth=this.contact?o.pressStrength*(.64+.56*this.ramp((t-this.still)/.61)):0;
+        const slope=quiet?1:1-Math.exp(-dt*(this.contact?32:9));
+        const depth=this.contact?o.pressStrength*(.59+.64*this.ramp((t-this.still)/.61)):0;
         this.depth+=(depth-this.depth)*slope;
         this.motion*=Math.exp(-dt*6.4);
         this.puff+=(Math.min(1,this.depth*1.35)-this.puff)*(quiet?1:1-Math.exp(-dt*5.8));
-        const {shape,height,speed,limit,W,H}=this;
+        const {shape,height,speed,limit,core,flow,seam,W,H,X,Y}=this;
         shape.fill(0);
         let strength=0;
         const marks=this.long?this.folds:this.paws;
@@ -9291,19 +9411,104 @@ class PillowFill {
             strength+=load;
         }
         if(!marks.length&&!this.contact)this.dir=0;
-        if(this.depth>.004){
-            const heel=this.paw?this.ramp((t-this.paw.at)/.34):0;
-            const pressure=this.depth*(1-.57*this.motion)*(1-.92*heel);
-            this.pit(this.px,this.py,29+6*this.depth,21+4*this.depth,pressure*8.6);
+        for(let i=0;i<this.count;i++){
+            const f=this.sites[i];
+            if(f.body)this.pit(f.x,f.y,68,36,f.p*6.3);
+            else this.pit(f.x,f.y,21,14,f.p*5.7);
         }
-        // Exact damped response per sample works at 24 Hz as well as at
-        // 120 Hz. The slope limit keeps the raised ridges sewn to the rim.
-        const rate=this.contact?36:16,step=Math.min(dt,.14);
+        const fx=o.touchFX,hit=fx?.contact;
+        if(hit&&hit.t<.36){
+            const squeeze=hit.force*Math.exp(-hit.t*12);
+            this.pit(hit.x*(X-24),hit.y*(Y-26)-6,22,18,5.4*squeeze);
+        }
+        const drop=fx?.release;
+        if(drop&&!drop.tap&&!quiet&&drop.t<.42){
+            // Land first on the low corner, then flatten over the centre.
+            const elapsed=drop.t;
+            const k=drop.strength*Math.exp(-elapsed*9);
+            const rx=(X-33)*Math.min(1,.52+elapsed*4);
+            this.pit((o.pressXTarget||0)*39*k,-8,rx,26,9*k);
+        }
+        const finger=this.depth>.004;
+        const px=this.px||0,py=this.py||0;
+        const carry=quiet?0:(o.lift||0);
+        const hookX=(o.pressXTarget||0)*(X-10),hookY=(o.pressYTarget||0)*(Y-15);
+        if(carry>.003)this.pit(hookX,hookY,24,16,3.36*carry);
+        const gx=quiet?0:this.pullX,gy=quiet?0:this.pullY;
+        if(finger){
+            const heel=this.paw?this.ramp((t-this.paw.at)/.34):0;
+            const pressure=this.depth*(1-.32*this.motion)*(1-.92*heel);
+            const tension=(px/(X-11))**4+((py+6)/(Y-13))**4;
+            const sink=pressure/(1+.83*tension);
+            const back=this.ramp((Y-py-4)/(1.62*Y));
+            const x0=px-gx*3*this.depth,y0=py-back*this.depth*6;
+            // Two narrow crease valleys where the cover starts to pucker.
+            // They follow the force, and vanish once the heel stamp fills.
+            if(sink>.15){
+                const pinch=(sink-.15)*1.73;
+                this.pit(x0-21,y0-7+gy*4,6,14,pinch*(1+.35*gx));
+                this.pit(x0+19,y0+7-gy*5,7,11,pinch*(1-.35*gx));
+            }
+            // Broad hollow and a smaller fingertip. The displaced stuffing
+            // rolls in front, and briefly leaves a low trough behind the hand.
+            this.pit(x0,y0,33+6*sink,21+3*sink,sink*5.26);
+            this.pit(x0+gx*2,y0+gy,16+5*sink,12+3*sink,sink*4.34);
+            const drift=Math.hypot(gx,gy);
+            if(drift>.04){
+                const dx=gx/drift,dy=gy/drift;
+                this.pit(px+25*dx,py+18*dy,23,17,-4.72*drift*pressure);
+                this.pit(px-14*dx,py-11*dy,21,15,2.76*drift*pressure);
+            }
+        }
+        // Fast surface under tension, slower viscoelastic filling. Couple
+        // each stitch to its neighbours BEFORE integrating any of them.
+        const step=Math.min(.15,dt);
+        const pack=1-Math.exp(-step*(this.long?8.6:10.7));
+        const unroll=1-Math.exp(-step*(this.long?2.77:3.54));
+        const rate=this.contact||this.count?45:24;
         const decay=Math.exp(-rate*step),push=rate*step;
+        const tau=quiet?1:1-Math.exp(-step*(this.contact?30:13));
+        const memory=this.long?.39:.33;
         let peak=0,change=0;
+        for(let j=1;j<H-1;j++)for(let i=1,m=j*W+1;i<W-1;i++,m++){
+            const p=limit[m],z=height[m],base=shape[m]*p;
+            const maxDepth=this.long?10.5:12;
+            const target=Math.max(-maxDepth,Math.min(7.8,base));
+            const old=core[m];
+            core[m]=quiet?target:old+(target-old)*(Math.abs(target)>Math.abs(old)?pack:unroll);
+            const stretch=(height[m-1]+height[m+1]+height[m-W]+height[m+W])*.25-z;
+            shape[m]=target*(1-memory)+core[m]*memory+(quiet?0:.29*p*stretch);
+            // Carry pressure into the piping rather than scaling the pillow.
+            // Front contact stays on the floor. Looser back seam yields most.
+            const x=2*i-X,y=2*j-Y;
+            const back=this.ramp((Y-y-4)/(1.62*Y));
+            let sag=0,tug=0;
+            if(finger){
+                const u=x-px,v=y-py;
+                const span=Math.max(0,1-u*u*.00029-v*v*.000157);
+                const weight=span*span*this.depth;
+                sag=weight*((this.long?10.9:9.6)*back+4.7*gy);
+                tug=weight*(6.8*gx-u*.052);
+            }
+            if(carry>.003){
+                // Sag grows with unsupported span. The far end lags a turn,
+                // whereas the corner pinched by the player stays taut.
+                const a=(x-hookX)/X,b=(y-hookY)/Y;
+                const span=a*a+.32*b*b;
+                sag+=carry*(this.long?10:7.8)*span/(.72+span);
+                tug+=carry*(-2.73*a-27*(o.rot||0)*span);
+            }
+            for(let n=0;n<this.count;n++){
+                const f=this.sites[n],u=x-f.x,v=y-f.y;
+                const r=f.body?1-u*u*.00014-v*v*.00028:1-u*u*.00061-v*v*.00057;
+                if(r>0)sag+=back*f.p*r*r*6;
+            }
+            const ds=(Math.min(11,sag)-seam[m])*tau,dx=(tug-flow[m])*tau;
+            seam[m]+=ds;flow[m]+=dx;
+            change=Math.max(change,Math.abs(ds),Math.abs(dx));
+        }
         for(let i=W+1,end=W*(H-1)-1;i<end;i++){
-            const z=height[i],v=speed[i],base=shape[i];
-            const goal=limit[i]*(base*.82+.045*(shape[i-1]+shape[i+1]+shape[i-W]+shape[i+W]));
+            const z=height[i],v=speed[i],goal=shape[i];
             const delta=goal-z;
             const next=quiet?goal:goal+decay*(v*step-delta*(1+push));
             speed[i]=quiet?0:decay*(v+(rate*delta-v)*push);
@@ -9313,10 +9518,13 @@ class PillowFill {
         }
         this.peak=peak;
         this.strength=strength;
-        this.dirty=!!this.dirty||change>.012||!this.painted||Math.abs((this.lastPeak||0)-peak)>.055;
-        if(!this.contact&&!marks.length&&peak<.035&&this.depth<.006){
+        this.unpainted=(this.unpainted||0)+change;
+        this.dirty=!!this.dirty||change>.012||this.unpainted>.057||!this.painted||
+            Math.abs((this.lastPeak||0)-peak)>.055;
+        if(!this.contact&&!marks.length&&!this.count&&carry<.003&&peak<.035&&this.depth<.006&&change<.012){
             this.active=false;this.puff=0;this.depth=0;
-            height.fill(0);speed.fill(0);
+            height.fill(0);speed.fill(0);core.fill(0);seam.fill(0);flow.fill(0);
+            this.dirty=true;
         }
     }
     // Cache one small swatch, never read the screen or allocate an image per
@@ -9339,19 +9547,20 @@ class PillowFill {
         }
         if(this.dirty){
             this.lightTile();
-            this.dirty=false;this.painted=true;this.lastPeak=this.peak;
+            this.dirty=false;this.painted=true;this.lastPeak=this.peak;this.unpainted=0;
         }
         c.drawImage(this.ctx.canvas,-this.X,-this.Y,this.X*2,this.Y*2);
         return true;
     }
     lightTile(){
-        const {light,slide,height:field,W,H,base,tile}=this;
+        const {light,slide,height:field,seam,drape,flow,W,H,base,tile}=this;
         for(let i=W+1,end=W*(H-1)-1;i<end;i++){
             const a=(field[i+1]-field[i-1])*.25,b=(field[i+W]-field[i-W])*.25;
             const slope=(.76*a+.69*b);
-            const sheen=this.long?.73:.89;
-            light[i]=Math.max(-.56,Math.min(.71,sheen*(slope/(1+.67*(a*a+b*b))+.053*field[i])));
-            slide[i]=a*1.18-field[i]*.092;
+            const sheen=this.long?.74:.86;
+            light[i]=Math.max(-.52,Math.min(.71,sheen*(slope/(1+.67*(a*a+b*b))+.047*field[i])));
+            slide[i]=a*1.02-field[i]*.068-1.5*flow[i];
+            drape[i]=field[i]*.58-1.5*seam[i];
         }
         const dst=tile.data,w=tile.width,h=tile.height;
         dst.set(base);
@@ -9360,22 +9569,25 @@ class PillowFill {
         for(let j=0,index=0;j<h;j++){
             const row=((j/3)|0)*W,ay=j%3/3,by=1-ay;
             for(let i=0,m=row;i<w;i+=3,m++){
-                let z=field[m]*by+field[m+W]*ay;
+                let z=drape[m]*by+drape[m+W]*ay;
                 let q=slide[m]*by+slide[m+W]*ay;
                 let l=light[m]*by+light[m+W]*ay;
-                const dz=(field[m+1]*by+field[m+1+W]*ay-z)/3;
+                const dz=(drape[m+1]*by+drape[m+1+W]*ay-z)/3;
                 const dq=(slide[m+1]*by+slide[m+1+W]*ay-q)/3;
                 const dl=(light[m+1]*by+light[m+1+W]*ay-l)/3;
-                if(Math.abs(z)+Math.abs(l)+Math.abs(dz)+Math.abs(dl)<.004){index+=12;continue}
+                if(Math.abs(z)+Math.abs(l)+Math.abs(q)+Math.abs(dq)+Math.abs(dz)+Math.abs(dl)<.004){index+=12;continue}
                 for(let s=0;s<3;s++,index+=4,z+=dz,q+=dq,l+=dl){
-                    const u=Math.max(0,Math.min(w-1,i+s+q+.5))|0;
-                    const v=Math.max(0,Math.min(h-1,j+z*.71+.5))|0;
-                    const p=(v*w+u)*4;
-                    const shine=Math.max(l,0)*(this.long?.67:.82);
-                    dst[index]=base[p]*(1+l)+shine*46;
-                    dst[index+1]=base[p+1]*(1+l*.93)+shine*33;
-                    dst[index+2]=base[p+2]*(1+l*.85)+shine*20;
-                    dst[index+3]=base[p+3];
+                    // Subpixel sampling prevents the weave from shimmering
+                    // during a very slow reversal. Never read outside the tile.
+                    const u=Math.max(0,Math.min(w-1.001,i+s+q));
+                    const v=Math.max(0,Math.min(h-1.001,j+z));
+                    const x=u|0,y=v|0,p=(y*w+x)*4,r=p+w*4;
+                    const a=u-x,b=v-y,tl=(1-a)*(1-b),tr=a*(1-b),bl=(1-a)*b,br=a*b;
+                    const shine=Math.max(l,0)*(this.long?.61:.78);
+                    for(let n=0;n<4;n++){
+                        const val=base[p+n]*tl+base[p+n+4]*tr+base[r+n]*bl+base[r+n+4]*br;
+                        dst[index+n]=n===3?val:val*(1+l*(1-.075*n))+shine*(46-13*n);
+                    }
                 }
             }
         }
@@ -9706,6 +9918,7 @@ window.NookInput = class {
         const dx = e.clientX - d.last.x, dy = e.clientY - d.last.y;
         const travel = Math.hypot(dx,dy), elapsed = Math.max(8, e.timeStamp - d.lastSampleAt);
         d.speed = Math.min(1, travel / elapsed / 1.08);
+        d.sampleTime = elapsed;
         d.lastSampleAt = e.timeStamp;
         d.last = { x: e.clientX, y: e.clientY };
         const u = (p.x-o.x)/z.rx, v = (p.y-o.y)/z.ry;
@@ -9721,7 +9934,13 @@ window.NookInput = class {
             o.shearXTarget = Math.max(-1, Math.min(1, (e.clientX - d.start.x)/26));
             o.shearYTarget = Math.max(-1, Math.min(1, (e.clientY - d.start.y)/21));
             if (e.pointerType === 'pen' && e.pressure > 0) o.pressStrength = .4 + e.pressure * .6;
-            if (!d.kneading && distance < threshold) return;
+            if (!d.kneading && distance < threshold) {
+                if(o.fill?.contact&&age>=220&&!d.earlyMotionAt){
+                    const point=this.fibrePoint(o,z);
+                    o.fill.move(this.w,point.x,point.y,d.speed);
+                }
+                return;
+            }
             const settled = !d.handle && age >= 220 && e.timeStamp - (d.earlyMotionAt ?? -Infinity) > 200;
             const extent = (x,y) => o.id === 'round' ? Math.hypot(x/1.075, (y+.12)/1.21)
                 : Math.max(Math.abs(x)/1.055, Math.abs(y+.11)/1.18);
@@ -9738,7 +9957,11 @@ window.NookInput = class {
                 return;
             }
             d.engaged = true;
-            if(o.fill?.contact)o.fill.lift(this.w,true);
+            if(o.id!=='blanket'){
+                o.fill??=new PillowFill(o.id==='long');
+                o.fill.lift(this.w,true);
+                o.fill.active=true;
+            }
             if (d.kneading) {
                 // Only the distance outside the seam becomes travel. Even one
                 // sparse motion event can both cross the seam and carry it.
@@ -9791,6 +10014,10 @@ window.NookInput = class {
         const length = Math.hypot(dx,dy);
         const squeeze = (item, side) => {
             const fx = item.touchFX ??= {};
+            if(item.id!=='blanket'){
+                item.fill??=new PillowFill(item.id==='long');
+                item.fill.active=true;
+            }
             fx.contact = { x: dx/length*side, y: dy/length*side, t: 0,
                 force: force * (side > 0 ? 1 : .75) * (w.reduced ? .38 : 1) };
         };
@@ -9827,14 +10054,21 @@ window.NookInput = class {
         const dx = p.x - d.item.x, dy = p.y - d.item.y;
         if (Math.hypot(dx, dy) > .001) {
             d.moved = true;
-            d.item.vx = dx * this.w.fw * 18;
-            const turn = (dx*this.w.fw - (d.item.pressXTarget || 0)*dy*this.w.fh) / this.w.s;
-            d.turn = this.w.reduced ? 0 : Math.max(-.081, Math.min(.081, turn * .006));
+            // Estimate a twist from the speed and eccentricity of the grip,
+            // independent of how many pointer events arrive in a frame.
+            const duration=Math.max(.008,(d.sampleTime||32)/1000);
+            const gain=1-Math.exp(-duration*28);
+            const vx=dx*this.w.fw/duration,vy=dy*this.w.fh/duration;
+            d.item.vx=this.w.reduced?0:Math.max(-610,Math.min(610,vx));
+            const moment=(vx*(1-.47*(d.item.pressYTarget||0))-(d.item.pressXTarget||0)*vy)/this.w.s;
+            const target=Math.max(-.082,Math.min(.082,moment*.00019));
+            const prior=d.item.tiltTarget||0;
+            d.turn=this.w.reduced?0:prior+(target-prior)*gain;
             d.item.tiltTarget = d.turn;
             d.tiltAt = this.w.clock;
             d.item.x = p.x;
             d.item.y = p.y;
-            this.w.audio.rub?.(d.item.id, Math.min(1, Math.hypot(dx * this.w.fw, dy * this.w.fh) * .14));
+            this.w.audio.rub?.(d.item.id,Math.min(1,Math.hypot(vx,vy)/345));
         }
     }
     preview(d) {
@@ -9978,6 +10212,10 @@ window.NookInput = class {
                 const fx = o.touchFX ??= {};
                 fx.release = { t: 0, strength: energy, tap: !d.engaged,
                     twist: d.engaged ? (d.turn || 0) * speed : 0 };
+            }
+            if(d.engaged&&!d.waiting&&o.id!=='blanket'&&!this.w.reduced){
+                o.fill??=new PillowFill(o.id==='long');
+                o.fill.active=true;
             }
             if (d.engaged) this.w.audio.play('land', .58+.4*energy, o.id);
             else if (d.keyboard || o.holdAge > .38) this.w.audio.play('press', d.waiting ? .26 : .46, o.id);
@@ -11264,12 +11502,19 @@ window.NookNap=(()=>{
                     }
                 }
             }
-            this.fit(d,pull,w.reduced);
+            const pressure=nap.cradle.active?nap.cradle.depth*.37+nap.cradle.grab*.44:0;
+            d.hemTension=w.reduced?0:clamp(pressure+pull*.74+.013*this.edge[11].y,-1,1.22);
+            // Let the unsupported cloth follow the chest, then the heavier
+            // rolled edge. Holding the corner pins the nearest stitches.
+            const chest=w.reduced?0:5.64*d.breath+2.1*d.yawn-1.4*(d.snug||0);
+            this.silk=mix(this.silk??chest,chest,w.reduced?1:1-Math.exp(-dt*11.4));
+            this.binding=mix(this.binding??chest,this.silk,w.reduced?1:1-Math.exp(-dt*5.6));
+            this.fit(d,pull,w.reduced,held);
             if(nap.cradle.active)nap.cradle.warp(this);
         }
-        fit(d,pull,reduced){
+        fit(d,pull,reduced,held=false){
             const side=d.facing<0?-1:1;
-            const rise=reduced?0:d.breath*5.64+2.1*d.yawn-1.4*(d.snug||0);
+            const rise=reduced?0:(this.silk??d.breath*5.64);
             const belly=reduced?0:(d.abdomen||0)*4.66;
             const press=reduced?0:(d.backRub||0),tx=(d.touchX||0)*side,ty=d.touchY||0;
             const pinch=this.edge[11];
@@ -11282,7 +11527,9 @@ window.NookNap=(()=>{
                 const liftRibs=rise*ribs+belly*flank*.7;
                 const crown=-68-13*hip+15*(max(0,1-4.3*u)**2)+6*u**6-liftRibs;
                 const scallop=2.15*sin(18*u+.65)-1.66*sin(11*u);
-                const contact=6.3+scallop+2.6*Math.abs(u-.5);
+                const loose=held?1-1/(1+((u-tagU)/.18)**2):1;
+                const billow=reduced?0:loose*((this.binding||0)*ribs+.52*belly*flank);
+                const contact=6.3+scallop+2.6*Math.abs(u-.5)+billow*.185;
                 for(let j=0;j<=rows;j++){
                     const v=j/rows, p=this.nodes[i][j];
                     const roll=sin(PI*v),sag=.38*v+.62*(1-cos(v*PI*.5));
@@ -11295,7 +11542,7 @@ window.NookNap=(()=>{
                     const crest=pinch.y*(.42+.38*hip);
                     const y=mix(crown,contact,sag)+mix(crest,edge.y,v)+crease*roll*.73;
                     const finger=press?press*Math.exp(-((x-tx)**2+(y-ty)**2)/430):0;
-                    p.x=x+.31*liftRibs*roll*(2*u-1);
+                    p.x=x+.31*liftRibs*roll*(2*u-1)+.41*billow*lift*(2*u-1);
                     p.y=y+5.8*finger-.29*liftRibs*roll;
                     p.z=39*sin(v*PI*.53)+crease*(.27+.78*v)+4*hip*free
                         +.65*liftRibs*roll-7*finger-12*pull*roll*Math.exp(-ray*ray*7);

@@ -151,8 +151,8 @@
         const id=h.k+=dir;
         const at=Math.min(t+112,Math.max(t,h.stamp+29));
         h.stamp=at;
-        this.r.release(id,h.i,at,.8,true,null,0,h);
-        this.r.threads[id].vx+=dir*95;
+        const bend=dir*(.41+.56*clamp(Math.abs(h.v||0)/1.18));
+        this.r.release(id,h.i,at,.8,true,null,0,h,bend);
         this.pulse(id,h.i,at);
         if(h.list.length===16)h.list.shift();
         h.list.push({id,space});

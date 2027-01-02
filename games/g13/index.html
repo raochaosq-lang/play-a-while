@@ -1191,7 +1191,7 @@ button:active{transform:translateY(2px) scale(.975)}
     }
 
     setFlow(kind, intensity = 1, texture = 0, softness = 0,
-      worldX = 400, pool = false, protectedArea = false, worldY = 0, fill = 0) {
+      worldX = 400, pool = false, protectedArea = false, worldY = 0, fill = 0, landing = true) {
       if (!this._active()) return;
       const amount = clamp(intensity);
       const sponge = kind === "sponge" && (amount > 0 || fill > 0);
@@ -1221,7 +1221,7 @@ button:active{transform:translateY(2px) scale(.975)}
         pocket ? 1.32 - .78*pocket : .82 + .32 * speed - suds * .1, pos);
       this._loop("jets", rinse * (pool ? .36 : .465 - suds*.105) * (1+flutter*1.6),
         .91 + flutter - suds * .11 + speed*.13, pos, .083);
-      this._loop("basin", rinse * (pool ? .52 : .24 + speed*.04) * (1-flutter*1.2),
+      this._loop("basin", (landing?rinse:0) * (pool ? .52 : .24 + speed*.04) * (1-flutter*1.2),
         (pool ? .86 : 1.03 + speed*.076) - flutter, pos*.68, .14);
       if ((sponge || towel) && !protectedArea) {
         // A reversal can be vertical too. Track a short tangent so tiny
@@ -1248,7 +1248,7 @@ button:active{transform:translateY(2px) scale(.975)}
           this.nextPress = now + between(.18,.28);
         }
       }
-      if (shower && (start || now > this.nextAccent)) {
+      if (shower && landing && (start || now > this.nextAccent)) {
         this.drop(worldX, pool ? 0.88 : 0.46);
         this.nextAccent = now + (pool ? between(0.31, 0.67) : between(0.63, 1.26));
       }
@@ -4669,7 +4669,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
   // diaphragm leads the rib cage. The throat and ear bases follow with lag.
   const lungs={volume:0,chest:0,throat:0,flank:0,air:0,nostril:0};
   const flanks=sides.map(side=>({side,ear:0,earSpeed:0,grip:0,speed:0,twist:0,
-    guard:0,roots:0,wet:0,eye:0,foot:0,bead:0,cuff:0}));
+    air:0,guard:0,roots:0,wet:0,eye:0,foot:0,bead:0,cuff:0}));
   const followAt=(value,target,rate,dt)=>value+(target-value)*(1-Math.exp(-dt*rate));
   function anatomy(dt,stream) {
     const a=life, f=state.feel, b=lungs;
@@ -4688,10 +4688,15 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     b.nostril=followAt(b.nostril,k*(.7*b.air+.25*b.volume+sniff*.49),17,dt);
     const sh=state.shake;
     const rubbing=state.active?.wiped;
-    const dry=groom.wind*8+(rubbing?3.8:0);
+    const dryTowel=rubbing?3.8:0;
     for(const m of flanks){
       const s=m.side;
-      const share=stream?clamp(.59+state.touch.x*s/109):0;
+      const delay=s===-groom.side ? 0 : .15;
+      const age=sh?.drying?state.time-sh.start-delay:-1;
+      const pressure=age>0?smooth(age/.23)*(1-smooth((age-.68)/.38)):0;
+      m.air=followAt(m.air,pressure,age>0?17:9,dt);
+      const dry=m.air*9+dryTowel;
+      const share=rinse.onFace?clamp(.59+rinse.side*s/109):0;
       const force=share*(.74+.26*a.guard);
       m.guard=followAt(m.guard,force,stream?17:6,dt);
       // Surface water collects before crossing the brow, then spreads down
@@ -4700,7 +4705,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
       m.eye=clamp(m.eye+(Math.max(0,m.roots-.32)*2.72-(1.59+dry)*m.eye)*dt);
       m.wet=clamp(m.wet+(Math.max(0,m.roots-.28)*2.04+(stream&&state.touch.y>-24?share*3:0)
         -(.24+dry+(sh&&!sh.drying?1.25:0))*m.wet)*dt);
-      const pawWash=state.active?.tool==="shower" && !state.active.tapOnly && state.pointer?.y>387 &&
+      const pawWash=rinse.struck && state.active?.tool==="shower" && !state.active.tapOnly && state.pointer?.y>387 &&
         Math.abs(state.pointer.x-(400+s*80))<57;
       const dip=s<0 && (watch.foot>.4 || !!state.active?.water?.toy);
       m.foot=clamp(m.foot+dt*((pawWash?5:0)+(dip?2.5:0)+m.wet*.94+m.guard*.31-(.67+dry)*m.foot));
@@ -6599,6 +6604,19 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
           return { part: name, x: p.x, y: p.y, world: toWorld(name, p.x, p.y) };
       }
     }
+    if(kind==="shower" && state.active?.tool==="shower"){
+      // The dog leans away from a moving nozzle. A jet grazing the
+      // silhouette still catches the outside hairs, within one thumb.
+      const q=toLocal("head",world.x,world.y);
+      if(q.y>-118 && q.y<49 && Math.abs(q.x)>76 && Math.abs(q.x)<151){
+        const side=Math.sign(q.x);
+        for(let i=1;i<=4;i++){
+          const x=q.x-side*i*8;
+          if(surfaceContains("head",x,q.y))
+            return {part:"head",x,y:q.y,world:toWorld("head",x,q.y)};
+        }
+      }
+    }
     return null;
   }
   function hitPool(world) {
@@ -6639,6 +6657,15 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     }
     return { x: world.x, y: world.y };
   }
+  function aimPool(p){
+    // A thumb landing at the back edge of the water often overlaps
+    // the tail. Keep the jet on visible water on the same side.
+    if(!duck.flight && !trip.carrying() && Math.abs(p.x-duck.x)<33 &&
+        p.y>duck.y-59 && p.y<duck.y+17)
+      return {x:p.x,y:455};
+    return hitPool(p) || (p.y>=416 && p.y<=473 && Math.abs(p.x-400)>144 &&
+      hitPool({x:p.x,y:455}));
+  }
   function rinsePool(point, dt) {
     if (!state.washTime || state.time - state.washTime > 3.4) state.washTime = state.time;
     if(state.poolAccum>.13 && state.active && !state.active.triedSplash){
@@ -6652,7 +6679,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
       state.poolAccum = 0;
       addRipple(point.x, point.y, 0.85);
       water.push(point.x,46,point.y);
-      if (point.x < 263) nudgeDuck(false);
+      if (point.x < 263 && rinse.force<.1) nudgeDuck(false);
     }
     state.curiosity = { x: point.x, y: point.y };
     state.curiousUntil = state.time + 0.6;
@@ -6913,6 +6940,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
   // A pass over the coat is measured in world units. A stationary palm
   // presses more slowly. Several short strokes can share the same towel.
   const groom = {
+    hemX:0,hemY:0,hx:0,hy:0,
     work: 0, soak: 0, dx: 0, dy: 0, style: "", side: 1, size: 0,
     loft: 0, bend: 0, wave: 0, wind: 0, joy: 0, reveal: -10, count: 0,
   };
@@ -6965,7 +6993,8 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
       if (!h) continue;
       travel += length / n;
       contact = h;
-      const collected = fields[h.part].wipe(h.x, h.y, (length * .053 + dt * 5.5) / n);
+      const dose=(length*.053+dt*5.5)/n;
+      const collected=fields[h.part].wipe(h.x,h.y,dose)+runoff.wipe(h.part,h.x,h.y,dose);
       groom.soak = clamp(groom.soak + collected / 150);
     }
     if (!contact) return false;
@@ -7042,6 +7071,8 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
       if (!g.work) g.dx = g.dy = 0;
     }
     const working = state.active?.wiped && state.time - state.lastInteraction < .12;
+    if(working || Math.abs(g.hemX)+Math.abs(g.hemY)+Math.abs(g.hx)+Math.abs(g.hy)>.005)
+      fabric(g,dt,working);
     const ease = 1 - Math.exp(-dt * 14);
     g.bend = lerp(g.bend, working ? g.dx * state.feel.speed : 0, ease);
     g.loft = lerp(g.loft, Math.max(g.size * (1 - .33*g.work), g.work * .67, g.wind * .54), ease);
@@ -7056,6 +7087,13 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     distanceDriven = true,
     sampleTime,
   ) {
+    if(kind==="shower"){
+      const h=hit(to,kind);
+      if(h)respond(h,kind);
+      updateToolVisual(1/60);
+      rinse.step();
+      return !!h;
+    }
     if(kind==="towel")meltCap(to,dt*1.61+Math.hypot(to.x-from.x,to.y-from.y)*.014);
     if (kind === "towel") return towelStroke(from, to, dt, sampleTime);
     const dx = to.x - from.x,
@@ -7067,18 +7105,10 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
         : null;
     const steps = Math.min(160, Math.max(1, Math.ceil(distance / 5)));
     if(kind==="sponge" && distanceDriven)mould(state.active,from,to,dx,dy,distance);
-    if(kind==="shower")meltCap(to,dt*1.94+distance*.011);
-    const dab = kind === "sponge" && distanceDriven && !distance;
+    const dab=distanceDriven && !distance;
     if(state.active)state.active.travel+=distance;
-    const amount =
-      kind === "sponge"
-        ? distanceDriven
-          ? dab ? .305 : distance * 0.014 + dt * 0.14
-          : dt * 0.16
-        // A sweep wets each crossed tuft even between two short frames.
-        : dt * 2.32 + Math.min(distance,200) * .009;
+    const amount=distanceDriven ? (dab ? .305 : distance*.014 + dt*.14) : dt*.16;
     let touched = false,
-      removed = 0,
       lastHit = null;
     for (let i = 1; i <= steps; i++) {
       const point = {
@@ -7089,8 +7119,6 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
       if (!h) continue;
       touched = true;
       lastHit = h;
-      if(kind==="shower" && state.active && h.part==="head" && Math.abs(h.x)>75 && !state.active.rinseAnchor)
-        state.active.rinseAnchor={wx:point.x,wy:point.y,x:h.x,y:h.y};
       if (!h.blocked) {
         const previous = toLocal(
           h.part,
@@ -7115,7 +7143,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
             thickness * layer.sample(h.x,h.y,layer.compression));
         }
         const sculpt = kind === "sponge" && active?.combPart === h.part ? active.sculpt : 0;
-        removed += layer.brush(h.x, h.y, (dab && thickness>.24 ? 0 : amount / steps), kind, {
+        layer.brush(h.x, h.y, (dab && thickness>.24 ? 0 : amount / steps), kind, {
           x: h.x - previous.x,
           y: h.y - previous.y,
           speed: feedback?.speed || 0, sculpt,
@@ -7130,7 +7158,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     if (touched) {
       used();
       if (groom.size > 0 && !lastHit.blocked) {
-        const flatten = kind === "shower" ? dt * 1.85 + distance * .003 : distance * .0045 + dt * .49;
+        const flatten = distance * .0045 + dt * .49;
         groom.size = Math.max(0, groom.size - flatten);
         if (!groom.size) groom.style = "";
       }
@@ -7162,13 +7190,6 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
             state.bubbleTravel = 0;
           }
         }
-      } else metrics.rinses++;
-    }
-    if (kind === "shower" && lastHit) {
-      emitAccum += dt;
-      if (emitAccum > 0.11) {
-        emitAccum = 0;
-        emitRunoff(lastHit, removed > 0.09 && rand() < 0.4);
       }
     }
     return touched;
@@ -7241,7 +7262,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     state.pointer = null;
     state.stroke.time=-10;
     const v=state.toolVisual;
-    v.drainStart=released && v.flow && !reduced && v.contact==="dog" ? state.time : null;
+    rinse.release(released && v.flow && !state.hidden);
     v.flow=false;
     state.poolAccum = 0;
     state.keys.delete(" ");
@@ -7355,7 +7376,6 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
       strokeClock: e.timeStamp,
       tool: state.tool,
       last: p,
-      rinseFrom: p,
       began:state.time,travel:0,hold:0,sculptTravel:0,sculpt:0,
       force:e.pressure||.5,
       stillAnchor: p,
@@ -7502,8 +7522,6 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
         }
       }
       state.pointer = q;
-      if (state.active.tool === "shower" && !hit(q, "shower"))
-        state.active.rinseFrom = null;
       if (
         Math.hypot(
           q.x - state.active.stillAnchor.x,
@@ -7614,7 +7632,6 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
         strokeClock: performance.now(),
         tool: state.tool,
         last: { ...state.keyPoint },
-        rinseFrom: { ...state.keyPoint },
         began:state.time,travel:0,hold:0,sculptTravel:0,sculpt:0,
         stillAnchor: { ...state.keyPoint },
         tapOnly: !!bubbleAt(state.keyPoint) || duckAt(state.keyPoint),
@@ -7720,7 +7737,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     state.hover = null;
     state.toolVisual.alpha = 0;
     state.toolVisual.point = null;
-    state.toolVisual.drainStart=null;
+    rinse.clear();
     lastTime = 0;
     physicsAccum = 0;
     cancelAnimationFrame(raf);
@@ -7903,7 +7920,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
   function paintDuck(c,age=-1,portrait=null) {
     const press = portrait?.push ?? beakPressure(age);
     const catchAge=state.time-caps.impact;
-    const close = portrait?.shut ?? Math.max(pulse(catchAge,.36),smooth((age-.05)/.13)*(1-smooth((age-.72)/.26)),
+    const close = portrait?.shut ?? Math.max(duck.blinkWet||0,pulse(catchAge,.36),smooth((age-.05)/.13)*(1-smooth((age-.72)/.26)),
       onCrown() ? pulse(state.time-duck.flight.bump,.35) : 0);
     const tip=onCrown()?duck.flight:null;
     const flutter = reduced ? 0 : portrait ? portrait.flap : tip ? .88*pulse(state.time-tip.bump,.39)+clamp(Math.abs(tip.u)/189) :
@@ -8247,12 +8264,16 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     // behind the rim as it approaches the dog's left paw.
     const down=held?clamp(4+(w.y-w.fromY)*.55+Math.min(1,(t-w.start)*1.43)*8
       -smooth(Math.abs(duck.dx)/34)*9,0,19):0;
+    // The load acts where the stream hits the bow or stern. The
+    // waterline pushes back; releasing pressure leaves a short bob.
+    const wash=!held && !duck.flight && !trip.carrying() ? rinse.force : 0;
+    duck.blinkWet=followAt(duck.blinkWet||0,wash?smooth((rinse.torque+.06)*2)*wash:0,16,dt);
     const immersion=clamp(duck.dip/19);
-    duck.velocity+=((down-duck.dip)*(144+44*immersion)-duck.velocity*(held?18:6.9+3*immersion))*dt;
+    duck.velocity+=((down+wash*11.9-duck.dip)*(144+44*immersion)-duck.velocity*(held?18:6.9+3*immersion))*dt;
     duck.dip+=duck.velocity*dt;
     if(!duck.flight && Math.abs(duck.velocity)>18)
       water.push(duck.x,clamp(duck.velocity*.18,-21,21));
-    duck.vx+=((target-duck.dx)*(held?172:9.2)-duck.vx*(held?19:3.3))*dt;
+    duck.vx+=((target+wash*6-duck.dx)*(held?172:9.2)-duck.vx*(held?19:3.3))*dt;
     duck.dx+=duck.vx*dt;
     if(duck.dx < -21 || duck.dx>48){
       duck.dx=clamp(duck.dx,-21,48);
@@ -8276,7 +8297,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     // down on the tail rocks the beak up; a moving surface tilts both.
     const slope=(water.sample(duck.x+16)-water.sample(duck.x-16))/32;
     const leverage=held?clamp(-w.offset/19,-1,1):0;
-    const tilt=clamp(slope*.92+duck.vx*.0018+immersion*(.18+leverage*.68),-.64,.71);
+    const tilt=clamp(slope*.92+duck.vx*.0018+immersion*(.18+leverage*.68)+(wash?rinse.torque*.45:0),-.64,.71);
     duck.speed+=(Math.sin(tilt-duck.pitch)*(103+22*immersion)-duck.speed*(held?10:6.8))*dt;
     duck.pitch+=duck.speed*dt;
     const predicted=237+duck.dx*(held?1:k)+k*(Math.sin(t*1.31)*2.7+duck.dip*.24);
@@ -8383,6 +8404,37 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
       glint(c,40,-31,10,reduced ? 1 : .67+.33*Math.cos(state.time*4.5));
     c.restore();
   }
+  // The hand holds the upper fold. The saturated hem trails a reversal
+  // and catches up under gravity, without delaying the wiping patch.
+  function fabric(g,dt,contact){
+    const wet=g.soak,load=clamp(state.feel.speed*1.45);
+    const force=!reduced && contact?load:0;
+    const tx=-g.dx*(14+10*wet)*force;
+    const ty=wet*6-g.dy*force*(10+wet*5);
+    const n=Math.max(1,Math.ceil(dt*92)),h=dt/n;
+    for(let i=0;i<n;i++){
+      const k=343/(1+.77*wet);
+      g.hx+=((tx-g.hemX)*k-g.hx*20)*h;
+      g.hy+=((ty-g.hemY)*k-g.hy*20)*h;
+      g.hemX+=g.hx*h;g.hemY+=g.hy*h;
+    }
+  }
+  function clothFold(c){
+    const g=groom;
+    if(Math.abs(g.hemX)+Math.abs(g.hemY)<.32){drawSprite(c,towelArt);return}
+    const rows=8,height=towelArt.h/rows;
+    // Each band shares an edge and tangent with the next. A subpixel
+    // overlap prevents seams when the towel turns across the muzzle.
+    for(let i=0;i<rows;i++){
+      const a=i/rows,b=(i+1)/rows,y=-65+i*height;
+      const near=a*a,far=b*b,delta=(far-near)/height;
+      c.save();
+      c.translate(g.hemX*near,y+g.hemY*near);
+      c.transform(1,0,g.hemX*delta,1+g.hemY*delta,0,0);
+      c.drawImage(towelArt.el,0,2*(65+y),236,2*height,-59,0,118,height+.62);
+      c.restore();
+    }
+  }
   function drawHeldTowel(c,v) {
     c.translate(v.origin.x,v.origin.y);
     c.rotate(v.rotation);
@@ -8396,14 +8448,16 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     c.scale((1+.30*load)*(1-.30*fold), (1-load)*(1-.22*fold));
     dog.glow(c,3,14,75,58,"#66311cd4");
     c.transform(1,0,-groom.bend*.23,1,0,0);
-    drawSprite(c,towelArt);
+    clothFold(c);
     if (groom.soak > .01) {
+      c.save();c.translate(groom.hemX*.88,groom.hemY*.88);
       dog.glow(c,0,22,44,36,"#963937"+Math.round(160*groom.soak).toString(16).padStart(2,"0"));
       for (let j=0;j<3;j++) {
         const x=[-34,9,31][j], y=52;
         ellipse(c,x,y,2.4*groom.soak,4*groom.soak,"#b3f4f4d9");
         ellipse(c,x-.6,y-1.1,1.1*groom.soak,1.6*groom.soak,"#fffdea");
       }
+      c.restore();
     }
     if (groom.work > .6) glint(c,38,-39,12,smooth((groom.work-.6)*2.5));
   }
@@ -8740,10 +8794,11 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
   });
   function whiskerFur(c) {
     const face=pose.expression,lean=Math.sin(pose.head.a);
-    const gust=pose.soak*6+groom.wave*24+lungs.throat*.89;
     for(const m of flanks){
+      const gust=pose.soak*6+groom.wave*24+lungs.throat*.89+
+        (reduced?0:groom.side*m.air*(11+3*Math.sin(state.time*20-m.side)));
       const s=m.side,wet=m.wet*(.55+.45*clamp(fields.head.sample(m.side*88,-7,fields.head.wet)*2)),push=clamp(s*face.cheekPressure);
-      const loft=groom.loft*.34+lungs.throat*.032-.47*push;
+      const loft=groom.loft*.34+(reduced?0:.1*m.air)+lungs.throat*.032-.47*push;
       c.save();c.scale(s,1);
       if(wet>.01){
         c.globalAlpha=.42*wet;c.drawImage(wetShade.el,-3,-21,158,132);c.globalAlpha=.55;
@@ -8910,6 +8965,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     c.translate(pose.soak * 6.6, -Math.abs(pose.soak) * 1.9);
     c.rotate(pose.soak * .046);
     fields.head.paint(c, state.time, reduced);
+    runoff.draw(c);
     crownOnHead(c);
     c.restore();
     drawWaterline(c);
@@ -9287,81 +9343,350 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     strokePath(c, "M-16-17H10", "#fff2c4", 1.5);
     c.restore();
   }
-  function drawShower(c, point, flow, visual) {
-    const ox = visual.origin.x,
-      oy = visual.origin.y;
-    const rotation = visual.rotation ?? 0.42;
-    const draining=visual.drainStart!=null && !flow;
-    const drain=draining?clamp((state.time-visual.drainStart)/.14):0;
-    if (flow || (draining && drain<1)) {
-      c.save();
-      c.lineCap = "round";
-      const count = reduced ? 4 : 6;
-      const time = reduced ? 0 : state.time;
-      const refraction = linear(c,ox,oy,point.x,point.y,[
-        [0,"#f7ffffea"],[.29,"#9ee1eccf"],[.77,"#cfebffad"],[1,"#e8fffbee"]]);
-      for (let i = 0; i < count; i++) {
-        const lx = (i - (count - 1) / 2) * 5,
-          ly = 9;
-        const start = {
-          x: ox + Math.cos(rotation) * lx - Math.sin(rotation) * ly,
-          y: oy + Math.sin(rotation) * lx + Math.cos(rotation) * ly,
-        };
-        const end = {
-          x: point.x + (i - (count - 1) / 2) * 3.5 + 1.2*Math.sin(time*10+i*7.3),
-          y: point.y + (i % 2),
-        };
-        const mid = {
-          x: lerp(start.x, end.x, .52) - (reduced?0:state.feel.tilt*14),
-          y: lerp(start.y, end.y, .5) - 8.2 + Math.sin(i*3.8 + time*6),
-        };
-        const phase = (time * (2.93 + (i%3)*.32) + i * .237) % 1;
-        c.strokeStyle = i % 2 ? "#bef9ef8f" : "#41869970";
-        c.lineWidth = i%3 ? 2.5 : 3.2;
+  // Rinsed lather has a mobile front and a sticky tail. Coordinates
+  // run around the brow and cheek so nothing crosses the eyes or mouth.
+  function makeRunoff(){
+    const paths=[];
+    function feed(x,y,volume,dt,dx,dy){
+      const side=Math.abs(x)>6?Math.sign(x):Math.sin(pose.head.a)>.02?1:-1;
+      const a=clamp(Math.atan2(Math.abs(x)*.91,15-y),.035,2.47);
+      let near=null;
+      for(const f of paths){
+        if(f.side!==side)continue;
+        if(Math.abs(f.a-a)<.37 || (f.tail<=a && a<=f.a)){
+          near=f;
+          break;
+        }
+      }
+      if(!near && volume>.0015 && paths.length<6){
+        const offset=clamp(Math.hypot(x*.91,15-y)-97,-8,32);
+        near={a,tail:a,side,offset,charge:0,start:a,v:.22,age:0,wet:0,last:0,vel:0};
+        paths.push(near);
+      }
+      if(!near)return;
+      near.charge=Math.min(1.32,near.charge+volume);
+      near.last=near.age;
+      near.wet=clamp(near.wet+dt*3.9);
+      const push=Math.max(0,side*dx*Math.cos(a)+dy*Math.sin(a));
+      near.v=Math.min(2.45,near.v+dt*2.6+.014*push);
+      if(volume>.006)near.tail=Math.min(near.tail,a);
+    }
+    function point(out,f,a){
+      const k=1-smooth((a-f.start)/.69);
+      // On the lower cheek, follow the outside of the whisker pad.
+      // The pad projects farther forward on the side the muzzle faces.
+      const jaw=smooth((a-1.46)/1.02);
+      out.x=f.side*(106+k*f.offset)*Math.sin(a)+jaw*(f.side*14+pose.landmarks.nx*.31);
+      out.y=15-(87+f.offset*k)*Math.cos(a);
+    }
+    const tip={},end={};
+    function wipe(part,x,y,dose){
+      if(part!=="head")return 0;
+      let absorbed=0;
+      for(const f of paths){
+        point(tip,f,f.a);point(end,f,f.tail);
+        const d=Math.min(Math.hypot(tip.x-x,tip.y-y),Math.hypot(end.x-x,end.y-y));
+        if(d>62)continue;
+        const load=f.charge*(1-Math.exp(-dose*3*smooth((62-d)/39)));
+        f.charge-=load;
+        absorbed+=load*34;
+      }
+      return absorbed;
+    }
+    function step(dt){
+      for(let i=paths.length-1;i>=0;i--){
+        const f=paths[i];
+        f.age+=dt;
+        f.wet*=Math.exp(-dt*2.9);
+        const weight=clamp(f.charge);
+        // A heavy lobe pulls the neck out. After the meniscus yields
+        // the neck catches up from behind, also when the head turns.
+        const gravity=Math.max(.08,Math.sin(f.a+pose.head.a*f.side));
+        const drive=.22+(1.16+1.3*weight)*gravity+1.6*f.wet;
+        f.v=followAt(f.v,drive,4.9,dt);
+        f.a+=f.v*dt;
+        const reach=.11+.36*weight+.11*f.wet;
+        const tension=Math.max(0,f.a-f.tail-reach);
+        f.vel=followAt(f.vel,tension*16+f.v*(f.age-f.last>.14?.64:.05),12,dt);
+        f.tail=Math.min(f.a,f.tail+dt*f.vel);
+        f.charge*=Math.exp(-dt*(.28+groom.wind*9));
+        if(state.shake && !state.shake.drying)f.a=2.74;
+        if(f.charge<.009 || f.age>3.6 || f.a>2.48){
+          if(f.charge>.015 && groom.wind<.01){
+            point(tip,f,f.a);
+            const w=toWorld("head",tip.x,tip.y);
+            const b=toLocal("body",w.x,w.y);
+            const attached=!state.shake && surfaceContains("body",b.x,b.y);
+            const r=4+6*Math.sqrt(f.charge);
+            addParticle({type:"foam",part:attached?"body":null,x:attached?b.x:w.x,y:attached?b.y:w.y,
+              vx:f.side*11+pose.soak*91,vy:75+Math.min(88,f.v*32),r,length:r*2.45,age:0,life:1.61});
+          }
+          paths.splice(i,1);
+          continue;
+        }
+        for(let j=0;j<i;j++){
+          const peer=paths[j];
+          if(f.side!==peer.side || Math.abs(f.a-peer.a)>.15)continue;
+          const total=f.charge+peer.charge,take=f.charge/total;
+          peer.v=lerp(peer.v,f.v,take);
+          peer.a=lerp(peer.a,f.a,take);
+          peer.tail=Math.min(peer.tail,f.tail);
+          peer.charge=Math.min(total,1.44);
+          peer.wet=Math.max(peer.wet,f.wet);
+          paths.splice(i,1);
+          break;
+        }
+      }
+    }
+    function draw(c){
+      if(!paths.length)return;
+      c.save();c.lineCap="round";
+      for(const f of paths){
+        const r=(3.2+10.1*Math.sqrt(f.charge))*smooth(f.charge*28)*smooth(f.age/.12);
+        if(r<.1)continue;
+        const count=clamp(Math.ceil((f.a-f.tail)*14),3,11);
         c.beginPath();
-        // After shut-off only the falling tail of each parabola remains.
-        const cut=drain**1.4;
-        const cx=lerp(mid.x,end.x,cut),cy=lerp(mid.y,end.y,cut);
-        c.moveTo(lerp(lerp(start.x,mid.x,cut),cx,cut),lerp(lerp(start.y,mid.y,cut),cy,cut));
-        c.quadraticCurveTo(cx,cy,end.x,end.y);
-        c.stroke();
-        c.strokeStyle = refraction;
-        c.lineWidth = i%3 ? 1.15 : 1.65;
-        c.stroke();
-        if(phase<cut)continue;
-        const q = 1 - phase;
-        const x = q*q*start.x + 2*q*phase*mid.x + phase*phase*end.x;
-        const y = q*q*start.y + 2*q*phase*mid.y + phase*phase*end.y;
-        const glint = .113*phase*q;
-        c.beginPath();c.moveTo(x,y);
-        c.lineTo(x+(end.x-start.x)*glint,y+(end.y-start.y)*glint);
-        c.strokeStyle = "#fffef3e5";c.lineWidth = 1.87;c.stroke();
+        for(let i=0;i<=count;i++){
+          point(tip,f,lerp(f.tail,f.a,i/count));
+          if(!i)c.moveTo(tip.x,tip.y);else c.lineTo(tip.x,tip.y);
+        }
+        c.strokeStyle="#486a7780";c.lineWidth=r*.91;c.stroke();
+        c.strokeStyle="#dcf6f6c9";c.lineWidth=r*.64;c.stroke();
+        for(let i=0;i<=count;i++){
+          const u=i/count;
+          point(tip,f,lerp(f.tail,f.a,u));
+          const d=r*(.36+.72*u*u+.16*Math.cos(u*6));
+          pile(c,tip.x,tip.y,d*1.1,d,(i+1)%4);
+          if(!(i%2))orb(c,i%3,tip.x-3*f.side,tip.y-d*.55,d*.42);
+        }
+        bead(c,tip.x,tip.y+r*.76,r*.29,1.1+.14*f.v);
       }
-      if (visual.contact === "pool") c.clip(poolShape);
-      for (let i = 0; i < (reduced ? 2 : 7); i++) {
-        const f = (time * 3.15 + i * .183) % 1;
-        const x = point.x + (i % 2 ? 1 : -1) * (3 + f * (11 + i));
-        const y = point.y + f * 6 - Math.sin(f * Math.PI) * (4 + i * 1.6);
-        const r = .83 + (i % 3) * .37;
-        ellipse(c, x, y, r, r * 1.28, "#ecffffb6");
-      }
-      ellipse(
-        c,
-        point.x,
-        point.y,
-        8 + Math.sin(time * 5.2) * 0.5,
-        2.7,
-        "#f4fff29c",
-      );
-      for (const side of [-1, 1])
-        strokePath(
-          c,
-          `M${point.x + side * 5} ${point.y + 1}q${side * 5} -3 ${side * 8} 1`,
-          "#d7eeea6b",
-          0.8,
-        );
       c.restore();
     }
+    return {feed,step,wipe,draw};
+  }
+  const runoff=makeRunoff();
+  // Each row of the shower was emitted at a different time. Store the
+  // nozzle pose, material coordinates and outgoing target at emission,
+  // then sample the same flight for both drawing and deposition.
+  function makeRinse(){
+    const cap=36, history=Array.from({length:cap},()=>({}));
+    const mesh=Array.from({length:17},()=>({}));
+    let newest=-1,count=0,first=0,last=0,shut=Infinity,flight=.115;
+    let hitTime=-1,previous=null,live=false,region="",segments=0;
+    let speed=0,force=0,torque=0;
+    function clear(){
+      count=segments=0;hitTime=-1;previous=null;live=false;
+      force=torque=0;
+    }
+    function release(allow){
+      if(!allow)return clear();
+      if(live){shut=last;live=false}
+    }
+    function fire(v,t){
+      const start=!live || region!==v.part || t-last>.18 ||
+        Math.hypot(v.point.x-history[newest].x,v.point.y-history[newest].y)>177;
+      if(start){
+        clear();live=true;region=v.part;
+        first=t;shut=Infinity;speed=0;
+        flight=clamp(Math.hypot(v.offset.x,v.offset.y)/820,.084,.124);
+      }
+      const prev=history[newest];
+      if(!start && t===last)return;
+      newest=(newest+1)%cap;
+      count=Math.min(cap,count+1);
+      const q=history[newest];
+      q.t=t;q.ox=v.origin.x;q.oy=v.origin.y;q.a=v.rotation;
+      q.x=v.point.x;q.y=v.point.y;
+      q.lx=v.localX;q.ly=v.localY;
+      if(!start)speed=followAt(speed,clamp((q.ox-prev.ox)/(t-last),-1320,1320),22,t-last);
+      q.dx=reduced?0:speed*.009;
+      // Measure movement of the hand independently of a ducking head.
+      const finger=state.stroke;
+      q.sweep=(finger.speed||0)*(1-smooth((t-finger.time-.04)/.091));
+      q.flow=.52+.48*smooth((t-first)/.11);
+      last=t;
+    }
+    function sample(p,when,u){
+      let b=history[newest],a=b;
+      for(let j=1;j<count && a.t>when;j++){
+        b=a;a=history[(newest+cap-j)%cap];
+      }
+      const f=a===b?0:clamp((when-a.t)/(b.t-a.t));
+      p.u=u;p.angle=lerp(a.a,b.a,f);
+      p.flow=lerp(a.flow,b.flow,f);
+      const ox=lerp(a.ox,b.ox,f)-9*Math.sin(p.angle);
+      const oy=lerp(a.oy,b.oy,f)+9*Math.cos(p.angle);
+      p.lx=lerp(a.lx,b.lx,f);
+      p.ly=lerp(a.ly,b.ly,f);
+      p.drift=lerp(a.dx,b.dx,f);
+      p.sweep=lerp(a.sweep,b.sweep,f);
+      let x=lerp(a.x,b.x,f),y=lerp(a.y,b.y,f);
+      if(region!=="pool"){
+        // Near the coat the stream bends into the moving surface. Keep
+        // the stream outside the eyes even as the dog ducks under it.
+        const poseNow=pose[region];
+        const X=p.lx*poseNow.sx,Y=p.ly*poseNow.sy;
+        const c=Math.cos(poseNow.a),s=Math.sin(poseNow.a);
+        const wrap=smooth((u-.28)/.72);
+        x=lerp(x,poseNow.x+X*c-Y*s,wrap);
+        y=lerp(y,poseNow.y+X*s+Y*c,wrap);
+      }else if(!duck.flight && !trip.carrying()){
+        // Intersect the jet with the rocking toy. The head is a dome
+        // above the lower back, both rotating about the buoyancy centre.
+        const dx=x-duck.x;
+        const a=reduced?0:.045*Math.sin(state.time*1.98)+duck.pitch;
+        const co=Math.cos(a),si=Math.sin(a);
+        const off=dx-8.8*co-16.5*si;
+        const back=duck.y-22+si*dx;
+        const crown=duck.y-14+8.8*si-16.5*co-Math.sqrt(Math.max(0,16*16-off*off));
+        const contact=lerp(back,crown,smooth((21-Math.abs(off))*.16));
+        y=lerp(y,contact,smooth((38-Math.abs(dx))/14)*smooth(u));
+      }
+      // Constant acceleration in free flight. A little lateral speed
+      // survives the nozzle; it carries wash across the next tuft.
+      const g=1170*flight*flight;
+      p.x=lerp(ox,x,u)+p.drift*u*(1-u)*1.8;
+      p.y=lerp(oy,y,u)-g*u*(1-u);
+      p.ax=lerp(Math.cos(p.angle),.79+.27*u,u);
+      p.ay=(1-u)*Math.sin(p.angle);
+    }
+    function land(p,dt){
+      const x=p.lx,y=p.ly;
+      if(region==="pool"){
+        const dx=p.x-duck.x;
+        force=duck.flight||trip.carrying()?0:p.flow*smooth((38-Math.abs(dx))/19);
+        torque=force*clamp((dx-2)/16,-1,1);
+        rinsePool({x:p.x,y:lerp(p.y,454,force)},dt);
+        return;
+      }
+      const layer=fields[region];
+      const dx=previous?x-previous.x:0,dy=previous?y-previous.y:0;
+      const travel=Math.min(160,Math.hypot(dx,dy));
+      const dose=2.39*dt*p.flow+travel*.009;
+      const n=Math.max(1,Math.ceil(travel/6));
+      const motion={x:dx/n,y:dy/n,speed:clamp(travel/Math.max(dt,.008)/920)};
+      let lifted=0;
+      for(let i=0;i<n;i++){
+        const sx=x-dx*i/n,sy=y-dy*i/n;
+        if(surfaceContains(region,sx,sy))lifted+=layer.brush(sx,sy,dose/n,"shower",motion);
+      }
+      if(!previous){
+        previous={x,y};
+        audio.drop?.(p.x,.46);
+      }
+      previous.x=x;previous.y=y;
+      metrics.rinses++;
+      if(region==="head"){
+        const mass=caps.head?.mass||0;
+        meltCap(p,dt*1.98+travel*.011);
+        const suds=lifted*.026+(mass-(caps.head?.mass||0))*1.28;
+        runoff.feed(x,y,suds,dt,dx,dy);
+      }else{
+        emitAccum+=dt;
+        if(emitAccum>.13){emitAccum=0;emitRunoff({part:region,x,y},lifted>.54)}
+      }
+      if(groom.size>0){
+        groom.size=Math.max(0,groom.size-dt*1.85-travel*.003);
+        if(!groom.size)groom.style="";
+      }
+    }
+    function step(){
+      const v=state.toolVisual,t=state.time;
+      if(v.flow && v.kind==="shower")fire(v,t);
+      else if(live)release(true);
+      if(!count)return;
+      const end=t-flight;
+      if(end>=first){
+        const next=Math.min(end,shut);
+        if(hitTime<0 || next>hitTime){
+          const dose=hitTime<0?.046+next-first:next-hitTime;
+          sample(mesh[0],next,1);land(mesh[0],Math.min(.092,dose));
+          hitTime=next;
+        }
+      }
+      if(end>=shut){clear();return}
+      const lo=clamp((t-last)/flight),hi=clamp((t-first)/flight);
+      segments=reduced?6:metrics.renderTier?9:16;
+      for(let i=0;i<=segments;i++){
+        const u=lerp(lo,hi,i/segments);
+        sample(mesh[i],t-u*flight,u);
+      }
+      // With a steady hand, changing contact on a moving face must
+      // not drag the middle of the jet sideways. Bias those samples
+      // toward the ballistic arc of the exposed part of the stream.
+      const top=mesh[0],bottom=mesh[segments];
+      const span=flight*(hi-lo),sag=1170*span*span;
+      for(let i=1;i<segments;i++){
+        const q=mesh[i],u=i/segments;
+        const motion=.09+(reduced?.31:.89)*q.sweep;
+        q.x=lerp(lerp(top.x,bottom.x,u),q.x,motion);
+        q.y=lerp(lerp(top.y,bottom.y,u)-sag*u*(1-u),q.y,motion);
+      }
+      // Adjacent filaments share momentum. Smooth the interior only,
+      // keeping both the nozzle and the exact water contact pinned.
+      for(let pass=0;pass<(segments>10?5:2);pass++){
+        let x=mesh[0].x,y=mesh[0].y;
+        for(let i=1;i<segments;i++){
+          const q=mesh[i],right=mesh[i+1],px=q.x,py=q.y;
+          q.x+=.32*(x+right.x-2*px);
+          q.y+=.32*(y+right.y-2*py);
+          x=px;y=py;
+        }
+      }
+    }
+    function paint(c,pool){
+      if(!segments || pool!==(region==="pool"))return;
+      const t=state.time,head=mesh[0],tip=mesh[segments];
+      if(tip.u-head.u<.006)return;
+      const rays= reduced?4:7;
+      c.save();c.lineCap="round";c.lineJoin="round";
+      const grad=linear(c,head.x,head.y,tip.x,tip.y,[
+        [0,"#f6ffffef"],[.32,"#a0f2ffbb"],[.78,"#c3edffb7"],[1,"#edfefae5"]]);
+      for(let i=0;i<rays;i++){
+        const off=29*(i/(rays-1)-.5);
+        const alpha=reduced?.82:.87+.13*Math.sin(t*8+i*7);
+        const phase=(t*(3.6+.17*i)+i*.27)%1;
+        c.beginPath();c.globalAlpha=alpha;
+        for(let j=0;j<=segments;j++){
+          const row=mesh[j],u=row.u;
+          const wobble=reduced?0:u*u*Math.sin(29*(t-flight*u)+i*4.2);
+          const x=row.x+off*row.ax+wobble*.96;
+          const y=row.y+off*row.ay+wobble*.47;
+          if(!j)c.moveTo(x,y);else c.lineTo(x,y);
+        }
+        c.strokeStyle=i%2?"#94d0da77":"#377d9279";
+        c.lineWidth=(i%3?2.8:3.6)*tip.flow;c.stroke();
+        c.strokeStyle=grad;c.lineWidth=i%3?1.26:1.77;c.stroke();
+        if(phase>=head.u && phase<tip.u && !reduced){
+          const r=mesh[Math.round(segments*(phase-head.u)/(tip.u-head.u))];
+          ellipse(c,r.x+off*r.ax,r.y+off*r.ay,1.25,1.92,"#fffff9db");
+        }
+      }
+      if(tip.u>.999){
+        const spread=1+.25*Math.abs(tip.drift)/12;
+        c.translate(tip.x,tip.y);c.globalAlpha=.79;
+        ellipse(c,0,0,14*spread,3.9,"#67b6c385");
+        ellipse(c,0,-1,11*spread,2.6,"#f1fffabd");
+        for(let j=0;j<(reduced?3:9);j++){
+          const age=reduced?.24:((t*4.3+j*.277)%1);
+          const dx=(j%2?1:-1)*(6+(11+j)*age)*spread+tip.drift*age;
+          const dy=-(25+j*5)*age*(1-age)+age*4;
+          c.globalAlpha=1-age*.73;
+          bead(c,dx,dy,1.26+(j%3)*.4,1.17);
+        }
+      }
+      c.restore();
+    }
+    return {step,paint,release,clear,get force(){return force},get torque(){return torque},
+      get onFace(){return region==="head" && !!previous},
+      get side(){return previous?.x||0},
+      get struck(){return count>0 && hitTime>=0}};
+  }
+  const rinse=makeRinse();
+  function drawShower(c,visual){
+    const ox=visual.origin.x, oy=visual.origin.y;
+    const rotation=visual.rotation ?? .42;
     c.save();
     c.translate(ox, oy);
     c.rotate(rotation);
@@ -9400,12 +9725,13 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
         : state.hover;
     const usable = pointer && !state.shake && !state.active?.tapOnly && (active || (!duckAt(pointer) && !bubbleAt(pointer)));
     const h = usable ? hit(pointer, kind) : null;
-    const pool = usable && !h && kind === "shower" ? hitPool(pointer) : null;
+    const pool = usable && !h && kind === "shower" ? aimPool(pointer) : null;
     v.contact = h ? "dog" : pool ? "pool" : "none";
     v.flow = active && kind === "shower" && v.contact !== "none";
-    if(active||kind!=="shower"||state.shake||reduced)v.drainStart=null;
-    const draining=v.drainStart!=null && state.time-v.drainStart<.14;
-    if(draining && !usable)v.contact="dog";
+    if(v.flow){
+      v.part=h?h.part:"pool";
+      v.localX=h?h.x:pool.x;v.localY=h?h.y:pool.y;
+    }
     const inStage =
       usable &&
       pointer.x > 160 &&
@@ -9428,9 +9754,8 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
           : 0;
     const entering = v.alpha < 0.015 || v.kind !== kind;
     if (petting) v.alpha = 0;
-    if (!draining && usable && (h || pool || inStage || active && (kind === "towel" || state.active.fromTray))) {
-      // Follow the actual contact immediately. Only the offset of the held tool
-      // eases, so neither the material nor the water landing point lags behind.
+    if (usable && (h || pool || inStage || active && (kind === "towel" || state.active.fromTray))) {
+      // The grip tracks the finger. Travelling water has its own clock.
       v.point = h ? { ...h.world } : pool ? { ...pool } : { ...pointer };
       const lateral = pointer.x - pose.head.x;
       if (state.active?.toolSide) v.facing = state.active.toolSide;
@@ -9510,6 +9835,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     );
   }
   function drawTool(c, poolLayer = false) {
+    if(!state.shake)rinse.paint(c,poolLayer);
     const v = state.toolVisual;
     if (
       v.alpha < 0.005 ||
@@ -9557,7 +9883,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
         orb(c,2,x+7,y-6,5*beat);
       }
     } else if (v.kind === "towel") drawHeldTowel(c,v);
-    else drawShower(c, v.point, v.flow, v);
+    else drawShower(c,v);
     c.restore();
   }
   // The room and coat reflected in the central film are the actual scene at
@@ -11669,7 +11995,11 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
         dent:Math.min(...pad.map(q=>q.h)),lift:pup.size,
         cells:row.filter(b=>b.r>6).map(b=>({x:b.x,y:b.y,size:b.r,press:b.dent}))};
     }
-    return {begin,step,finish,at,draw,fit,steer,statsNow,grip,move,hush};
+    function snap(x,speed){
+      moving=state.time+.94;
+      impulse((view.x+x*view.scale-box.x)/box.s,-130-120*speed);
+    }
+    return {begin,step,finish,at,draw,fit,steer,statsNow,grip,move,hush,snap};
   }
   const mousse=makeMousse();
   // A soap lens can be drawn out of the foreground lather. It owns a
@@ -11714,8 +12044,66 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
       counts.replies++;
       hint(32,"牵住小鸭吹的泡泡");
     }
+    // A column of lather can be shortened and stretched again. Its neck
+    // thins with extension; only sustained tension drains the last film.
+    function stretch(b,dt){
+      if(!b.stem)return;
+      const n=b.stem;
+      if(n.split!=null){
+        if(reduced||state.time-n.split>.19)b.stem=null;
+        return;
+      }
+      const dx=b.x-b.anchorX,dy=b.y-b.anchorY;
+      const len=Math.max(1,Math.hypot(dx,dy));
+      const gap=Math.max(0,len-b.r*.87);
+      const pull=clamp((gap-28)/126);
+      const v=clamp((dx*b.vx+dy*b.vy)/(len*1300));
+      n.drain=clamp(n.drain+dt*(pull*pull*1.16-.39*(1-pull)));
+      n.thin=clamp(.76*pull+.18*v+n.drain);
+      n.tension=followAt(n.tension,clamp(gap/115),24,dt);
+      if(gap>174 || n.thin>.993){
+        n.split=state.time;n.dx=dx*gap/len;n.dy=dy*gap/len;
+        mousse.snap(b.anchorX,v);
+        audio.mousse?.("rise",b.x,.35+.56*pull,v);
+      }
+    }
+    function bridge(c,b){
+      const n=b.stem;
+      if(!n || b.again || (b.mode!=="pull" && b.mode!=="sail"))return;
+      if(n.split!=null && (reduced || state.time-n.split>=.19))return;
+      const dx=b.x-b.anchorX,dy=b.y-b.anchorY;
+      const len=Math.max(b.r,Math.hypot(dx,dy));
+      const recoil=n.split==null?0:smooth((state.time-n.split)/.19);
+      const neck=13*(1-n.thin)+2;
+      const ex=dx*(1-.78*b.r/len),ey=dy*(1-.78*b.r/len);
+      c.save();c.translate(b.anchorX,b.anchorY);
+      const shear=clamp(-b.vx*.019,-16,16)*(reduced?.17:1);
+      c.globalAlpha*=1-recoil;
+      // Smoothed shoulders seal the join with the bed and with the orb.
+      for(let j=0;j<2;j++){
+        const offset=j?ex:0,h=j?ey:0;
+        const span=(1-recoil)*.53;
+        const vx=(j?-ex:n.dx??ex)*span,vy=(j?-ey:n.dy??ey)*span;
+        const x=offset+vx,y=h+vy,w=neck*(1-.59*recoil);
+        const foot=j?22:24;
+        c.beginPath();c.moveTo(offset-foot,h);
+        c.bezierCurveTo(offset-foot+vx*.4,h+vy*.36,x-w+shear,y-vy*.4,x-w+shear,y);
+        c.lineTo(x+w+shear,y);
+        c.bezierCurveTo(x+w+shear,y-vy*.4,offset+foot+vx*.4,h+vy*.36,offset+foot,h);
+        c.fillStyle="#c7eff2ac";c.fill();
+        for(let i=0;i<7;i++){
+          const u=i/6,v=1-u;
+          const q=lerp(foot,w,smooth(u));
+          const xx=offset+vx*u+shear*smooth(u),yy=h+vy*u;
+          pile(c,xx,yy,q*.85,6+v*3,j+i);
+          if(i%2===0)orb(c,i%3,xx+(i%4?1:-1)*q*.55,yy,Math.min(q*.48,3+v*4));
+        }
+      }
+      c.restore();
+    }
     function lift(a,p,originX,originY){
       create(p,originX,originY);
+      if(a.id!=="keyboard")lens.stem={thin:0,tension:0,drain:0,split:null};
       a.soapy=true;
       audio.foil?.(originX,23,false);
       hint(1,"拖到鼻尖或小鸭身边松手");
@@ -11856,7 +12244,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
       if(trail.atRoot(p) || trail.atCell(p) || (!b.basket && duckAt(p)) || bubbleAt(p) || onTowel(p))return false;
       a.tapOnly=a.soapy=true;
       state.toolVisual.alpha=0;used();
-      b.again=true;b.moved=false;b.last=state.time;
+      b.again=true;b.moved=false;b.last=state.time;b.stem=null;
       b.seat=b.basket && Math.hypot(p.x-b.x,p.y-b.y)>b.r+4;
       if(b.seat){
         b.seatX=clamp(b.bx-p.x,-21,21);b.seatY=clamp(b.by-p.y,-22,34);
@@ -11919,6 +12307,12 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
       }else{
         b.route=b.px<400?-1:1;
         hint(4,"再牵一下，或点泡泡送到鼻尖");
+      }
+      if(!launch && b.stem && b.stem.split==null){
+        const dx=b.x-b.anchorX,dy=b.y-b.anchorY;
+        const gap=1-.78*b.r/Math.max(b.r,Math.hypot(dx,dy));
+        b.stem.split=t;b.stem.dx=dx*gap;b.stem.dy=dy*gap;
+        mousse.snap(b.anchorX,b.stem.tension*.44);
       }
       transition(b,launch?"dock":"sail");
       b.ceiling=clamp(Math.min(b.y-53,141)+b.twist*.034,96,168);
@@ -12028,7 +12422,9 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
       const age=t-b.at;
       if(b.mode==="pull"){
         if(b.seat)steerSeat(b,t,dt);
-        const driftX=b.tx-b.x,driftY=b.ty-b.y;
+        if(b.stem)stretch(b,dt);
+        const pull=b.stem && b.stem.split==null ? 7*b.stem.tension : 0;
+        const driftX=b.tx-b.x,driftY=b.ty-b.y+pull;
         // Stable for sparse touch events as well as very slow tracing.
         const u=1-Math.exp(-dt*26);
         b.vx=followAt(b.vx,driftX*17,19,dt);
@@ -12310,16 +12706,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
       if(b.r>1)scan(c,b);
       if(b.basket)sky(c,b);
       if(b.r<1)return;
-      const tether=(b.mode==="pull" && !b.again)?1-smooth((t-b.born)/.27):0;
-      if(tether){
-        c.save();c.globalAlpha*=tether;
-        const x=b.anchorX,y=b.anchorY,dx=b.x-x;
-        c.beginPath();c.moveTo(x-20,y);
-        c.quadraticCurveTo(x+dx*.5,(y+b.y)*.5,b.x-19,b.y+6);
-        c.lineTo(b.x+19,b.y+6);c.quadraticCurveTo(x+dx*.5,(y+b.y)*.5,x+20,y);
-        c.fillStyle="#aff4fb85";c.fill();
-        c.strokeStyle="#fffde4bc";c.lineWidth=2;c.stroke();c.restore();
-      }
+      bridge(c,b);
       const wobble=k*(.019*Math.cos((t-b.born)*8)-.144*b.squash);
       const r=b.r*(1+wobble),h=b.r*(1-wobble);
       c.save();c.translate(b.x,b.y);
@@ -12405,7 +12792,6 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     if(state.active?.waitForAir && (!state.shake || state.shake.revealed)) {
       takeOver();
       state.active.waitForAir=false;
-      state.active.rinseFrom=state.pointer;
       state.active.began=state.time;
       beginContact(state.pointer,state.active.fromTray);
     }
@@ -12453,14 +12839,10 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
         if (state.active.tool === "towel") {
           towelStroke(p, p, elapsed);
         } else if (state.active.tool === "shower") {
-          depositSegment(
-            state.active.rinseFrom || p,
-            p,
-            "shower",
-            elapsed,
-            false,
-          );
-          state.active.rinseFrom = { ...p };
+          // Ears and eyelids anticipate the nozzle. Liquid arrives later.
+          if(h.part==="head" && Math.abs(h.x)>75 && !state.active.rinseAnchor)
+            state.active.rinseAnchor={wx:p.x,wy:p.y,x:h.x,y:h.y};
+          respond(h,"shower");used();
         } else
           depositSegment(
             p,
@@ -12483,14 +12865,13 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
               : (0.025 * pressSound + rubbing * 0.4) * rubTone,
           state.feel.speed,
           state.active.tool === "towel" ? groom.soak : h.blocked ? .8 : fields[h.part].sample(h.x,h.y),
-          h.world.x, false, h.blocked, h.world.y, state.active.film?.fill,
+          h.world.x, false, h.blocked, h.world.y, state.active.film?.fill,rinse.struck,
         );
       } else {
-        state.active.rinseFrom = null;
-        const pool = state.active.tool === "shower" && hitPool(p);
+        const pool = state.active.tool === "shower" && aimPool(p);
         if (pool) {
-          rinsePool(pool, elapsed);
-          audio.setFlow("shower", 0.36, 0.1, 1, pool.x, true);
+          used();
+          audio.setFlow("shower", .36+.054*rinse.force, .1, 1, pool.x, true,false,pool.y,0,rinse.struck);
         } else {
           state.poolAccum = 0;
           audio.setFlow(null, 0);
@@ -12503,6 +12884,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     physicsAccum = Math.min(physicsAccum + elapsed, 0.27);
     let steps = 0;
     while (physicsAccum >= 1 / 30 && steps++ < 8) {
+      runoff.step(1/30);
       fields.head.tick(1 / 30,pose.head.a);
       fields.body.tick(1 / 30,pose.body.a);
       updateParticles(1 / 30);
@@ -12520,6 +12902,7 @@ window.makeAttention = ({clamp,smooth,pulse,audio}) => {
     tickCaps(dt);
     advanceWater();
     updateToolVisual(elapsed);
+    rinse.step();
     audio.rest?.(state.breathPhase, state.feel.calm, !state.active && !state.shake, life.lickValue, life.reach, life.paw, mood.rest, pose.head.x);
   }
   // Amortise once-only combing across quiet frames. A first towel stroke

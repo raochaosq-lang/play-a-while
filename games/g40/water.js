@@ -107,6 +107,7 @@
       bed.canvas.after(this.crest);
       this.ink=this.crest.getContext('2d');
       this.spray=[];
+      this.necks=[];
       this.until=0;
     }
     resize() {
@@ -153,7 +154,8 @@
     }
     clear() {
       this.u?.fill(0); this.v?.fill(0);
-      this.until=0; this.spray.length=0;
+      this.until=0; this.spray.length=this.necks.length=0;
+      this.wet=false;
       this.ink.clearRect(this.left,this.top,this.crest.width,this.crest.height);
     }
     // A downward impulse is surrounded by a raised lip. Pulses enter the
@@ -274,12 +276,44 @@
       ink.globalCompositeOperation='source-over';
       c.drawImage(this.patch,this.left-this.dx*.5,this.top-this.dy*.5,w*this.dx,this.rows*this.dy);
     }
+    // Deposit a short, signed bow wave in the water between keys. Sample
+    // by distance, so a coalesced swipe and a 120 Hz stroke move alike.
+    skim(x,y,p) {
+      const dx=p.x-x,dy=p.y-y,len=Math.hypot(dx,dy);
+      if(len<.6 || !p.speed) return;
+      const step=Math.max(6,this.dx*2.6);
+      const n=Math.min(18,Math.ceil(len/step));
+      const ux=dx/len,uy=dy/len;
+      const power=Math.min(1,len/(n*step))*(.31+.82*Math.min(1,p.speed/1.25))*p.weight;
+      // The start of a coalesced stroke has already spread before its
+      // last sample reaches us. Avoid stamping a row of identical rings.
+      const elapsed=Math.min(.055,len/(1000*p.speed));
+      const keys=this.bed.shapes;
+      for(let i=0;i<n;i++) {
+        const k=(i+.5)/n,sx=x+dx*k,sy=y+dy*k;
+        if(sx<this.left || sx>this.left+this.cols*this.dx || sy<this.top || sy>this.top+this.rows*this.dy) continue;
+        let clearance=1.46;
+        for(const key of keys) {
+          const q=((sx-key.x)/key.rx)**2+((sy-key.y)/key.ry)**2;
+          if(q<clearance)clearance=q;
+          if(q<.82)break;
+        }
+        if(clearance<=.82)continue;
+        const spread=this.speed*elapsed*(1-k);
+        const force=power*Math.sqrt((clearance-.82)/.64)/(1+.085*spread);
+        this.impulse(sx,sy,6+spread,force,ux,uy);
+        this.impulse(sx-ux*step,sy-uy*step,3+spread*.48,-force*.37);
+      }
+    }
     pulse(id,g) {
       const stone=this.bed.shapes[id];
-      const touch=(g.weight||1)*(1-.045*(g.speed||0));
-      const force=g.afterglow ? 1.52 : g.kind==='lift' ? -1.45 : g.echo ? 2.34 :
-        g.kind==='glide' ? 2.36*touch : g.kind==='rain' ? 1.77 : 3.21*touch;
-      this.impulse(stone.x,stone.y+.19*stone.ry,stone.rx*.99,force,g.x||0,g.y||0);
+      const force=g.kind==='lift' ? -1.65*g.rise : RainPiano.load(g)*(g.echo?3.52:3.18);
+      const x=g.x||0,y=g.y||0;
+      // The low shoulder sheds a stronger crest. Preserve a weaker wave
+      // at the opposite shore, rather than translating the entire stone.
+      const dx=x+.26*(g.vx||0),dy=y+.26*(g.vy||0);
+      this.impulse(stone.x+stone.rx*x*.064,stone.y+(.19+y*.079)*stone.ry,
+        stone.rx*(.991-.062*Math.hypot(x,y)),force,clamp(dx,-1,1),clamp(dy,-1,1));
     }
     // A changing finger position pushes one bank down and lifts the other.
     // These are short, local impulses rather than another musical strike.
@@ -287,7 +321,7 @@
       const g=this.bed.shapes[id], cx=g.x, cy=g.y+.16*g.ry;
       const r=Math.hypot(x,y);
       const dx=g.rx*x/r, dy=g.ry*.9*y/r;
-      const amount=Math.min(2.9,r*20);
+      const amount=Math.min(2.75,r*18);
       this.impulse(cx+dx,cy+dy,4,amount);
       this.impulse(cx-dx,cy-dy,4,-amount*.74);
     }
@@ -314,16 +348,61 @@
       const r=Math.max(.001,Math.hypot(x,y)), nx=x/r,ny=y/r;
       const sx=key.x+key.rx*x, sy=key.y+key.ry*(.56*y-z+.148)/.64;
       const reach=Math.max(.02,1.135-r);
-      const tx=sx+nx*key.rx*reach,ty=key.y+key.ry*(.56*(y+ny*reach)+.117)/.64;
       const flight=clamp(435*Math.sqrt(Math.max(.018,z-.064)),74,187);
+      const airborne=flight*.001;
+      const tx=sx+key.rx*(nx*reach+clamp(d.vx*airborne*.51,-.27,.27));
+      const ty=key.y+key.ry*((.56*(y+ny*reach)+.117)/.64+clamp(d.vy*airborne*.43,-.24,.24));
       if(this.spray.length>=18) this.spray.shift();
       this.spray.push({id,sx,sy,tx,ty,gold,born:now+flight,flight,
         r:d.r*key.rx,energy:clamp(d.r*9,.6,1.2),hidden:ny<-.17 && Math.abs(nx)<.92});
     }
+    // The wet film pushed up around the contact patch. Its axis follows
+    // the tangent of the stroke; a second, lower arc catches the lake.
+    rim(c,b,key,project) {
+      const [u,v]=project(b,[b.padX,b.padY,b.padZ]);
+      const speed=Math.hypot(b.dragX,b.dragY);
+      const r=key.rx*clamp(.088+b.dent*.92,.11,.24);
+      c.save();c.translate(key.x+u*key.rx,key.y+v*key.ry);
+      c.rotate(b.roll+b.padX*.26);
+      c.scale(1,.46+b.pitch*.36+b.padY*.14);
+      c.rotate(Math.atan2(b.dragY,b.dragX));c.scale(1+speed*.67,1);
+      c.rotate(-Math.atan2(b.dragY,b.dragX));
+      c.globalAlpha=clamp(b.dent*7,0,.83);
+      const film=c.createRadialGradient(0,0,.39*r,0,0,r);
+      film.addColorStop(0,'#0e343c00');film.addColorStop(.67,'#032a41a8');
+      film.addColorStop(.87,'#d9ffff91');film.addColorStop(1,'#c2efff00');
+      c.fillStyle=film;c.fillRect(-r,-r,2*r,2*r);
+      c.strokeStyle='#efffffdb';c.lineWidth=1.45;
+      c.beginPath();c.arc(0,0,r*.89,.48,2.26);c.stroke();
+      c.strokeStyle='#cbffffcb';c.lineWidth=.88;
+      c.beginPath();c.arc(0,0,r*.91,3.38,4.35);c.stroke();
+      c.restore();
+    }
+    neck(c,a,b) {
+      const dx=b.x-a.x,dy=b.y-a.y,d=Math.hypot(dx,dy);
+      const r=Math.min(a.size,b.size)*7;
+      const width=r*clamp(1.76-d/(7*(a.size+b.size)),0,.75);
+      if(width<.5)return;
+      c.save();c.translate(a.x,a.y);c.rotate(Math.atan2(dy,dx));
+      c.globalAlpha=Math.min(a.alpha,b.alpha,width*.67);
+      const wet=c.createLinearGradient(0,-r,0,r);
+      wet.addColorStop(0,'#e2fafd');wet.addColorStop(.45,'#1741549e');wet.addColorStop(1,'#a6faff');
+      c.fillStyle=wet;c.strokeStyle='#d3ffffda';c.lineWidth=.79;
+      c.beginPath();c.moveTo(0,-r);
+      c.quadraticCurveTo(d*.5,r-width*2,d,-r);c.lineTo(d,r);
+      c.quadraticCurveTo(d*.5,width*2-r,0,r);c.closePath();c.fill();c.stroke();c.restore();
+    }
     draw(now,project) {
       const c=this.ink;
-      if(!this.spray.length) return;
+      const paint=this.spray.length || this.necks.length || this.bed.bodies.some(b=>b.held&&b.dent>.018);
+      if(!paint && !this.wet)return;
+      this.wet=!!paint;
       c.clearRect(this.left,this.top,this.crest.width,this.crest.height);
+      for(const [a,b] of this.necks)this.neck(c,a,b);
+      for(let i=0;i<this.bed.bodies.length;i++){
+        const b=this.bed.bodies[i];
+        if(b.held && b.dent>.018)this.rim(c,b,this.bed.shapes[i],project);
+      }
       for(let i=this.spray.length-1;i>=0;i--) {
         const e=this.spray[i],g=this.bed.shapes[e.id];
         const age=now-e.born;

@@ -260,9 +260,9 @@
           lift:this.size*(.28+Math.random()*.78),twin:f.twin});
       }
     }
-    ring(x,y,volume){
+    ring(x,y,volume,drift=0){
       if(this.rings.length>=15)this.rings.shift();
-      this.rings.push({x,y,volume,t:time()});
+      this.rings.push({x,y,volume,drift,t:time()});
     }
     land(f,t){
       const {tx:x,ty:y}=f;
@@ -275,11 +275,12 @@
           if(Math.hypot(x-other.x,(y-other.y)*1.6)<this.size*.49)this.flowers.splice(i,1);
         }
         if(this.flowers.length===6)this.flowers.shift();
-        this.flowers.push({x,y,t,twin:f.twin,near:f.near,size:.345+.17*f.big+.1*f.near,side:f.j});
-        this.ring(x,y,1);
+        this.flowers.push({x,y,t,twin:f.twin,near:f.near,size:.345+.17*f.big+.1*f.near,side:f.j,
+          load:clamp(f.size/this.size*5,.43,1.22)});
+        this.ring(x,y,.79+.26*f.big);
       }else{
         this.sound.note(t,tones[5-f.bounces-f.j],.64-f.j*.12,pan);
-        this.ring(x,y,(.85-f.j*.18)*(.65+.18*f.bounces));
+        this.ring(x,y,(.85-f.j*.18)*(.65+.18*f.bounces),clamp((x-f.x)/f.duration,-.77,.77));
         if(f.bounces) {
           const nextX=x+(x-f.x)*.7;
           this.fly(t,x,y,clamp(nextX,8,this.w-8),y+6,f.duration*.75,f.size*.68,'skip',f.j,f.bounces-1);

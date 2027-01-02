@@ -324,8 +324,11 @@
       const flower=this.cache[idx]??(this.cache[idx]=bloom(pose,f.twin));
       const alpha=clamp((24300-age)/2950);
       const r=l.size*f.size*(.72+.28*u);
-      const x=f.x,y=f.y+(l.reduced?0:sin(t*.002+x)*1.5);
+      // A landing first loads the pad, then the stem returns it to rest.
+      const settle=l.reduced?0:Math.exp(-age*.0038)*sin(age*.016)*f.load;
+      const x=f.x,y=f.y+(l.reduced?0:sin(t*.002+x)*1.5+r*.18*settle);
       c.save();c.translate(x,y);c.globalAlpha=alpha;
+      c.rotate((f.side?1:-1)*settle*.13);
       glow(c,0,-r*.135,r*1.88,f.twin?'#c7f6ff7a':'#ffb19a73',.56);
       glow(c,0,r*.12,r*1.54,'#001423e5',.33);
       c.drawImage(this.skin,-r*1.06,-r*.26,r*2.12,r*.72);
@@ -365,20 +368,28 @@
       this.rain(c,l,t,dt);
       for(const f of l.rings){
         const u=clamp((t-f.t)/2330),r=l.size*(still?.83:1.6*sqrt(u))*(.59+f.volume*.5);
-        ripple(c,f.x,f.y,r,(1-u)**1.73*.86,.299+.095*(f.y-l.y)/l.depth,'#e8fff5',f.x);
+        const drift=still?0:f.drift*Math.min(r*.31,26)*(1-u);
+        ripple(c,f.x+drift,f.y,r+Math.abs(drift)*.48,(1-u)**1.73*.86,.299+.095*(f.y-l.y)/l.depth,'#e8fff5',f.x);
       }
       for(const f of l.flowers)if(f.y<b.y)this.blossom(c,l,f,t);
       this.cover(c,b,t,l);
       for(const f of l.flowers)if(f.y>=b.y)this.blossom(c,l,f,t);
       for(const f of l.flights){
+        if(t<f.t)continue;
         const p=clamp((t-f.t)/f.duration);
         const arc=(f.kind==='skip'?.55+.09*f.bounces:.048)*l.size;
         const u=still?.92:f.kind==='skip'?p:p*(.36+.64*p);
         const x=lerp(f.x,f.tx,u),y=lerp(f.y,f.ty,u);
         const z=y-4*arc*u*(1-u);
         const r=f.size*(1-.26*u);
+        const dx=f.tx-f.x,dy=f.ty-f.y-4*arc*(1-2*u);
+        const stretch=still?1:1+clamp(Math.hypot(dx,dy)/f.duration*.44,0,.31)*sin(PI*u);
         glow(c,x,z,r*2,'#d7fffca0');
-        c.drawImage(this.drop,x-r,z-r,r*2,r*2*(.94+u*.23));
+        c.save();c.translate(x,z);
+        const angle=Math.atan2(dy,dx);
+        c.rotate(angle);c.scale(stretch,1/Math.sqrt(stretch));c.rotate(-angle);
+        c.drawImage(this.drop,-r,-r,r*2,r*2);
+        c.restore();
         if(!still){
           dot(c,x,y+r,r,.32*r,'#8ae8f157');
           if(u>.48&&f.kind==='skip')ray(c,x,z-2.1*r,x,z-1.1*r,'#f2fffca2',1.21);

@@ -82,6 +82,7 @@
         const y=v=>a.top+(v-top)*a.area/area;
         for(const d of this.beads){
           d.x0=x(d.x0);d.y0=y(d.y0);d.x=x(d.x);d.y=y(d.y);
+          if(d.kick)d.kick*=a.span/span;
         }
         for(const ring of this.rings)ring.x=a.cx(ring.id);
         fish.forEach((f,i)=>Object.assign(a.fish[i],{
@@ -238,13 +239,13 @@
       }else if(h.kind==='sweep' && k!==h.k) {
         const dir=Math.sign(k-h.k),count=Math.abs(k-h.k);
         const gap=clamp(183+(t-h.last)*.88/count,221,688);
+        const brush=clamp(46*count/Math.max(1,t-h.last));
         for(let j=1;j<=count;j++){
           const id=h.k+j*dir;
           // Give coalesced events a short spread instead of an abrupt chord.
           const at=Math.min(t+124,Math.max(t,this.lastPluck+28));
           this.lastPluck=at;
-          this.release(id,h.i,at,.82,true,null,0,h);
-          this.threads[id].vx+=dir*104;
+          this.release(id,h.i,at,.715+brush*.145,true,null,0,h,dir*(.41+.65*brush));
           if(h.list.length===16)h.list.shift();
           h.list.push({id,space:gap});
         }
@@ -294,6 +295,7 @@
     }
     redirect(d,k,now){
       d.id=k;d.x0=d.x;d.y0=d.y;d.start=now;d.anchor=false;
+      d.kick=d.angle=0;
       d.lands=now+clamp((this.art.water-d.y)*1.3,160,445);
     }
     start(i,notes,t){
@@ -316,9 +318,17 @@
         kind:'rain',echo:true,layer,level,pan:id/3.5-1,x:0,y:0,part:voice
       });
     }
-    release(id,i,t,level,touch=false,track=null,slot=0,owner=null){
+    launch(d) {
+      const b=this.threads[d.id],a=this.art;
+      b.at=d.start;b.color=d.i;
+      b.vx=clamp(b.vx+d.bend*126,-221,221);
+      b.vy=clamp(b.vy*.31+d.force,-149,251);
+      d.kick=clamp(b.vx*(d.lands-d.start)*.00021,-a.step*.37,a.step*.37);
+      d.x0=b.x;d.y0=b.y+a.r*.77;
+      d.pending=false;
+    }
+    release(id,i,t,level,touch=false,track=null,slot=0,owner=null,bend=0){
       const b=this.threads[id];
-      b.at=t;b.color=i;b.vy=touch?185:87;
       if(touch)this.tone(id,i,level,t,true);
       const a=this.art;
       const fall=clamp(Math.sqrt(Math.max(1,(a.water-b.y)/a.area))*629,238,510);
@@ -327,8 +337,10 @@
         if(k<0)return;
         this.beads.splice(k,1);
       }
-      this.beads.push({id,i,track,slot,start:t,lands:t+fall,x0:b.x,y0:b.y+a.r*.77,
-        x:b.x,y:b.y,level:touch?level*.43:level,owner});
+      const d={id,i,track,slot,bend,start:t,lands:t+fall,x0:b.x,y0:b.y+a.r*.77,
+        x:b.x,y:b.y,level:touch?level*.43:level,owner,force:(touch?209:141)*level,pending:true};
+      this.beads.push(d);
+      if(t<=performance.now())this.launch(d);
     }
     step(now,dt){
       this.bow?.tick(now);
@@ -372,13 +384,21 @@
         p.next+=Math.max(195*rate,p.notes[p.cursor].space*(i?1.108:1))+
           (single?p.count*62:0);
       }
+      // A single input event can cross several strings. Start each pluck
+      // on its own attack, in order, even when the sound was queued ahead.
+      for(const d of this.beads)if(d.pending && now>=d.start)this.launch(d);
       for(let j=this.beads.length-1;j>=0;j--){
         const d=this.beads[j];
-        if(d.held)continue;
+        if(d.held || d.pending)continue;
         const remain=d.lands-now;
         const t=clamp(1-remain/(d.lands-d.start));
         const x=this.art.cx(d.id);
-        d.x=d.x0+(x-d.x0)*(t*(2-t));
+        // A drop leaves with the thread's lateral velocity. Surface
+        // tension bends it back to its pool with zero sideways speed.
+        const slip=d.kick ?? 0;
+        d.x=d.x0+(x-d.x0)*(t*(2-t))+slip*6.75*t*(1-t)**2;
+        const dx=(2*(x-d.x0)+slip*6.75*(1-3*t))*(1-t);
+        d.angle=clamp(-Math.atan2(dx,40+2*t*(this.art.water-d.y0)),-.62,.62);
         d.y=d.y0+(this.art.water-d.y0)*t*t;
         if(this.art.water-d.y0<23)d.y-=4*t*(1-t)*this.art.r*1.56;
         if(remain<=45 && !d.sent){

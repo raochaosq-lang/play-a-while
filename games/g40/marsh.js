@@ -513,7 +513,7 @@
       if(!l.still){
         if(this.trips.length>15)this.trips.shift();
         this.trips.push({i,index,voice,t,duration:voice<0?498:624});
-        this.splash(t,p.x,p.y,p.r,voice);
+        this.splash(t,p.x+p.tip*p.r,p.y+p.depth*p.r,p.r,voice);
       }
       this.until=t+1680;
     }
@@ -555,22 +555,37 @@
       const still=l.still;
       for(const p of l.pads){
         // The digit, highlight and contact shadow share a damped waterline.
-        const push=p.b.getAttribute('aria-pressed')==='true';
-        const depth=push?.164:0;
-        for(let j=0;j<4;j++){
-          p.vel+=((depth-p.depth)*334-19*p.vel)*dt*.25;
-          p.depth+=p.vel*dt*.25;
+        let u=0,v=0,weight=0,n=0;
+        for(const h of l.hands.values())if(h.i===p.i) {
+          u+=clamp((h.px-p.x)/p.r,-1,1);v+=clamp((h.py-p.y)/p.r,-1,1);
+          weight+=h.weight;n++;
         }
-        const r=p.r,x=p.x,y=p.y+(still?0:p.depth*r);
-        const offset=(y-p.y+p.shift).toFixed(1);
-        if(p.lit!==offset){p.label.style.transform='translateY('+offset+'px)';p.lit=offset;}
+        // The drop rolls across the leaf before the more heavily damped
+        // stem follows. Opposite thumbs on one pearl can balance it.
+        const load=n?weight/n:0;
+        const depth=load*(.174+.053*v/(n||1)),tip=n?.146*u/n:0;
+        const steps=Math.max(1,Math.ceil(dt/.009)),h=dt/steps;
+        for(let j=0;j<steps;j++){
+          p.vel+=((depth-p.depth)*334-19*p.vel)*h;
+          p.spin+=((tip-p.tip)*398-23*p.spin)*h;
+          p.depth+=p.vel*h;p.tip+=p.spin*h;
+        }
+        const r=p.r,tilt=still?0:p.tip,dy=still?0:p.depth;
+        const x=p.x+tilt*r,y=p.y+dy*r;
+        const angle=tilt*.74;
+        const flat=still?0:clamp(.38*dy+p.vel*.023,-.055,.142);
+        const offset='translate('+(x-p.x).toFixed(2)+'px,'+(y-p.y+p.shift).toFixed(2)+'px) rotate('+angle.toFixed(3)+'rad)';
+        if(p.lit!==offset){p.label.style.transform=offset;p.lit=offset;}
         const pulse=clamp(p.pulse),glow=this.glow[p.side+1];
-        c.save();c.translate(x,p.y+r*.32);
-        c.rotate(.16*sin(p.i*1.47));
+        c.save();c.translate(p.x+tilt*r*.33,p.y+r*(.32+dy*.53));
+        c.rotate(.16*sin(p.i*1.47)+tilt*1.03);
         c.drawImage(this.lily,-r*1.26,-r*.52,2.52*r,r*1.33);
+        oval(c,tilt*r*.59,.04*r,.75*r,.21*r,'#031f2c9c');
         c.restore();
         if(pulse>.015)shine(c,glow,x,y,r*2.28,pulse);
-        c.drawImage(this.keys[p.i],x-r*1.08,y-r*1.09,r*2.16,r*2.12);
+        c.save();c.translate(x,y);c.rotate(angle);c.scale(1+.42*flat,1-flat);
+        c.drawImage(this.keys[p.i],-r*1.08,-r*1.09,r*2.16,r*2.12);
+        c.restore();
         if(pulse>.015){
           shine(c,glow,x,y,r*1.31,pulse*.74);
           c.save();c.globalAlpha=pulse;
@@ -618,8 +633,8 @@
         if(u>=1||l.still){this.trips.splice(j,1);continue;}
         const note=l.pads[f.i],frog=this.singers[Math.max(f.voice,0)],lane=f.voice+1;
         const a=f.voice<0?u:1-u;
-        const x=lerp(note.x,frog.x,a)+sin(a*PI)*l.radius*.19*(f.index%2?1:-1);
-        const y=lerp(note.y,frog.y-l.radius*.42,a)-l.radius*.38*4*a*(1-a);
+        const x=lerp(note.x+note.tip*note.r,frog.x,a)+sin(a*PI)*l.radius*.19*(f.index%2?1:-1);
+        const y=lerp(note.y+note.depth*note.r,frog.y-l.radius*.42,a)-l.radius*.38*4*a*(1-a);
         const r=(2+1.8*sin(PI*u))*clamp(l.radius/97,.74,1.24);
         shine(c,this.glow[lane],x,y,r*6,.93);
         oval(c,x,y,r*.83,r,palette[lane]);glint(c,x-r*.26,y-r*.32,r*.39);

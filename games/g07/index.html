@@ -3784,7 +3784,7 @@ dialog p,#mix-panel p{color:#e7dfde}
       if(l.accumulated<1.8||!this._allow('shower',.31))return;
       const pan=unit(.5+l.position/(l.accumulated*320))-.5;
       const dense=unit(Math.sqrt(l.accumulated/12));
-      const level=(.003+.0068*dense)*unit((l.listenUntil-now)/2);
+      const level=(.004+.008*dense)*unit((l.listenUntil-now)/2);
       l.accumulated=0;l.position=0;
       this._play(this.grains(),.73+Math.random()*.37,level,0,pan*1.26);
       this._play(this._foley('powder'),.55+.16*dense,level*.61,0,pan*.64,.24+.22*dense,0,true);
@@ -6082,10 +6082,17 @@ dialog p,#mix-panel p{color:#e7dfde}
   }
   function mark(c,brush,p,last){
     if(brush===2){stamp(c,p,p.angle);return;}
-    const r=brush===0?8.3:25.5;
-    c.lineWidth=r*2;c.lineCap='round';c.strokeStyle='#fff';
-    if(last){c.beginPath();c.moveTo(last.x,last.y);c.lineTo(p.x,p.y);c.stroke();}
-    else{c.beginPath();c.arc(p.x,p.y,r,0,TAU);c.fill();}
+    // Replay the measured footprint, including its taper. A capsule with
+    // one constant lineWidth produces little steps at every speed change.
+    const r=p.radius;
+    c.fillStyle='#fff';c.beginPath();
+    if(last){
+      const u=Math.sin(p.angle),v=-Math.cos(p.angle),a=last.radius;
+      c.moveTo(last.x-v*a,last.y+u*a);c.lineTo(p.x-v*r,p.y+u*r);
+      c.lineTo(p.x+v*r,p.y-u*r);c.lineTo(last.x+v*a,last.y-u*a);
+      c.closePath();c.fill();c.beginPath();
+    }
+    c.moveTo(p.x+r,p.y);c.arc(p.x,p.y,r,0,TAU);c.fill();
   }
   function apply(c,action){
     if(action.reset){clear(c);return;}
@@ -6179,15 +6186,43 @@ dialog p,#mix-panel p{color:#e7dfde}
       }
       this.age+=dt;
       for(const p of this.rings)p.age+=dt;
-      for(const drop of this.beads)drop.age+=dt;
-      while(this.beads[0]?.age>1.42)this.beads.shift();
+      // A warm, stationary fingertip seats into the film. Store the actual
+      // opening on its last sample so undo and a saved photo agree.
+      const stroke=this.current,q=stroke?.points.at(-1);
+      if(stroke)stroke.still=(stroke.still||0)+dt;
+      if(q&&!stroke.lifted&&stroke.brush!==2&&stroke.still>.084){
+        const next=q.radius+(q.seat-q.radius)*(1-Math.exp(-dt*4.1));
+        if(next-q.radius>.012){
+          q.radius=next;
+          mark(this.mask,stroke.brush,q,q.start?null:stroke.points.at(-2));this.changed=true;
+        }
+      }
+      const beads=this.beads,h=Math.min(dt,.05);
+      for(let i=beads.length-1;i>=0;i--){
+        const p=beads[i];p.age+=dt;
+        if(p.age>2.6){beads.splice(i,1);continue;}
+        // Pin small droplets to glass. Coalescence conserves volume. The
+        // downhill tangent turns inward near the curved edge of the ball.
+        const nx=(p.x-300)/208,ny=(p.y-269)/208;
+        const excess=Math.max(0,p.r-1.76);
+        p.vx+=h*(-5*p.vx-49*nx*ny*excess);
+        p.vy+=h*(67*excess*(1-ny*ny)-2.2*p.vy);
+        p.x+=h*p.vx;p.y+=h*p.vy;
+        for(let j=i-1;j>=0;j--){
+          const b=beads[j],dx=b.x-p.x,dy=b.y-p.y;
+          if(dx*dx+dy*dy>(b.r+p.r)**2||b.r+p.r>8)continue;
+          const sum=b.r**3+p.r**3,f=p.r**3/sum;
+          b.x-=dx*f;b.y-=dy*f;b.vx+=(p.vx-b.vx)*f;b.vy+=(p.vy-b.vy)*f;
+          b.r=Math.cbrt(sum);b.age=Math.min(b.age,p.age);beads.splice(i,1);break;
+        }
+      }
       while(this.rings.length&&this.rings[0].age>.52)this.rings.shift();
     }
-    begin(p,reduced){
+    begin(p,reduced,force){
       this.flight=null;
-      this.diffuse=false;this.current={points:[],brush:this.brush};this.add(p,reduced);
+      this.diffuse=false;this.current={points:[],brush:this.brush};this.add(p,reduced,force);
     }
-    add(p,reduced){
+    add(p,reduced,force=.5,ms=16){
       if(!this.current)return false;
       const {points,brush}=this.current;
       // The finger can travel around the outside of the sphere. Start a
@@ -6199,12 +6234,31 @@ dialog p,#mix-panel p{color:#e7dfde}
         this.commit();this.current={brush,points:last?[last]:[]};
       }
       this.current.lifted=false;
-      const q={x:p.x,y:p.y,start:!last,angle:last?Math.atan2(p.y-last.y,p.x-last.x)+Math.PI/2:-.22};
-      this.current.points.push(q);mark(this.mask,brush,q,last);
-      if(!reduced&&brush!==2&&(!last||this.current.points.length%8===0)){
-        const k=Math.sin(q.x*.91+q.y*.53);
-        this.beads.push({x:q.x+3*k,y:q.y+(brush===0?8:24),age:0,r:1.8+.8*k,travel:16+k*10});
-        if(this.beads.length>14)this.beads.shift();
+      const width=brush===1?25.5:8.3;
+      const speed=last?distance/Math.max(7,ms):0;
+      const pressure=unit(force||.5),film=1/(1+(speed/.29)**3);
+      const target=width*(brush?.65+.31*pressure+.38*film:.42+.28*pressure+.97*film);
+      const radius=last?last.radius+(target-last.radius)*(1-Math.exp(-distance/11)):width*(.74+.42*pressure);
+      const q={x:p.x,y:p.y,start:!last,radius,seat:width*(brush?1.27+.28*pressure:1.48+.43*pressure),
+        angle:last?Math.atan2(p.y-last.y,p.x-last.x)+Math.PI/2:-.22};
+      const stroke=this.current;
+      stroke.still=0;stroke.points.push(q);mark(this.mask,brush,q,last);
+      if(!reduced&&brush!==2){
+        if(!last)stroke.water=0;
+        const spacing=brush?25:33;
+        // Sweep by length, not event count. A wide palm displaces much
+        // more water. Leave beads along the lower lip, behind the hand.
+        let along=spacing-(stroke.water||0);
+        for(;along<=distance;along+=spacing){
+          const u=along/distance,dx=p.x-last.x,dy=p.y-last.y;
+          const k=Math.sin((last.x+dx*u)*.63+(last.y+dy*u)*.298);
+          const side=dx<0?-1:1,offset=side*(last.radius+(radius-last.radius)*u);
+          const x=last.x+dx*u-offset*dy/distance,y=last.y+dy*u+offset*dx/distance;
+          this.beads.push({x,y,ax:x,ay:y,age:0,r:1.65+pressure*.75+.68*film+.62*k+.41*brush,
+            vx:dx/distance*Math.min(24,26*speed),vy:dy/distance*Math.min(12,13*speed)});
+          if(this.beads.length>18)this.beads.shift();
+        }
+        stroke.water=spacing-along+distance;
       }
       if(!reduced&&(!last||brush===2||this.current.points.length%5===0)){
         this.rings.push({...q,age:0,r:[9,26,17][brush]});if(this.rings.length>13)this.rings.shift();
@@ -6264,13 +6318,16 @@ dialog p,#mix-panel p{color:#e7dfde}
       }else{ctx.globalAlpha=k;copy(ctx,c);}
       if(!photo){
         for(const p of this.beads){
-          const t=Math.min(1,p.age/1.42),dy=p.travel*t*t;
-          const x=p.x+Math.sin(6*t)*.85,y=p.y+dy;
-          ctx.globalAlpha=(1-t*t)*.84;
-          ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(x,y);ctx.lineWidth=1.4;
-          ctx.strokeStyle='#e5f7ff86';ctx.stroke();
-          ctx.fillStyle='#3a769995';ctx.beginPath();ctx.ellipse(x,y,p.r,p.r*1.28,0,0,TAU);ctx.fill();
-          ctx.fillStyle='#f5ffff';ctx.beginPath();ctx.arc(x-.3*p.r,y-.5*p.r,p.r*.58,0,TAU);ctx.fill();
+          const {x,y,r}=p,t=unit((p.age-1.35)/1.25);
+          const stretch=1+Math.min(.52,Math.abs(p.vy)*.009);
+          ctx.globalAlpha=(1-ease(t))*.9;
+          ctx.beginPath();ctx.moveTo(p.ax,p.ay);
+          ctx.quadraticCurveTo(x-(y-p.ay)*p.vx*.012,(p.ay+y)/2,x,y);
+          ctx.lineWidth=Math.max(.69,r*.65);ctx.strokeStyle='#ccebf88f';ctx.stroke();
+          ctx.fillStyle='#153b63c6';ctx.beginPath();ctx.ellipse(x,y,r/stretch,r*stretch,0,0,TAU);ctx.fill();
+          ctx.lineWidth=.69;ctx.strokeStyle='#fffcebab';ctx.stroke();
+          ctx.fillStyle='#9fd4eac4';ctx.beginPath();ctx.arc(x,y+r*.29,r*.68,0,TAU);ctx.fill();
+          ctx.fillStyle='#fffdf3';ctx.beginPath();ctx.arc(x-.28*r,y-.42*r,r*.43,0,TAU);ctx.fill();
         }
         for(const p of this.rings){
           const phase=p.age/.52;ctx.globalAlpha=(1-phase)**2;
@@ -7351,6 +7408,14 @@ dialog p,#mix-panel p{color:#e7dfde}
 
   // The brush, shoulders and cheek respond to different parts of a
   // continuous stroke. A slow stroke invites a lean, a quick one a paw.
+  P.coatSpring=(q,goal,dt,rate)=>{
+    const offset=(q.bendFur||0)-goal,speed=q.bendSpeed||0;
+    const drag=rate*.64,omega=rate*.7684;
+    const c=cos(omega*dt),s=sin(omega*dt)/omega,d=Math.exp(-drag*dt);
+    q.bendFur=goal+d*(offset*c+(speed+offset*drag)*s);
+    q.bendSpeed=d*(speed*c-(speed*drag+rate*rate*offset)*s);
+    return q.bendFur;
+  };
   function nuzzle(p,touch){
     const {age,quiet,reduced,follow,press,travel,speed,phase}=touch;
     const held=touch.held?1:touch.releasing?1-ease((touch.out-.1)/.64):1-ease((quiet-.36)/.63);
@@ -7362,6 +7427,7 @@ dialog p,#mix-panel p{color:#e7dfde}
     const back=ease((follow-347+6*near)/32);
     const ear=lean*(1-back)*(1-.66*press),chest=lean*press*(1-back);
     const wag=sin(phase)*(.073+.205*speed);
+    const pad=reduced?0:touch.bendFur||0;
     const tickle=speed*lean*(1-.41*ear),rest=touch.rest*lean;
     const reach=ease(travel/59);
     const down=(press+.19*pulse(age,0,.26))*lean;
@@ -7376,7 +7442,7 @@ dialog p,#mix-panel p{color:#e7dfde}
       happy:reduced?happy*.32:exhale*.21+.16*chest,
       inhale:(p.inhale||0)*(1+.16*snuggle)-.23*exhale,
       brushLag:(touch.lag*.81+touch.fur*.34)*lean,
-      earLoad:(.29+.17*press+.16*touch.fur)*ear+.071*snuggle,
+      earLoad:(.29+.17*press+.16*touch.fur)*ear+.071*snuggle+.32*pad*(1-back),
       listenR:(p.listenR||0)+.17*ear+.12*back*lean-.17*glance-.22*doze,
       listenL:(p.listenL||0)+.16*chest+.04*ear-.1*glance+.18*touch.fur*doze,
       blink:Math.max(p.blink,reduced?.68*happy:unit((slowBlink+.24*back)*lean+sleepy)),
@@ -7386,8 +7452,11 @@ dialog p,#mix-panel p{color:#e7dfde}
       nod:p.nod-1.1*lean+1.86*down+1.49*rest-1.61*ear-.77*snuggle-.81*glance-.83*doze,
       tilt:p.tilt+(.122*side-.023)*lean-.15*ear+.087*back*lean-.08*rest+.11*glance-.121*doze,
       flick:p.flick+.17*touch.fur*lean+.109*ear,
-      tail:p.tail+(wag-.092)*lean-.18*back*lean+.19*rest,
+      tail:p.tail+(wag-.092)*lean-.18*back*lean+.19*rest-.33*pad*back,
     };
+    result.nod+=1.11*pad*(1-back);
+    result.squash+=.043*pad*back;
+    result.listenL+=.29*pad*(touch.fur-.22)*(1-back);
     // In the first frames of a rub retain the dip made on pointer-down.
     if(touch.contact&&age<.17)return handoff(touch.contact,result,age/.17);
     return result;
@@ -7572,6 +7641,11 @@ dialog p,#mix-panel p{color:#e7dfde}
       game.origin = {x,y};
       game.startRadius = r;
     }
+    if(game.core){
+      const b=ballAt(game);
+      game.startRadius=b.r;game.origin={x:b.x,y:b.y};
+      game.twist=b.spin;game.releaseLoad=b.squash;
+    }
     const {origin}=game;
     // An easy tap on the waiting ball invites the fox to choose the catch.
     // Actual throws aim with the release point, depth and hand momentum.
@@ -7587,7 +7661,9 @@ dialog p,#mix-panel p{color:#e7dfde}
     const drop = Math.max(0, game.y - 10 - origin.y);
     // Solve y(t)=drop with scene gravity. Keep a short underhand arc on a
     // low release, and let a downward stroke hurry the first contact.
-    const launch = 87 - 250*vy + 81*Math.abs(vx);
+    const inertia=game.core?P.clamp((game.startRadius/14)**.72,.83,1.34):1;
+    const launch = (87 - 250*vy + 81*Math.abs(vx))/inertia;
+    game.spin/=inertia;
     const flight = (launch + Math.sqrt(launch*launch + 2*gravity*drop))/gravity;
     game.land = reduced ? .24 : P.clamp(flight,.49-.14*vy+.11*Math.abs(vx),1.17);
     if (pass) game.land = Math.max(game.land,.75+.1*rhythm);
@@ -7641,7 +7717,15 @@ dialog p,#mix-panel p{color:#e7dfde}
         ball.mark = 1;
         return ball;
       }
-      if (reduced) ball.alpha=.32+.68*ease(t/.19);
+      if(g.core){
+        const core=g.core;
+        ball.r=core.seed+core.extra;
+        ball.y+=14-ball.r;
+        ball.x+=core.lag;ball.spin+=core.lag/ball.r;
+        ball.squash=core.sink*ease((origin.y-360)/37);
+        const k=Math.min(1,(204-ball.r)/Math.hypot(ball.x-300,ball.y-269));
+        ball.x=300+(ball.x-300)*k;ball.y=269+(ball.y-269)*k;
+      }else if (reduced) ball.alpha=.32+.68*ease(t/.19);
       else pack(ball,t);
       return ball;
     }
@@ -7670,7 +7754,8 @@ dialog p,#mix-panel p{color:#e7dfde}
       if (g.pickup) ball.mark = 1 - ease(u * 2);
       Object.assign(ball,flightPoint(g,u));
       ball.r = mix(g.startRadius ?? 14,10,u);
-      if (!g.pickup && t+g.heldFor<.32) pack(ball,t+g.heldFor);
+      if(g.core)ball.squash+=g.releaseLoad*(1-ease(t/.095));
+      else if (!g.pickup && t+g.heldFor<.32) pack(ball,t+g.heldFor);
       ball.spin += g.spin*u;
     } else if (t < push) {
       // Two progressively shorter flights lose both height and forward travel.
@@ -7713,10 +7798,10 @@ dialog p,#mix-panel p{color:#e7dfde}
   function balance(g,dt){
     const h=g.hop;
     h.age+=dt;
-    const dx=g.origin.x-355;
-    const support=ease((27-Math.abs(dx))/14)*ease((g.origin.y-390)/14)*ease((427-g.origin.y)/10);
+    const ball=ballAt(g),dx=ball.x-355;
+    const support=ease((13+ball.r-Math.abs(dx))/14)*ease((g.origin.y-390)/14)*ease((427-g.origin.y)/10);
     const k=1-Math.exp(-dt*24);
-    const rise=support*Math.max(0,423-g.origin.y)-h.foot;
+    const rise=support*Math.max(0,409-ball.y+ball.r*(1-1.5*(ball.squash||0)))-h.foot;
     const drift=dx*support-h.side;
     h.foot+=k*rise;
     h.side+=k*drift;
@@ -7726,6 +7811,7 @@ dialog p,#mix-panel p{color:#e7dfde}
     if(!h.moving&&!support)g.hop=null;
   }
   function fetchPose(g, ball) {
+    ball.weight=g.reduced?0:.55;
     const pose = roundPose(g, ball);
     // A new invitation can arrive mid-hop. Preserve the current feet and
     // head position for the handoff, even when the player releases at once.
@@ -7738,7 +7824,7 @@ dialog p,#mix-panel p{color:#e7dfde}
     if (g.phase === 'aim') {
       // Anticipation settles in under half a second, so an unhurried player
       // can hold the ball indefinitely without a continuous animation loop.
-      const p = reduced ? base : restingPose(base, {time:0, target:ball});
+      const p = reduced ? base : restingPose(base, {time:0, target:ball},g.breath);
       p.flick = (reduced ? .07 : .24) * pulse(t, 0, .4);
       if (!reduced) {
         const ready = ease(t / .37);
@@ -7771,7 +7857,7 @@ dialog p,#mix-panel p{color:#e7dfde}
       base.tail = -.065 * pulse(t, push, finish);
       return base;
     }
-    const p = restingPose(base, {time:0,target:ball});
+    const p = restingPose(base, {time:0,target:ball},g.breath);
     const watch = 1 - ease((t - land) / .38);
     for (const key of ['look','nod','tilt','gazeX','gazeY']) p[key] *= watch;
     const out = unit((t - land + .07) / (push-land-.29));
@@ -7834,12 +7920,12 @@ dialog p,#mix-panel p{color:#e7dfde}
   function throwEffects(ctx, g, ball) {
     const {age:t, land, push, finish} = g;
     if (g.phase === 'aim'){
-      if(!g.rolling||ball.y<390)return drawBall(ctx,ball,null,null,g.carry);
+      if(!g.rolling||g.origin.y<390)return drawBall(ctx,ball,null,null,g.carry);
       if(g.hop){
         const h=g.hop;
         powder(ctx,h.age-.04,353,411,20+7*h.strength);
         powder(ctx,h.age-.43,355+h.side,411-h.foot,18);
-        ball.squash=.14*pulse(h.age,.32,.55)*unit(h.foot/10);
+        ball.squash=Math.max(ball.squash||0,.14*pulse(h.age,.32,.55)*unit(h.foot/10));
       }
       return drawBall(ctx,ball,ball.x,ball.y+ball.r,g.carry);
     }
@@ -7987,7 +8073,7 @@ dialog p,#mix-panel p{color:#e7dfde}
       this.touch = null;
     }
     get moving() {
-      if (this.fetch) return this.fetch.phase !== 'aim' || this.fetch.age < .45 || !!this.fetch.hop?.moving;
+      if (this.fetch) return this.fetch.phase !== 'aim' || !!this.fetch.core?.moving || this.fetch.age < .45 || !!this.fetch.hop?.moving;
       const petMoving=this.petting&&(!this.touch.held||this.touch.quiet<3.4);
       return !!this.bound || !!(this.reply?.step&&!this.reply.forward) || this.playing || !!this.dusting || petMoving || this.curl !== Number(this.nesting);
     }
@@ -8169,11 +8255,16 @@ dialog p,#mix-panel p{color:#e7dfde}
       this.parked = null;
       this.parkedFind = null;
       this.playing = this.queued = false;
-      this.fetch = {phase:'aim', age:0, reduced, variant:this.round, origin:aimPoint(point),prior,elapsed:0,pickup,carry};
+      this.fetch = {phase:'aim', age:0, breath:this.respiration, reduced, variant:this.round, origin:aimPoint(point),prior,elapsed:0,pickup,carry};
       if(roll){
         this.fetch.age=.078+.16*roll.amount;
         this.fetch.twist=roll.angle;
         this.fetch.rolling=!reduced;
+        if(!reduced){
+          this.fetch.core=roll;
+          this.fetch.origin=aimPoint(point,188,true);
+          roll.seed=3+11*Math.sqrt(roll.amount);
+        }
       }
       this.pose = fetchPose(this.fetch, ballAt(this.fetch));
       return true;
@@ -8193,8 +8284,16 @@ dialog p,#mix-panel p{color:#e7dfde}
       const g=this.fetch, next=aimPoint(point,g.pickup ? 178 : 188,g.rolling);
       rollUnder(g,g.origin,next,velocity);
       if(!g.reduced){
-        // Roll under the finger; only the release sample determines flight.
-        const friction=.028+.026*Math.abs(impulse(velocity?.x));
+        const core=g.core,dx=next.x-g.origin.x;
+        if(core&&Math.abs(dx)>.01){
+          const mass=1+core.extra*.17;
+          const fraction=ease((next.y-362)/35);
+          core.lag=P.clamp(core.lag-dx*.26*mass,-12,12)*fraction;
+          core.turn=P.clamp(core.turn+dx*2.1,-84,84)*fraction;
+          core.moving=true;
+        }
+        const friction=core?(.98-.2*Math.abs(impulse(velocity?.x)))/(core.seed+core.extra):
+          .028+.026*Math.abs(impulse(velocity?.x));
         g.twist=((g.twist || 0)+(next.x-g.origin.x)*friction)%(2*PI);
       }
       g.origin=next;
@@ -8329,6 +8428,8 @@ dialog p,#mix-panel p{color:#e7dfde}
         const forward=s.held&&s.age>.085;
         s.near=s.reduced?0:unit(s.near+dt*(forward?1.37:s.releasing&&s.out<.14?0:-1.41));
         s.soft=mix(s.soft,1-s.speed,1-Math.exp(-dt*4));
+        const pressure=s.held&&!s.reduced?.24+.52*(s.force||.5)+.24*s.soft:0;
+        P.coatSpring(s,pressure,dt,s.x>369?13:21);
         s.lag=mix(s.lag,s.fur,1-Math.exp(-dt*6));
         s.phase += dt*(2.45+6.1*s.speed);
         s.beat += dt;
@@ -8348,14 +8449,25 @@ dialog p,#mix-panel p{color:#e7dfde}
         if (s.releasing?s.out>=.91:!s.held&&s.quiet>=1.22) this.touch=null;
       }
       if (this.fetch) {
-        const g = this.fetch;
+        const g = this.fetch;g.breath=this.respiration;
         if (g.prior) {
           g.elapsed += dt;
           if (g.elapsed>=.3) g.prior=null;
         }
         if (g.phase === 'aim') {
+          const core=g.core;
+          if(core?.moving){
+            // Analytic damped contact. Mass increases with the collected
+            // mantle, and its soft crust recovers after each reversal.
+            const w=33/(1+.092*core.extra),d=dt*w,e=Math.exp(-d);
+            const a=(core.turn+w*core.lag)*dt;
+            core.lag=(core.lag+a)*e;core.turn=(core.turn-w*a)*e;
+            const load=.052*core.load;
+            core.sink=load+(core.sink-load)*Math.exp(-dt*11);
+            core.moving=Math.abs(core.lag)+Math.abs(core.turn)*.03+Math.abs(core.sink-load)>.004;
+          }
           if(g.hop)balance(g,dt);
-          else if(g.age>=.45)return;
+          else if(!core?.moving&&g.age>=.45)return;
           g.age = Math.min(.45,g.age + dt);
         }
         else {
@@ -8497,7 +8609,8 @@ dialog p,#mix-panel p{color:#e7dfde}
       const roll=companion?.roll;
       if(roll?.amount>0){
         const c=Fox.rollingBall(roll.last,roll.amount);
-        drawBall(ctx,{...c,spin:roll.angle,squash:.16*(1-roll.amount),
+        c.r+=roll.extra;c.y-=roll.extra;
+        drawBall(ctx,{...c,spin:roll.angle,squash:.12*(1-roll.amount)+roll.sink*.5,
           alpha:ease(roll.amount/.21),mark:0},c.x,c.y+c.r);
       }
       if(companion?.press&&!companion.reduced)gathering(ctx,companion.press);
@@ -9155,11 +9268,11 @@ dialog p,#mix-panel p{color:#e7dfde}
       this.phase='idle';this.trace=this.hand=this.last=null;
       this.depth=this.time=0;
     }
-    pressAt(p,sound){
+    pressAt(p,sound,force=.5){
       if(this.phase==='back')return;
       const side=p.x>300?1:-1;
       const paw=Math.abs(p.x-300)>89||p.y>352&&Math.abs(p.x-300)>32;
-      this.hand={kind:paw?1:0,start:p,point:p,line:[p],side,age:0,dist:0};
+      this.hand={kind:paw?1:0,start:p,point:p,line:[p],side,age:0,dist:0,force:force||.5};
       const recent=this.last;
       if(this.phase==='run'&&!this.still){this.glance=.74;this.glanceSide=side;}
       this.hand.pair=paw&&recent?.kind===1&&recent.side!==side&&this.after<.7;
@@ -9168,9 +9281,10 @@ dialog p,#mix-panel p{color:#e7dfde}
       this.hand.brow=!paw&&p.y<279&&p.y>179&&Math.abs(p.x-300)<84;
       if(this.depth>.65)sound.door('touch',side);
     }
-    drag(p,sound){
+    drag(p,sound,force){
       const h=this.hand;
       if(!h)return;
+      if(force)h.force=force;
       const a=h.line[h.line.length-1],d=Math.hypot(a.x-p.x,a.y-p.y);
       h.point=p;
       if(d<2.1)return;
@@ -9263,7 +9377,8 @@ dialog p,#mix-panel p{color:#e7dfde}
       this.vy+=rate*(P.clamp((ay+(stroke?58:0))/65,-1,1)*focus-this.vy);
       this.dx+=drag*(this.vx*(toe?.31:stroke?.52:1)-this.dx);
       this.dy+=drag*(this.vy*(toe?.2:stroke?.33:1)-this.dy);
-      this.press+=drag*((toe||point?0:stroke?.33:1)*focus-this.press);
+      const weight=still?1:.68+.54*(target?.force||.5);
+      this.press+=drag*((toe||point?0:stroke?.33:1)*focus*Math.min(1,weight)-this.press);
       this.groom+=drag*((stroke?focus:0)-this.groom);
       this.calm+=drag*((stroke?ease((gesture-.08)/.54):0)*focus-this.calm);
       if(h){this.contactX=h.x;this.contactY=h.y;}
@@ -9291,7 +9406,7 @@ dialog p,#mix-panel p{color:#e7dfde}
         paw.up=still?goal:unit(goal+(offset+advance)*decay);
         paw.velocity=still?0:(paw.velocity-omega*advance)*decay;
         const touch=ease((paw.up-.74)/.23);
-        paw.squash+=rate*(touch*(.76+.24*pulse(gesture,.1,.4))-paw.squash);
+        paw.squash+=rate*(unit(touch*weight*(.75+.25*pulse(gesture,.1,.4)))-paw.squash);
         if(contact&&!target.thump&&paw.up>.79){
           target.thump=true;sound.door('pad',side);
         }
@@ -9463,9 +9578,159 @@ dialog p,#mix-panel p{color:#e7dfde}
   'use strict';
   const P=window.Palm, rnd=P.seeded(27011), LIMIT=P.R-5, COUNT=380;
   function tipIntegral(t,a){return t*(a*a+t*t*(t*t/5-2*a/3));}
+  // Stream function on a glass-fixed lattice. Its perpendicular gradient
+  // gives the passing jet and its return flow without sourcing more snow.
+  const WAVE=19,CELL=24;
+  class Circulation {
+    constructor(){
+      this.a=new Float32Array(WAVE*WAVE);this.b=this.a.slice();
+      this.u=this.a.slice();this.v=this.a.slice();this.left=0;
+    }
+    sweep(x,y,dx,dy,force){
+      const n=Math.min(21,Math.max(1,Math.ceil(Math.hypot(dx,dy)/19)));
+      const k=force/n;
+      for(let j=0;j<n;j++){
+        const t=(j+.5)/n;
+        const col=(x-dx*t-300)/CELL+9,row=(y-dy*t-269)/CELL+9;
+        const ax=Math.max(1,Math.ceil(col-4)),bx=Math.min(17,col+4);
+        for(let v=Math.max(1,Math.ceil(row-4));v<=Math.min(17,row+4);v++)for(let u=ax;u<=bx;u++){
+          const rx=u-col,ry=v-row,taper=1-(rx*rx+ry*ry)/16;
+          if(taper<=0)continue;
+          const i=v*WAVE+u;
+          this.a[i]=P.clamp(this.a[i]+k*(dx*ry-dy*rx)*taper**3,-118,118);
+        }
+      }
+      this.left=3.5;
+    }
+    tick(dt,still){
+      if(!this.left)return;
+      if(still||(this.left-=dt)<=0){this.a.fill(0);this.left=0;return;}
+      const {a,b,u,v}=this;
+      const decay=Math.exp(-1.55*dt),k=.87*dt;
+      for(let y=1;y<18;y++)for(let x=1;x<18;x++){
+        const i=y*WAVE+x;
+        b[i]=decay*(a[i]+k*(a[i-1]+a[i+1]+a[i-WAVE]+a[i+WAVE]-4*a[i]));
+        u[i]=.5*(a[i+WAVE]-a[i-WAVE]);
+        v[i]=.5*(a[i-1]-a[i+1]);
+      }
+      this.a=b;this.b=a;
+    }
+    pull(p,screenY,h){
+      const cx=p.x/CELL+9,cy=(screenY+12)/CELL+9;
+      const x=Math.floor(cx),y=Math.floor(cy),i=x+y*WAVE;
+      const v=cy-y,u=cx-x,a=(1-v)*(1-u),b=(1-v)*u,c=v*(1-u),d=v*u;
+      const X=this.u,Y=this.v;
+      const along=a*X[i]+b*X[i+1]+c*X[i+WAVE]+d*X[i+WAVE+1];
+      const down=a*Y[i]+b*Y[i+1]+c*Y[i+WAVE]+d*Y[i+WAVE+1];
+      const depth=p.z*P.C+p.y*P.S;
+      const drag=h*p.response*(.86+.009*depth)/p.mass;
+      p.vx+=along*drag;p.vy-=down*drag*P.C;p.vz+=down*drag*P.S;
+      p.spinRate+=(along*.014-down*.011)*drag;
+    }
+  }
+  // Projected relief of the near bank. Heights in scene units share the
+  // same footprint as the ball, paw prints and landing coordinates.
+  const COLS=99,ROWS=31,LEFT=153,TOP=390;
+  class LooseSnow {
+    constructor(){
+      this.h=new Float32Array(COLS*ROWS);
+      this.scratch=this.h.slice();
+      this.tile=document.createElement('canvas');
+      this.tile.width=COLS;this.tile.height=ROWS;
+      this.pen=this.tile.getContext('2d');
+      this.image=this.pen?.createImageData(COLS,ROWS);
+      this.t=0;this.clear();
+    }
+    clear(){this.h.fill(0);this.life=0;this.dirty=false;}
+    get(x,y){
+      if(!this.life)return 0;
+      const u=(x-LEFT)/3,v=(y-TOP)/2,i=Math.floor(u),j=Math.floor(v);
+      if(i<0||j<0||i>=COLS-1||j>=ROWS-1)return 0;
+      const n=i+COLS*j,p=u-i,q=v-j,h=this.h;
+      return ((1-p)*h[n]+p*h[n+1])*(1-q)+((1-p)*h[n+COLS]+p*h[n+COLS+1])*q;
+    }
+    // The optical bend is tiny here. Sample uncompressed ground so a
+    // contact does not move its own lookup point when the powder settles.
+    support(x,y,z){
+      return this.life&&z>15&&y<-108?Math.max(0,this.get(x+300,269-y*P.C+z*P.S)):0;
+    }
+    scoop(p,dir){
+      if(p.material||p.z<27||p.y>-112)return;
+      const v=P.project(p),r=7+2.7*p.size;
+      this.shape(v.x,v.y,r,-.79*p.mass);
+      this.shape(v.x+dir*r*.78,v.y+1.7,r*.76,.72*p.mass);
+    }
+    deposit(p){
+      if(p.material||p.z<21||p.y>-108)return;
+      const v=P.project(p);
+      this.shape(v.x,v.y,8.6+p.size*2.4,(1.04+.61*p.size)*(.65+.42*(p.pressure||.45)));
+    }
+    shape(x,y,r,amount){
+      if(y<TOP||y>450||Math.abs(x-300)>147||Math.abs(amount)<.001)return;
+      const rx=r/3,ry=r*.27,cx=(x-LEFT)/3,cy=(y-TOP)/2;
+      const a=Math.max(1,Math.ceil(cx-rx)),b=Math.min(COLS-2,cx+rx);
+      const low=Math.max(1,Math.ceil(cy-ry)),high=Math.min(ROWS-2,cy+ry);
+      for(let row=low;row<=high;row++)for(let col=a;col<=b;col++){
+        const w=1-((col-cx)/rx)**2-((row-cy)/ry)**2;
+        if(w<=0)continue;
+        const i=col+row*COLS;
+        this.h[i]=P.clamp(this.h[i]+w*w*amount,-3.3,5.8);
+      }
+      this.life=9;this.dirty=true;
+    }
+    cut(x,y,width,load,dir){
+      const depth=load*(1.12+.19*Math.max(0,this.get(x,y)));
+      this.shape(x,y,width,-depth);
+      // A part goes into the rolling core. Split the rest between the
+      // two berms. Turning back packs a firmer, narrower trench.
+      if(dir){
+        const shift=.68*Math.sin(x*.23+y*.17);
+        for(const side of [-1,1])
+          this.shape(x+dir*1.7,y+side*(.48*width+shift),width*.62,depth*(side>0?.62:.43));
+      }
+    }
+    scour(amount){
+      if(!this.life)return;
+      const keep=Math.exp(-1.86*amount);
+      for(let i=0;i<this.h.length;i++)if(this.h[i]>0)this.h[i]*=keep;
+      this.dirty=true;
+    }
+    settle(dt){
+      if(!this.life)return;
+      this.life=Math.max(0,this.life-dt);
+      if(!this.life){this.clear();return;}
+      this.t+=dt;
+      if(this.t<.067)return;
+      const h=this.h,tmp=this.scratch;
+      const u=Math.min(.15,this.t);this.t=0;
+      for(let i=COLS+1;i<h.length-COLS-1;i++){
+        const z=h[i],lap=h[i-1]+h[i+1]+h[i-COLS]+h[i+COLS]-4*z;
+        // Loose overhangs slump faster than the packed centre.
+        tmp[i]=z*(1-u*(z>0?.23:.4))+u*lap*(.075+.42*Math.max(0,Math.min(1,Math.abs(lap)-1.6)));
+      }
+      this.scratch=h;this.h=tmp;this.dirty=true;
+    }
+    draw(ctx){
+      if(!this.image||!this.life)return;
+      if(this.dirty){
+        const h=this.h,p=this.image.data;
+        for(let i=COLS+1;i<h.length-COLS-1;i++){
+          const z=h[i],dx=h[i+1]-h[i-1],dy=h[i+COLS]-h[i-COLS];
+          const light=.27*z+.32*dx+.62*dy;
+          const white=light>0,k=4*i;
+          p[k]=white?247:49;p[k+1]=white?249:78;p[k+2]=white?250:126;
+          p[k+3]=Math.min(white?191:120,Math.abs(light)*69+Math.abs(z)*12)*Math.min(this.life,1);
+        }
+        this.pen.putImageData(this.image,0,0);this.dirty=false;
+      }
+      ctx.save();ctx.beginPath();ctx.arc(300,269,201,0,2*Math.PI);ctx.clip();
+      ctx.drawImage(this.tile,LEFT-1.5,TOP-1,COLS*3,ROWS*2);ctx.restore();
+    }
+  }
   class Snow {
     constructor(){
       this.time=0;this.stir=0;this.roll=0;this.vortex=0;this.flowX=0;this.flowY=0;this.current=0;this.taps=0;this.particles=[];this.maxStep=0;
+      this.stream=new Circulation();this.loose=new LooseSnow();
       for(let i=0;i<COUNT;i++){
         let x,z,y;
         do{x=(rnd()-.5)*340;z=(rnd()-.5)*320;y=P.surface(x,z)+1.7;}while(x*x+y*y+z*z>(LIMIT-2)**2||y>170);
@@ -9484,6 +9749,7 @@ dialog p,#mix-panel p{color:#e7dfde}
     // centre. Momentum is bounded, even when a player pumps the button.
     billow(direction,amount){
       this.current=P.clamp(this.current*.3+direction*amount,-1,1);
+      this.stream.sweep(300+direction*78,349,direction*156,-52,amount*.97);
     }
     kick(dx,dy,power,reduced=false,liftPower=power){
       const energy=P.clamp(power,0,1)*(reduced?.68:1);
@@ -9492,6 +9758,7 @@ dialog p,#mix-panel p{color:#e7dfde}
       // The fluid absorbs repeated force while preserving the amount of snow
       // awakened. A busy globe still responds, without escalating to a storm.
       const absorb=1/(1+this.stir*.65),drive=energy*absorb;
+      if(!reduced)this.loose.scour(drive);
       if(!reduced)this.vortex=P.clamp(this.vortex+.007*dx-.003*dy,-.84,.84);
       dx*=absorb;dy*=absorb;this.stir=Math.min(1,this.stir+energy*.5);
       this.flowX=P.clamp(this.flowX-dx*.35,-32,32);
@@ -9499,7 +9766,9 @@ dialog p,#mix-panel p{color:#e7dfde}
       for(const p of this.particles){
         if(p.rest&&rnd()>1-Math.exp(-energy*3.8))continue;
         p.gliding=0;p.deflected=false;
-        if(p.rest){p.rest=false;p.y+=1.4;p.vy=(9+rnd()*17+lift*(36+rnd()*54))/Math.sqrt(p.mass);}p.contactTime=0;
+        if(p.rest){
+          if(!reduced)this.loose.scoop(p,-Math.sign(dx||p.spin));
+          p.rest=false;p.y+=1.4;p.vy=(9+rnd()*17+lift*(36+rnd()*54))/Math.sqrt(p.mass);}p.contactTime=0;
         // A short rising current carries a few flakes high enough to drift
         // back across the sky. Repeated shakes refill the same energy budget.
         if(p.kind%3===1)p.draft=reduced?0:Math.min(1,p.draft+energy*1.95);
@@ -9534,6 +9803,7 @@ dialog p,#mix-panel p{color:#e7dfde}
       const start=Math.max(-length,centre-half),end=Math.min(0,centre+half);
       if(end<=start)return;
       const flow=length/(length+220*(timed?dt:1/60));
+      this.stream.sweep(x+ux*end,y+uy*end,(end-start)*ux,(end-start)*uy,(.16+.59*flow)*(.57+force));
       const left=Math.min(x+ux*start,x+ux*end)-radius-3-P.CX;
       const right=Math.max(x+ux*start,x+ux*end)+radius+3-P.CX;
       for(const p of this.particles){
@@ -9610,6 +9880,7 @@ dialog p,#mix-panel p{color:#e7dfde}
       dt=Math.min(dt,1/30);this.maxStep=Math.max(this.maxStep,dt);this.time+=dt;this.stir*=Math.exp(-dt*.8);this.roll*=Math.exp(-dt*.62);this.flowX*=Math.exp(-dt*1.15);this.flowY*=Math.exp(-dt*1.15);
       if(Math.abs(this.roll)<.0005)this.roll=0;
       this.current*=Math.exp(-dt*1.55);
+      this.stream.tick(dt,reduced);this.loose.settle(dt);
       // The return flow outlasts the short impulse of the hand. Its
       // velocity goes to zero at the glass and reverses across depth.
       this.vortex=reduced?0:this.vortex*Math.exp(-dt*.78);
@@ -9618,7 +9889,10 @@ dialog p,#mix-panel p{color:#e7dfde}
       const angularDecay=1-Math.exp(-3.4*h),draftDecay=Math.exp(-1.06*h);
       const surge=reduced?0:this.surge||0;
       for(let step=0;step<steps;step++)for(const p of this.particles){
-        if(p.rest)continue;
+        if(p.rest){
+          if(!step&&p.base!=null)p.y=p.base+this.loose.support(p.x,p.base,p.z);
+          continue;
+        }
         const ox=p.x,oy=p.y,oz=p.z;
         const drift=Math.sin(this.time*.8+p.phase)+Math.sin(p.z*.025+this.time*.4)*.7;
         const screenY=-p.y*P.C+p.z*P.S-12;
@@ -9630,6 +9904,7 @@ dialog p,#mix-panel p{color:#e7dfde}
         p.vx+=(drift*2.4+this.flowX*(.72+.24*Math.cos(p.z*.012))-screenY*this.roll*.72-p.vx*.52)*h;
         p.vz+=(Math.cos(this.time*.65+p.phase)*2.1+this.stir*p.x*.035+p.x*this.roll*P.S*.55-p.vz*.56)*h;
         p.vy+=(-10.8*p.mass-p.vy*drag-p.x*this.roll*P.C*.55+this.flowY*.25-this.flowX*p.x*.0025)*h;
+        if(this.stream.left)this.stream.pull(p,screenY,h);
         if(surge&&p.y>15){
           // Shear from the free surface dies out below the high branches.
           const a=surge*h*((p.y-15)/190)**2;
@@ -9669,7 +9944,8 @@ dialog p,#mix-panel p{color:#e7dfde}
         }
         const shellFloor=-Math.sqrt(Math.max(0,bound*bound-p.x*p.x-p.z*p.z));
         const clearance=p.size*.65;
-        const bed=P.surface(p.x,p.z,p)+clearance;
+        const ground=P.surface(p.x,p.z,p)+clearance;
+        const bed=ground+(p.material?0:this.loose.support(p.x,ground,p.z));
         const floor=Math.max(bed,shellFloor);
         p.airGap=Math.max(0,p.y-floor);
         const radius2=p.x*p.x+p.z*p.z;
@@ -9754,6 +10030,8 @@ dialog p,#mix-panel p{color:#e7dfde}
         }
         if(p.rest){
           p.landedAt=this.time;p.draft=0;
+          p.base=p.material||p.z<15?null:P.surface(p.x,p.z)+clearance;
+          if(!reduced)this.loose.deposit(p);
           this.deposited+=p.mass;this.moment+=p.mass*p.x;
         }
       }
@@ -9780,32 +10058,51 @@ dialog p,#mix-panel p{color:#e7dfde}
     // finish packing it automatically. Resting a finger is never a throw.
     get ready(){return !!this.roll&&this.roll.distance>=31;}
     get moving(){return this.marks.length>0||this.echo.moving;}
-    clear(){this.roll=null;this.marks.length=0;this.echo.clear();}
+    clear(){this.roll=null;this.marks.length=0;this.echo.clear();this.loose?.clear();}
     start(point){
       if(!inSnow(point))return false;
-      this.roll={last:point,distance:0,angle:0,amount:0};
+      this.roll={last:point,distance:0,angle:0,amount:0,extra:0,lag:0,turn:0,sink:0,moving:false};
       return true;
     }
     press(x,y,r,dir){
       if(this.marks.length>=66)this.marks.shift();
       const seed=(++this.serial*2.39996)%(2*PI);
       this.marks.push({x,y,r,dir,age:0,seed});
+      if(!dir)this.loose?.cut(x,y,r,1.62,0);
     }
     // Continue cutting a furrow after the ball is big enough to throw.
     // Don't bridge a lift into the sky, even with sparse touch events.
-    furrow(from,p,amount){
+    furrow(from,p,amount,core,speed=0,force=.5){
       if(!inSnow(from)||!inSnow(p))return false;
       const dx=p.x-from.x,dy=p.y-from.y;
       if(Math.abs(dx)<2.8||Math.abs(dy)>Math.abs(dx)*1.5+9)return false;
-      const steps=Math.ceil(Math.abs(dx)/5);
+      const steps=Math.ceil(Math.abs(dx)/4.7),length=Math.abs(dx)/steps;
+      const drive=unit(Math.abs(speed)/585),load=unit(.41+.47*force+.11*drive);
+      const shear=core&&core.dir&&core.dir*dx<0;
       for(let i=1;i<=steps;i++){
         const u=i/steps;
         const c=P.Fox.rollingBall({x:from.x+u*dx,y:from.y+u*dy});
-        this.press(c.x,c.y+c.r,4+3*amount,Math.sign(dx));
+        const floor=c.y+c.r;
+        const loose=this.loose?.get(c.x,floor)||0;
+        // Growth by swept volume. Packed tracks give less snow on the
+        // way back and a skidding ball picks up less than a slow one.
+        if(core){
+          const gain=length*(.24+.76*amount)*(.79+.33*force)*(1-.89*drive**1.42);
+          core.extra+=gain*Math.max(.25,1+loose*.18)*(8.8-core.extra)/109;
+        }
+        const breadth=5.1+4.9*amount+.52*(core?.extra||0);
+        this.loose?.cut(c.x,floor,breadth,load*length*.41,Math.sign(dx));
+        this.press(c.x,floor,breadth*.64,Math.sign(dx));
+      }
+      if(core){
+        core.dir=Math.sign(dx);
+        core.load=load;
+        core.sink=Math.min(.184,core.sink+.024*drive+(shear?.11:.016));
+        core.moving=true;
       }
       return true;
     }
-    move(p,reduced=false){
+    move(p,reduced=false,speed,force){
       const roll=this.roll;
       if(!roll)return false;
       const {last}=roll,dx=p.x-last.x,dy=p.y-last.y;
@@ -9814,11 +10111,11 @@ dialog p,#mix-panel p{color:#e7dfde}
         this.roll=null;return false;
       }
       if(Math.abs(dx)<2.8)return false;
-      if(!reduced)this.furrow(last,p,roll.amount);
+      if(!reduced)this.furrow(last,p,unit((roll.distance+Math.abs(dx)*.5)/94),roll,speed,force);
       roll.last=p;
       roll.distance+=Math.abs(dx);
       roll.amount=unit(roll.distance/94);
-      roll.angle+=dx/(6+8*roll.amount);
+      roll.angle+=dx/(4+10*Math.sqrt(roll.amount)+roll.extra);
       return roll.amount>=1||(this.ready&&Math.abs(p.x-368)<32);
     }
     // Keep the path on the throw itself. Cancelling a touch or changing
@@ -9897,7 +10194,7 @@ dialog p,#mix-panel p{color:#e7dfde}
       if(!this.marks.length)return;
       ctx.save();ctx.beginPath();ctx.arc(300,269,205,0,2*PI);ctx.clip();
       for(const {x,y,r,dir,age,seed} of this.marks){
-        const strength=(1-unit(age/3.6))**1.8;
+        const strength=(1-unit(age/3.6))**1.8*(dir?.36:1);
         ctx.globalAlpha=strength;
         if(!dir){
           oval(ctx,x,y+r*.25,r*1.12,r*.63,'#ffffff82');
@@ -11951,6 +12248,7 @@ dialog p,#mix-panel p{color:#e7dfde}
       if(!this.photo)P.pendants(ctx,state);
       if(!state.reduced&&!background&&state.party)state.party.reflectedLight(ctx);
       if(state.party?.mode==='snow')state.bank?.sky(ctx,state.fox?.fetch);
+      if(!drift&&state.party?.mode==='snow')snow.loose.draw(ctx);
       state.bank?.draw(ctx);
       state.lights?.behind(ctx,state);
       if(state.star.night)state.star.snow(ctx,state);
@@ -14137,7 +14435,7 @@ dialog p,#mix-panel p{color:#e7dfde}
         ((x+10)/(21+margin))**2+((y-65)/(19+margin))**2;
       return Math.min(body,head,ear)<1;
     }
-    begin(p,ms){
+    begin(p,ms,force){
       const hit=this.hit(p),coat=hit>=0?hit:this.pals.findIndex(w=>this.onCoat(w,p));
       const chosen=this.scene==='home'?coat:hit;
       const idx=this.scene==='second'?this.turn:chosen<0?0:chosen;
@@ -14146,7 +14444,7 @@ dialog p,#mix-panel p{color:#e7dfde}
       const pet=coat>=0&&(canCall||close||this.onCoat(this.pals[coat],p));
       const anchor={x:q.x,y:q.y};
       this.a.gesture={draft:true,idx,chosen,first:p,last:p,ms,path:[anchor,v],travel:0,
-        pet,coat,anchor,close,canCall,down:this.a.time,soothe:false,reach:0,stroke:0,pace:0};
+        pet,coat,anchor,close,canCall,down:this.a.time,soothe:false,reach:0,stroke:0,pace:0,force:force||.5};
       this.quiet=false;
       if(pet)this.a.sound.brush(p.x,0,.52);
       else this.a.sound.visitor(1,v.x,idx);
@@ -14156,13 +14454,14 @@ dialog p,#mix-panel p{color:#e7dfde}
       g.soothe=true;
       if(!this.quiet)this.a.sound.wool(this.pals[g.coat].x,g.coat,.67);
     }
-    move(p,ms){
+    move(p,ms,force){
       const g=this.a.gesture,d=distance(p,g.last);
+      if(force)g.force=force;
       if(d<2.5)return;
       const v=routePoint(p),line=g.path;
       const speed=d*1000/Math.max(10,ms-g.ms);
       g.travel+=d;g.reach=Math.max(g.reach,distance(p,g.first));
-      g.pace=mix(g.pace,unit(speed/478),.44);
+      g.pace=mix(g.pace,unit(speed/478),1-Math.exp(-Math.max(6,ms-g.ms)/48));
       if(g.pet){
         const brushing=this.onCoat(this.pals[g.coat],p,6)||
           g.close&&this.onCoat(this.pals[1-g.coat],p,6);
@@ -14176,7 +14475,7 @@ dialog p,#mix-panel p{color:#e7dfde}
           if(g.soothe){
             g.stroke+=d;
             if(!this.quiet&&g.stroke>17){
-              this.a.sound.brush(p.x,g.pace,1);
+              this.a.sound.brush(p.x,g.pace,.59+.57*g.force);
               g.stroke=0;
             }
           }
@@ -14371,6 +14670,10 @@ dialog p,#mix-panel p{color:#e7dfde}
         if(q.touch<.002)q.touch=0;
         q.rub=mix(q.rub,near&&!a.still?clamp(w*q.face/26,-1,1):0,1-Math.exp(-dt*9));
         q.part=near?clamp((q.x-g.last.x)*q.face/2.5,-21,30):q.part;
+        const load=near&&!a.still?target*(.31+.55*g.force+.14*(1-g.pace)):0;
+        const tip=near?phase(q.y-q.z-g.last.y,32,64):0;
+        q.crown=mix(q.crown||0,tip,1-Math.exp(-dt*(near?17:5)));
+        P.coatSpring(q,load,dt,(q.id?15:22)-4*q.crown);
         if(target>.58&&q.touch<.53)q.stroke=0;
         q.stroke+=dt;
         q.linger=mix(q.linger,this.pals[1-q.id].touch,1-Math.exp(-dt*2.65));
@@ -14531,7 +14834,11 @@ dialog p,#mix-panel p{color:#e7dfde}
       fox.comb=cuddle;fox.part=f.part;fox.nap=f.rub;fox.cheek=.44*cuddle;
       fox.blanket=this.wrap*f.rest;
       fox.sweep=this.swish*f.rest;
-      fox.earLoad+=.17*fox.blanket;
+      fox.earLoad+=.17*fox.blanket+.38*f.bendFur*f.crown;
+      fox.listenR+=f.bendFur*f.crown*(.32*f.rub-.14);
+      fox.nod+=f.bendFur*(.86-.43*f.crown);
+      fox.squash+=.043*f.bendFur*(1-f.crown);
+      fox.brushLag=.45*f.rub*f.bendFur;
       fox.tilt-=.08*f.scent*f.guideY;
       fox.nod+=f.scent*(1.94*f.guideY+.56*sin(7.9*t));
       fox.sniff+=.52*f.scent;
@@ -14555,7 +14862,10 @@ dialog p,#mix-panel p{color:#e7dfde}
       h.scarf=mix(h.scarf,still?0:wind,1-Math.exp(-dt*13));
       h.nod+=h.scent*(3.55*h.guideY+1.14*sin(8.9*t));
       h.sniff+=h.scent*.8;
-      h.listen+=.35*h.scent-.29*this.wrap*h.rest;
+      h.listen+=.35*h.scent-.29*this.wrap*h.rest+.62*h.crown*h.bendFur;
+      h.twitch+=h.bendFur*(.18+.22*h.crown);
+      h.nod+=h.bendFur*(1.78-.89*h.crown);
+      h.reach+=.42*h.bendFur*(1-h.crown);
       h.tilt+=.075*h.scent*h.guideY;
       h.head=hareHead(h,t);
       // Close the last few millimetres in neck space. The two nose tips
@@ -14718,7 +15028,7 @@ dialog p,#mix-panel p{color:#e7dfde}
       }
     }
     begin(p,ms,force){
-      if(this.meet.on){this.meet.begin(p,ms);return;}
+      if(this.meet.on){this.meet.begin(p,ms,force);return;}
       const pick=this.fold.pickAt(p);
       const pillow=!pick&&this.powder.hit(p);
       if(!pick&&!pillow&&p.y<218){
@@ -14746,7 +15056,7 @@ dialog p,#mix-panel p{color:#e7dfde}
     move(p,ms,force){
       const g=this.gesture;if(!g)return;
       if(g.sky){g.last={x:clamp(p.x,100,500),y:p.y};return;}
-      if(g.draft){this.meet.move(p,ms);return;}
+      if(g.draft){this.meet.move(p,ms,force);return;}
       if(g.soft){this.powder.pull(g,p,ms,force);return;}
       const q=g.pick?p:road(p),last=g.last,d=distance(last,q);
       if(!g.pick&&!g.length&&d<4.1){if(force>0)g.force=force;return;}
@@ -15084,6 +15394,7 @@ dialog p,#mix-panel p{color:#e7dfde}
   const party=state.party,festival=$('festival'),panorama=festival.getContext('2d');
   let view={w:0,h:0,cx:0,cy:0,scale:1},showPaused=false;
   const {visitor,mist,quiet,bank}=state;
+  bank.loose=snow.loose;
   let wingIndex=0;
   const star=state.star=new P.Starfall(state.fox);
   const door=state.door=new P.FrostVisit();
@@ -16187,7 +16498,7 @@ dialog p,#mix-panel p{color:#e7dfde}
       active={mode:'door',id:e.pointerId,point:op,startX:e.clientX,startY:e.clientY,maxDistance:0};
       interaction.setPointerCapture(e.pointerId);interaction.classList.add('dragging');
       if(op.y>467){door.leave();hint('');}
-      else door.pressAt(op,sound);
+      else door.pressAt(op,sound,e.pressure);
       wake();return;
     }
     const flutter=state.butterfly;
@@ -16219,7 +16530,7 @@ dialog p,#mix-panel p{color:#e7dfde}
     if(party.mode==='draw'||(party.card&&!foxAt(op)))party.point(op);
     if(party.mode==='mist'){
       if(Math.hypot(op.x-300,op.y-269)>207)return;
-      mist.begin(op,state.reduced);syncUndo();sound.wipe(.44,(op.x-90)/420,mist.brush);
+      mist.begin(op,state.reduced,e.pressure);syncUndo();sound.wipe(.44,(op.x-90)/420,mist.brush);
     }
     active={mode:party.mode,gift:giftAt(op),man:manAt(op),base:op.y>497&&op.y<540&&Math.abs(op.x-300)<87,id:e.pointerId,startX:e.clientX,startY:e.clientY,lastX:p.x,lastY:p.y,lastT:e.timeStamp,maxDistance:0,threshold:e.pointerType==='touch'?10:7,window:windowAt(op),fox:foxAt(op),glass:Math.hypot(op.x-P.CX,op.y-P.CY)<P.R-4,point:op,stillTime:0,anchorX:e.clientX,anchorY:e.clientY,deadZone:e.pointerType==='touch'?1.55:.95,turn:0,star:false,calm:false,held:false,forceX:0,forceY:0,forceAngle:0,moved:false,stirBudget:0,dxBudget:0,dyBudget:0,turnBudget:0,prevDX:0,prevDY:0};
     active.origin=op;handSpeed(active,op,e.timeStamp);
@@ -16256,7 +16567,7 @@ dialog p,#mix-panel p{color:#e7dfde}
       else introduce('pass','松开，把爪印球传回去');
     }
     if(party.mode==='snow'&&renderer.mode==='canvas'&&!active.fetch&&!active.fox&&
-       !active.paper&&!active.man&&!active.gift&&!active.bird&&!active.door&&!active.window&&state.fox.fetchPhase==='idle')
+       !active.paper&&(!active.man||op.y>414)&&!active.gift&&!active.bird&&!active.door&&!active.window&&state.fox.fetchPhase==='idle')
       bank.start(op);
     if(party.phase==='mix')active.held=true;
     if(active.mode==='snow'&&!active.fetch&&active.glass)takeWing(active,op);
@@ -16300,7 +16611,7 @@ dialog p,#mix-panel p{color:#e7dfde}
     const a=active,p=local(e.clientX,e.clientY),r=interaction.getBoundingClientRect(),distance=Math.hypot(e.clientX-a.startX,e.clientY-a.startY);
     a.maxDistance=Math.max(a.maxDistance,distance);
     if(a.mode==='door'){
-      a.point=objectLocal(p);door.drag(a.point,sound);wake();return;
+      a.point=objectLocal(p);door.drag(a.point,sound,e.pressure);wake();return;
     }
     if(a.mode==='wing'){
       a.point=objectLocal(p);state.butterfly?.pin(a.point);wake();return;
@@ -16327,7 +16638,7 @@ dialog p,#mix-panel p{color:#e7dfde}
       const speed=handSpeed(a,a.point,e.timeStamp);
       if(a.skim&&!state.reduced){
         const dx=a.point.x-a.skim.x,dy=a.point.y-a.skim.y;
-        if(bank.furrow(a.skim,a.point,1)){
+        if(bank.furrow(a.skim,a.point,1,state.fox.fetch?.core,speed.x,e.pressure||.5)){
           snow.brush(a.point.x,a.point.y,dx,dy,a.pressure,P.clamp((e.timeStamp-a.lastT)/1000,1/120,.08));
           // Distance rather than event count sets the soft crunch rhythm.
           a.skimTravel+=Math.abs(dx);
@@ -16355,6 +16666,7 @@ dialog p,#mix-panel p{color:#e7dfde}
         party.stroke=[];sound.move(.38);introduce('lift','松手，把雪球抛给它');wake();return;
       }
       if(state.fox.pet(q,state.reduced,true,a.origin)){
+        state.fox.touch.force=e.pressure||.5;
         const step=q.x-a.point.x;
         if(!a.pet){
           state.press=null;
@@ -16378,9 +16690,9 @@ dialog p,#mix-panel p{color:#e7dfde}
     }
     if(a.mode==='mist'){
       const q=objectLocal(p);
-      if(mist.add(q,state.reduced)){
+      if(mist.add(q,state.reduced,e.pressure,e.timeStamp-a.lastT)){
         const dt=Math.max(8,e.timeStamp-a.lastT),speed=Math.hypot(q.x-a.point.x,q.y-a.point.y)/dt;
-        sound.wipe(P.clamp(.16+speed*.74,0,1),(q.x-90)/420,mist.brush);
+        sound.wipe(P.clamp(.12+.12*(e.pressure||.5)+speed*.64,0,1),(q.x-90)/420,mist.brush);
         a.point=q;a.lastT=e.timeStamp;wake();
       }
       return;
@@ -16393,7 +16705,7 @@ dialog p,#mix-panel p{color:#e7dfde}
     if(bank.roll){
       const q=objectLocal(p);
       const velocity=handSpeed(a,q,e.timeStamp),from=bank.roll.last;
-      if(bank.move(q,state.reduced)&&state.fox.beginFetch(q,state.reduced,bank.roll)){
+      if(bank.move(q,state.reduced,velocity.x,e.pressure||.5)&&state.fox.beginFetch(q,state.reduced,bank.roll)){
         a.fetch=true;a.held=true;a.moved=false;a.calm=false;a.point=q;
         if(bank.roll.last===q&&!state.reduced){
           a.skim=q;a.skimTravel=0;a.lastT=e.timeStamp;
@@ -16403,6 +16715,10 @@ dialog p,#mix-panel p{color:#e7dfde}
         sound.move(.38);introduce('roll',a.skim&&!sheltered?'滚到狐狸脚边，松手就能抛':'滚成一团了，松手就能抛');wake();return;
       }
       if(bank.roll){
+        if(bank.roll.last===q&&!state.reduced){
+          const speed=P.clamp(Math.abs(velocity.x)/910,0,1);
+          sound.dig(q.x,0,speed,.21+.61*bank.roll.amount);
+        }
         if(!state.reduced)snow.brush(q.x,q.y,q.x-a.point.x,q.y-a.point.y,a.pressure,
           P.clamp((e.timeStamp-a.lastT)/1000,1/120,.08));
         a.point=q;a.lastX=p.x;a.lastY=p.y;a.lastT=e.timeStamp;

@@ -127,6 +127,9 @@ window.makeLap = function(frame, photos, audio, reduced, expression) {
   let lean=0,tilt=0,reach=0,eyes=0,left=0,right=0,lids=0,fold=0,breath=0,wag=0,sink=0,sniff=0;
   let comfort=0,vigour=0,direction=0,after=-10,blinkAt=2.2,pulse=-10,sniffAt=-10,hushAt=-10;
   let autoUntil=0,phase=0,wasClosed=false;
+  // The hand moves first, the cheek slides with it, then the head tips
+  // back into the palm. A cancelled stroke must not ask for another.
+  let shear=0,slip=0,settled=0;
   function init(){
     if(building||render)return;
     building=true;
@@ -153,7 +156,7 @@ window.makeLap = function(frame, photos, audio, reduced, expression) {
     let g=tips.get(id);
     if(!g){
       if(tips.size>=3)return;
-      g={x,y,at:now,vx:0,vy:0,speed:0,force:0,age:0,kind};tips.set(id,g);
+      g={x,y,at:now,vx:0,vy:0,speed:0,force:0,age:0,kind,dx:0,dy:0};tips.set(id,g);
       if(tips.size===1){held=0;autoUntil=0}
       pulse=t;
       if(kind==='nose'){sniffAt=t;audio.play('sniff')}
@@ -172,7 +175,7 @@ window.makeLap = function(frame, photos, audio, reduced, expression) {
     tips.delete(id);audio.release(id,!cancel);
     if(!tips.size){
       after=cancel?-10:t;
-      if(cancel)pulse=-10;
+      if(cancel){pulse=-10;slip=0;settled=0}
       if(!cancel&&g.kind==='nose')sniffAt=t;
       // A pat on either knee invites the chin onto that side.
       if(!cancel&&g.kind==='knee'&&g.age<.36){
@@ -187,13 +190,16 @@ window.makeLap = function(frame, photos, audio, reduced, expression) {
     const dt=clamp((now-last)/1000,.001,.05);last=now;t+=dt;
     const follow=(v,to,hz)=>v+(to-v)*(1-exp(-hz*dt));
     let side=0,want=0,chin=0,nose=0,energy=0,ears=0,cheek=0,press=0;
-    let i=0;
+    let i=0,carry=0;
     for(const g of tips.values()){
       const fade=exp(-max(0,now-g.at-21)*.013),speed=g.speed*fade;
       g.age+=dt;g.force=follow(g.force,min(1,.28+g.pressure*.59+.25*smooth(g.age/.65)),20);
       if(i<2){
         points[4*i]=g.x;points[4*i+1]=g.y;points[4*i+2]=g.force;
-        drag[2*i]=g.vx*fade;drag[2*i+1]=g.vy*fade;++i;
+        g.dx=follow(g.dx,g.vx*fade,21);g.dy=follow(g.dy,g.vy*fade,21);
+        const friction=(reduced?.36:1)*(g.kind==='ear'?1.24:g.kind==='nose'?.42:1);
+        drag[2*i]=friction*g.dx;drag[2*i+1]=friction*g.dy;++i;
+        if(['ear','cheek','chin','head'].includes(g.kind))carry+=g.force*g.dx;
       }
       const s=clamp((g.x-.5)*8,-1,1),p=g.force;
       side+=s*p;
@@ -216,10 +222,18 @@ window.makeLap = function(frame, photos, audio, reduced, expression) {
       if(held>1.18&&held<1.3&&want>.48&&t-hushAt>4){hushAt=t;audio.play('settle')}
     }
     const delta=t-after,rest=active?1:1-smooth(delta/(.95+1.5*comfort));
-    const seek=active?smooth(held/.56):smooth(held/.23)*(1-smooth(delta/1.14))*(1+.26*sin(6*delta));
+    const n=Math.ceil(dt/.01),h=dt/n;
+    for(let j=0;j<n;j++){
+      slip+=((clamp(carry,-1,1)-shear)*238-19*slip)*h;
+      shear+=slip*h
+    }
+    if(active)settled=smooth(held/.56);
+    const seek=active?settled:settled*(1-smooth(delta/1.14))*(1+.19*sin(6*delta));
     comfort=follow(comfort,active?want:0,active?.65:.083);
     vigour=follow(vigour,clamp(energy),energy>vigour?10:3.7);
-    const slow=sin(t*1.92+comfort*.8);
+    // A slower exhale settles a cheek closer to the knee.
+    const air=.5+.5*sin(t*1.92+comfort*.8);
+    const slow=2*smooth(air)-1;
     const beat=t-pulse;
     const blink=blinkAt<t?smooth((t-blinkAt)/.082)*smooth((blinkAt+.24-t)/.14):0;
     if(t>blinkAt+.3)blinkAt=t+2.35+Math.random()*3.8;
@@ -233,8 +247,8 @@ window.makeLap = function(frame, photos, audio, reduced, expression) {
     breath=slow*(.67+comfort*.32);
     const pull=direction*rest;
     const turn=lure?.look||0,pressIn=lure?.lean||0;
-    lean=follow(lean,.082*turn+.008*pull+nuzzle+.005*sin(t*2.39)*rest-.002*slow,7.4);
-    tilt=follow(tilt,.11*turn+.036*pull+.043*cheek+.016*ears,8);
+    lean=follow(lean,.014*shear+.082*turn+.008*pull+nuzzle+.005*sin(t*2.39)*rest-.002*slow,7.4);
+    tilt=follow(tilt,.027*shear+.11*turn+.036*pull+.043*cheek+.016*ears,8);
     sink=follow(sink,.037*pressIn+.015*fold+.012*press-.039*chin+.009*rest*slow,9.7);
     sniff=follow(sniff,-.017*nose+.014*sin((t-sniffAt)*22)*smooth((sniffAt+.43-t)/.33),14);
     reach=follow(reach,.085*pressIn+.083*seek+.048*rest+.015*slow-.06*(1-smooth(t/.54)),6.7);
@@ -251,7 +265,7 @@ window.makeLap = function(frame, photos, audio, reduced, expression) {
   }
   function reset(){
     for(const id of tips.keys())end(id,true);
-    after=-10;autoUntil=0;points.fill(0);held=0
+    after=-10;autoUntil=0;points.fill(0);drag.fill(0);held=shear=slip=settled=0
   }
   function activate(on){
     if(on===live)return;

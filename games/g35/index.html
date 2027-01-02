@@ -59,7 +59,7 @@ h1{text-shadow:0 2px 0 #fffc;transform:skew(-4deg)}
 #replace svg{width:17px;height:17px}
 .play-area{position:relative;min-height:0;flex:1;isolation:isolate}
 .play-area canvas{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none}
-#scene{touch-action:none;cursor:crosshair;pointer-events:auto;outline-offset:-5px!important}
+#scene{touch-action:none;-webkit-tap-highlight-color:transparent;cursor:crosshair;pointer-events:auto;outline-offset:-5px!important}
 #scene.nudgeable{cursor:grab}#scene.nudging{cursor:grabbing}
 .app[data-play="foam"] #scene,.app[data-play="cubes"] #scene{cursor:pointer}
 footer{display:grid;align-items:center;justify-items:center;gap:clamp(14px,2.7vh,32px);padding:0 12px clamp(24px,4.8vh,64px);z-index:3;pointer-events:none}
@@ -1069,7 +1069,10 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
 .app[data-play=life] .soaps{max-width:calc(100% - 12px)}
 .app[data-heart] #life-tools button .toy{width:58px;max-width:100%;height:auto;max-height:43px;object-fit:contain;filter:drop-shadow(1px 3px 3px #10090236)}
 .app[data-heart] #life-tools button{width:clamp(84px,8vw,118px)}
-.app[data-play=life] .play-area{cursor:pointer}
+.app[data-play=life] .play-area{cursor:pointer;-webkit-tap-highlight-color:transparent}
+@media(max-height:680px) and (orientation:portrait){
+ .app[data-heart][data-play=life] .instructions{top:calc(env(safe-area-inset-top) + 68px);max-width:calc(100% - 32px)}
+}
 @media(max-width:760px) and (orientation:portrait){
  .app[data-heart] #life-tools button{width:auto}
  .app[data-heart] #life-tools{max-width:392px}
@@ -4509,13 +4512,17 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
     household(kind,energy=.7){
       if(!this.levels.fx||!this._ready()||this._foley.size>=5)return;
       const c=this.context,t=c.currentTime;
-      if(t-(this._homeHit??-1)<.038)return;
+      const board=kind==='cucumber'||kind==='potato';
+      if(!board&&t-(this._homeHit??-1)<.027)return;
       this._homeHit=t;
       const cache=this._homeSamples??=new Map();
       if(!cache.has(kind)){
         const rate=Math.min(c.sampleRate,24000),crisp=kind==='cucumber',cloth=kind==='spread';
         const peel=kind==='tape',open=kind==='flaps';
-        const buffer=c.createBuffer(1,Math.ceil(rate*(open?.36:cloth?.14:peel?.095:.19)),rate);
+        const skin=kind==='skin',wet=kind==='flesh',layer=kind==='sheet';
+        const landing=kind==='disc'||kind==='straw';
+        const seconds=open?.36:cloth?.14:peel?.095:landing?.116:board?.159:.073;
+        const buffer=c.createBuffer(1,Math.ceil(rate*seconds),rate);
         const data=buffer.getChannelData(0);
         let lo=0,mid=0;
         for(let i=0;i<data.length;i++){
@@ -4526,12 +4533,18 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
             const rustle=peel?.62+.35*Math.sin(x*730+2*Math.sin(x*333)):.62+.23*Math.sin(175*x);
             const rub=cloth?.46*lo+.07*mid:peel?.17*lo+.31*(mid-lo):.58*lo+.14*mid;
             data[i]=bite*rub*rustle*Math.sin(Math.PI*i/data.length)**.48;
+          }else if(skin||wet||layer){
+            // Rind crack, shearing pulp and potato laminae respond to the
+            // actual travel of the steel, including a pause in the flesh.
+            const crack=skin?.44*(w-mid)+.32*mid:wet?.23*mid+.42*lo:.36*(mid-lo)+.19*lo;
+            const wetness=.64+.26*Math.sin(714*x+2*Math.sin(302*x))+.1*Math.sin(1910*x);
+            data[i]=bite*crack*wetness*Math.exp(-x*(skin?69:42));
+          }else if(landing){
+            const light=kind==='straw',pat=.103*Math.sin(x*(light?2670:897))*Math.exp(-x*48);
+            data[i]=bite*(pat+(lo*.31+mid*.102)*Math.exp(-x*36))*(light?.49:.85);
           }else{
-            const b=Math.max(0,x-.039);
-            const fibers=(mid-lo)*.28*(crisp?1:.58)+lo*.33;
-            const wet=(.42+.34*Math.sin(590*x+Math.sin(x*235))+.23*Math.sin(x*977))*Math.exp(-x*31);
-            const wood=.151*Math.sin(b*1230)+.105*Math.sin(b*2204)+.063*Math.sin(b*3871);
-            data[i]=bite*(fibers*wet+(wood+lo*.38)*Math.min(1,b*2000)*Math.exp(-b*43));
+            const wood=.154*Math.sin(x*1230)+.098*Math.sin(x*2204)+.059*Math.sin(x*3871);
+            data[i]=bite*(wood+lo*.39+(mid-lo)*(crisp?.14:.089))*Math.exp(-x*39);
           }
         }
         cache.set(kind,buffer);
@@ -8342,12 +8355,13 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       const wait=now-this.edgeAt;
       // Let the loose edge roll over once while the hand is still.
       // Releasing the bend takes several frames when feeding resumes.
-      const folding=ease(clamp((wait-78)/389,0,1));
+      const tension=clamp((p.speed||0)/4.65,0,1);
+      const folding=ease(clamp((wait-78)/(421-146*tension),0,1));
       const last=p[edgeFold]||0;
-      p[edgeFold]=Math.max(folding,last*Math.exp(-dt*10.8));
+      p[edgeFold]=Math.max(folding,last*Math.exp(-dt*(8.6+6.4*tension)));
       if(p[edgeFold]<.002)p[edgeFold]=0;
       tool.heel+=p[edgeFold]*.237;
-      return wait<488||Math.abs(p[edgeFold]-last)>.001;
+      return wait<515||Math.abs(p[edgeFold]-last)>.001;
     }
 
     ribbon(out, piece, sourceColors, owner = piece, probe=false) {
@@ -9487,10 +9501,14 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       const r = b.radius = b.r = h.radius + (Math.min(52, .46*s)-h.radius)*u;
       b.x = clamp(p.x,r,this.renderer.width-r);
       b.y = clamp(p.y-u*(r+13),r,this.renderer.height-r);
-      b.squash = this.reduced ? 0 : .11*Math.sin(f*TAU)*(1-f);
+      const stretch = this.reduced ? 0 : .16*clamp(Math.hypot(h.vx,h.vy)/(s*6),0,1);
+      if(stretch>.008)b.axis=Math.atan2(h.vy,h.vx);
+      b.squash = this.reduced ? 0 : .11*Math.sin(f*TAU)*(1-f)-stretch;
+      const relax=dt>0?Math.exp(-dt*13):1;
+      h.vx*=relax;h.vy*=relax;
       if (f > .78 && !this.floats.some(v=>v.variant===4)) b.variant = 4;
       this.dirty = true;
-      return f<1;
+      return f<1||stretch>.002;
     }
 
     end(cancel = false) {
@@ -9507,7 +9525,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
           b.sx=b.x; b.sy=b.y;
           b.tx=clamp(b.x+dx, r+2, this.renderer.width-r-2);
           b.ty=clamp(b.y-.95*s+dy, r+2, this.renderer.height-r-2);
-          b.age=0; b.duration=1.08; b.floating=true; b.squash=0;
+          b.age=0; b.duration=1.08; b.floating=true; b.pull=b.squash;
           if (this.floats.length>=MAX_FLOATS) this.floats.shift();
           this.floats.push(b);
           this.audio?.touch?.({x:this.renderer.atHeight(b.x,b.y,.62).x, mode:'foam'});
@@ -9657,7 +9675,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
           }
           // A damped, area-preserving stretch as a film lifts off, or
           // when the finger brushes back over settled foam.
-          b.squash = (1 - t) * Math.sin(t * (b.floating ? 15 : 7)) * .15
+          b.squash = (b.pull||0)*(1-t)**8 + (1 - t) * Math.sin(t * (b.floating ? 15 : 7)) * .15
             + .113 * Math.sin(pulse * TAU) * pulse;
           const bounce = Math.sin(grow * Math.PI) * .12 + Math.sin(pulse * Math.PI) * .17;
           b.r = b.radius * (1 - (b.blown ? 0 : .70) * (1 - grow) ** 3 + bounce);
@@ -9694,7 +9712,12 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       for (const list of [this.beads, this.floats]) {
         for (const b of list) {
           const r = b.r, rx = r * (1 - b.squash), ry = r / (1 - b.squash);
-          c.drawImage(tiles.film[b.variant], b.x - rx, b.y - ry, rx * 2, ry * 2);
+          if(b.axis&&Math.abs(b.squash)>.002){
+            // Deform the film without rotating the reflected window.
+            c.save();c.translate(b.x,b.y);c.rotate(b.axis);
+            c.scale(1-b.squash,1/(1-b.squash));c.rotate(-b.axis);
+            c.drawImage(tiles.film[b.variant],-r,-r,2*r,2*r);c.restore();
+          }else c.drawImage(tiles.film[b.variant], b.x - rx, b.y - ry, rx * 2, ry * 2);
           if (b.radius > .115 * s && (b.floating || b.variant === 1)) {
             const shimmer = Math.sin(b.age / b.duration * Math.PI);
             sparkle(c, b.x - .53 * r, b.y - .7 * r, (.17 + .25 * shimmer) * r);
@@ -14566,7 +14589,9 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         const layers=[.697,.447,.228],thin=split?layers[step]-layers[step+1]:0;
         const held=h?.type==='inspect'?h:this.inspect;
         const pick=held?held.id:-1;
-        const move=opening?mix(this.anim.k,1,ease(t*4)):cutting?h.progress:0;
+        const travel=opening?mix(this.anim.k,1,ease(t*4)):cutting?h.progress:0;
+        const tension=sin(PI*travel)*(this.reduced.matches?0:1);
+        const move=travel*(1-.32*tension);
         const dir=opening?this.anim.a:h?.a||0;
         const pose=i=>{
           const [x,y,r]=from[i],end=to[i];
@@ -14600,14 +14625,14 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
           const radius=mix(r,dest[2],f),rot=sign*(PI*f+move*.274*(1-f));
           if(f<.6){
             c.save();c.globalAlpha=1-ease(f*2);
-            wire(c,dir,move,z+.08*r,r);c.restore();
+            wire(c,dir,travel,z+r*(.08+.035*tension),r);c.restore();
           }
           if(f>.02)shadow(c,cx,cy+air*.38,radius,air);
           if(f<.3){
             c.save();c.globalAlpha=.58*(1-ease(f/.3));
             shadow(c,cx,cy+.077*r,radius*.98,.28);c.restore();
           }
-          cylinder(c,cx,cy,radius,thin,rot,faceAt(step),faceAt(step+1),s.tone);
+          cylinder(c,cx,cy+.022*r*tension,radius,thin*(1-.093*tension),rot,faceAt(step),faceAt(step+1),s.tone);
         }
         if(pick===0)root();
         if(pick>0)loose(pick);
@@ -14822,8 +14847,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       paint(c,art.skin,105-len*L,0,284,100);
       c.restore();
       c.restore();
-      c.save();c.translate(x,y);c.rotate(rot);c.scale(side,1);
-      paint(c,art.slices[n%4],0,0,91);c.restore();
+      slice(c,art,x,y,0,0,0,n);
     }
     function slice(c,art,x,y,k,a,w,n){
       // Rotate the severed disc about its chord. Draw the rim as a stack of
@@ -14832,7 +14856,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       const h=k*PI*.5,dx=C*cos(h),dy=S*V*cos(h)-Z*sin(h);
       c.transform(-S,C*V,C*sin(h),Z*cos(h)+S*V*sin(h),0,0);
       const d=S*Z*cos(h)+V*sin(h);
-      const rx=(dx*(Z*cos(h)+S*V*sin(h))-dy*C*sin(h))/d,ry=(S*dy+C*V*dx)/d;
+      const rx=(dx*(Z*cos(h)+S*V*sin(h))-dy*C*sin(h))/d,ry=-(S*dy+C*V*dx)/d;
       for(let j=4;j>=0;j--)dot(c,rx*w*j/4,ry*w*j/4,44,44,j>2?'#234414':'#4d7621');
       c.rotate(n*1.1);
       paint(c,art.slices[n%4],0,0,91);
@@ -14953,57 +14977,161 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       }
       return out;
     }
-    function portion(c,art,food,p,t){
-      const u=1-(1-t)**2,hop=sin(PI*t),sway=sin(PI*t*2);
-      const x=mix(p.home[0],p.x,u)+hop*14,y=mix(p.home[1],p.y,t)-hop*(food?23:30);
-      const air=t<1?sin(t*PI):0;
+    // The blade parts the fruit before it detaches. The lower edge stays
+    // pinned while the wet top of the slice clings to the steel.
+    function wedge(c,art,x,y,n,k,spin,pressure){
+      c.save();c.translate(x,y);
+      const flex=pressure*.056;
+      c.transform(1+flex*.26,0,.024*pressure,1-flex,0,flex*24);
+      slice(c,art,0,0,k,spin,stock[0]/quantity[0],n);
+      const wet=lim(k*4)*(1-ease((k-.57)/.42));
+      if(wet>.01){
+        c.rotate(spin);
+        const h=k*PI*.5;
+        c.transform(-S,C*V,C*sin(h),Z*cos(h)+S*V*sin(h),0,0);
+        c.globalAlpha*=wet;
+        dot(c,0,-6,40,34,grad(c,-18,-35,21,15,'#fbffdf03','#fffff5a4','#ffffdd03'));
+        c.beginPath();c.arc(0,0,41.3,3.52,5.37);edge(c,'#faffdc',1.7);
+        for(let j=0;j<7;j++){
+          const a=3.54+j*.29;
+          dot(c,37*cos(a),37*sin(a),j%2?1.32:2.38,.88,'#ffffe7cb',a+1.5);
+        }
+      }
+      c.restore();
+    }
+    function portion(c,art,food,p,t,force){
+      const power=abs(force),u=ease(t/.94),fall=ease(t/.69);
       if(food){
-        const a=mix(-.85,p.a,u)+sway*.22;
-        c.save();c.translate(x+1,y+6+hop*19);c.rotate(a);soft(c,0,1,p.len*.63,7+hop*2,.68-air*.36);c.restore();
-        strand(c,x,y,p.len,a,p.seed,p.bend+(p.id-1.4)*hop*13);
+        const bend=1-ease(t/.83),travel=1-(1-t)**2;
+        const drape=sin(PI*fall),twist=(p.id-1.5);
+        const x=mix(p.home[0]+2+p.id*1.5,p.x,travel)+drape*(5+power*3);
+        const y=mix(p.home[1]+1,p.y,u)+drape*twist*2;
+        const a=mix(-.85,p.a,u)+drape*force*.22;
+        c.save();c.translate(x+1,y+5+10*bend);c.rotate(a);soft(c,0,1,p.len*.63,7+bend*2,.68-bend*.36);c.restore();
+        strand(c,x,y,p.len,a,p.seed,p.bend+twist*(bend*4+drape*6)+sin(PI*t*4)*(1-t)*5*power);
       }else{
-        soft(c,x+4,y+8+hop*27,58,41,.84-air*.47);
-        slice(c,art,x,y,lim(ease(t*1.2)-.075*max(0,sin((t-.8)*5*PI))),p.a*u+sway*.33,6.6,p.id);
+        // Friction arrests the spin a little before the lateral slide.
+        const tilt=.103+.897*fall,tip=sin(tilt*PI*.5);
+        const slide=ease((t-.18)/.78),rock=sin(PI*lim((t-.69)/.24))*(1-slide*.65);
+        const x=mix(p.home[0]+rollR*C*tip,p.x,slide)+sin(PI*slide)*force*7;
+        const y=mix(p.home[1]+rollR*S*V*tip,p.y,slide)-rock*1.42;
+        const turn=p.a*u+sin(PI*u)*force*.24;
+        soft(c,x+4,y+8+26*(1-fall),27+31*fall,29+12*fall,.43+.41*fall);
+        wedge(c,art,x,y,p.id,tilt-.046*rock,turn,0);
       }
     }
     function counter(c,life,now){
-      const {art,index:food,s,hand}=life;
+      const {art,index:food,s,blade:b}=life;
       paint(c,art.wood,0,0,408,352);
-      const n=s.cuts.length,all=quantity[food];
-      const last=life.hit,elapsed=life.reduced?1e4:now-last;
-      const settle=lim(elapsed/175),feed=1-ease(settle);
-      const {end,len}=neck(food,n),pos=end-feed*(stock[food]-(food?109:111))/all;
+      const n=s.cuts.length,all=quantity[food],step=stock[food]/all;
+      const {end,len}=neck(food,n);
+      // The produce only moves forward after the edge clears the board.
+      const feed=ease((b.up-.08)/.82),pos=end-feed*(step-(food?109:111)/all);
+      const depth=b.up||n===all?0:lim((b.q-.21)/.79);
+      const pressure=lim(1-abs(depth-.09)/.135)*lim(b.q/.21);
+      const part=ease((depth-.05)/.95);
+      const throat=pos-step,station=throat+step*feed;
+      const tip=project(station,food?-10:-21);
+      const rise=(1-b.q)*(food?39:113);
+      const [cx,cy]=project(pos,-21,rollR);
+      const opening=depth>.02;
       if(n<all){
-        if(food)potato(c,pos,len,s.seed);else cucumber(c,art,pos,len,n);
+        if(food){
+          // Cache the stack between cuts, including its tiny skin flecks.
+          const key=n*2+(opening?1:0);
+          if(life.pile?.key!==key){
+            const face=life.pile?.face||tile(380,306);
+            face.clearRect(-190,-153,380,306);
+            potato(face,end-(opening?step:0),max(0,len-(opening?step:0)),s.seed);
+            life.pile={key,face};
+          }
+          paint(c,life.pile.face.canvas,C*(pos-end),S*V*(pos-end),380,306);
+        }else{
+          c.save();c.translate(cx,cy+pressure*1.4);
+          c.transform(1,0,0,1-pressure*.031,0,0);c.translate(-cx,-cy);
+          if(!opening)cucumber(c,art,pos,len,n);
+          else if(n<all-1)cucumber(c,art,throat,len-step,n+1);
+          c.restore();
+          c.save();c.translate(cx,cy);c.rotate(rot);
+          c.beginPath();c.rect(-len*L-3,-43,len*L+2,86);c.clip();
+          const shadow=-step*L-11-(1-b.q)*4;
+          soft(c,shadow,2,15+(1-b.q)*11,57,.37+.25*b.q);
+          if(opening){
+            const slit=lim(depth*1.37);
+            path(c,'#142809ae',1+slit*1.1,-step*L,-42,-step*L,-42+slit*80);
+            path(c,'#dff98384',.9,-step*L-1,-42,-step*L-1,-42+slit*75);
+          }
+          c.restore();
+        }
       }
-      let moving=false;
-      if(!life.stack){
-        life.stack=tile(380,306);life.still=0;
-      }
+      if(!life.stack){life.stack=tile(380,306);life.still=0;}
       const baked=life.stack;
       function drawSet(ctx,j,t){
         const pack=life.groups[j]??=pieces(food,j,s.seed,s.cuts[j]);
-        for(const p of pack)portion(ctx,art,food,p,lim(t*(1+.064*p.id*food)));
+        for(const p of pack)portion(ctx,art,food,p,lim(t*(1+.047*p.id*food)),s.cuts[j]*.1);
       }
-      const time=j=>life.reduced||!life.fly[j]?1:(now-life.fly[j])/(food?378:431);
+      const time=j=>life.reduced||!life.fly[j]?1:lim((now-life.fly[j])/((food?443:542)+abs(s.cuts[j])*4));
       while(life.still<n&&time(life.still)>=1){
         drawSet(baked,life.still,1);life.still++;
       }
       paint(c,baked.canvas,0,0,380,306);
-      for(let j=life.still;j<n;j++){drawSet(c,j,time(j));moving=true;}
-      if(n<all||settle<1){
-        const press=hand?.touch?lim((now-hand.at)/156):0;
-        const z=settle<1?(1-(1-settle)**3):1-press*.38;
-        const tip=project(pos-7,food?-12:-21,0);
-        const left=tip[0]+17,lift=z*(food?31:75);
-        c.save();c.translate(left+6,tip[1]+8);c.rotate(-.99);
-        soft(c,0,0,83,11+z*13,.76-.46*z);c.restore();
-        c.save();c.translate(left+9*z,tip[1]-lift-13);
-        c.rotate(.055+.14*z);if(n===all)c.globalAlpha=1-settle;
-        paint(c,art.knife,0,0,158,232);c.restore();
-        moving=moving||settle<1||(press>0&&press<1);
+      const elapsed=now-life.hit;
+      if(n<all||elapsed<210){
+        // The sprite's bevel passes through (24,16). Match that point to
+        // the cut plane, not to the middle of the decorative handle.
+        const sway=b.owner?b.force:life.hand?.force||0;
+        const draw=22-16*b.q+sway*part*4;
+        const z=rise*Z;
+        c.save();c.translate(tip[0],tip[1]);c.rotate(-.85);
+        soft(c,3,5,80,7+z*.23,.79-.51*(1-b.q));c.restore();
+        c.save();c.translate(tip[0]+.66*draw,tip[1]-.75*draw-z);
+        c.rotate(.221-.098*(1-b.q)+sway*.046*depth);
+        c.translate(-23,-14);
+        if(n===all)c.globalAlpha=1-ease(elapsed/210);
+        paint(c,art.knife,0,0,158,232);
+        c.rotate(-.1);
+        c.globalAlpha*=depth*.43;
+        path(c,grad(c,-8,-12,42,25,'#fffce100',food?'#ffeda558':'#acd37346','#ffffdd54'),0,-23,47,31,-37,48,-25,-3,45);
+        path(c,'#fffdeb',1.2,6,41,54,-31);
+        c.restore();
       }
-      return moving;
+      if(opening){
+        if(food){
+          const pack=life.groups[n]??=pieces(food,n,s.seed,0);
+          for(const p of pack){
+            const push=ease(depth*4+p.id-3);
+            strand(c,p.home[0]+push*(2+p.id*1.5),p.home[1]+1,p.len,-.85,p.seed,
+              p.bend+(p.id-1.5)*push*4);
+          }
+        }else{
+          const k=.103*part,tip=sin(k*PI*.5);
+          wedge(c,art,cx+rollR*C*tip,cy+rollR*S*V*tip,n,k,0,pressure);
+          // The uncut skin in front of the knife occludes the lower blade.
+          // Clip a strip of the same rind at the true cylinder/edge chord.
+          const rim=Math.acos(lim(1-rise/rollR,-1,1));
+          if(rim>1){
+            c.save();c.translate(cx,cy);
+            c.beginPath();
+            for(let j=0;j<=20;j++){
+              const a=1+(rim-1)*(j<=10?j:20-j)/10;
+              const back=j<=10?0:step+3.6;
+              c.lineTo(-S*rollR*sin(a)-C*back,
+                rollR*(C*V*sin(a)+Z*cos(a))-S*V*back);
+            }
+            c.closePath();c.clip();c.rotate(rot);
+            paint(c,art.skin,105-len*L,0,284,100);c.restore();
+          }
+        }
+      }
+      for(let j=life.still;j<n;j++){
+        const t=time(j);
+        if(t>.66&&life.landed!==j){
+          life.landed=j;
+          if(t<.85)life.audio.household(food?'straw':'disc',.37+abs(s.cuts[j])*.033);
+        }
+        drawSet(c,j,t);
+      }
+      return life.still<n||(n===all&&elapsed<210);
     }
     // Breakfast. The spread mask belongs to the actual knife trails, never
     // a pre-baked progress animation. Crumb relief remains visible through it.
@@ -15130,7 +15258,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       }
       c.restore();
     }
-    function toast(c,life){
+    function toast(c,life,now){
       const {art,hand,s}=life;
       art.bread??=breakfast();paint(c,art.bread,0,0,380,360);
       if(!life.jam){
@@ -15144,18 +15272,23 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       if(hand?.trail?.length)butterPath(c,hand.trail);
       c.restore();
       crock(c,s.paths.length+(hand?.touch?1:0));
-      if(hand?.touch){
-        c.save();
-        const x=lim(hand.x,-149,143),y=lim(hand.y,-128,131);
-        c.translate(x,y);
-        // Keep the blade tip at the contact point, swinging the handle back
-        // inwards near the screen edge instead of stopping the knife early.
-        c.rotate(.78*ease((x-70)/62)-1.47*ease((y-82)/56));
-        spreader(c,0,0,!hand.trail.length||x<17&&y<-65);
-        c.restore();
+      const blade=hand?.touch?hand:life.glide;
+      if(!blade){spreader(c,94,-72,true);return false;}
+      const t=blade===hand?0:lim((now-blade.at)/336),k=ease(t);
+      const x=mix(lim(blade.x,-149,143),94,k),y=mix(lim(blade.y,-128,131),-72,k);
+      const air=sin(t*PI);
+      if(air>0)soft(c,x+26,y+26,54,19,.44*air);
+      c.save();c.translate(x,y-air*19);
+      c.rotate(.78*ease((x-70)/62)-1.47*ease((y-82)/56)+(1-k)*(blade.tilt||0));
+      const loaded=t>.83||!blade.trail.length||x<17&&y<-65;
+      spreader(c,0,0,loaded);
+      if(!loaded&&t<.32){
+        c.rotate(-.79);c.scale(1-.48*(blade.speed||0),1-t*3);
+        dot(c,-7,-8,6,3.7,grad(c,0,-12,0,-3,'#fffadd','#ffda60','#daa432'),-.44);
       }
-      else spreader(c,94,-72,true);
-      return false;
+      c.restore();
+      if(t===1)life.glide=null;
+      return blade!==hand&&t<1;
     }
     const rows=5,cols=7,total=rows*cols;
     const bubblePos=i=>[(i%cols-3)*40+(Math.floor(i/cols)%2?4:-4),(Math.floor(i/cols)-2)*37];
@@ -15251,7 +15384,13 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       const opened=s.tape===1,t=opened?(life.reduced?1:lim((now-life.unbox)/720)):0;
       paint(c,art.parcel,0,0,360,300);
       let motion=opened&&t<1;
-      const peel=s.unwrapped?(life.reduced?1:mix(life.peelFrom,1,ease((now-life.peelAt)/412))):hand?.lift||0;
+      const slip=life.releaseFilm;
+      let peel=s.unwrapped?(life.reduced?1:mix(life.peelFrom,1,ease((now-life.peelAt)/412))):hand?.lift||0;
+      if(slip&&!hand&&!s.unwrapped){
+        const u=lim((now-slip.at)/247);
+        peel=slip.lift*(1-ease(u))*(.62+.38*cos(u*PI*3));
+        if(u<1)motion=true;else life.releaseFilm=null;
+      }
       if(peel<1){
         if(s.unwrapped)motion=true;
         c.save();
@@ -15265,8 +15404,13 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
             motion=true;
             dot(c,x,y,14+u*7,14+u*6,'transparent');edge(c,'rgba(255,255,255,'+(.71*(1-u))+')',2*(1-u));
           }
-          const q=flat&&u<1?.69+.31*ease(u):1;
-          paint(c,flat?art.air[1+i%4]:art.air[0],x,y,48*q,46*q);
+          const dx=hand?hand.x-x:0,dy=hand?hand.y-y:0;
+          const d=hypot(dx,dy);
+          const press=hand?.touch&&!hand.lip&&!life.reduced?lim(1-d/48):0;
+          const pop=flat?1-ease(u):0;
+          const q=1-.29*pop;
+          paint(c,flat&&u>.14?art.air[1+i%4]:art.air[0],x-dx*.19*press,y-dy*.19*press+2*pop,
+            48*q*(1+.14*press),46*q*(1-.19*press-.22*pop));
         }
         c.restore();
         if(t>.81&&peel<=0){
@@ -15311,13 +15455,16 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
           path(c,'#301d14',4.8,-155*forward,0,x,0);
           path(c,'#f9deb7',1,-155*forward,2.7,x,2.7);
         }
+        const toolX=(-156+312*(hand?.knife??s.tape))*forward;
         c.save();c.translate(x,0);c.scale(forward,1);
         soft(c,18,6,32,13,.74);
         path(c,grad(c,1,-12,36,-6,'#992715','#f37c34','#f69049','#cc4120'),0,0,-13,34,-17,37,8,0,13);
         for(let a of [12,19])path(c,'#ffffdb',2.2,a,-7,a+6,-2,a,4);
         c.restore();
         if(hand?.touch){
-          c.save();c.translate(x,-5);c.scale(forward,1);
+          const slack=lim(abs(toolX-x)/35);
+          c.save();c.translate(toolX,-5-slack*4);c.scale(forward,1);
+          c.rotate(-.17*slack);
           path(c,'#a2a7a3',0,0,8,9,-17,25,-20,15,3);
           path(c,'#fffae6',1.7,0,8,10,-16);
           c.rotate(-.7);
@@ -15838,12 +15985,14 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         this.resetMotion();
       }
       suspend(){
+        this.resetBlade();this.glide=this.releaseFilm=null;
         if(this.serve)this.serve.resolve=this.serve.tick=null;
       }
       closePlate(){
         this.serve=null;
       }
       newPlate(){
+        this.resetBlade();
         this.serve={parts:serving(this.s,this.index),geometry:null,resolve:null,tick:null};
       }
       // The little dish switches in place. Before cutting it shows what
@@ -15888,7 +16037,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
             '拨一片尾羽，再点点孔雀';
           this.guide.textContent=tip;
           document.querySelector('#scene').setAttribute('aria-label','摆盘，'+tip);
-        }else if(s.cuts.length&&!d)this.guide.textContent='接着切，或点「摆盘」';
+        }else if(s.cuts.length&&s.cuts.length<quantity[i]&&!d)this.guide.textContent='接着切，或点「摆盘」';
       }
       pickUp(q){
         const [x,y]=this.local(q),d=this.s.plate,holder=this.serve;
@@ -16003,6 +16152,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         return {kind:names[this.index],cuts:cuts.length,strands:this.index===1?cuts.length*levels:0,spread:paths.length,tape,popped:air.length,unwrapped:this.s.unwrapped};
       }
       resetMotion(){
+        this.resetBlade();this.landed=-1;this.pile=this.glide=this.releaseFilm=null;
         this.fly=[];this.groups=[];this.stack=this.jam=null;
         this.peelFrom=0;this.hit=this.peelAt=this.unbox=-2000;this.pops=[];this.hand=null;
       }
@@ -16024,12 +16174,12 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         document.querySelector('#scene').setAttribute('aria-label',names[i]+'，'+hint);
         this.plateUI();
       }
-      save(){
+      save(wake=true){
         try{localStorage.setItem(KEY,JSON.stringify({index:this.index,states:this.states}));}catch(_){}
-        this.ui();this.wake();
+        this.ui();if(wake)this.wake();
       }
-      remember(previous){
-        this.history.push(previous);if(this.history.length>10)this.history.shift();this.save();
+      remember(previous,wake=true){
+        this.history.push(previous);if(this.history.length>10)this.history.shift();this.save(wake);
       }
       again(){
         const prev=this.s;
@@ -16037,6 +16187,9 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         this.audio.sweep();
       }
       undo(){
+        if(this.blade.pending||this.blade.owner){
+          this.resetBlade();this.wake();return;
+        }
         if(!this.history.length)return;
         this.states[this.index]=this.history.pop();this.resetMotion();
         if(this.serve){
@@ -16055,19 +16208,138 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       begin(q){
         if(this.serve){this.pickUp(q);return;}
         const [x,y]=this.local(q),now=performance.now(),s=this.s;
-        const h=this.hand={x,y,touch:false,at:now,last:now,next:now+322,distance:0,count:0,prev:copy(s),trail:[],fx:0};
+        const h=this.hand={x,y,touch:false,at:now,last:now,distance:0,count:0,prev:copy(s),trail:[],fx:0};
         h.done=(s.cuts.length===quantity[this.index]||s.unwrapped);
         if(this.index===3&&s.tape===1&&!h.done&&(this.reduced||now-this.unbox>=425)&&
           (s.air.length===total||(y>=91&&y<134&&abs(x)<143)))h.lip=y;
         this.audio.wake();
         this.contact(x,y,0,0,now);
       }
-      chop(now,force){
-        const h=this.hand,s=this.s;
-        if(s.cuts.length>=quantity[this.index])return;
-        this.fly[s.cuts.length]=now;s.cuts.push(Math.round(10*lim(force,-1,1)));
-        h.count++;this.hit=now;h.changed=true;
-        this.audio.household(this.index?'potato':'cucumber',min(1,.5+abs(force)*.41));
+      resetBlade(){
+        // All positions and strokes are transient. Only cuts that actually
+        // reach the board are ever used by the plate, history or saved game.
+        this.blade={q:0,v:0,last:0,impact:-1000,up:0,force:0,skin:false,wet:0};
+      }
+      strokeLength(h){
+        return this.index?(h?.count?68:89):(h?.count?86:114);
+      }
+      guideKnife(h,x,y,dx,dy,now){
+        const b=this.blade,travel=this.strokeLength(h);
+        if(!h.origin){
+          h.origin=[x,y];h.stroke=h.speed=h.force=0;
+          return;
+        }
+        const d=hypot(dx,dy);
+        if(d<.001)return;
+        if(!h.manual){
+          // A stationary press repeats. Once the hand starts guiding the
+          // blade, time alone can no longer spend more of the vegetable.
+          if(hypot(x-h.origin[0],y-h.origin[1])<5)return;
+          h.manual=true;
+        }
+        if(b.owner===h||h.follow)return;
+        if(!h.stroke){h.ax=dx/d;h.ay=dy/d;}
+        const along=dx*h.ax+dy*h.ay;
+        // Backing out of a half cut pulls up the same knife. After a
+        // complete cut the next draw may start in either direction.
+        h.stroke=lim(h.stroke+(along<-.38*d?along:d),0,travel);
+        h.force=lim((dx*.65-dy*.78)/d,-1,1)*(.33+.67*h.speed);
+        h.moved=now;
+        if(h.stroke>=travel){
+          if(!b.up&&!b.owner&&!b.pending)this.drive(h);
+          else h.follow=true;
+        }
+      }
+      drive(h){
+        const b=this.blade;
+        b.owner=h;b.force=h.force||0;
+        b.rate=h.manual?mix(5.2,9.2,h.speed):(h.touch?5.4:7.2);
+        h.stroke=0;h.follow=false;
+      }
+      boardContact(now){
+        const b=this.blade,h=b.owner,s=this.s,i=this.index;
+        const j=s.cuts.length;
+        b.owner=null;b.up=1;b.q=1;b.v=0;b.impact=this.hit=now;
+        b.skin=false;b.wet=0;
+        this.fly[j]=now;this.groups[j]=null;
+        s.cuts.push(Math.round(10*b.force));
+        h.count++;h.changed=true;
+        this.audio.household(i?'potato':'cucumber',.55+.44*abs(b.force));
+        if(this.hand!==h){
+          if(h.saved)this.save(false);else this.remember(h.prev,false);
+          // A second tap can start during the first stroke. Undo/cancel
+          // must still leave the first, already completed slice alone.
+          if(this.hand)this.hand.prev=copy(s);
+          if(b.pending)b.pending.prev=copy(s);
+        }
+      }
+      knifeFrame(now){
+        const b=this.blade,h=this.hand,i=this.index;
+        const full=()=>this.s.cuts.length>=quantity[i];
+        const dt=b.last?lim((now-b.last)*.001,0,.055):.016;
+        b.last=now;
+        if(b.up){
+          // Recoil first, then leave clearance for the stock to feed.
+          const lift=lim((now-b.impact-23)/((i?121:158)-abs(b.force)*37));
+          b.up=1-ease(lift);
+          b.q=b.up-(this.reduced?0:.031*sin(PI*lim((now-b.impact)/39)));
+          if(b.up)return true;
+        }
+        if(full()){b.pending=null;return false;}
+        const pressing=h?.touch&&!h.done;
+        const travel=this.strokeLength(h);
+        if(!b.owner){
+          if(b.pending){
+            this.drive(b.pending);b.pending=null;
+          }else if(pressing&&(h.manual?h.follow:now-h.at>=235)){
+            this.drive(h);
+          }
+        }
+        const target=b.owner?1:pressing?.218+.714*lim(h.stroke/travel):0;
+        const prev=b.q;
+        // Follow the hand with finite velocity. Integrate in short steps so
+        // a slow frame never cuts multiple pieces. Tough skin, softer flesh
+        // and the four potato sheets each have their own resistance.
+        const steps=Math.ceil(dt/.007);
+        for(let k=0;k<steps;k++){
+          const t=dt/steps,q=b.q;
+          const layer=i?((q-.21)*5.1)%1:q;
+          const drag=i?.49*lim(1-abs(layer-.18)*3.6):
+            .62*lim(1-abs(q-.27)*12)+.32*lim(1-abs(q-.91)*16);
+          const free=(b.owner?b.rate:9)*(i?1.19:1);
+          const desired=b.owner?free*(1-drag):lim((target-q)*43,-8,free*(1-drag));
+          b.v+=(desired-b.v)*(1-Math.exp(-t*76));
+          b.q=lim(q+b.v*t,min(q,target),max(q,target));
+        }
+        if(!b.owner&&abs(target-b.q)<.001){b.q=target;b.v=0;}
+        if(prev<.266&&b.q>=.266&&!b.skin){
+          b.skin=true;this.audio.household(i?'sheet':'skin',.32+lim(b.v/10)*.63);
+        }
+        if(b.q<.176){b.skin=false;b.wet=0;}
+        if(b.q>prev&&b.q>.35&&b.q<.89){
+          b.wet+=b.q-prev;
+          if(b.wet>(i?.18:.135)){
+            this.audio.household(i?'sheet':'flesh',.11+lim(b.v/10)*.54);
+            b.wet=0;
+          }
+        }
+        if(b.owner&&b.q>=.994)this.boardContact(now);
+        return !!(b.up||b.owner||b.pending||b.q!==target||(pressing&&!h.manual));
+      }
+      leaveKnife(h){
+        const b=this.blade,now=performance.now();
+        const tap=!h.manual&&!h.count;
+        const flick=h.manual&&now-h.moved<95&&h.stroke>(this.index?46:59)&&h.speed>.53;
+        const through=h.stroke>(this.index?79:101);
+        if(b.owner===h){
+          if(!h.touch||(h.count&&b.q<.72&&!h.manual))b.owner=null;
+          else if(h.changed)h.saved=true;
+        }else if(!h.done&&h.touch&&(h.follow||(!h.count&&(tap||flick||through)))){
+          // Keep one deliberate follow-up, never a backlog of pixels.
+          b.pending=h;
+          if(h.changed)h.saved=true;
+        }
+        h.touch=false;
       }
       contact(x,y,dx,dy,now){
         const {hand:h,s,index:i}=this;
@@ -16079,22 +16351,15 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
           return;
         }
         if(abs(x)>181||abs(y)>150){h.touch=false;return;}
-        if(!h.touch){h.touch=true;h.at=now;h.next=now+322;h.scrub=0;}
+        if(!h.touch){h.touch=true;h.at=now;h.origin=null;h.follow=false;}
         if(h.done)return;
         if(i<2){
-          h.scrub+=d;
-          const step=i?32:40;
-          if(h.scrub>=(h.count?step:11)){
-            h.scrub-=h.count?step:11;
-            this.chop(now,(dx*.38-dy)/max(1,d));
-            h.next=now+280;
-          }
-          return;
+          this.guideKnife(h,x,y,dx,dy,now);return;
         }
         if(i===2){
           if(x<14&&x>-129&&y<-65&&y>-141)h.scoop=true;
           if(!h.fx||now-h.fx>103){
-            this.audio.household('spread',.44);h.fx=now;
+            this.audio.household('spread',.23+.46*(h.speed||0));h.fx=now;
           }
           if(abs(x-10)<118&&abs(y-34)<115){
             const p=h.trail.at(-1);
@@ -16109,12 +16374,17 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
           if(s.tape===1)return;
           if(abs(y)>74&&!h.grab)return;
           h.grab=true;
-          const delta=s.dir||((h.startX??=x)>0?-1:1);
-          if(abs(dx)>.03){
-            s.dir=delta;
-            s.tape=lim(s.tape+(abs(dx)+.22*abs(dy))/256);h.changed=true;
-            if(now-h.fx>72){this.audio.household('tape',.7);h.fx=now;}
-            if(s.tape>.97)this.open(now);
+          h.startX??=x-dx;
+          if(abs(x-h.startX)>3)h.pullDir??=Math.sign(x-h.startX);
+          if(h.pullDir){
+            s.dir||=h.startX>0?-1:1;
+            const at=h.prev.tape+(x-h.startX)*h.pullDir/256;
+            h.knife=lim(at);
+            if(at>s.tape){
+              s.tape=lim(at);h.changed=true;
+              if(now-h.fx>72){this.audio.household('tape',.7);h.fx=now;}
+              if(s.tape>.97)this.open(now);
+            }
           }
           return;
         }
@@ -16137,6 +16407,11 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         const h=this.hand;if(!h)return;
         const [x,y]=this.local(q),dx=x-h.x,dy=y-h.y;
         const now=performance.now(),n=min(42,Math.ceil(hypot(dx,dy)/9));
+        if(n&&this.index<=2){
+          const speed=lim(hypot(dx,dy)/max(9,now-h.last)/.91);
+          h.speed=mix(h.speed||0,speed,.65);
+          if(this.index===2)h.tilt=mix(h.tilt||0,lim((dx-.55*dy)/max(12,now-h.last),-1,1)*.37,.47);
+        }
         for(let i=1;i<=n;i++)this.contact(h.x+dx*i/n,h.y+dy*i/n,dx/n,dy/n,now);
         h.x=x;h.y=y;h.last=now;
       }
@@ -16147,11 +16422,13 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
           this.states[this.index]=h.prev;this.resetMotion();this.ui();return;
         }
         if(h.done&&h.touch&&h.distance<14&&performance.now()-max(this.hit,this.peelAt)>390){this.again();return;}
-        if(this.index<2&&h.touch&&!h.count)this.chop(performance.now(),0);
+        if(this.index<2)this.leaveKnife(h);
+        if(this.index===2&&h.touch&&!this.reduced)this.glide={...h,at:performance.now()};
         if(this.index===2&&h.trail.length){
           this.s.paths.push(h.trail);h.changed=true;
           if(this.s.paths.length>38){this.s.paths.shift();this.jam=null;}
         }
+        if(h.lip!==undefined&&h.lift&&!this.reduced)this.releaseFilm={at:performance.now(),lift:h.lift};
         if(h.lip!==undefined&&(h.lift>.12||h.distance<9)){
           h.changed=this.s.unwrapped=true;this.peelFrom=h.lift;this.peelAt=performance.now();
           this.audio.household('flaps',.73);
@@ -16166,9 +16443,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       draw(renderer,now,marker){
         this.layout(renderer);
         const h=this.hand,i=this.index,c=renderer.ctx;
-        if(!this.serve&&i<2&&h?.touch&&!h.done&&now>=h.next){
-          this.chop(now,0);h.next=now+max(139,224-h.count*8);
-        }
+        const cutting=!this.serve&&i<2&&this.knifeFrame(now);
         const {width,height,dpr}=renderer;
         c.setTransform(dpr,0,0,dpr,0,0);c.clearRect(0,0,width,height);
         if(this.serve){
@@ -16180,7 +16455,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
         const busy=(i<2?counter:i===2?toast:parcel)(c,this,now);
         c.restore();
         if(marker){dot(c,marker.x,marker.y,7,7,'#fffbea');edge(c,'#672b15',2);}
-        return busy||(i<2&&h?.touch&&this.s.cuts.length<quantity[i]);
+        return busy||cutting;
       }
     };
   })();
@@ -18436,7 +18711,7 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       return;
     }
     if(mode==='life'){
-      setDisabled(undoButton,!life.history.length);setDisabled(sweepButton,true);
+      setDisabled(undoButton,!life.history.length&&!life.blade.pending&&!life.blade.owner);setDisabled(sweepButton,true);
       if(undoButton.title!=='撤销上一步'){
         undoButton.title='撤销上一步';undoButton.setAttribute('aria-label',undoButton.title);
       }
@@ -19233,6 +19508,19 @@ dialog::backdrop{background:#3f27475e;backdrop-filter:blur(7px)}
       frameTimes.push(performance.now()-startTime);if(frameTimes.length>600)frameTimes.shift();
     }
     if(refill||skyMotion||foamMotion||motion||Math.abs(da)>.01||(tool&&activePointer===null&&now<=toolVisibleUntil))raf=requestAnimationFrame(frame);else lastTime=0;
+  }
+  // Open only the requested table. Don't save a tab change just for visiting a link.
+  const requestedTable = ['#cucumber','#potato','#butter','#parcel'].indexOf(location.hash);
+  if(requestedTable>=0){
+    if(welcomed||material.recipe==='new-year'){
+      say('先回到彩皂，再点「日常」就能继续玩。');
+    }else{
+      select('life');
+      if(mode==='life'&&life.index!==requestedTable){
+        life.index=requestedTable;
+        life.ui();syncActions();
+      }
+    }
   }
   // Read-only diagnostics aid repeatable local acceptance without adding any product UI.
   Object.defineProperty(window,'soapDebug',{value:Object.freeze({

@@ -338,7 +338,7 @@
       this.stage=stage;
       this.bed=new RainPiano.KeyBed(stage,motion);
       this.bed.onFallback=()=>this.polish();
-      this.bed.onLift=(id,b)=>this.ring(id,{kind:'lift',x:b.x,y:b.y});
+      this.bed.onLift=(id,b,rise)=>this.ring(id,{kind:'lift',x:b.x,y:b.y,rise});
       this.waves=[]; this.floats=[]; this.lastShow=-10000;
       this.refresh=()=>this.resize();
       this.observer=new ResizeObserver(this.refresh);
@@ -413,7 +413,7 @@
       const from=!lift && previous && previous.id!==id && at-previous.at<920
         ? {x:previous.x,y:previous.y,color:previous.color} : null;
       const crowded=previous && at-previous.at<160;
-      const power=lift ? .43 : (gesture.kind==='glide' ? .71 : gesture.kind==='rain' ? .78 : 1)
+      const power=lift ? .43*gesture.rise : RainPiano.load(gesture)
         * (crowded ? .77 : 1);
       const x=g.x+(gesture.x || 0)*g.rx*.19, y=g.y+(gesture.y || 0)*g.ry*.23;
       const v={id,x,y,lift,r:g.rx,ry:g.ry,at,color,echo:rain,from,power,reached:1<<id};

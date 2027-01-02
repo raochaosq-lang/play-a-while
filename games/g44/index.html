@@ -1331,12 +1331,218 @@ body[data-view] .scene #tray:active{transform:translateY(1px)}
    6 colours × 16 permanent tones. No rendering state enters the physics. */
 (function (root) {
   'use strict';
+  // A comb holds short columns of the actual bed. 6 is a transient contact
+  // velocity (free fall uses 0..5, free flight 8+). No cargo outside the
+  // grid, so counting, colour, undo and the saved painting agree at all times.
+  class SandComb {
+    constructor(p){
+      this.p=p;this.n=0;this.depth=0;this.rise=0;this.vx=this.vy=0;
+      this.cols=Array.from({length:53},(_,i)=>({u:i-26,len:0}));
+    }
+    drive(dx,dy,ms,quiet){
+      const a=1-Math.exp(-ms/38);
+      this.vx+=(Math.max(-1.5,Math.min(1.5,dx/ms))-this.vx)*a;
+      this.vy+=(Math.max(-1,Math.min(1,dy/ms))-this.vy)*a;
+      this.last=performance.now();this.quiet=quiet;
+    }
+    // A rake leaves momentary voids behind it. Search for an exposed
+    // supporting patch from above; a bottom-up scan would grab the void.
+    crest(x){
+      const {width:w,height:h,top,cells:a,velocity:v}=this.p;
+      const col=Math.max(0,Math.min(w-1,x));
+      for(let row=top,i=top*w+col;row<h-2;row++,i+=w){
+        if(a[i] && !v[i] && a[i+w] && a[i+2*w])return row;
+      }
+      return h;
+    }
+    contact(x,y,uy){
+      const p=this.p,w=p.width,a=p.cells,v=p.velocity;
+      const cx=Math.round(x),cy=Math.round(y);
+      if(this.n){
+        if(uy>.1 && cy>=p.bank(cx)-5){this.end(false);return false}
+        this.follow(cx,cy);
+        if(this.startY-cy>12){
+          for(let k=0;k<3 && this.n && Math.abs(cx-this.x)>1;k++){
+            const previous=this.x;
+            this.follow(cx,cy);
+            if(previous===this.x)break;
+          }
+        }
+        return true;
+      }
+      const d=y-this.crest(cx);
+      if(d>=-2)this.depth=Math.max(this.depth,Math.min(32,d+3));
+      if(d<-16 || !this.depth){this.depth=this.rise=0;return false}
+      this.rise=Math.max(0,this.rise-uy*.9);
+      if(uy>-.12 || this.rise<3 || d>7 || d< -10)return false;
+      const heft=.46+.54*Math.min(1,this.depth/24);
+      const radius=Math.round((17+9*heft)*(this.quiet?.74:1));
+      this.x=cx;this.y=cy;this.startY=cy;this.age=0;
+      this.depth=this.rise=0;
+      for(const c of this.cols){
+        c.open=false;
+        const col=cx+c.u,u=c.u/radius;
+        if(col<0||col>=w||Math.abs(u)>1)continue;
+        const top=this.crest(col);
+        if(top>=p.height-1 || Math.abs(top-cy)>20)continue;
+        // Tooth spacing and contact depth set the load and slip time.
+        const rib=.5+.5*Math.cos(c.u*.49);
+        const cap=Math.round(heft*(1-u*u)*(15+6*rib)+p.random());
+        let len=0;
+        while(len<cap && top+len<p.height-1 && a[(top+len)*w+col] && !v[(top+len)*w+col])len++;
+        c.len=len;c.bottom=top+len-1;
+        c.lip=Math.round(8.5+1.8*rib-2*u*u+p.random());
+        c.due=6+rib*18+9*p.random();
+        c.wait=2.7+rib*1.65+1.65*p.random();c.open=true;
+        if(!len)continue;
+        for(let k=0;k<len;k++)v[(top+k)*w+col]=6;
+        this.n+=len;p.loosen(col,12);p.wake(col,top);
+      }
+      if(this.n)p.revision++;
+      return !!this.n;
+    }
+    follow(cx,cy){
+      const p=this.p,w=p.width,a=p.cells,v=p.velocity;
+      const dx=this.startY-cy<9?0:Math.sign(cx-this.x);
+      if(!dx && cy===this.y)return;
+      this.y=cy;
+      // A tooth pushes through loose material first. Carry the grains
+      // directly on top with it, but yield under a solid overhang.
+      for(const c of this.cols){
+        if(!c.len)continue;
+        const x=this.x+c.u;
+        const lip=cy+c.lip-Math.round(c.u*this.vx*.21);
+        for(let k=0;k<2 && c.bottom!==lip;k++){
+          const d=c.bottom>lip?-1:1;
+          let top=c.bottom-c.len+1;
+          if(d<0){
+            while(top>p.top && a[(top-1)*w+x] && c.len<24){
+              v[(--top)*w+x]=6;c.len++;this.n++;
+            }
+            if(top<=p.top || a[(top-1)*w+x]){
+              this.spill(c,c.len,0,0);break;
+            }
+          }else if(c.bottom>=p.height-2 || a[(c.bottom+1)*w+x])break;
+          // Slide in leading-edge order, never mixing neighbouring colours.
+          for(let i=0;i<c.len;i++){
+            const j=(d<0?top+i:c.bottom-i)*w+x;
+            a[j+d*w]=a[j];v[j+d*w]=6;a[j]=v[j]=0;
+          }
+          p.wake(x,top);p.wake(x,c.bottom);c.bottom+=d;
+        }
+      }
+      p.revision++;
+      if(!dx)return;
+      // A loose neighbour can slide ahead of the tooth, but a wall or a
+      // packed bank arrests sideways motion. Check clearance before writing.
+      for(const c of this.cols){
+        if(!c.len)continue;
+        const col=this.x+c.u+dx;
+        if(col<0 || col>=w)return;
+        for(let k=0;k<c.len;k++){
+          const i=(c.bottom-k)*w+col;
+          if(!a[i] || v[i]===6)continue;
+          if(col+dx<0 || col+dx>=w || a[i+dx])return;
+        }
+      }
+      for(let k=0;k<this.cols.length;k++){
+        const c=this.cols[dx>0?this.cols.length-1-k:k];
+        if(!c.len)continue;
+        const x=this.x+c.u;
+        for(let i=0;i<c.len;i++){
+          const from=(c.bottom-i)*w+x,to=from+dx;
+          if(a[to]){a[to+dx]=a[to];v[to+dx]=2;p.wake(x+2*dx,c.bottom-i)}
+          a[to]=a[from];v[to]=6;a[from]=v[from]=0;
+        }
+        p.wake(x,c.bottom);p.wake(x,c.bottom-c.len);
+      }
+      this.x+=dx;
+    }
+    // The load has its own angle of repose. Shear at the free surface
+    // moves a single exposed grain into a neighbouring pocket. Once a
+    // pocket drains, leave that gap open for the falling stream.
+    settle(){
+      const p=this.p,w=p.width,a=p.cells,v=p.velocity;
+      if(this.startY-this.y<15 || this.y<32)return;
+      let changed=false;
+      const reverse=(this.age&1)===1;
+      for(let k=0;k<this.cols.length;k++){
+        const n=reverse?this.cols.length-1-k:k,c=this.cols[n];
+        if(!c.len)continue;
+        const x=this.x+c.u;
+        // When the finger stops, the load keeps settling on the teeth.
+        const to=(c.bottom+1)*w+x;
+        if(c.bottom<this.y+c.lip && c.bottom<p.height-2 && !a[to]){
+          for(let i=0;i<c.len;i++){
+            const at=to-i*w;
+            a[at]=a[at-w];v[at]=6;
+          }
+          a[to-c.len*w]=v[to-c.len*w]=0;
+          p.wake(x,c.bottom-c.len);p.wake(x,++c.bottom);changed=true;
+        }
+        if(c.len<2 || this.age>48)continue;
+        const top=c.bottom-c.len+1;
+        for(let j=0;j<2;j++){
+          const dir=(reverse?1:-1)*(j?-1:1);
+          const other=this.cols[n+dir],xx=x+dir;
+          if(!other?.open || xx<0 || xx>=w || other.len>=22)continue;
+          const target=other.len?other.bottom-other.len:this.y+other.lip;
+          if(target-top<2 || target>=p.height-1)continue;
+          let free=true;
+          for(let y=top;y<=target;y++)if(a[y*w+xx]){free=false;break}
+          if(!free)continue;
+          const from=top*w+x,dest=target*w+xx;
+          a[dest]=a[from];v[dest]=6;a[from]=v[from]=0;
+          if(!other.len)other.bottom=target;
+          c.len--;other.len++;
+          p.wake(x,top);p.wake(xx,target);changed=true;
+          break;
+        }
+      }
+      if(changed)p.revision++;
+    }
+    spill(c,amount,vx,vy){
+      const p=this.p,w=p.width,x=this.x+c.u;
+      for(let k=0;k<amount;k++){
+        const i=c.bottom*w+x;
+        const aim=vx+c.u*.006+(p.random()-.5)*.21;
+        const thrust=this.quiet?0:Math.min(1,Math.hypot(vx,vy)*1.08);
+        const arc=thrust>.14 && p.random()<thrust+.11;
+        const speed=Math.max(-12,Math.min(12,Math.round(12*vy+2+(p.random()-.5)*5)));
+        p.velocity[i]=arc ? 8+4*(15+speed)+(Math.abs(aim)>.76?2:0)+(aim>0?1:0) : 1;
+        p.wake(x,c.bottom--);this.n--;c.len--;
+      }
+      if(!c.len)c.open=false;
+      p.revision++;
+    }
+    step(){
+      if(!this.n)return 0;
+      this.age++;this.settle();
+      const n=this.n;
+      const inertia=Math.exp(-Math.max(0,performance.now()-this.last-28)/58);
+      for(const c of this.cols){
+        if(!c.len)continue;
+        const slip=1+Math.abs(this.vx)*inertia*.52;
+        c.due-=slip;
+        if(c.due>0)continue;
+        this.spill(c,1,this.vx*inertia*.52,this.vy*inertia*.23);
+        c.due+=c.wait;
+      }
+      return n-this.n;
+    }
+    end(throwing){
+      const inertia=throwing && this.n?Math.exp(-Math.max(0,performance.now()-this.last-40)/58):0;
+      for(const c of this.cols)if(c.len)this.spill(c,c.len,this.vx*inertia,this.vy*inertia);
+      this.vx=this.vy=this.depth=this.rise=0;
+    }
+  }
   class SandPhysics {
     constructor(width = 520, height = 360, seed = 28517) {
       this.width = width; this.height = height; this.top = 7;
       this.capacity = Math.floor(width * (height - this.top) * .975);
       this.cells = new Uint8Array(width * height);
       this.velocity = new Uint8Array(this.cells.length);
+      this.comb = new SandComb(this);
       this.pushPath = new Int32Array(height + 1);
       this.shear = new Uint8Array(width);
       this.tileSize = 16; this.cols = Math.ceil(width / 16); this.rows = Math.ceil(height / 16);
@@ -1374,7 +1580,16 @@ body[data-view] .scene #tray:active{transform:translateY(1px)}
         const t = (n + this.random()) / requested;
         const px = Math.floor(fromX + (x - fromX) * t + (this.random() + this.random() - 1) * radius);
         const py = Math.floor(fromY + (y - fromY) * t + this.random() * depth);
-        if (this.add(px, py, color)) added++;
+        if (this.add(px, py, color)) {
+          added++;
+          // Pass some of the moving nozzle's momentum to the free jet.
+          // A falling grain keeps it only until friction or first contact.
+          if(!pinch && py+2<this.height && Math.abs(x-fromX)>.45 &&
+             this.random()<Math.min(.65,Math.abs(x-fromX)*.13)){
+            const fall=9+Math.floor(this.random()*3);
+            this.velocity[py*this.width+px]=8+4*(15+fall)+(x>fromX?1:0);
+          }
+        }
       }
       return added;
     }
@@ -1451,7 +1666,7 @@ body[data-view] .scene #tray:active{transform:translateY(1px)}
             }
           }
         }
-        if (i < this.top * w || i + w >= a.length || v[i + w] >= 8) continue;
+        if (i < this.top * w || i + w >= a.length || v[i + w] >= 6) continue;
         const sy = Math.floor(i / w);
         const force = strength * (1 - .31 * gap) * (1 - .14 * Math.abs(u));
         const side = (sx - x) / radius + aim + .22 * (this.random() - .5) < 0 ? 0 : 1;
@@ -1517,7 +1732,11 @@ body[data-view] .scene #tray:active{transform:translateY(1px)}
           else if (tx === nx && tx - side >= 0 && tx - side < w && !a[ty * w + tx - side]) tx -= side;
         }
         if (a[ty * w + tx]) {
-          if (dy >= 3 && a[(ny + 1) * w + nx]) this.impacts++;
+          if (dy >= 3 && a[(ny + 1) * w + nx]) {
+            this.impacts++;
+            this.loosen(nx,19);
+            this.loosen(Math.max(0,Math.min(w-1,nx+dx)),15);
+          }
           speed = 0; break;
         }
         nx = tx; ny = ty;
@@ -1560,7 +1779,7 @@ body[data-view] .scene #tray:active{transform:translateY(1px)}
           const lo = tx * 16, hi = Math.min(w - 1, lo + 15);
           for (let n = 0; n <= hi - lo; n++) {
             const x = reverse ? hi - n : lo + n, i = y * w + x;
-            if (!a[i]) continue;
+            if (!a[i] || (v[i]===6 && this.comb.n)) continue;
             if (v[i] >= 8) {
               if (v[i] & 128) v[i] &= 127;
               else { this._fly(i, x, y, reverse); moved++; }
@@ -1575,7 +1794,12 @@ body[data-view] .scene #tray:active{transform:translateY(1px)}
             } else {
               const speed=v[i],impact=speed>=3;
               if(impact){
-                this.impacts++;this.loosen(x,17);
+                this.impacts++;this.loosen(x,14+speed);
+                // A fast impact sends a short shear front down its shoulder.
+                if(speed===5 && x>3 && x+4<w){
+                  const dir=Number(!a[i+w+3])-Number(!a[i+w-3]);
+                  if(dir){this.loosen(x+dir*3,12);this.wake(x+dir*3,y,next)}
+                }
               }
               v[i] = 0;
               // A surface grain keeps rolling through contiguous free downhill cells.
@@ -1789,7 +2013,7 @@ body[data-view] .scene #tray:active{transform:translateY(1px)}
       if (moved) this.revision++;
       return moved;
     }
-    clear() { this.shear.fill(0);this.cells.fill(0); this.velocity.fill(0); this.active.fill(0); this.next.fill(0); this.count = 0; this.awake = false; this.moved = 0; this.impacts = 0; this.revision++; }
+    clear() { this.comb.end(false);this.shear.fill(0);this.cells.fill(0); this.velocity.fill(0); this.active.fill(0); this.next.fill(0); this.count = 0; this.awake = false; this.moved = 0; this.impacts = 0; this.revision++; }
     seedBase(variation = 0) {
       this.clear(); const w = this.width, h = this.height;
       // The bed is real stacked material: a thin top coat over two low, playable dunes.
@@ -7731,7 +7955,7 @@ body[data-view] .scene #tray:active{transform:translateY(1px)}
     update(dt){
       const p=this.p,f=this.f,a=this.press;
       let lifted=0;
-      if(a && !f.reduced.matches){
+      if(a && !f.reduced.matches && !p.comb.n){
         const before=a.age;
         a.age+=dt;
         // Turn a vein of colour just once. Holding still afterwards lets the
@@ -7749,7 +7973,7 @@ body[data-view] .scene #tray:active{transform:translateY(1px)}
       if(this.pulses.length>4)this.pulses.shift();
       for(const wave of this.pulses){
         const prior=wave.age;wave.age+=dt;
-        if(wave.release || !a)continue;
+        if(wave.release || !a || p.comb.n)continue;
         // Four soft puffs move existing grains outwards. They never generate
         // a new layer, or make a different undo entry for each puff.
         for(const t of [0,.19,.4,.66]){
@@ -7964,7 +8188,7 @@ body[data-view] .scene #tray:active{transform:translateY(1px)}
           }
           if(!id)continue;
           if(y<first)first=y;
-          if(speed>1 && y+1<h && !a[i+w] && n<this.traces.length){
+          if(speed>1 && speed!==6 && y+1<h && !a[i+w] && n<this.traces.length){
             changed[x]=1;this.traces[n++]=i;
           }
         }
@@ -8068,6 +8292,11 @@ body[data-view] .scene #tray:active{transform:translateY(1px)}
             const sky=d<23?(1-d/23)*(rim*(1-d/23)+10*slope-Math.min(26,dip*2)):0;
             light=63*(Math.max(-.65,direct)-.37)+9*f8*f8+sky+bounce-Math.min(26,shade*4.2)
               -Math.max(0,(y-h+55)*.42);
+          }
+          if(d<0 && r.physics.velocity[i]===6){
+            // Raised material has its own lit lip and occluded underside.
+            light=(!a[i-w]?83:!a[i-1]?51:!a[i+w]?-32:!a[i+1]?-15:9)
+              +((id&3)-1)*7;
           }
           const hash=Math.imul(i^(id<<12),0x9e3779b1);
           const hash2=hash^(hash>>>16);
@@ -9925,6 +10154,9 @@ return Dunes;
   }
   function requestFrame() { if (!raf && !hidden) raf = requestAnimationFrame(frame); }
   function stopInteraction(keepAudioWindow = false) {
+    const carried=physics.comb.n;
+    physics.comb.end(keepAudioWindow && valid);
+    if(carried && keepAudioWindow && valid)pressWind+=carried*.28;
     if(whale.mode==='lead')whale.release(keepAudioWindow && valid);
     else if(!keepAudioWindow && whale.enabled)whale.reset();
     stepEbb(2);
@@ -10192,6 +10424,9 @@ return Dunes;
     const p = point(event), wasValid = valid;
     const dx = p.x - cursor.x, dy = p.y - cursor.y;
     const elapsed = Math.max(8, event.timeStamp - lastPointerTime); lastPointerTime = event.timeStamp;
+    if(!p.inside)physics.comb.end(false);
+    else if(cursor.down && wasValid && cursor.tool==='rake' && (dx || dy))
+      physics.comb.drive(dx,dy,elapsed,festival.reduced.matches);
     cursor.speed = Math.min(1, Math.hypot(dx, dy) / elapsed / .55);
     if (cursor.down && wasValid && p.inside && cursor.tool==='gather' && Math.hypot(dx,dy)>3) {
       gather.flickAt=performance.now();
@@ -10244,7 +10479,8 @@ return Dunes;
     for (let i = 0; i < steps; i++) {
       const x = brush.x + ux * spacing, y = brush.y + uy * spacing;
       if (rubbing) moved += physics.rub(x, y, ux, uy) * .1;
-      moved += physics.rake(brush.x, brush.y, x, y, rubbing ? 10 : 17);
+      if(cursor.tool==='rake' && !partner && !specialStroke && physics.comb.contact(x,y,uy)) moved+=4;
+      else moved += physics.rake(brush.x, brush.y, x, y, rubbing ? 10 : 17);
       brush.x = x; brush.y = y;
     }
     if(moved && !wave.press) wave.start(tx,ty);
@@ -10260,6 +10496,7 @@ return Dunes;
     stroke.sample(x,y,e.timeStamp,contact);
   }
   function liftBrush(e,brush=stroke,wave=ripple) {
+    if(physics.comb.n)return;
     let n=brush.release(e.timeStamp);
     const held=wave.press;
     if(!n && held && held.age>.58 && held.y>=physics.bank(held.x)-5) {
@@ -10285,6 +10522,7 @@ return Dunes;
        (tool==='spark' && !onBed(x,y)))return;
     e.preventDefault();canvas.setPointerCapture(e.pointerId);
     const top=tool==='pour'?sourceY(x,y):y;
+    physics.comb.end(false);
     partner={id:e.pointerId,x,y,valid:true,lastX:x,lastY:top,wind:0,time:e.timeStamp,age:0,credit:0,brush};
     if(brush){
       const extra=partner.stroke=new SandStroke(physics,festival);
@@ -10912,6 +11150,7 @@ return Dunes;
         b.lastX=x;
       }
       if(!ebb?.comb){
+        audioAdded+=physics.comb.step()*1.02;
         moved += physics.step();
         audioImpacts += physics.impacts+gather.impulse;gather.impulse=0;
       }
@@ -11007,7 +11246,7 @@ return Dunes;
     // Glow may outlive the sand. Save promptly when the actual material settles.
     updateBank();
     if (!ebb && !physics.awake && !cursor.down && !partner && !keys.size) queuePersist();
-    if ((renderer.piece?.open?renderer.piece.active:whale.active) || (scatterHold>=0 && active) || ebb || physics.awake || ripple.active || echo.active || gather.releasing || running || tandem || keys.size || postureMoving || festival.active || village.active) requestFrame();
+    if ((renderer.piece?.open?renderer.piece.active:whale.active) || physics.comb.n || (scatterHold>=0 && active) || ebb || physics.awake || ripple.active || echo.active || gather.releasing || running || tandem || keys.size || postureMoving || festival.active || village.active) requestFrame();
     else { previousTime = 0; accumulator = 0; queueCursorRest(); }
   }
   (()=>{

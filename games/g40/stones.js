@@ -102,6 +102,7 @@
     uniform vec4 rect, spin;
     uniform float sink, mirror;
     uniform vec3 contact;
+    uniform vec2 shear;
     varying vec3 local, world, n;
     vec3 lean(vec3 p) {
       p.xz = mat2(spin.x,-spin.y,spin.y,spin.x) * p.xz;
@@ -132,10 +133,12 @@
         // Differentiate the displacement for the reflected and refracted rays.
         if(pos.z>.29 && abs(contact.z)>.00001) {
           vec2 d=pos.xy-contact.xy;
-          float q=min(1.,dot(d,d)*4.2);
+          // A moving thumb drags a longer, shallower contact patch.
+          vec2 radius=d-shear*dot(shear,d);
+          float q=min(1.,dot(d,radius)*4.2);
           float v=1.-q, press=contact.z*smoothstep(.29,.46,pos.z);
           local.z-=press*v*v*v*(1.-3.*q);
-          vec2 gradient=8.4*press*d*(6.-12.*q)*v*v;
+          vec2 gradient=8.4*press*radius*(6.-12.*q)*v*v;
           slope=normalize(normal-vec3(gradient*normal.z,0.));
         }
         world=lean(local)-vec3(0.,0.,sink);
@@ -475,7 +478,7 @@
       gl.vertexAttribPointer(a,4,gl.FLOAT,false,0,0);
       this.lamps=new Float32Array(6);
       this.u={};
-      for(const name of ['rect','site','spin','sink','field','mirrorMap','mirror','lamps[0]','contact','tint','hit','index','sky','lakebed','drops[0]','flow[0]']) {
+      for(const name of ['rect','site','spin','sink','field','mirrorMap','mirror','lamps[0]','contact','shear','tint','hit','index','sky','lakebed','drops[0]','flow[0]']) {
         this.u[name]=gl.getUniformLocation(program,name);
       }
       gl.uniform1i(this.u.sky,0);gl.uniform1i(this.u.lakebed,1);
@@ -559,6 +562,7 @@
         gl.uniform4f(u.spin,Math.cos(b.roll),Math.sin(b.roll),Math.cos(b.pitch),Math.sin(b.pitch));
         gl.uniform1f(u.sink,b.sink);
         gl.uniform3f(u.contact,b.padX,b.padY,b.dent);
+        gl.uniform2f(u.shear,b.dragX,b.dragY);
         gl.uniform1f(u.index,i);
         gl.uniform4fv(u['drops[0]'],b.optics);
         gl.uniform2fv(u['flow[0]'],b.flow);
@@ -603,7 +607,8 @@
   // The note, falling rain and rolling drops use the same deformed surface
   // as the vertex shader, so their contact point stays on the glass.
   function flex(b,x,y,z) {
-    const q=((x-b.padX)**2+(y-b.padY)**2)*4.2;
+    const u=x-b.padX,v=y-b.padY;
+    const q=(u*u+v*v-(b.dragX*u+b.dragY*v)**2)*4.2;
     if(q>=1 || !b.dent) return z;
     const t=clamp((z-.29)/.17,0,1);
     return z-b.dent*t*t*(3-2*t)*(1-q)**3*(1-3*q);
@@ -680,8 +685,8 @@
     for(const d of drops) {
       if(d.pinned && drops.length>1) continue;
       d.pinned=false;
-      d.vx+=(.34*x+d.x*.64)*force;
-      d.vy+=(.31*y+.235)*force;
+      d.vx+=(.34*x+d.x*.64+.74*b.dragX)*force;
+      d.vy+=(.31*y+.235+.64*b.dragY)*force;
       d.moving=true; d.stretch=.65;
     }
   }
@@ -726,9 +731,10 @@
     return {
       pins:new Map(),button,label:button.querySelector('.stone-number'),
       sink:0,roll:0,pitch:0,stroke:0,spin:0,nod:0,
-      padX:0,padY:0,targetX:0,targetY:0,weight:1,dent:0,indentSpeed:0,
+      dragX:0,dragY:0,deltaX:0,deltaY:0,
+      padX:0,padY:0,padZ:.5,targetX:0,targetY:0,targetZ:.5,weight:1,dent:0,indentSpeed:0,
       beads:seeds(id),optics:new Float32Array(12),flow:new Float32Array(6),
-      x:0,y:0,swell:0,flash:0,gold:0,held:false,lastX:0,lastY:0,driven:0
+      x:0,y:0,swell:0,flash:0,gold:0,held:false,driven:0
     };
   }
   class KeyBed {
@@ -787,37 +793,47 @@
       const b=this.bodies[id];
       if(!b.held && held) { b.down=performance.now(); b.weight=1; }
       if(b.held && !held) {
-        if(!document.hidden && performance.now()-b.down>220) this.onLift?.(id,b);
+        // The displaced volume governs suction, even on short taps.
+        const rise=clamp(b.sink*6.4+Math.max(0,b.dent)*2.4,0,1);
+        if(!document.hidden && rise>.09) this.onLift?.(id,b,rise);
         b.stroke-=Math.max(0,b.sink)*4;
-        b.spin-=b.roll*2.55; b.nod-=b.pitch*2.55;
+        b.spin+=b.dragX*.64-b.roll*2.55; b.nod+=b.dragY*.64-b.pitch*2.55;
       }
       b.held=held; this.active=true;
     }
-    contact(id,{x=0,y=0,weight}) {
+    skim(x,y,p) {
+      if(this.motion.matches || !this.renderer || !this.shapes) return;
+      this.water.skim(x,y,p);
+    }
+    contact(id,{x=0,y=0,weight,vx=0,vy=0}) {
       const b=this.bodies[id];
+      if(vx || vy) {
+        const compliance=.81/(.76+Math.hypot(vx,vy));
+        b.dragX=vx*compliance; b.dragY=vy*compliance;
+      }
       b.x=x; b.y=y;
       if(weight) b.weight=weight;
       const point=crown(id,x,y);
       b.targetX=.87*point[0]; b.targetY=.87*point[1];
+      b.targetZ=point[2]+.034*(point[0]**2+point[1]**2);
       if(!b.held || Math.abs(b.dent)<.002) {
-        b.padX=b.targetX; b.padY=b.targetY;
+        b.padX=b.targetX; b.padY=b.targetY;b.padZ=b.targetZ;
       }
       if(b.held) this.active=true;
     }
     hit(id,g) {
       if(this.motion.matches) return;
       const b=this.bodies[id];
-      const touch=(g.weight||1)*(1-.042*(g.speed||0));
-      const strength=g.afterglow ? .43 : g.echo ? .63 :
-        g.kind==='glide' ? .69*touch : g.kind==='rain' ? .45 : touch;
+      const strength=RainPiano.load(g);
+      const slide=g.kind==='glide' && !g.echo;
       b.stroke=clamp(b.stroke+strength*2.5,-2.9,2.9);
-      b.spin=clamp(b.spin+strength*(g.x||0)*4.5,-5,5);
-      b.nod=clamp(b.nod+strength*(g.y||0)*3,-3,3);
+      b.spin=clamp(b.spin+strength*((g.x||0)*4.5+(slide?b.dragX*3.7:0)),-5,5);
+      b.nod=clamp(b.nod+strength*((g.y||0)*3+(slide?b.dragY*2.9:0)),-3,3);
       b.flash=strength; b.gold=g.echo?1:0;
       if(this.renderer) {
         b.indentSpeed=Math.min(5,b.indentSpeed+strength*4.9);
         b.driven=performance.now();
-        b.lastX=b.x; b.lastY=b.y;
+        b.deltaX=b.deltaY=0;
         disturb(b,id,g,strength);
         this.water.strike(id,g,crown(id,g.x||0,g.y||0),strength);
       }
@@ -1004,11 +1020,18 @@
         const follow=1-Math.exp(-dt*31);
         b.padX+=(b.targetX-b.padX)*follow;
         b.padY+=(b.targetY-b.padY)*follow;
-        const load=b.held ? b.weight : 0;
-        const z=.087*load,rx=b.x*.174*load,ry=b.y*.115*load;
+        b.padZ+=(b.targetZ-b.padZ)*follow;
+        const slip=Math.hypot(b.dragX,b.dragY);
+        const settle=b.held ? 1-Math.exp(-(now-b.down)/136) : 0;
+        const load=b.held ? b.weight*(.79+.26*settle-.32*slip) : 0;
+        const z=.087*load,rx=(b.x*.174+b.dragX*.122)*load,ry=(b.y*.115+b.dragY*.085)*load;
         const indent=this.renderer ? load*.113 : 0;
         if(!b.flash && b.dent===indent && b.sink===z && b.roll===rx && b.pitch===ry && !b.spin && !b.nod && !b.stroke &&
-           !b.beads.some(d=>d.moving || d.stretch>0)) return;
+           !slip && !b.beads.some(d=>d.moving || d.stretch>0)) return;
+        const initialRoll=b.roll,initialPitch=b.pitch;
+        const loss=Math.exp(-dt*11.8);
+        b.dragX=slip>.003 ? b.dragX*loss : 0;
+        b.dragY=slip>.003 ? b.dragY*loss : 0;
         for(let k=0;k<steps;k++) {
           b.stroke+=h*(437*(z-b.sink)-20*b.stroke);
           b.spin+=h*(360*(rx-b.roll)-17*b.spin);
@@ -1023,16 +1046,18 @@
           }
         }
         if(this.renderer && b.held) {
-          const dx=(b.x-b.lastX)*.174,dy=(b.y-b.lastY)*.115;
-          if(dx*dx+dy*dy>.0031) {
-            b.lastX=b.x; b.lastY=b.y;
-            this.water.rock(i,dx,dy);
+          // Integrate actual rim travel, not distance between input events.
+          b.deltaX+=b.roll-initialRoll; b.deltaY+=b.pitch-initialPitch;
+          if(b.deltaX*b.deltaX+b.deltaY*b.deltaY>.00094) {
+            this.water.rock(i,b.deltaX,b.deltaY);
+            b.deltaX=b.deltaY=0;
             for(const d of b.beads) if(!d.pinned) d.moving=true;
           }
         }
         b.swell=clamp(b.stroke*.029,-.028,.048);
         b.flash=Math.max(0,b.flash*(1-dt*5.8)-dt*.08);
-        if(Math.abs(b.dent-indent)+Math.abs(b.sink-z)+Math.abs(b.roll-rx)+Math.abs(b.pitch-ry)<.0016 &&
+        if(!slip && (!b.held || settle>.993) &&
+           Math.abs(b.dent-indent)+Math.abs(b.sink-z)+Math.abs(b.roll-rx)+Math.abs(b.pitch-ry)<.0016 &&
            Math.abs(b.spin)+Math.abs(b.nod)+Math.abs(b.stroke)<.035 && b.flash===0) {
           b.dent=indent; b.indentSpeed=0;
           b.sink=z; b.roll=rx; b.pitch=ry; b.swell=b.stroke=b.spin=b.nod=0;

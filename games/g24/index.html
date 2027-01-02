@@ -1207,10 +1207,12 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
     const speed=brush.speed,ux = dx / length, uy = dy / length;
     const radius = pointerType === 'touch' ? clamp(42/scale,49,60) : 46;
     const flick=ease((speed-315)/375),gentle=1-ease((speed-40)/155);
+    const quick=reduced?0:ease((speed-336)/424);
+    const scoop=(1-flick)*ease(speed/99);
     // Integrate contact along the swept capsule. Velocity coupling uses travelled
     // contact distance, so splitting a stroke into more events adds no extra kick.
     // Simpson integration has a constant three samples per leaf, even for jumps.
-    let moved=0,soundContact=0,dry=0,focus=null,best=0;
+    let moved=0,soundContact=0,dry=0,lifted=0,focus=null,best=0;
     const head = dog.state==='seek'?null:attachedPose(),pose=headPose();
     hideAndSeek.rake(a,b,speed);
     if(brush.rubbing){rubDog(b,length);return;}
@@ -1237,21 +1239,60 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
       const exposure=.72+.28*clamp(l.stack/5,0,1),mass=.91+(l.size-19)*.021-dryLeaf*.17;
       const coupling=.092+.11*gentle+.12*ease((4-speed*.13)/4);
       const response=1-Math.exp(-contact*coupling*exposure/mass);
-      const limit=242+flick*(dryLeaf*69-11)-2.4*(l.size-24);
-      const push=Math.min(limit,speed*(1.075+.4*gentle)+gentle*8);
+      const limit=278+quick*(198+dryLeaf*104)-2.4*(l.size-24);
+      const carried=handAction&&clock-l.touched<.69&&l.touched>=handAction.start;
+      const bite=carried?1-ease(Math.hypot(projection,across)/radius):0;
+      const brake=.33*scoop*ease((projection+radius*.33)/(radius*.45));
+      const push=Math.min(limit,speed*(1.03+.28*gentle-brake)+gentle*6);
       // A brisk cut through a compressed heap peels dry top blades off
       // the moving core. Leave deliberate slow arrangements undisturbed.
       const packed=ease((l.density-3)/9);
       const peel=flick*packed*(.34+.66*ease(l.stack/9));
       const fan=Math.sin(l.id*7.31+1.9)*(.5+.5*dryLeaf);
-      const side=across/radius*(-.39+.83*flick)+peel*(.71*fan+.48*across/radius);
-      l.vx=lerp(l.vx,(ux+uy*side)*push,response);
-      l.vy=lerp(l.vy,(uy-ux*side)*push,response);
+      const offset=across/radius;
+      // Exposed stems pass through the gust end-first. A blade lying
+      // crosswise presents more area and drifts off its neighbour's line.
+      const axial=quick?Math.cos(l.a)*ux+Math.sin(l.a)*uy:0;
+      const lead=quick*(.24*axial+.017*(24-l.size)+.093*(dryLeaf-.43));
+      const side=offset*(-.32+.88*flick)+peel*(.62*fan+.4*offset)
+        +quick*axial*.18;
+      // The soft lip ahead of a sliding finger catches a blade even on
+      // a long input segment. Spend only actual overlap on correcting lag.
+      // Outer stems escape round the sides of the finger.
+      const edge=1-ease((Math.abs(offset)-.31)/.59);
+      const drive=edge*exposure*(1-ease(l.z/16));
+      const slip=clamp(length-projection+radius*(.038+.22*fan),0,length);
+      const advance=Math.min(contact*.59,slip)*drive*scoop*.6;
+      const grip=1-Math.pow(1-response,1+quick*bite*1.41);
+      l.x+=ux*advance;l.y+=uy*advance;
+      const forward=push*(1+lead);
+      l.vx=lerp(l.vx,ux*forward+uy*side*push,grip);
+      l.vy=lerp(l.vy,uy*forward-ux*side*push,grip);
       const spin=(-across/radius+.28*Math.sin(l.id*3.68))*Math.min(4.7,.45+speed*.007);
       l.spin=lerp(l.spin,spin,response*.85);
-      if (!reduced && speed>258 && l.z<1 && l.id%8<2+3*dryLeaf) {
-        const lift=Math.min(174,(speed-211)*.37)*weight*(.54+.60*dryLeaf+.54*peel);
-        if(lift>13)l.vz=Math.max(l.vz,lift);
+      // Curl on contact, then release into flight. Integrate the work
+      // across the blade rather than freezing its launch speed at first
+      // contact with the outside of the brush.
+      if(!reduced&&l.z<18&&l.vz>=0&&l.id!==dog.seek?.tossId){
+        const load=weight*(.79+.21*exposure)*(.53+.47*edge+.08*packed);
+        const bend=load*(.52+.43*dryLeaf+.22*packed)*ease(speed/134);
+        l.fold=lerp(l.fold||0,bend,response);
+        l.hinge=lerp(l.hinge||0,ux*.82+uy*.44,response);
+        const catchAir=quick*Math.max(load,bite*.95);
+        if(catchAir>.025){
+          const lift=(208+131*dryLeaf+38*fan+peel*24)*Math.sqrt(catchAir);
+          const gain=Math.max(0,lift-l.vz)*(1-Math.exp(-contact*(.105+.092*bite)));
+          if(gain>0){
+            if(l.vz===0)l.flip=arc(l.flip)*.18;
+            l.vz+=gain;
+            // Share a short travelling eddy; broad and dry blades take
+            // longer to spill their air than heavy brown blades.
+            l.draft=Math.max(l.draft||0,catchAir);
+            l.bank=ux*.76+uy*.36+.43*axial;
+            l.spin+=gain*(fan*.012-.009*offset);
+            lifted+=gain/250;
+          }
+        }
       }
       // A momentary graze should turn an ear without summoning the dog.
       // Accumulate work per real leaf, independent of pointer event frequency.
@@ -1269,10 +1310,14 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
       noticeLeaf(focus,speed,best);
       audio.contact(Math.min(1,soundContact/5)*Math.min(1,soundMotion),b.x/W,
         dry/Math.max(.001,soundContact),clamp(speed/480,0,1));
+      if(lifted>.16&&handAction&&clock-(handAction.unroll??-1)>.31){
+        handAction.unroll=clock;
+        audio.cue('swish',b.x/W,.2+.27*ease(lifted/1.9));
+      }
     }
     // A fast hand still stirs a little air where the ground has been
     // swept clean. The real leaf sounds take precedence on a full patch.
-    if(handAction&&!handAction.wind&&handAction.distance>33&&speed>295&&soundContact<2.5){
+    if(handAction&&!handAction.wind&&handAction.unroll===undefined&&handAction.distance>33&&speed>295&&soundContact<2.5){
       handAction.wind=true;
       audio.cue('swish',b.x/W,.52*ease((speed-250)/380)*(1-.31*soundContact));
     }
@@ -1298,6 +1343,10 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
       const spin=(l.vy*nx-l.vx*ny)*kick*.00026;
       m.vx+=nx*kick;m.vy+=ny*kick;m.spin+=spin;
       l.vx-=nx*kick;l.vy-=ny*kick;l.spin-=spin*.52;
+      if(!reduced&&l.fold&&m.id!==dog.seek?.tossId){
+        m.fold=Math.max(m.fold||0,l.fold*ease(kick/14)*.64);
+        if(!m.hinge)m.hinge=nx;
+      }
       if(budget<1)break;
     }
   }
@@ -1308,8 +1357,13 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
     const decay=Math.exp(-dt*16),wave=Math.sin(dt*25),co=Math.cos(dt*25);
     for (const l of leaves) {
       if (l.held || l.mode !== 'ground') continue;
-      if(l.press||l.squash||l.rebound){
-        const target=clamp(l.press||0,0,1);
+      if(l.draft&&(!l.z&&!l.vz||reduced))l.draft=0;
+      if(l.press||l.squash||l.rebound||l.pad){
+        const target=clamp(Math.max(l.press||0,l.pad||0),0,1);
+        if(l.pad){
+          l.pad*=Math.exp(-dt*12);
+          if(l.pad<.01)l.pad=0;
+        }
         if(reduced){l.squash=target;l.rebound=0;}
         else if(target>0){
           l.squash=lerp(l.squash||0,target,1-Math.exp(-dt*29));l.rebound=0;
@@ -1321,16 +1375,28 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
           if(Math.abs(l.squash-target)<.003&&Math.abs(l.rebound)<.075){l.squash=target;l.rebound=0;}
         }
       }
-      const stackChange=l.targetStack-l.stack;
-      if(Math.abs(stackChange)>.015){l.stack = lerp(l.stack, l.targetStack,1-Math.exp(-dt*8));orderDirty=true;}else l.stack=l.targetStack;
+      // Compression supports the edge briefly, then the pile slumps
+      // under its own weight. The same height is used for hit testing.
+      if(l.fold){
+        l.fold*=Math.exp(-dt*(l.z>0?23:clock-l.touched<.05?2:9.6));
+        if(l.fold<.004||reduced)l.hinge=l.fold=0;
+      }
+      const ridge=(l.fold||0)*l.size*(.7+.29*Math.sin(l.id*6.81));
+      const support=l.targetStack+ridge;
+      const settling=Math.abs(support-l.stack)>.015;
+      if(settling){l.stack=smooth(l.stack,support,ridge>0?28:9,dt);orderDirty=true;}
+      else l.stack=support;
       if (l.vx === 0 && l.vy === 0 && l.z === 0 && l.vz === 0 && l.spin === 0) {
-        if(l.rebound)activeLeaves++;
+        if(l.rebound||l.pad||l.fold||settling)activeLeaves++;
         continue;
       }
       activeLeaves++;hashDirty=true;orderDirty=true;dirty=true;
       passImpulse(l,dt);
       const brittle=dryness(l),buried=Math.max(0,l.density-l.stack/2.6);
-      const drag=l.z>1?3.65-brittle*.87:5.43-1.64*brittle+(l.id%7)*.045+Math.min(2.6,buried*.39);
+      const heldBack=l.fold&&!l.draft&&brush.down&&handAction?.kind==='sweep'
+        ? ease((clock-l.touched-.02)/.046)*(1-ease((clock-l.touched-.21)/.2)) : 0;
+      const drag=l.z>1?3.65-brittle*.87-1.22*(l.draft||0)
+        :5.43-1.64*brittle+(l.id%7)*.045+Math.min(2.6,buried*.39)+heldBack*21;
       const friction=Math.exp(-dt*drag);
       l.x += l.vx*(1-friction)/drag; l.y += l.vy*(1-friction)/drag; l.vx *= friction; l.vy *= friction;
       l.a += l.spin*(1-spinFriction)/5.4; l.spin *= spinFriction;
@@ -1344,6 +1410,16 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
         const gravity=395-63*brittle-sail*(l.sprite%3===0?246:180);
         l.z+=l.vz*dt-.5*gravity*dt*dt;l.vz-=gravity*dt;
         l.flip+=dt*(2.4+brittle*3.9+Math.abs(l.spin)*.36);
+        if(l.draft&&!reduced){
+          // Air coming off the ridge first turns a blade over. On the
+          // way down, slip sideways according to its exposed area.
+          const turn=l.draft*ease(l.z/25);
+          const sideways=Math.sin(l.flip+.41*l.id);
+          l.flip+=dt*turn*(3.3+2.6*brittle+1.7*sideways);
+          l.vx+=turn*dt*(sail*(218*sideways+153*gust)-163*l.bank);
+          l.vy+=turn*dt*(74*Math.cos(l.flip*1.53)+48*sideways);
+          l.spin+=turn*dt*(l.bank*5+8*sideways);
+        }
         if(!reduced){
           l.vx+=dt*Math.sin(l.flip*1.3)*Math.min(l.z*11,185);
           if(sail){
@@ -1360,7 +1436,7 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
           l.landed=clock;l.rock=Math.sin(l.flip)*(.24+.34*brittle)*impact;
           const slide=.52+brittle*.39;
           l.vx*=slide;l.vy*=slide;l.spin+=l.rock*2.5;
-          l.z=0;l.vz=0;l.overDog=false;
+          l.z=0;l.vz=0;l.overDog=false;l.draft=0;
         }
       }
       const left = 13, right = W - 13, top = H * .245, bottom = H - 16;
@@ -1439,7 +1515,8 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
       flutedLeaves.turn(ctx,l.sprite,size,l.flip*flight,.32*Math.sin(l.flip*1.4+l.id)*flight);
     }else{
       const fold=flight*Math.sin(l.flip),tilt=leafTilt(l);
-      ctx.transform(tilt,.17*fold,0,1,0,0);
+      // Keep the rolled margin visible even when the midrib is edge-on.
+      ctx.transform(Math.sign(tilt||1)*Math.max(.09,Math.abs(tilt)),.17*fold,0,1,0,0);
       ctx.drawImage((tilt<0?leafBacks:sprites)[l.sprite],-size/2,-size*.58,size,size*1.167);
     }
   }
@@ -1461,6 +1538,7 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
     const age=clock-(l.landed??-1);
     const settle=!reduced&&l.z===0&&age>=0&&age<.38
       ? l.rock*Math.sin(age*17)*(1-ease(age/.38)) : 0;
+    const fold=reduced?0:(l.fold||0)*(1-flight);
     const curl=reduced?0:ease(speed/210)*(1-flight)+Math.abs(settle)*1.55;
     const size=l.size*(.87+.26*l.y/H+flight*(.39+.17*ease(l.z/56)));
     const lean=(flight?flight*Math.sin(l.flip)*.29:0)+curl*l.spin*.038+settle;
@@ -1469,6 +1547,10 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
     ctx.translate(l.x,l.y-l.z-l.stack-1.8*curl+press*(1.2+.32*l.stack));
     ctx.scale(1+.13*press,.76+.24*flight-.12*curl-.19*press);
     ctx.rotate(l.a+lean+press*.09*Math.sin(l.id));
+    if(fold>.025){
+      const tilt=fold*l.hinge;
+      ctx.transform(1+.08*fold,.43*tilt,-.29*tilt,1+.79*fold,0,0);
+    }
     if(flight)flyingLeaf(l,size,flight);
     else onSoil(ctx,l.sprite,size,clamp(.34+sunlight(l.x,l.y)*.85+curl*.55+l.stack*.036,0,1));
     ctx.restore();
@@ -2622,15 +2704,33 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
     }
   }
 
-  function stirPile(point,radius,amount,force,lift,back=0,muzzle=false){
+  function stirPile(point,radius,amount,force,lift,back=0,muzzle=false,pad=0){
     const d=dog;
     let count=0;
     for(const l of nearby(point.x,point.y,radius+(muzzle?36:0))){
       if(l.held||l.overDog||l.mode!=='ground'||l.z>(muzzle?24:7))continue;
       const dx=l.x-point.x,dy=l.y-point.y-(muzzle?l.stack+l.z:0);
       const r=Math.max(3,Math.hypot(dx,dy));
-      const pressure=amount*(1-r*r/(radius*radius))*(.67+.33*dryness(l));
+      const dry=dryness(l);
+      let pressure=amount*(1-r*r/(radius*radius))*(.67+.33*dry);
       if(pressure<=0)continue;
+      if(pad){
+        // Pin what's under the metacarpal. Only the fringe rolls away
+        // from the toes; the topmost dry leaves get the most lift.
+        const spread=Math.hypot(dx,dy*1.34)/pad;
+        const pin=1-ease((spread-.38)/.82);
+        const lip=ease((spread-.62)/.48)*(1-ease((spread-1.1)/1.08));
+        const grip=1-.86*pin;
+        l.pad=Math.max(l.pad||0,pin*amount);
+        l.vx*=grip;l.vy*=grip;l.spin*=grip;
+        l.vz=Math.min(l.vz,210*grip);
+        pressure*=grip*(1+lip*.64);
+        if(!reduced&&lip>0){
+          l.fold=Math.max(l.fold||0,lip*.83*pressure);
+          l.hinge=dx/r;
+          l.vz=Math.max(l.vz,lift*pressure*lip*(.86+.42*dry));
+        }
+      }
       l.vx+=(dx/r-back*d.dir)*force*pressure;
       l.vy+=(dy/r*.72-back*d.depth*depthScale+.09)*force*pressure;
       l.spin+=(l.id%2?1:-1)*pressure*force*.037;
@@ -2664,7 +2764,7 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
         f.lift=Math.sin(Math.PI*u)*(reduced?3:front?(lead?21:16):12);
         f.fold=Math.sin(TAU*u)*.36;
         if(u===1&&!f.planted&&front){
-          const n=stirPile(f,28,.86,51,83,.06);
+          const n=stirPile(f,37,.86,72,99,.06,false,14);
           if(n)audio.cue('step',f.x/W,.67);
         }
         f.planted=u===0||u===1;f.swing=null;
@@ -2775,7 +2875,7 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
         if(a.t===1){
           f.swing=null;
           if(a.stride){
-            const n=stirPile(f,16,.65,27,14);
+            const n=stirPile(f,23,.65,36,32,0,false,11);
             const load=(i<2?1:.78)*clamp(d.walkSpeed/78,.56,1.1);
             audio.cue(n?'step':'pad',f.x/W,(n?Math.min(.52,.31+.05*n):.24)*load);
             stats.steps++;
@@ -5081,6 +5181,9 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
       }else{
         const lift=liftsWholeCover(u);
         const force=clock-u.motion<.19?u.speed:0;
+        // Keep the leaf at the point where the fingertip actually let go.
+        u.tipX=u.lx??u.x/breadth();u.tipY=u.ly??u.y;
+        u.tipTilt=u.ear*.43;
         u.mode=lift?'pop':'find';u.at=clock;u.lead=u.side;
         u.push=clamp(.38+.31*force+.31*ease(u.pull/160),0,1);
         u.fan=clamp((brush.x-a.x)/148,-1,1);
@@ -5278,6 +5381,39 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
       const f=1-Math.exp(-dt*(follow?32:19));
       u.lx=lerp(u.lx??x/w,x/w,f);u.ly=lerp(u.ly??y,y,f);
     }
+    function foldCover(b,u,dt){
+      const pulling=u.mode==='tuck',jump=u.mode==='pop';
+      const pressure=pulling?ease((u.pull+10)/61):0;
+      const shove=pressure*ease((u.pull-8)/69);
+      const moving=1-ease((clock-u.motion-.02)/.12);
+      const x=clamp(u.x/breadth(),-77,77);
+      u.handSide=smooth(u.handSide??u.side,u.side,13,dt);
+      const n=Math.max(1,Math.ceil(dt/.011)),h=dt/n;
+      const spring=reduced?.32:1;
+      // Three seats per column. Dry exposed tips move with the hand;
+      // overlapping stems transmit the load back to heavier neighbours.
+      for(const l of b.quilt){
+        const c=l.cell,layer=c.depth/12,stem=c.x+.61*l.x;
+        const dx=stem-x,light=(46-l.size)/16;
+        const near=1-ease((Math.abs(dx)-5)/(45+6*layer));
+        const rim=1-ease((Math.abs(dx)-17)/54);
+        const reach=pressure*near;
+        const length=clamp(x-u.startX,-62,62);
+        const raise=ease((-u.y-54)/45);
+        const shoulder=jump?(1-ease(Math.abs(Math.abs(stem-u.dx)-35)/32))*u.land:0;
+        const lift=reach*(5+12*light+15*raise+7*u.speed*moving);
+        const drag=length*rim*shove*(.66-.16*layer);
+        const roll=spring*(lift*(1-layer*.27)-shoulder*14);
+        const sweep=spring*(drag+shoulder*9*Math.sign(stem-u.dx));
+        const f=l.crease??={x:0,z:0,v:0,w:0};
+        const k=23+9*light-layer*4;
+        for(let i=0;i<n;i++){
+          f.v+=h*k*(k*(sweep-f.x)-1.31*f.v);
+          f.w+=h*k*(k*(roll-f.z)-1.19*f.w);
+          f.x+=f.v*h;f.z+=f.w*h;
+        }
+      }
+    }
     function quilt(b,u,o){
       const k=u.amount;
       if(k<.001)return;
@@ -5292,19 +5428,21 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
         const layer=c.depth/12;
         const baseX=c.X+l.x+l.dx,baseY=c.Y+l.y-l.z;
         const near=1-ease((Math.abs(vx-u.off)-9)/66);
-        const sign=vx<u.off?-1:1;
-        const lane=ease((vx*u.side+17)/48);
+        const sign=2*ease((vx-u.off+18)/36)-1;
+        const lane=ease((vx*u.handSide+17)/48);
+        const f=l.crease,drag=f.x,raised=f.z;
+        const hinge=clamp(raised*.041+f.w*.00082,-.61,1.14);
         const sag=8*Math.sin(seed)+4*Math.cos(seed*3);
         const drift=u.cover*(u.off*.38+u.tap*6*lane);
-        let x=vx+sign*near*24*u.open+drift;
+        let x=vx+sign*near*24*u.open+drift+drag;
         let y=-110+layer*24+vx*vx*.0052+sag-16*u.cover+
-          (34+u.tap*11)*u.cover*lane+u.open*(22+56*near)+lift*10;
-        let a=l.angle+sign*(.13+u.open*.68)-.26*u.ear;
-        let turn=l.tilt+near*(u.open*.37+.24*u.ear),air=0;
+          (34+u.tap*11)*u.cover*lane+u.open*(22+56*near)+lift*10-raised;
+        let a=l.angle+sign*(.13+u.open*.68)-.26*u.ear+.014*drag;
+        let turn=l.tilt+near*(u.open*.37+.24*u.ear)+hinge*lane,air=0;
         if(tag&&!wide){
           const kiss=Math.sin(Math.PI*u.tip);
           x=u.lx??u.x/w;y=u.ly??u.y;
-          a=u.side*(.38+u.tip*1.88)-.44*u.ear;
+          a=(u.handSide*.38+u.side*u.tip*1.88)-.44*u.ear;
           turn=kiss*2.4+u.ear*.43;
           air=kiss;
         }else if(wide){
@@ -5322,18 +5460,24 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
           x=clamp(x,(16-o.x)/w,(W-o.x-16)/w);
           y-=beat*(height+13*Math.sin(flight*12+seed));
           a+=spin*beat;turn+=beat*(spin+2.4*Math.sin(9*flight+seed));air=fan;
+          if(tag){
+            const throwTip=ease((t-.032)/.21);
+            x=lerp(u.tipX,x,throwTip);y=lerp(u.tipY,y,throwTip);
+            a=lerp(u.handSide*.38-.44*u.ear,a,throwTip);
+            turn=lerp(u.tipTilt,turn,throwTip);
+          }
         }
         const width=l.size*(1.086+k*(tag?.32:.078));
         ctx.save();ctx.translate(lerp(baseX,x,k),lerp(baseY,y,k));
         ctx.rotate(l.angle+l.turn+arc(a-l.angle-l.turn)*k);
-        const gap=1.8+k*(2.4+5*air);
-        ctx.globalAlpha=.68*(1-air);
+        const gap=1.8+k*(2.4+5*air+Math.max(0,raised)*.32);
+        ctx.globalAlpha=.68*(1-air)/(1+Math.max(0,raised)*.042);
         ctx.drawImage(leafShadows[l.sprite],-width*.55+gap*.6,-width*.57+gap,width*1.1,width*1.27);
         ctx.globalAlpha=1;
         const tilt=Math.cos(turn*k);
         ctx.transform(Math.sign(tilt||1)*Math.max(.16,Math.abs(tilt)),.22*Math.sin(turn*k),0,1,0,0);
         flutedLeaves.rest(ctx,l.sprite,width,l.tilt*.36+.46*Math.sin(turn),
-          (1-air)*(tag?0:clamp(.17+.24*layer+.17*Math.cos(5*seed),0,1)));
+          (1-air)*(tag?0:clamp(.17+.24*layer+.17*Math.cos(5*seed)-raised*.012,0,1)));
         ctx.restore();
       }
       if(u.pop>.46)nestPaws(u,o);
@@ -5571,6 +5715,7 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
           }
         }
         touchPile(b,where,dt,pressure);
+        if(live&&r.game)foldCover(b,r.game,dt);
         const valley=live?1-ease((clock-r.foundAt-.9)/2.6):0;
         const part=live?Math.max(valley,r.opening):0;
         if(!reduced&&!pressure&&!part&&clock>b.awake)continue;
@@ -5615,7 +5760,14 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
             const lip=Math.abs(c.x-g.dx)-36;
             const paws=(1-ease(Math.abs(lip)/26))*(g.pop*12+g.land*6);
             c.Y=Math.min(c.depth-2,c.Y+g.amount*(contact*g.open*33+paws));
-            c.X+=g.amount*g.open*contact*(c.x<g.off?-8:8);
+            c.X+=g.amount*g.open*contact*clamp((c.x-g.off)*.56,-8,8);
+            // Where the lighter top lifts, the hand bears down on the
+            // inside row and packs the stems against the cheek.
+            const fold=c.pane[1].crease;
+            if(fold){
+              c.X+=fold.x*.28*g.amount;
+              c.Y=Math.min(c.depth-2,c.Y+Math.abs(fold.z)*.34*g.amount);
+            }
           }
         }
         if(b.cup)ripple(b,where,dt);
@@ -5856,7 +6008,8 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
         const rank=l=>dist(l,b)*.15+(l.sprite%3===kind?0:24)-l.size;
         pool.sort((a,b)=>rank(a)-rank(b));
         const l=pool.shift();
-        l.mode='fur';l.stack=l.targetStack=l.spin=l.z=l.vz=l.vx=l.vy=0;
+        l.mode='fur';l.fold=l.hinge=l.pad=l.draft=0;
+        l.stack=l.targetStack=l.spin=l.z=l.vz=l.vx=l.vy=0;
         r.tufts.push({id:l.id,spot,side:spot==='ear'?r.facing:-r.facing,until:clock+stay,slide:0,bend:0,speed:0});
         orderDirty=hashDirty=dirty=true;
       }
@@ -5939,6 +6092,15 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
       const x=d.x+chest.x*.74,y=d.y+chest.y*.43;
       const load=ease((u-.7)/.16)*(.84+.25*d.impact);
       compact(bed,b,{x:d.x,y:d.y-16},{x,y},load,d.dir*.45);
+      const shove=load*ease((u-.72)/.17);
+      for(const c of bed.skin){
+        const dx=b.x+c.X*breadth()-x;
+        const front=1-ease(Math.abs(b.y+c.depth-d.y)/52);
+        const touch=shove*front*(1-ease((Math.abs(dx)-19)/49));
+        if(!touch)continue;
+        c.v+=dt*touch*820;
+        c.u+=dt*touch*(clamp(dx/22,-1,1)*1360+182*d.dir);
+      }
       const drift=Math.min(.04,dt)*load;
       for(const l of bed.loose){
         const dx=l.cell.X+l.x+l.dx+b.x-x,dy=l.cell.Y+l.y+b.y-y-l.z;
@@ -6055,7 +6217,7 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
         if(f.planted)f.lift=0;
         if(v===1&&wasAir&&(flight||run&&!bow)){
           const force=flight?(front?.91:.62):.42;
-          stirPile(f,front?42:36,force,front?101:66,front?105:71);
+          stirPile(f,front?53:42,force,front?121:77,front?130:84,0,false,front?16:14);
           if(dist(f,b)<139)compact(beds[r.side],b,f,f,force,d.dir*.26);
           if(flight&&front&&lead&&!r.landed){
             r.landed=true;audio.cue('paw',f.x/W,.92);d.earSide=r.facing;
@@ -7647,7 +7809,13 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
       b.spin*=Math.exp(-2.3*dt);b.roll+=dt*(reduced?.7:4.1);
       b.flat*=Math.exp(-11*dt);
       if(u===1){
-        if(b.mode==='skim'){burst(b);return;}
+        // Squashing the returning bundle moves the same loose leaves
+        // as the paws. Do not change its catch window or flight path.
+        const impact=ease((a.arc+Math.max(0,a.z-radius(b))*.23)/96);
+        const skim=b.mode==='skim';
+        const load=skim?.79:.34+.47*impact;
+        stirPile(b,radius(b)+35,load,81+51*impact,68+83*impact,0,false,radius(b)*.64);
+        if(skim){burst(b);return;}
         stage(b,b.mode==='serve'&&dog.target?.play?'down':'ready');
         b.impact=clock;audio.cue('inkPad',b.x/W,.59);
       }
@@ -7895,6 +8063,7 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
       i.slot=slot;i.flip=l.flip;i.handY=l.y;
       i.z=l.z+l.stack;i.dx=l.x-brush.x;i.dy=l.y-brush.y;i.angle=l.a;
       l.vx=l.vy=l.vz=l.spin=l.stack=l.targetStack=0;
+      l.pad=l.fold=l.hinge=l.draft=0;
       l.held=true;l.quietFall=false;l.z=i.z;l.rebound=0;
     }
     a.crisp=a.items.reduce((sum,i)=>sum+dryness(leaves[i.id]),0)/a.items.length;
@@ -8989,7 +9158,7 @@ button:enabled:active {transform:scale(.93);transition-duration:.07s}
     const ordered=renderOrder,p=headPose(),lip=[];
     let still=false;
     for (const l of ordered) {
-      if(lightPass&&!l.held&&!l.vx&&!l.vy&&!l.z&&!l.squash&&l.stack<1&&
+      if(lightPass&&!l.held&&!l.vx&&!l.vy&&!l.z&&!l.squash&&!l.fold&&l.stack<1&&
          clock-(l.landed??-1)>.38&&(Math.abs(l.x-dog.x)>145||Math.abs(l.y-dog.y)>129)){
         restOnSoil(l);still=true;continue;
       }

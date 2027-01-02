@@ -4549,7 +4549,7 @@ function createIslandAudio() {
     score.advance(now,season,activity,(...args)=>note(...args,false));
   }
 
-  const intervals={moonvault:.65,moonwake:.23,silkBell:.074,moonrise:.39,patter:.136,kindle:.22,petalboat:.27,ricecake:.16,rabbitlight:.42,swab:.048,cling:.16,riseGlass:.46,releaseGlass:.32,tideGlass:.49,pullpath:.085,cedar:.083,footstone:.091,pathlight:.29,pawpath:.235,foxpath:.64,liftDew:.25,shower:.19,sprig:.121,dew:.154,purr:.44,hop:.231,sonar:.16,deep:.23,glassCall:.22,crease:.21,sail:.38,crest:.72,hush:1.3,flutter:1.28,unfurl:1.53,rise:.5,dive:.61,swim:.31,duet:1.5,fur:.039,sigh:.68,touch:.051,flower:.046,tree:.39,grass:.026,bloom:.026,water:.028,
+  const intervals={oar:.29,moonvault:.65,moonwake:.23,silkBell:.074,moonrise:.39,patter:.136,kindle:.22,petalboat:.27,ricecake:.16,rabbitlight:.42,swab:.048,cling:.16,riseGlass:.46,releaseGlass:.32,tideGlass:.49,pullpath:.085,cedar:.083,footstone:.091,pathlight:.29,pawpath:.235,foxpath:.64,liftDew:.25,shower:.19,sprig:.121,dew:.154,purr:.44,hop:.231,sonar:.16,deep:.23,glassCall:.22,crease:.21,sail:.38,crest:.72,hush:1.3,flutter:1.28,unfurl:1.53,rise:.5,dive:.61,swim:.31,duet:1.5,fur:.039,sigh:.68,touch:.051,flower:.046,tree:.39,grass:.026,bloom:.026,water:.028,
     wind:.035,season:.36,undo:.09,reset:.43,wish:3.8,tool:.09,drop:.085,visitor:5,
     eve:.55,paper:.275,star:.136,bird:.64,dart:.5,wing:.245,call:.91,pick:.239,hatch:.91,trail:.218,falls:.43};
   function play(kind,amount=.6,currentSeason=season,x=0) {
@@ -4596,6 +4596,11 @@ function createIslandAudio() {
       rustle(now,398,1038,.148*v,pan,.018,.44,.85);
       hit('wood',power>.67?62:57,.091,.52);
       if(power>.67)hit('felt',66,.101,.94,.081);return;
+    }
+    if(kind==='oar'){
+      rustle(now,454+power*329,1174,.121*v,pan,.017,.21+power*.12,1.14);
+      hit('wood',power>.57?62:57,.057,.26,.014,.91);
+      return;
     }
     if(kind==='moonwake'||kind==='moonvault'){
       rustle(now,550+power*738,327,.14*v,pan,.028,.26+power*.21,.85);
@@ -5131,6 +5136,25 @@ function makeBreeze() {
     delay[i]=sin(x*.019+y*.015)+.58*cos(phase[i]*1.4);
   }
   const pressed=field(), rebound=field(), pulses=[];
+  const brushed=field();
+  // Sweep a capsule across the meadow once per input segment. Even a
+  // flick completed between frames leaves some spring travel in a stem.
+  function sweep(p,q,speed,pressure,wind){
+    if(reduced.matches)return;
+    const radius=wind?62:51,x=q.x-p.x,y=(q.y-p.y)*stretch,len2=x*x+y*y;
+    if(len2<1)return;
+    const i0=max(0,floor((528+min(p.x,q.x)-radius)/cell)),i1=min(stride-1,Math.ceil((528+max(p.x,q.x)+radius)/cell));
+    const j0=max(0,floor((288+min(p.y,q.y)-radius/stretch)/cell)),j1=min(rows-1,Math.ceil((288+max(p.y,q.y)+radius/stretch)/cell));
+    const level=(wind?.45:.62)*(.62+.36*pressure+.22*clamp(speed));
+    for(let j=j0;j<=j1;j++)for(let i=i0;i<=i1;i++){
+      const dx=i*cell-528-p.x,dy=(j*cell-288-p.y)*stretch,u=clamp((dx*x+dy*y)/len2);
+      const touch=1-((dx-u*x)**2+(dy-u*y)**2)/(radius*radius);
+      if(touch>0){
+        const id=i+j*stride;
+        brushed[id]=max(brushed[id],level*touch*touch);
+      }
+    }
+  }
   // Carry a tap beyond the thumb. The expanding front gives each stem one
   // kick, even when both down and up happened between consecutive paints.
   function pulse(x,y,power=1){
@@ -5204,11 +5228,12 @@ function makeBreeze() {
     for(let i=0;i<n;i++){
       // Stems yield under a thumb. The spring is rooted at the contact point
       // so the bounce continues locally even when a stroke has moved on.
-      let force=0;
+      let force=brushed[i];
+      brushed[i]=calm?0:force*Math.exp(-dt*(9+2*sin(phase[i])));
       if(touch){
         const dx=i%stride*cell-528-touch.x,dy=(floor(i/stride)*cell-288-touch.y)*stretch;
         const shape=max(0,1-(dx*dx+dy*dy)/6400);
-        force=shape*shape*(.52+.59*active.pressure);
+        force=max(force,shape*shape*(.52+.59*active.pressure));
         ground[i]+=force*dx/50;
       }
       if(calm){pressed[i]=rebound[i]=0}
@@ -5254,7 +5279,7 @@ function makeBreeze() {
     stamp(c,highlights,-528-cell/2,-288-cell/2,stride*cell,rows*cell);
     c.restore();
   }
-  return {advance,at,sunlight,pulse};
+  return {advance,at,sunlight,pulse,sweep};
 }
 const breezeField=makeBreeze();
 function gust(x,y,dx,dy,power,trail=false){
@@ -5664,7 +5689,7 @@ function growingTree(c,img,age,lean,v){
     stamp(c,img,-230,-355);
   }
 }
-function paintFlower(c,o,img,age,lean,depth,phase){
+function paintFlower(c,o,img,age,lean,depth,phase,lag=0){
   const v=o.v,a=v%2?3:-4,b=-31+v*.94;
   const rush=o.burst;
   let stem=1,unfurl=1,nod=0,spring=0,fold=0;
@@ -5685,7 +5710,7 @@ function paintFlower(c,o,img,age,lean,depth,phase){
   c.save();c.transform(stemW,0,-bend*stemH,stemH,0,0);
   stamp(c,img.stem,-22,-41);c.restore();
   c.translate(a*stemW-b*bend*stemH,b*stemH);
-  c.rotate(bend*.54+sin(phase*.49)*.13+(a>0?1:-1)*(.15*fold+.1*spring));
+  c.rotate(bend*.54+lag*.37+sin(phase*.49)*.13+(a>0?1:-1)*(.15*fold+.1*spring));
   const bounce=(1+.085*fold+(rush?.1:.16)*spring)*echo.blossom(o);
   c.scale(bounce,(1+depth*.18)*(bounce-.08*spring));
   if(unfurl===1)stamp(c,img,-19,-19);
@@ -5811,7 +5836,7 @@ function plant(c,o,cover,held=false){
     const scale=kind==='flowers'&&!o.hand&&!o.burst&&o.born<0?.64:1;
     c.scale(z*scale*(.57+.43*exposed)*(1+touch*.1),sy*exposed*scale);
     if(kind==='grass')paintGrass(c,img,age,field,phase,seed);
-    else paintFlower(c,o,img,age,field.lean,field.tilt,phase);
+    else paintFlower(c,o,img,age,field.lean,field.tilt,phase,field.top-field.lean);
   }
   c.restore();
 }
@@ -10622,6 +10647,31 @@ const wings=(()=>{
 })();
 
 // A paper ferry follows the actual riverbed, then rides the updraft.
+// Closest place on a wet centreline in projected (screen-plane) distance.
+// When two turns meet, favour the one beneath the hand on the last sample.
+function alongReach(points,x,y,at,scale=1){
+  let best=Infinity,gap=0,d=at;
+  for(let k=1;k<points.length;k++){
+    const p=points[k-1],q=points[k],vx=q.x-p.x,vy=(q.y-p.y)*scale;
+    const dx=x-p.x,dy=y-p.y*scale;
+    const u=clamp((dx*vx+dy*vy)/max(.001,vx*vx+vy*vy));
+    const dist=hypot(vx*u-dx,vy*u-dy),s=lerp(p.d,q.d,u);
+    const score=dist+.092*abs(s-at);
+    if(score<best){best=score;gap=dist;d=s}
+  }
+  return {gap,d};
+}
+// Damped tow-line running along the reach. Limit the step, not the time
+// travelled, so a missed paint does not skip the braking part of a turn.
+function drawAlong(state,d,target,dt,rate,drag){
+  const n=Math.ceil(dt*120)||1,h=dt/n;
+  for(let i=0;i<n;i++){
+    state.speed+=((target-d)*rate-drag*state.speed)*h;
+    state.speed=clamp(state.speed,-1280,1280);
+    d+=state.speed*h;
+  }
+  return d;
+}
 const paper=(()=>{
   const pi=Math.PI;
   const smooth=q=>{q=clamp(q);return q*q*(3-2*q)};
@@ -10751,7 +10801,7 @@ const paper=(()=>{
     a.voyage=true;
     const duration=clamp(.94+course.length*unit/111,1.83,4.2);
     trip={...course,age:0,duration,d:0,x:start.x,y:start.y,heading:0,bank:0,face:1,
-      next:25,notes:0,phase:'water',power:0,wake:[],air:0,canopy:0,swing:0,rate:0,boost:0,
+      next:25,notes:0,phase:'water',pace:0,wake:[],air:0,canopy:0,swing:0,rate:0,boost:0,
       gustX:0,gustY:0,driftX:0,driftY:0,gifts:0,fallingSeeds:[]};
     ring(start.x,start.y,true,.98);
     audio.play('sail',.2,season,start.x);
@@ -10809,25 +10859,43 @@ const paper=(()=>{
     }
   }
   function sail(b,dt){
-    b.age+=dt;
-    b.boost*=Math.exp(-dt*2.75);
-    const u=clamp((b.age-.24)/b.duration);
-    b.d=min(b.length,b.length*(u-.056*sin(u*TAU))+b.power);
-    b.power+=b.boost*dt;
+    const rope=active?.hull===b?active.rope:null,start=b.d;
+    if(rope){
+      const to=drawAlong(rope,start,rope.target,dt,602,43);
+      b.d=clamp(to,0,b.length);
+      if(b.d!==to)rope.speed=0;
+    }else{
+      b.age+=dt;
+      if(b.manual){
+        const flow=b.length/b.duration*(1-.26*cos(TAU*b.d/b.length));
+        const decay=Math.exp(-dt*3.2);
+        b.d=clamp(start+dt*flow+b.boost*(1-decay)/3.2,0,b.length);
+        b.boost*=decay;
+        if(b.d===0)b.boost=0;
+      }else{
+        // Unhandled journeys retain their established time and arc.
+        const u=clamp((b.age-.24)/b.duration);
+        b.d=min(b.length,b.length*(u-.056*sin(u*TAU)));
+      }
+    }
+    const pace=(b.d-start)/max(.001,dt);
     const q=at(b,b.d),l=at(b,b.d-18),r=at(b,b.d+18);
     const angle=atan2((r.y-l.y)*stretch,r.x-l.x);
     const turn=atan2(sin(angle-b.heading),cos(angle-b.heading));
     b.heading+=turn*(b.age<.12?1:1-Math.exp(-11*dt));
-    const desired=clamp(turn*.34,-.34,.34);
+    const desired=clamp(turn*.34+clamp((pace-b.pace)*.00038,-.11,.11)*b.face,-.34,.34);
+    b.pace=pace;
     b.bank=lerp(b.bank,desired,1-Math.exp(-6*dt));
     b.face=cos(b.heading)>.16?1:cos(b.heading)<-.16?-1:b.face;
     b.x=q.x;b.y=q.y;
     if(b.d>b.next){mark(b,q,angle);b.next=b.d+58}
-    if(!b.wake.length||b.d-b.wake.at(-1).d>8){
-      b.wake.push({x:b.x,y:b.y,d:b.d,t,angle});
+    if(!b.wake.length||abs(b.d-b.wake.at(-1).d)>8){
+      const wakeAngle=pace<-8?angle+pi:angle;
+      if(rope&&abs(pace)>95)waterImpulse(q.x,q.y,.24+.25*clamp(abs(pace)/680),cos(wakeAngle),sin(wakeAngle));
+      b.wake.push({x:b.x,y:b.y,d:b.d,t,angle:wakeAngle});
       if(b.wake.length>15)b.wake.shift();
     }
-    if(b.d<b.length)return;
+    if(rope||b.d<b.length)return;
     if(b.fall){
       b.phase='drop';b.falling=0;
       b.fall.crest=motionT;b.fall.force=1.2;
@@ -10924,6 +10992,8 @@ const paper=(()=>{
     if(b.phase==='water'){
       if(hypot(px(b.x)-a.baseX,py(b.y)-10-a.baseY)>23*lens())return false;
       a.mode='tow';a.hull=b;a.before=null;
+      a.rope={x:px(b.x)-a.baseX,y:py(b.y)-a.baseY,target:b.d,speed:0};
+      b.boost=0;
       return true;
     }
     if(b.phase!=='air'||b.air<.34&&!reduced.matches)return false;
@@ -10946,6 +11016,14 @@ const paper=(()=>{
     a.lastX=X;a.lastY=Y;a.pos=pointAt(X,Y);
     const d=hypot(X-a.baseX,Y-a.baseY);
     a.travel=max(a.travel,d);
+    if(a.rope&&a.hull.phase==='water'&&a.travel>=6){
+      const line=a.rope,b=a.hull;
+      const hook=alongReach(b.track,(X+line.x-W*.5)/unit,(Y+line.y-islandY())/unit,line.target,stretch);
+      const ms=clamp(a.endStamp-(line.last??a.penDown),6,181);
+      // Pointer up may arrive before another paint on a busy phone.
+      line.impulse=lerp(line.impulse||0,clamp((hook.d-line.target)*1000/ms,-935,935),1-Math.exp(-ms/57));
+      line.last=a.endStamp;line.target=hook.d;
+    }
     if(a.cabin){
       const q=insetPoint(a.pos.x,a.pos.y,6);
       // Let an imprecise last sample ride just over the edge. A deliberate
@@ -11055,10 +11133,19 @@ const paper=(()=>{
     const b=a.cabin;
     a.freed=true;
     if(cancel&&b&&b===trip){b.from={x:b.X,y:b.Y,t};b.air=2.14}
-    if(cancel)return;
     if(a.hull&&a.hull===trip&&trip.phase==='water'){
-      trip.boost=360;ring(trip.x,trip.y,true,.93);audio.play('drop',.37,season,trip.x);
+      if(a.travel>=6){
+        trip.manual=true;
+        const cruise=trip.length/trip.duration;
+        const speed=lerp(a.rope.speed,a.rope.impulse||0,.38);
+        trip.boost=cancel?0:clamp(speed*.84-cruise,-cruise-388,483);
+      }else if(!cancel){trip.manual=true;trip.boost=360}
+      if(!cancel){
+        const k=clamp(abs(trip.boost)/500);
+        ring(trip.x,trip.y,true,.53+.44*k);audio.play('drop',.24+.22*k,season,trip.x);
+      }
     }
+    if(cancel)return;
     if(!b||b!==trip)return;
     if(!a.landing||!a.garden.length&&!a.sown.length||world.flowers.length+a.garden.length+a.sown.length>7500){
       b.from={x:b.X,y:b.Y,t};b.air=2.14;
@@ -11373,6 +11460,19 @@ const paper=(()=>{
         const u=sin(motion*4+i)*4;
         line(c,-18+u,4+i*3,19+u,4+i*3,1.55,i%2?'#bf451c9a':'#ffe0a4ca');
       }
+    }
+    if(active?.hull===b&&active.rope){
+      const reach=active.rope;
+      const x=(active.lastX+reach.x-px(b.x))/size,y=(active.lastY+reach.y-py(b.y))/size;
+      const tension=clamp(hypot(x,y)*.0082);
+      c.save();c.globalAlpha*=.9;
+      if(tension>.21){
+        const sag=(1-tension)*23;
+        curve(c,0,-6,x/2,y/2+sag,x,y,4.4,'#562c1e99');
+        curve(c,0,-7,x/2,y/2+sag-1,x,y,2.5,'#ffe8a4');
+      }
+      c.beginPath();c.ellipse(0,1,53+11*tension,14,0,0,TAU);
+      c.lineWidth=3;c.strokeStyle='#c0fffddb';c.stroke();c.restore();
     }
     c.translate(0,1.62*sin(motion*5.22));
     c.rotate(bank);c.scale(squat,1);
@@ -14530,10 +14630,12 @@ const moonWalk=(()=>{
       f.dx=dx;f.dy=dy;f.vx=f.vy=0;return;
     }
     const k=held?294:98,friction=held?26:13;
-    dt=min(.042,dt);
-    f.vx=clamp((f.vx||0)+dt*(k*(dx-(f.dx||0))-friction*(f.vx||0)),-940,940);
-    f.vy=clamp((f.vy||0)+dt*(k*(dy-(f.dy||0))-friction*(f.vy||0)),-940,940);
-    f.dx=(f.dx||0)+dt*f.vx;f.dy=(f.dy||0)+dt*f.vy;
+    const steps=Math.ceil(dt*120)||1,h=dt/steps;
+    for(let j=0;j<steps;j++){
+      f.vx=clamp((f.vx||0)+h*(k*(dx-(f.dx||0))-friction*(f.vx||0)),-940,940);
+      f.vy=clamp((f.vy||0)+h*(k*(dy-(f.dy||0))-friction*(f.vy||0)),-940,940);
+      f.dx=(f.dx||0)+h*f.vx;f.dy=(f.dy||0)+h*f.vy;
+    }
   }
   function untie(b){
     const f=b.balloon;
@@ -14608,27 +14710,54 @@ const moonWalk=(()=>{
     bells.sort((a,b)=>a.x-b.x);
     if(!skyLearned){hint('划过夜空挂灯，再轻轻拨一下',4);skyLearned=true}
   }
+  // Silk has a little slack. Pull on the two ends of a taut span with
+  // equal and opposite tension; a ripple reaches distant lamps later.
+  function pullCord(dt,z,held,calm){
+    if(!bells.length)return;
+    const steps=Math.ceil(dt*120)||1,h=dt/steps;
+    const depth=held?clamp(press.ty-held.y,max(-48*z,documentTop+39*z-held.y),min(148*z,H*.48-held.y)):0;
+    const pull=held?clamp(press.tx-held.x,-59*z,59*z):0;
+    for(let u=0;u<steps;u++){
+      for(const b of bells){
+        if(calm){
+          b.turn=b.angle=b.speed=b.tug=0;
+          b.dip=held?depth*clamp(1-abs(held.x-b.x)/(154*z)):0;
+          b.pull=b===held?pull*.65:0;continue;
+        }
+        const grip=b===held;
+        b.fx=grip?(pull-b.pull)*563-37*b.tug:-81*b.pull-10*b.tug;
+        b.fy=grip?(depth-b.dip)*656-41*b.speed:-68*b.dip-9*b.speed;
+      }
+      if(calm)break;
+      for(let i=1;i<bells.length;i++){
+        const a=bells[i-1],b=bells[i];
+        if(a.from||b.from)continue;
+        const dx=b.x-a.x+b.pull-a.pull,dy=b.y-a.y+b.dip-a.dip;
+        const len=max(.01,hypot(dx,dy)),rest=hypot(b.x-a.x,b.y-a.y)+4*z;
+        const load=len>rest?len-rest:min(0,len-53*z);
+        if(!load)continue;
+        const velocity=((b.tug-a.tug)*dx+(b.speed-a.speed)*dy)/len;
+        const force=((load<0?387:237)*load+velocity*7)/len;
+        a.fx+=force*dx;a.fy+=force*dy;b.fx-=force*dx;b.fy-=force*dy;
+      }
+      for(const b of bells){
+        b.tug=clamp(b.tug+b.fx*h,-866,866);
+        b.speed=clamp(b.speed+b.fy*h,-1470,1470);
+        b.pull=clamp(b.pull+b.tug*h,28*z-b.x,W-28*z-b.x);
+        b.dip=max(min(0,documentTop+30*z-b.y),b.dip+b.speed*h);
+        b.turn-=h*(51*b.angle+4.1*b.turn+.009*b.fx/z);
+        b.angle=clamp(b.angle+b.turn*h,-.76,.76);
+      }
+    }
+  }
   function stringTick(dt){
     const calm=reduced.matches;
     if(bells.length&&t>stringUntil&&!press?.weave&&!press?.pluck)clearString();
     moonDamp=lerp(moonDamp,bells.length?1:0,calm?1:1-Math.exp(-6*dt));
-    const z=skyScale(),h=min(dt,.035);
-    const held=press?.pluck?press.lastBell:null;
-    const depth=held?clamp(press.ty-held.y,-25*z,79*z):0;
+    const z=skyScale();
+    pullCord(dt,z,press?.pluck?press.lastBell:null,calm);
     for(let j=0;j<bells.length;j++){
       const b=bells[j];
-      const load=held?depth*clamp(1-abs(held.x-b.x)/(158*z)):0;
-      const side=b===held?clamp(press.tx-b.x,-22*z,22*z):0;
-      if(calm){b.turn=b.angle=b.speed=b.tug=0;b.dip=load;b.pull=side}
-      else{
-        // The cord yields first, then the heavier silk body turns.
-        b.tug+=((side-b.pull)*211-13*b.tug)*h;
-        b.pull+=b.tug*h;
-        b.speed+=((load-b.dip)*(held?238:114)-b.speed*(held?18:6.1))*h;
-        b.dip+=b.speed*h;
-        b.turn-=(48*b.angle+3.5*b.turn)*h;
-        b.angle=clamp(b.angle+b.turn*h,-.87,.87);
-      }
       const u=b.from&&!calm?smooth((t-b.start)/.83):1;
       if(u===1&&b.from){
         b.from=null;ringBell(b,b.x>W*.5?1:-1,.65);
@@ -14688,7 +14817,9 @@ const moonWalk=(()=>{
       const a=bells[i-1],b=bells[i];
       if(a.from||b.from)continue;
       const ax=a.x+a.pull,ay=a.y+a.dip-27*z,bx=b.x+b.pull,by=b.y+b.dip-27*z;
-      const cx=(ax+bx)/2,cy=(ay+by)/2+26*z+breeze()*4*z;
+      const slack=hypot(a.x-b.x,a.y-b.y)-hypot(bx-ax,by-ay);
+      const sag=clamp(23*z+slack*.86,3*z,37*z);
+      const cx=(ax+bx)/2,cy=(ay+by)/2+sag*(1+breeze()*.12);
       curve(c,ax,ay,cx,cy,bx,by,3.1*z,'#412137ad');
       curve(c,ax,ay,cx,cy,bx,by,1.16*z,'#ffd687');
       const v=(cy+(ay+by)*.5)*.5;
@@ -14999,11 +15130,146 @@ const moonWalk=(()=>{
     }
     c.restore();
   }
+  // Keep a separate reach distance for each boat. The one being pulled
+  // moves first. The others have some slack, then feel the tow through
+  // the water rather than cutting the bend in a straight line.
+  function towTrain(b,dt){
+    const w=b.oar;
+    if(!w||!b.water||b.delta<72)return;
+    const margin=min(33,b.water.len*.065);
+    const seats=w.seats??=group.map(a=>({d:b.center+b.delta*(1-a.i),speed:0}));
+    for(let i=0;i<3;i++){
+      const seat=seats[i],offset=b.delta*(1-i),to=b.center+offset;
+      const dist=abs(i-w.i),slack=min(b.delta*.155,34)*dist;
+      const aim=drawAlong(seat,seat.d,to,dt,dist===0?811:dist===1?303:205,dist===0?52:dist===1?28:23);
+      const d=clamp(aim,max(margin,to-slack),min(b.water.len-margin,to+slack));
+      if(d!==aim)seat.speed*=.49;
+      seat.d=reduced.matches?to:d;
+    }
+  }
+  function displaceBoat(b,a,dt,prevX,prevY){
+    const w=b.oar;
+    if(!w||reduced.matches||a.raft<.8||!dt)return;
+    const dx=a.x-prevX,dy=a.y-prevY;
+    const r=a.row??={vx:0,vy:0,tilt:0,roll:0,stroke:.67+a.i*.17,wet:false,
+      wake:[],drops:[],strength:0,last:-5,side:a.i===1?-1:1};
+    const pace=hypot(dx,dy)/dt;
+    const speed=clamp(pace/528);
+    const vx=clamp(dx/dt,-1150,1150),vy=clamp(dy/dt,-1150,1150);
+    // Lean opposite a change in velocity and damp angular momentum in
+    // short steps. The same angle goes to the hull and the oar lock.
+    const blend=1-Math.exp(-dt*16);
+    r.roll+=clamp((r.vx-vx)*.0034*blend,-1.45,1.45);
+    r.vx=lerp(r.vx,vx,blend);r.vy=lerp(r.vy,vy,blend);
+    const n=Math.ceil(dt*120),h=dt/n;
+    for(let i=0;i<n;i++){
+      r.roll+=h*(-128*r.tilt-9*r.roll);
+      r.tilt=clamp(r.tilt+h*r.roll,-.174,.174);
+    }
+    r.strength=lerp(r.strength,speed,1-Math.exp(-dt*(speed>r.strength?19:3.7)));
+    r.stroke+=dt*(.55+min(9.8,pace*.016)+r.strength*1.47);
+    // Transfer one paddle between riders. When slowing down, draw the
+    // blade level to rest in the water instead of rowing in place.
+    const used=a.i===w.i;
+    r.grip=lerp(r.grip||0,used?1:0,1-Math.exp(-dt*21));
+    const dip=lerp(.36,sin(r.stroke),clamp(r.strength*2.34));
+    const reach=144+25*cos(r.stroke)*(.47+.53*r.strength);
+    r.bladeX=reach;r.dip=dip;
+    r.bladeY=7+26*dip;
+    const front=r.wake.at(-1);
+    if(pace>54&&(!front||hypot(a.x-front.x,a.y-front.y)>16)){
+      const angle=atan2(dy,dx);
+      r.wake.push({x:a.x,y:a.y,angle,t,force:.31+.67*r.strength});
+      if(r.wake.length>18)r.wake.shift();
+      if(w.i===a.i)waterImpulse(a.x,a.y/stretch,.29+.31*speed,dx,dy);
+    }
+    const dipped=used&&dip>-.07;
+    if(dipped&&!r.wet&&t-r.last>.26){
+      r.last=t;
+      r.drops.push({x:a.x+r.side*reach,y:a.y+r.bladeY+r.side*r.tilt*reach,at:t,v:r.strength});
+      if(r.drops.length>3)r.drops.shift();
+      if(pace>93&&t-w.beat>.26){
+        audio.play('oar',.27+.64*r.strength,season,a.x);
+        w.beat=t;
+      }
+    }
+    r.wet=dipped;
+  }
+  function wakeFan(c,a,w){
+    const r=a.row;
+    if(!r||reduced.matches)return;
+    const z=w.swell;
+    c.save();
+    for(const p of r.wake){
+      const age=(t-p.t)/.81;if(age>=1)continue;
+      c.globalAlpha=z*p.force*(1-age)**2;
+      const u=cos(p.angle),v=sin(p.angle),width=(38+31*p.force)+age*92;
+      for(let s=-1;s<=1;s+=2){
+        const x=p.x-s*v*width,y=p.y+s*u*width*.55;
+        curve(c,x+26*u,y+18*v,x,y,x-22*u-s*v*19,y-18*v+s*u*14,4.4,'#9dfbffbf');
+      }
+    }
+    for(const d of r.drops){
+      const age=(t-d.at)/.51;if(age>=1)continue;
+      c.globalAlpha=z*(1-age);
+      c.beginPath();c.ellipse(d.x,d.y,9+58*age,5+18*age,0,0,TAU);
+      c.lineWidth=3;c.strokeStyle='#cbfcff';c.stroke();
+      if(age<.54&&!low)for(let i=-1;i<=1;i++){
+        const u=age/.54;
+        disk(c,d.x+(i*35+r.side*17)*u,d.y-u*(1-u)*(63+i*26)*(1+d.v),3.2,4.8,'#d0ffff');
+      }
+    }
+    c.restore();
+  }
+  // A scull pivots on the front gunwale. Feather the narrow edge on
+  // recovery, then present the broad face as the blade enters the water.
+  function scull(c,a,w){
+    const r=reduced.matches?null:a.row;
+    const grip=r?r.grip:Number(a.i===w.i);
+    if(grip<.025)return;
+    const side=r?.side??(a.i===1?-1:1),dip=r?.dip??.36;
+    const anchor=52,x=r?.bladeX??145,y=r?.bladeY??16;
+    const span=hypot(x-anchor,y+32);
+    const angle=atan2(y+32,x-anchor);
+    c.save();c.translate(a.x,a.y);c.scale(side,1);
+    c.globalAlpha*=w.swell*a.raft*grip;
+    c.save();c.translate(anchor,-32);c.rotate(angle);
+    line(c,-31,1,span-15,1,10,'#773626');
+    line(c,-31,-1,span-15,-1,6,'#f0a04b');
+    line(c,-28,-3,span-15,-3,2,'#fff5b7');
+    disk(c,-31,0,8,6,'#ba5824');disk(c,-33,-2,5,2,'#ffe386');
+    for(let k=-2;k<=2;k++)line(c,19+3*k,-4,17+3*k,4,2.2,'#ffe4ac');
+    c.translate(span-22,0);c.scale(1.37,1.25+.88*clamp(.51+dip));
+    c.beginPath();c.moveTo(-9,-4);c.bezierCurveTo(2,-9,21,-16,36,-6);
+    c.quadraticCurveTo(40,0,36,6);c.bezierCurveTo(21,15,2,8,-9,4);c.closePath();
+    c.fillStyle=linear(c,-11,22,'#fff9c7','#ffb54b','#d95d20','#89341b');c.fill();
+    c.strokeStyle='#7f4026';c.lineWidth=1.56;c.stroke();
+    curve(c,-3,0,12,0,32,1,1.6,'#ffdd88');
+    disk(c,22,0,4,3.5,'#b9501e');disk(c,21,-.55,2,2,'#fffcc8');
+    curve(c,-3,-2,19,-8,34,-3,2.1,'#ffeaa4');
+    curve(c,1,2,18,5,34,2,1.6,'#ae481b');
+    c.restore();
+    disk(c,anchor,-32,8,8,'#784822');disk(c,anchor,-33,6,6,'#ffce5e');disk(c,anchor-1,-35,3,3,'#fff6cd');
+    if(dip>-.1){
+      const immersion=clamp((dip+.1)*2.5);
+      c.globalAlpha*=immersion;
+      disk(c,x,y+7,30,7,'#1d8587ab');
+      curve(c,x-18,y-3,x-3,y+7,x+25,y-2,3.6,'#fffce1');
+      curve(c,x-26,y+5,x+2,y+15,x+24,y+4,2.8,'#9cf8fe');
+    }
+    c.restore();
+  }
   function animal(c,a){
     const deer=a.type==='deer',swim=a.raft;
     const bob=swim*(5+sin(motionT*3.4+a.i*2)*4);
     const n=t-a.nod,h=clamp(n/.61);
     const lift=reduced.matches?0:(1-swim)*a.spring*42+(deer?24:9)*4*h*(1-h);
+    const rowing=swim>.01&&party?.oar;
+    if(rowing){
+      c.save();c.translate(a.x,a.y);
+      if(!reduced.matches)c.rotate((a.row?.tilt||0)*rowing.swell);
+      c.translate(-a.x,-a.y);
+    }
     hull(c,a,true);
     c.save();c.translate(a.x,a.y);
     if(swim<.72)disk(c,0,2,71-19*a.spring,16,'#120e0e80');
@@ -15024,6 +15290,7 @@ const moonWalk=(()=>{
       lamp(c,x-52*a.facing,y-13,20*k,lean,[blush,gold,mint][a.i]);
     }
     hull(c,a,false);
+    if(rowing){scull(c,a,rowing);c.restore()}
   }
   function trail(c){
     const n=trace.length;
@@ -15075,6 +15342,7 @@ const moonWalk=(()=>{
     if(b?.oar){
       c.save();c.scale(1/unit,1/unit);c.translate(-W*.5,-islandY());
       mirror(c,b.oar,false);c.restore();
+      for(const a of group)wakeFan(c,a,b.oar);
     }
     if(firelit){
       c.save();c.globalAlpha=b.bloom;garland(c,b);c.restore();
@@ -15176,7 +15444,7 @@ const moonWalk=(()=>{
       if(!ownString)clearString();
       route=head=calling=0;
       for(const a of group){
-        a.start={x:a.x,y:a.y};a.goal=a.start;
+        a.start={x:a.x,y:a.y};a.goal=a.start;a.row=null;
       }
       step(group[0]);
     }
@@ -15259,20 +15527,10 @@ const moonWalk=(()=>{
     const dx=x-a.x,dy=y-a.y;
     const atX=(x-a.offX-W*.5)/unit,atY=(y-a.offY-islandY())/unit;
     const offset=b.delta*(1-a.boat);
-    let gap=hypot(who.x-atX,who.y-atY),d=b.center+offset;
-    const pts=b.water?.pts;
-    if(pts&&b.delta>=72){
-      // Project to segments, with a slight preference for the current
-      // reach at a self-crossing. Avoid jumping ahead around a hairpin.
-      let score=Infinity;
-      for(let k=1;k<pts.length;k++){
-        const p=pts[k-1],q=pts[k],vx=q.x-p.x,vy=q.y-p.y;
-        const u=clamp(((atX-p.x)*vx+(atY-p.y)*vy)/max(.01,vx*vx+vy*vy));
-        const dist=hypot(p.x+vx*u-atX,p.y+vy*u-atY);
-        const along=lerp(p.d,q.d,u);
-        const cost=dist+.08*abs(along-d);
-        if(cost<score){score=cost;gap=dist;a.along=along}
-      }
+    let gap=hypot(who.x-atX,who.y-atY);
+    if(b.water&&b.delta>=72){
+      const near=alongReach(b.water.pts,atX,atY,a.along??(b.center+offset));
+      gap=near.gap;a.along=near.d;
     }
     // Continue an intentional walk onto shore. A short, rising stroke
     // still belongs to the lotus, even on a narrow tributary.
@@ -15293,7 +15551,7 @@ const moonWalk=(()=>{
     }
     const w=b.oar;
     if(a.along!=null){
-      const margin=min(24,b.water.len*.045);
+      const margin=min(56,b.water.len*.092);
       w.to=clamp(a.along-offset,b.delta+margin,b.water.len-b.delta-margin);
     }
     w.dx=clamp(x-sx(who),-60*z,60*z);
@@ -15319,32 +15577,41 @@ const moonWalk=(()=>{
   function drift(b,dt){
     const w=b.oar,held=press?.row,calm=reduced.matches;
     const {i}=w,a=group[i];
-    const h=min(dt,.041),prev=b.center,age=t-w.jump;
+    const prev=b.center,age=t-w.jump;
     const push=held?1:1-smooth((t-w.until+1.55)/1.55);
     w.swell=calm?push:lerp(w.swell,push,1-Math.exp(-dt*10));
-    if(held){
-      w.speed=clamp(w.speed+h*(233*(w.to-b.center)-26*w.speed),-878,878);
-      b.center=calm?w.to:b.center+h*w.speed;
-    }else if(!calm&&!b.still&&!press?.kite&&press?.boat==null){
-      // Damped momentum on release. Ease back to the usual drift only
-      // after the passengers settle; don't spring back to a fixed start.
-      const base=42*b.dir*smooth((t-w.until+2.6)/1.68);
-      w.speed=lerp(w.speed,base,1-Math.exp(-dt*6.5));
-      b.center+=h*w.speed;
-    }else w.speed=0;
-    if(b.center<b.delta||b.center>(b.water?.len||0)-b.delta){
-      b.center=clamp(b.center,b.delta,(b.water?.len||0)-b.delta);
-      b.dir=b.center<=b.delta?1:-1;w.speed=0;
+    if(held&&!calm)b.center=drawAlong(w,b.center,w.to,dt,635,45);
+    else if(!calm&&!b.still&&!press?.kite&&press?.boat==null){
+      const flow=42*b.dir*smooth((t-w.until+2.6)/1.68);
+      const decay=Math.exp(-dt*5.6);
+      b.center+=flow*dt+(w.speed-flow)*(1-decay)/5.6;
+      w.speed=lerp(flow,w.speed,decay);
+    }else{
+      if(held)b.center=w.to;
+      w.speed=0;
     }
+    if(b.water){
+      const shorePad=min(35,b.water.len*.062),lo=b.delta+shorePad,hi=b.water.len-lo;
+      const at=clamp(b.center,lo,hi);
+      if(at!==b.center){
+        b.dir=at===lo?1:-1;
+        b.center=at;
+        if(!held&&abs(w.speed)>121)soundWater(b,.48);
+        w.speed=-w.speed*.19;
+      }
+    }
+    towTrain(b,dt);
     if(!calm){
       w.pace=lerp(w.pace,clamp(abs(b.center-prev)/max(.001,dt*426)),1-Math.exp(-dt*7));
       w.phase+=dt*(1.55+.86*w.pace);
-      if(held&&abs(b.center-prev)>dt*123&&t-w.beat>.42){
+      if(held&&abs(b.center-prev)>dt*123&&t-w.beat>.72){
         soundWater(b,.21+.44*w.pace);w.beat=t;
       }
     }else w.pace=0;
-    w.x=lerp(w.x,sx(a)+w.dx*.72,calm?1:1-Math.exp(-dt*12));
-    w.y=lerp(w.y,sy(a)+w.dy*.37,calm?1:1-Math.exp(-dt*12));
+    // Let the shoal trail the hull, not the finger beyond the bank.
+    const blend=calm?1:1-Math.exp(-dt*9);
+    w.x=lerp(w.x,sx(a)+w.dx*.3,blend);
+    w.y=lerp(w.y,sy(a)+w.dy*.24,blend);
     if(!w.landed&&age>=1.08&&age<1.5){
       w.landed=true;
       if(!calm)soundWater(b,.71);
@@ -15361,8 +15628,12 @@ const moonWalk=(()=>{
     const dx=cos(a),dy=sin(a),lift=clamp((time-delay)/1.08);
     const up=4*lift*(1-lift),side=(j?-1:1)*(w.side||1);
     // Bank out on either side of the kite, then angle in towards the boat.
-    const x=r*(dx*(1-.81*up)+up*side*(.77-1.13*(lift-.5)));
-    const y=r*.48*dy*(1-.71*up);
+    // A submerged fish gives the working blade some room. The turn
+    // leads the tail and relaxes again as the blade leaves the water.
+    const owner=group[w.i].row;
+    const dodge=owner&&!reduced.matches?clamp(owner.dip+.22)*clamp(dx*owner.side)*(.51+.49*owner.strength):0;
+    const x=r*(dx*(1-.81*up)*(1-.18*dodge*(1-up))+up*side*(.77-1.13*(lift-.5)));
+    const y=r*(.48*dy-.23*dodge*(1-up))*(1-.71*up);
     return {x,y,z:up*h*(1-.12*j)};
   }
   // Two koi swim opposite one another around the steered lotus. Split
@@ -15393,7 +15664,9 @@ const moonWalk=(()=>{
         disk(c,q.x,q.y+3*z,12*z,4*z,'#05253599');
         glow(c,q.x,q.y,42*z,19*z,tint+'75');
       }
-      if(front!==(q.y>0||high>.24))continue;
+      // Submerged fish always pass under a petal. Change planes only
+      // once clear of the water, never midway across an animal's face.
+      if(front!==(high>.23))continue;
       c.save();
       const prev=koiPoint(w,j,rx,height,age,.042);
       const angle=atan2(q.y-q.z-prev.y+prev.z,q.x-prev.x);
@@ -15430,7 +15703,7 @@ const moonWalk=(()=>{
     if(!b.water||b.delta<72){
       return ground(clamp(b.x,-259,259)+(i-1)*156,b.y+(i===1?-96:24));
     }
-    const q=follow(b.water.pts,b.center+offset);
+    const q=follow(b.water.pts,b.oar?.seats?.[i].d??(b.center+offset));
     const v=ground(q.x,q.y);
     // Give passengers personal space at a hairpin or a tiny hand-drawn pond.
     for(let j=0;j<i;j++){
@@ -15480,7 +15753,9 @@ const moonWalk=(()=>{
     }
     const dx=target.x-a.x,dy=target.y-a.y;
     const distance=hypot(dx,dy);
-    const weight=reduced.matches?1:min(1-Math.exp(-dt*(b?8.6:11.4)),(720+distance*1.4)*dt/max(1,distance));
+    const pulled=b?.oar?.seats&&k===1;
+    const weight=reduced.matches?1:min(1-Math.exp(-dt*(pulled?39:b?8.6:11.4)),
+      ((pulled?1380:720)+distance*1.4)*dt/max(1,distance));
     const moved=distance*weight;
     a.x+=dx*weight;a.y+=dy*weight;
     a.motion=reduced.matches?0:clamp(moved/max(.001,dt*356))*(1-a.raft);
@@ -15536,7 +15811,9 @@ const moonWalk=(()=>{
         const i=a.i;
         a.goal=b.kind==='camp'?{x:b.x+[-136,70,141][i],y:b.y+[27,-90,28][i]}:floatAt(b,i);
       }
+      const x=a.x,y=a.y;
       update(a,dt,b);
+      if(b?.oar)displaceBoat(b,a,dt,x,y);
     }
   }
   function show(value){
@@ -16456,7 +16733,10 @@ function drag(X,Y,stamp,released=false){
     if(a.sky){
       echo.traceSky(a,X,Y);cloudKoi.drawSky(a,X,Y,stamp);
     }
-    if(!a.flock)echo.move(a,prev,cur,dx,dy,stamp);
+    if(!a.flock){
+      echo.move(a,prev,cur,dx,dy,stamp);
+      if(!a.leader)breezeField.sweep(prev,cur,a.speed,a.pressure,true);
+    }
     waterImpulse(cur.x,cur.y,.31+a.speed*.16,dx,dy);
     const spacing=max(14,unit*29);
     const steps=min(8,floor((a.travel-(a.lastGust||0))/spacing));
@@ -16475,6 +16755,7 @@ function drag(X,Y,stamp,released=false){
   if(a.travel-(a.lastWake||0)>10){
     gust(cur.x,cur.y,dx,dy,.32+clamp(a.speed)*.4,true);a.lastWake=a.travel;
   }
+  breezeField.sweep(prev,cur,a.speed,a.pressure,false);
   a.trail.push({x:cur.x,y:cur.y,prev,born:t});
   if(a.trail.length>22)a.trail.shift();
   if(!a.changed&&a.travel<gate&&(a.speed>=enter||stamp-a.samples[0].stamp<48)){
